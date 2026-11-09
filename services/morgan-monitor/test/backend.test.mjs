@@ -489,3 +489,91 @@ test('generic-status migration preserves existing voice/chat rows and archive at
   assert.equal(data.conversationTopics.voice[0].key, 'review'); assert.equal(data.conversationTopics.chat[0].key, 'planning');
   assert.deepEqual(env.DB.sqlite.prepare('SELECT * FROM curated_topics_before_status ORDER BY channel').all(), before);
 });
+
+const coordinatorSource = (extra = {}) => source({ id: 'coordinator_observer', domain: 'cloud', aliases: [...'ABCDEF'],
+  capabilities: ['coordinator_lifecycle'], rosterGeneration: 1, ...extra });
+const coordinatorEvent = (extra = {}) => event({ sourceId: 'coordinator_observer', rosterGeneration: 1,
+  coverage: { complete: true, observed: 6, total: 6 }, sessions: [
+    session('A', { proof: 'coordinator_lifecycle', topicKeys: ['monitor_coordination'] }),
+    session('B', { proof: 'coordinator_lifecycle', state: 'blocked', topicKeys: ['public_deployment'], blockerKeys: ['awaiting_input'] }),
+    session('C', { proof: 'coordinator_lifecycle', state: 'completed', topicKeys: ['browser_verification'] }),
+    session('D', { proof: 'coordinator_lifecycle', state: 'completed', topicKeys: ['display_refinement'] }),
+    session('E', { proof: 'coordinator_lifecycle', topicKeys: ['monitor_service_implementation'] }),
+    session('F', { proof: 'coordinator_lifecycle', assignment: 'unassigned', state: 'unknown', topicKeys: [] }),
+  ], ...extra });
+
+test('coordinator lifecycle is explicit manual cloud evidence, not a process probe or full execution claim', async () => {
+  const env = setup([coordinatorSource()]); assert.equal((await ingest(env, coordinatorEvent())).status, 202);
+  const data = await (await get(env)).json();
+  const slot = alias => data.slots.find(item => item.id === `cloud-${alias}`);
+  assert.equal(slot('A').displayState, 'running'); assert.equal(slot('B').displayState, 'blocked');
+  assert.equal(slot('C').displayState, 'completed'); assert.equal(slot('D').displayState, 'completed');
+  assert.equal(slot('E').displayState, 'running'); assert.equal(slot('F').assignment, 'unassigned');
+  assert.equal(slot('F').displayState, null);
+  assert.equal(data.sources[0].observationMode, 'manual'); assert.equal(data.sources[0].evidenceScope, 'coordinator_lifecycle');
+  assert.equal(data.sources[0].coverage.complete, true);
+  assert.equal(data.sources[0].executionCoverageComplete, false); assert.equal(data.summary.executionCoverageComplete, false);
+  assert(data.slots.filter(item => item.domain === 'cloud').every(item => item.rosterGeneration === 1 && item.proof === 'coordinator_lifecycle'));
+  assert.equal(data.sources[0].rosterGeneration, 1);
+  assert.deepEqual(await (await get(env, `/api/snapshots/${data.revision}`)).json(), data);
+});
+
+test('coordinator registration requires one cloud owner, numeric generation and separate process authority', async () => {
+  for (const config of [
+    [coordinatorSource({ domain: 'foo', aliases: ['1'] })],
+    [coordinatorSource({ rosterGeneration: undefined })],
+    [coordinatorSource({ rosterGeneration: 'R1' })],
+    [coordinatorSource({ rosterGeneration: 0 })],
+    [coordinatorSource({ capabilities: ['coordinator_lifecycle', 'process'] })],
+    [source({ rosterGeneration: 1 })],
+    [coordinatorSource({ aliases: ['A'] }), coordinatorSource({ id: 'second', aliases: ['B'], tokenEnv: 'SECOND_TOKEN' })],
+  ]) assert.equal((await get(setup(config))).status, 503);
+});
+
+test('coordinator events cannot change generation, forge OS states, add identities or invent blocker text', async () => {
+  const changes = [
+    { rosterGeneration: 2 }, { rosterGeneration: 'R1' }, { rosterGeneration: undefined },
+    { sessions: [session('A', { proof: 'coordinator_lifecycle', state: 'stopped' })] },
+    { sessions: [session('A', { proof: 'coordinator_lifecycle', state: 'failed' })] },
+    { sessions: [session('A', { proof: 'coordinator_lifecycle', state: 'idle' })] },
+    { sessions: [session('A', { proof: 'coordinator_lifecycle', state: 'blocked', blockerKeys: [] })] },
+    { sessions: [session('A', { proof: 'coordinator_lifecycle', threadId: 'PRIVATE' })] },
+    { sessions: [session('A', { proof: 'coordinator_lifecycle', observedAt: new Date(NOW + 1).toISOString() })] },
+    { sessions: [session('A', { proof: 'process' })] },
+  ];
+  for (const change of changes) {
+    const payload = coordinatorEvent({ coverage: { complete: false, observed: 1, total: 6 }, ...change });
+    if (!change.sessions) payload.sessions = [coordinatorEvent().sessions[0]];
+    assert.equal((await ingest(setup([coordinatorSource()]), payload)).status, 422);
+  }
+  assert.equal((await ingest(setup(), event({ rosterGeneration: 1 }))).status, 422);
+});
+
+test('manual lifecycle expiry, missing rows and source errors withhold current claims', async () => {
+  const env = setup([coordinatorSource()]); await ingest(env, coordinatorEvent());
+  const stale = await (await get(env, '/api/status', NOW + 120000)).json();
+  assert(stale.slots.filter(slot => slot.domain === 'cloud').every(slot => slot.displayState === null && slot.availability === 'stale'));
+  const error = coordinatorEvent({ sequence: 2, eventId: '2', observedAt: new Date(NOW + 2000).toISOString(), health: 'error',
+    coverage: { complete: false, observed: 0, total: null }, sessions: [] });
+  await ingest(env, error, NOW + 2000);
+  const failed = await (await get(env, '/api/status', NOW + 2000)).json();
+  assert(failed.slots.filter(slot => slot.domain === 'cloud').every(slot => slot.displayState === null && slot.availability === 'error'));
+  const partial = setup([coordinatorSource()]);
+  await ingest(partial, coordinatorEvent({ coverage: { complete: false, observed: 1, total: 6 }, sessions: [coordinatorEvent().sessions[0]] }));
+  const data = await (await get(partial)).json();
+  assert.equal(data.slots.find(slot => slot.id === 'cloud-F').assignment, 'unavailable');
+  assert.equal(data.slots.find(slot => slot.id === 'cloud-F').rosterGeneration, 1);
+});
+
+test('new configured roster generation invalidates old identities without rewriting historical snapshots', async () => {
+  const env = setup([coordinatorSource()]); await ingest(env, coordinatorEvent());
+  const first = await (await get(env)).json();
+  env.SOURCE_CONFIG_JSON = JSON.stringify({ sources: [coordinatorSource({ rosterGeneration: 2 })] });
+  const waiting = await (await get(env, '/api/status', NOW + 1000)).json();
+  assert(waiting.slots.filter(slot => slot.domain === 'cloud').every(slot => slot.rosterGeneration === 2 && slot.assignment === 'unavailable' && slot.displayState === null));
+  assert.equal((await ingest(env, coordinatorEvent({ sequence: 2, eventId: '2' }), NOW + 1000)).status, 422);
+  assert.equal((await ingest(env, coordinatorEvent({ rosterGeneration: 2, sequence: 2, eventId: '2', observedAt: new Date(NOW + 1000).toISOString() }), NOW + 1000)).status, 202);
+  const second = await (await get(env, '/api/status', NOW + 1000)).json();
+  assert.equal(second.sources[0].rosterGeneration, 2); assert.notEqual(second.revision, first.revision);
+  assert.deepEqual(await (await get(env, `/api/snapshots/${first.revision}`, NOW + 1000)).json(), first);
+});

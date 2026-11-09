@@ -56,3 +56,32 @@ New Worker/D1 semantics, public TLS, authenticated delivery, scheduled expiry,
 collector restart recovery, successful Windmill image retrieval and remote GitHub
 publication must be verified and recorded after deployment. No reboot or disruptive
 agent outage test has been performed. Never describe this checkpoint as acceptance.
+
+## Follow-up checkpoint, 2026-11-09 06:07 UTC
+
+Release55338e8 was published through the authorized GitHub connector in draft
+PR https://github.com/maldous/uif/pull/21, remote commit
+`b4571c70db7115781915ce9ca4eb3c2ebee64f3b`, exact matching content tree
+`f37f0461eef6897b514fd8d5c685ec90bf9d5f33` (see Git objects for the
+authoritative tree). No merge, commit statuses or PR-triggered Actions runs.
+
+The independent Worker, assets, isolated D1 with five migrations, exact public
+hostname and minute cron were deployed. Public probes encounter Cloudflare
+403/error1010 before the Worker. The narrowly scoped machine-endpoint Browser
+Integrity Check exception is approved by the user but the write was denied by
+authorization review; no exception was created and no bypass attempted. The
+collector and initial curated events have not started. End-to-end service
+acceptance remains blocked, with the existing TV independently operational.
+
+This follow-up source adds north-aligned aliases, stronger hex shadows, a fully
+closing shared blink aperture, and a separate manual coordinator-lifecycle proof
+with numeric roster generation. It does not call that evidence an OS process
+probe, create an automatic cloud feed or enable global execution claims.
+Generation1 is a new display mapping, not historical A–F continuity.
+No production coordinator registration or credential has been created.
+
+The dated06:05:01 compact TV capture was receiver-verified at06:05:45, with exact
+revision133b26744323,10regularcells and matching959×539 screenshot. Its current
+coordinator colors expire at06:10:01 rather than staying green indefinitely.
+The next source tests pass86Node tests; previous86collector and29existing checks
+remain applicable and are rerun before the follow-up checkpoint is committed.

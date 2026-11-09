@@ -221,12 +221,13 @@ test("verified work has top task text, centered icon, bottom environment, and se
     const env = content.match(/class="environment-label" x="([^"]+)" y="([^"]+)"/);
     assert(title && alias && env);
     assert(Number(title[2]) < -10);
-    assert(Number(alias[1]) < -20);
+    assert.equal(Number(alias[1]), 0);
+    assert(Number(alias[2]) < -20);
+    assert(Number(alias[2]) < Number(title[2]));
     assert(Number(alias[3]) < 6);
     assert(Number(env[2]) > 20);
     assert(content.includes(`>${environment}</text>`));
     assert(content.includes('class="task-icon"'));
-    assert(content.indexOf('class="task-title"') < 0); // compound class is intentional
   }
   for (const id of ["cloud-B", "cloud-C"]) {
     const content = cellContent(svg, id);
@@ -234,4 +235,73 @@ test("verified work has top task text, centered icon, bottom environment, and se
     assert(!content.includes('class="task-icon"'));
     assert(!content.includes('class="environment-label"'));
   }
+});
+
+
+test("every worker alias uses the same padded north interior in blank and occupied cells", () => {
+  const s = withSlots([
+    slot("cloud-A", "running"), slot("cloud-B", "idle"),
+    slot("cloud-C", "blocked"), slot("foo-39", "running"),
+  ]);
+  for (const layout of ["o2", "compact"]) {
+    const svg = renderSvg(s, { layout });
+    const aliases = [...svg.matchAll(/<text class="cell-id" x="([^"]+)" y="([^"]+)"[^>]*font-size="([^"]+)"/g)];
+    assert.equal(aliases.length, layout === "compact" ? 6 : 70);
+    for (const [, x, y, fontSize] of aliases) {
+      assert.equal(Number(x), 0);
+      assert(Math.abs(Number(y) + 23.12) < 1e-9);
+      assert(Number(y) - Number(fontSize) > -34 + 4, "The alias has padding below the north vertex");
+    }
+    const occupied = cellContent(svg, "cloud-A");
+    const alias = occupied.match(/class="cell-id"[^>]*y="([^"]+)"[^>]*font-size="([^"]+)"/);
+    const title = occupied.match(/class="label task-title"[^>]*y="([^"]+)"[^>]*font-size="([^"]+)"/);
+    assert(Number(title[1]) - Number(title[2]) > Number(alias[1]) + Number(alias[2]) * 0.3 + 1);
+  }
+});
+
+test("hex shadows are visibly stronger while text keeps the lighter static-compatible filter", () => {
+  const svg = renderSvg(base());
+  const cellFilter = svg.match(/<filter id="board-cell-shadow"[\s\S]*?<\/filter>/)[0];
+  assert(cellFilter.includes('stdDeviation="1.9"'));
+  assert(cellFilter.includes('dy="2.7"'));
+  assert(cellFilter.includes('.42 0"'));
+  assert(svg.includes('.cell polygon{filter:url(#board-cell-shadow)}'));
+  assert(svg.includes('.cell-content,.group-boundaries,.board-time{filter:url(#board-visual-shadow)}'));
+});
+
+test("blink uses a single fully closing aperture without flattening eye strokes or leaving a loop seam", () => {
+  const svg = renderSvg(base());
+  assert.equal((svg.match(/<clipPath id="board-eye-aperture"/g) || []).length, 1);
+  assert.equal((svg.match(/class="eye-aperture"/g) || []).length, 1);
+  assert.equal((svg.match(/class="eyes" clip-path="url\(#board-eye-aperture\)"/g) || []).length, 6);
+  assert(svg.includes('.eye-aperture{transform-box:fill-box;transform-origin:50% 50%;animation:blink 7s ease-in-out infinite}'));
+  assert(svg.includes('@keyframes blink{0%,44%,48%,100%{transform:scaleY(1)}46%{transform:scaleY(0)}}'));
+  assert(!svg.includes('.eyes{transform'));
+  assert(!svg.includes('scaleY(.12)'));
+  for (let phase = 0; phase < 6; phase++) {
+    const keyframes = svg.match(new RegExp(`@keyframes scan-${phase}\\{((?:[^{}]|\\{[^{}]*\\})*)\\}`))[1];
+    assert(keyframes.startsWith(`0%{visibility:${phase === 0 ? "visible" : "hidden"}}`));
+    assert(keyframes.endsWith(`100%{visibility:${phase === 0 ? "visible" : "hidden"}}`));
+  }
+});
+
+
+test("coordinator lifecycle colors individual generation-bound cells without global execution claims", () => {
+  const s = withSlots([slot("cloud-A", "running"), slot("cloud-B", "blocked"), slot("cloud-C", "completed")]);
+  for (const item of s.slots) { item.proof = "coordinator_lifecycle"; item.domain = "cloud"; item.rosterGeneration = 1; }
+  s.summary.executionCoverageComplete = true;
+  const svg = renderSvg(s, { layout: "compact" });
+  assert(svg.includes('fill="#e2f3e7"'));
+  assert(svg.includes('fill="#ed6a7e"'));
+  assert(svg.includes('Roster 1'));
+  assert(!cellContent(svg, "cloud-C").includes('class="task-icon"'));
+  assert.equal(deriveMorganMode(s, { layout: "compact" }).mode, "pointing");
+  s.slots = s.slots.filter(item => item.id !== "cloud-B");
+  assert.equal(deriveMorganMode(s, { layout: "compact" }).mode, "neutral");
+  for (const item of s.slots) item.displayState = "stopped";
+  assert.equal(deriveMorganMode(s, { layout: "compact" }).mode, "neutral");
+  const stoppedSvg = renderSvg(s, { layout: "compact" });
+  assert(!stoppedSvg.includes('fill="#ed6a7e"'));
+  s.slots[0].displayState = "running"; delete s.slots[0].rosterGeneration;
+  assert(!renderSvg(s, { layout: "compact" }).includes('fill="#e2f3e7"'));
 });

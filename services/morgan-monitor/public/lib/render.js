@@ -23,6 +23,13 @@ export const escapeXml = (value) =>
       })[c],
   );
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+// Coordinator lifecycle is an explicit dated API/report observation, not an OS
+// process probe. It may color individual cells, never global execution claims.
+const currentClaim = (slot) => slot?.proof === "process" || (
+  slot?.proof === "coordinator_lifecycle" && slot.domain === "cloud" &&
+  Number.isSafeInteger(slot.rosterGeneration) && slot.rosterGeneration > 0 &&
+  ["running", "completed", "blocked", "unknown"].includes(slot.displayState)
+);
 const short = (value, n = 42) => String(value ?? "").slice(0, n);
 function lines(text, max = 13, count = 3) {
   const words = short(text, 100).split(/\s+/),
@@ -91,7 +98,7 @@ export function scanDirections(snapshot, { cells, layout = "o2", selected = null
           ["cloud", "foo"].includes(cell.group) &&
           slot?.assignment === "assigned" &&
           slot.availability === "fresh" &&
-          slot.proof === "process" &&
+          currentClaim(slot) &&
           ["blocked", "failed"].includes(slot.displayState) &&
           Number.isInteger(steps) && steps > 0 &&
           q === dq * steps && r === dr * steps
@@ -225,7 +232,7 @@ function mascotPose(state, target, size, direction = null) {
       state.mode === "all-stopped"
         ? '<g class="flames"><path d="M-44-85C-62-101-33-108-38-126c21 15 9 24 24 31 4-19 14-20 12-39 26 23 9 31 26 42 8-14 9-19 4-27 27 21 30 32 15 36Z" fill="#f56b24" stroke="#b51f32" stroke-width="3"/><path d="M-24-87c-10-12 5-20 4-29 15 12 3 18 17 25 3-13 14-17 13-24 15 19 10 25 5 30Z" fill="#ffd267"/></g>'
         : "";
-  return `<g class="morgan-actor ${state.mode}" data-pose-mode="${state.mode}" data-pose-target="${escapeXml(target?.id || "")}" transform="translate(0 ${-size * 0.08}) scale(${s})"><title>Morgan: ${escapeXml(state.mode.replaceAll("-", " "))}</title><path d="M-37 74l-3 30c0 14 26 14 27 1l2-25M13 80l2 25c1 13 27 13 27-1l-4-30" fill="#739aff" stroke="#102b9f" stroke-width="5"/><path d="M-39 43h78l10 33c6 27-104 27-98 0z" fill="#789eff" stroke="#102b9f" stroke-width="5"/><path d="M-13 63l12 9-12 9M9 80h14" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><g transform="rotate(${tilt} 0 -12)"><g class="head-motion"><path d="M-67 41c-23-7-29-33-19-51-20-25-1-57 25-59 8-31 42-40 62-23 26-18 60-6 64 22 27 4 40 36 25 57 11 27-6 52-32 55-34 6-90 6-125-1z" fill="#8daaff" stroke="#102b9f" stroke-width="5"/><rect x="-57" y="-48" width="114" height="76" rx="23" fill="#092895"/><g fill="none" stroke="#76e2ff" stroke-width="5" stroke-linecap="round"><g transform="translate(${eyeX} ${eyeY})"><g class="eyes"><path d="${eyes[0]}"/><path d="${eyes[1]}"/></g></g><path d="${mouth}" stroke-width="3"/></g>${fire}</g></g><g transform="translate(-43 48) rotate(${left})"><path d="M-6-3C-18 10-28 21-20 32c6 9 16 3 21-6L10 8Z" fill="#88aaff" stroke="#102b9f" stroke-width="5"/></g><g transform="translate(43 48) rotate(${right})"><path d="M6-3C18 10 28 21 20 32c-6 9-16 3-21-6L-10 8Z" fill="#88aaff" stroke="#102b9f" stroke-width="5"/></g></g>`;
+  return `<g class="morgan-actor ${state.mode}" data-pose-mode="${state.mode}" data-pose-target="${escapeXml(target?.id || "")}" transform="translate(0 ${-size * 0.08}) scale(${s})"><title>Morgan: ${escapeXml(state.mode.replaceAll("-", " "))}</title><path d="M-37 74l-3 30c0 14 26 14 27 1l2-25M13 80l2 25c1 13 27 13 27-1l-4-30" fill="#739aff" stroke="#102b9f" stroke-width="5"/><path d="M-39 43h78l10 33c6 27-104 27-98 0z" fill="#789eff" stroke="#102b9f" stroke-width="5"/><path d="M-13 63l12 9-12 9M9 80h14" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><g transform="rotate(${tilt} 0 -12)"><g class="head-motion"><path d="M-67 41c-23-7-29-33-19-51-20-25-1-57 25-59 8-31 42-40 62-23 26-18 60-6 64 22 27 4 40 36 25 57 11 27-6 52-32 55-34 6-90 6-125-1z" fill="#8daaff" stroke="#102b9f" stroke-width="5"/><rect x="-57" y="-48" width="114" height="76" rx="23" fill="#092895"/><g fill="none" stroke="#76e2ff" stroke-width="5" stroke-linecap="round"><g transform="translate(${eyeX} ${eyeY})"><g class="eyes" clip-path="url(#board-eye-aperture)"><path d="${eyes[0]}"/><path d="${eyes[1]}"/></g></g><path d="${mouth}" stroke-width="3"/></g>${fire}</g></g><g transform="translate(-43 48) rotate(${left})"><path d="M-6-3C-18 10-28 21-20 32c6 9 16 3 21-6L10 8Z" fill="#88aaff" stroke="#102b9f" stroke-width="5"/></g><g transform="translate(43 48) rotate(${right})"><path d="M6-3C18 10 28 21 20 32c-6 9-16 3-21-6L-10 8Z" fill="#88aaff" stroke="#102b9f" stroke-width="5"/></g></g>`;
 }
 function mascot(snapshot, cells, size, selected) {
   const state = deriveMorganMode(snapshot, { selected, cells }),
@@ -248,7 +255,9 @@ function mascot(snapshot, cells, size, selected) {
 // if present, otherwise a neutral ambient glance. CSS changes only the pose.
 const scanAnimationCss = DIRECTIONS.map((_, phase) => {
   const from = phase * 100 / 6, to = (phase + 1) * 100 / 6;
-  return `.scan-frame-${phase}{animation:scan-${phase} 18s steps(1,end) infinite}@keyframes scan-${phase}{${phase ? "0%{visibility:hidden}" : ""}${from}%{visibility:visible}${to}%{visibility:hidden}}`;
+  // Declare both loop endpoints; never rely on synthesized underlying values.
+  const end = to < 100 ? `100%{visibility:${phase === 0 ? "visible" : "hidden"}}` : "";
+  return `.scan-frame-${phase}{animation:scan-${phase} 18s steps(1,end) infinite}@keyframes scan-${phase}{${phase ? "0%{visibility:hidden}" : ""}${from}%{visibility:visible}${to}%{visibility:hidden}${end}}`;
 }).join("");
 const COLORS = {
   cloud: "#f5f9ff",
@@ -294,12 +303,12 @@ export function renderSvg(snapshot = {}, options = {}) {
     const fresh = slot?.availability === "fresh",
       blocked =
         fresh &&
-        slot?.proof === "process" &&
+        currentClaim(slot) &&
         slot?.assignment === "assigned" &&
         ["blocked", "failed", "stopped"].includes(slot?.displayState),
       working =
         fresh &&
-        slot?.proof === "process" &&
+        currentClaim(slot) &&
         slot?.assignment === "assigned" &&
         slot?.displayState === "running";
     const fill = blocked ? "#ed6a7e" : working ? "#e2f3e7" : COLORS[cell.group];
@@ -314,7 +323,7 @@ export function renderSvg(snapshot = {}, options = {}) {
           : cell.group === "foo"
             ? `Foo slot ${cell.alias}`
             : topic
-              ? `${topic.channel === "voice" ? "Voice" : "Chat"} subject: ${topic.text}`
+              ? `${topic.channel === "voice" ? "Voice" : topic.channel === "chat" ? "Chat" : "Status"} subject: ${topic.text}`
               : `History ${cell.historyLabel}: topic capacity`;
     if (slot?.availability && slot.availability !== "fresh")
       label += `; ${slot.availability === "unconfigured" ? "source not configured" : slot.availability}`;
@@ -327,17 +336,17 @@ export function renderSvg(snapshot = {}, options = {}) {
     if (cell.group === "morgan")
       content = mascot(snapshot, cells, size, selected);
     else if (cell.group === "cloud" || cell.group === "foo") {
-      // A small, separate alias never competes with the task heading or icon.
-      content += `<text class="cell-id" x="${-size * 0.62}" y="${size * 0.08}" text-anchor="middle" font-size="${size * 0.17}">${escapeXml(cell.alias)}</text>`;
+      // Every worker alias sits at the padded north interior, above its task.
+      content += `<text class="cell-id" x="0" y="${-size * 0.68}" text-anchor="middle" font-size="${size * 0.17}">${escapeXml(cell.alias)}</text>`;
       const hasWork = slot?.assignment === "assigned" && fresh &&
-        slot.proof === "process" &&
-        ["running", "blocked", "failed", "stopped", "completed"].includes(slot.displayState);
+        currentClaim(slot) &&
+        ["running", "blocked", "failed", "stopped"].includes(slot.displayState);
       if (hasWork) {
-        content += textLines((slot.topics || [])[0] || "", 0, -size * 0.46, {
-          size: size * 0.17,
+        content += textLines((slot.topics || [])[0] || "", 0, -size * 0.42, {
+          size: size * 0.16,
           max: 14,
           count: 2,
-          lineHeight: size * 0.21,
+          lineHeight: size * 0.19,
           className: "label task-title",
         });
         content += `<g class="task-icon">${iconSvg(
@@ -378,9 +387,13 @@ export function renderSvg(snapshot = {}, options = {}) {
           .replace("T", " ")
           .replace(/\.\d+Z$/, " UTC")
       : "No observation time";
+  const rosterGenerations = [...new Set((snapshot.slots || [])
+    .filter((slot) => slot.proof === "coordinator_lifecycle" && Number.isSafeInteger(slot.rosterGeneration) && slot.rosterGeneration > 0)
+    .map((slot) => slot.rosterGeneration))];
+  const rosterLabel = rosterGenerations.length === 1 ? ` · Roster ${rosterGenerations[0]}` : "";
   const revision =
     typeof snapshot.revision === "string"
       ? snapshot.revision.slice(0, 12)
       : "unpublished";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${view.x} ${view.y} ${view.width} ${view.height}" class="status-board" data-layout="${layout}" data-revision="${escapeXml(typeof snapshot.revision === "string" ? snapshot.revision : "")}" role="${options.interactive ? "group" : "img"}" aria-labelledby="board-title board-desc"><title id="board-title">Morgan public platform status</title><desc id="board-desc">Six durable cloud agent slots immediately surround Morgan. The full O2 layout reserves sixty-four Foo slots and twelve bottom history cells, newest at the left. Compact mode is selected explicitly or by fresh verified Foo allowance exhaustion. Conversation subjects are curated public summaries. Colors assert only fresh verified observations; blank capacity is not running work.</desc><defs><filter id="board-visual-shadow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation=".8"/><feOffset dx="0" dy="1.1"/><feColorMatrix type="matrix" values="0 0 0 0 .094 0 0 0 0 .204 0 0 0 0 .318 0 0 0 .24 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><style>.status-board{font-family:Arial,Helvetica,sans-serif;color:#0751b9;background:#fff}.label,.cell-id{fill:#123d78}.cell-id{font-weight:700}.environment-label{fill:#577398}.cell:focus polygon,.cell.selected polygon{stroke:#092895;stroke-width:2.8}.cell-content{color:#0751b9}.cell-content,.cell polygon,.group-boundaries,.board-time{filter:url(#board-visual-shadow)}.blocked .cell-id,.blocked .label,.blocked .environment-label{fill:#4f1228}.head-motion{transform-box:fill-box;transform-origin:50% 65%;animation:breathe 5s ease-in-out infinite}.eyes{transform-box:fill-box;transform-origin:50% 50%;animation:blink 7s linear infinite}.proud .head-motion{animation:proud 2.7s ease-in-out infinite}.pointing .head-motion,.looking .head-motion{animation:attentive 3.4s ease-in-out infinite}.thinking .head-motion{animation:attentive 2.7s ease-in-out infinite}.panicked .head-motion{animation:panic .65s ease-in-out infinite}.flames{transform-box:fill-box;transform-origin:50% 100%;animation:flame 1.4s ease-in-out infinite}@keyframes breathe{50%{transform:translateY(-1.3px)}}@keyframes blink{0%,44%,48%,100%{transform:scaleY(1)}46%{transform:scaleY(.12)}}@keyframes proud{50%{transform:translateY(-3px) rotate(1.5deg)}}@keyframes attentive{0%,100%{transform:rotate(-1deg)}50%{transform:rotate(1.2deg)}}@keyframes flame{50%{transform:scale(1.03,.90)}}@keyframes panic{25%{transform:rotate(-3deg) translateY(-2px)}75%{transform:rotate(3deg) translateY(-1px)}}${scanAnimationCss}@media(prefers-reduced-motion:reduce){.status-board *{animation:none!important;transition:none!important}}</style><rect x="${view.x}" y="${view.y}" width="${view.width}" height="${view.height}" fill="#fff"/>${fills}<g class="group-boundaries" fill="none" stroke="#183451" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"><path d="${paths(edges.inner)}" stroke-width="2.1"/><path d="${paths(edges.outer)}" stroke-width="3.1"/></g>${marks}<text class="board-time" x="0" y="${view.y + view.height - 6}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="8" fill="#516b8a">${escapeXml(time)} · ${escapeXml(revision)}</text></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${view.x} ${view.y} ${view.width} ${view.height}" class="status-board" data-layout="${layout}" data-revision="${escapeXml(typeof snapshot.revision === "string" ? snapshot.revision : "")}" role="${options.interactive ? "group" : "img"}" aria-labelledby="board-title board-desc"><title id="board-title">Morgan public platform status</title><desc id="board-desc">Six durable cloud agent slots immediately surround Morgan. The full O2 layout reserves sixty-four Foo slots and twelve bottom history cells, newest at the left. Compact mode is selected explicitly or by fresh verified Foo allowance exhaustion. Conversation subjects are curated public summaries. Colors assert only fresh verified observations; blank capacity is not running work.</desc><defs><filter id="board-visual-shadow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation=".8"/><feOffset dx="0" dy="1.1"/><feColorMatrix type="matrix" values="0 0 0 0 .094 0 0 0 0 .204 0 0 0 0 .318 0 0 0 .24 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter><filter id="board-cell-shadow" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="1.9"/><feOffset dx="0" dy="2.7"/><feColorMatrix type="matrix" values="0 0 0 0 .094 0 0 0 0 .204 0 0 0 0 .318 0 0 0 .42 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter><clipPath id="board-eye-aperture" clipPathUnits="userSpaceOnUse"><rect class="eye-aperture" x="-48" y="-29" width="96" height="30"/></clipPath></defs><style>.status-board{font-family:Arial,Helvetica,sans-serif;color:#0751b9;background:#fff}.label,.cell-id{fill:#123d78}.cell-id{font-weight:700}.environment-label{fill:#577398}.cell:focus polygon,.cell.selected polygon{stroke:#092895;stroke-width:2.8}.cell-content{color:#0751b9}.cell-content,.group-boundaries,.board-time{filter:url(#board-visual-shadow)}.cell polygon{filter:url(#board-cell-shadow)}.blocked .cell-id,.blocked .label,.blocked .environment-label{fill:#4f1228}.head-motion{transform-box:fill-box;transform-origin:50% 65%;animation:breathe 5s ease-in-out infinite}.eye-aperture{transform-box:fill-box;transform-origin:50% 50%;animation:blink 7s ease-in-out infinite}.proud .head-motion{animation:proud 2.7s ease-in-out infinite}.pointing .head-motion,.looking .head-motion{animation:attentive 3.4s ease-in-out infinite}.thinking .head-motion{animation:attentive 2.7s ease-in-out infinite}.panicked .head-motion{animation:panic .65s ease-in-out infinite}.flames{transform-box:fill-box;transform-origin:50% 100%;animation:flame 1.4s ease-in-out infinite}@keyframes breathe{50%{transform:translateY(-1.3px)}}@keyframes blink{0%,44%,48%,100%{transform:scaleY(1)}46%{transform:scaleY(0)}}@keyframes proud{50%{transform:translateY(-3px) rotate(1.5deg)}}@keyframes attentive{0%,100%{transform:rotate(-1deg)}50%{transform:rotate(1.2deg)}}@keyframes flame{50%{transform:scale(1.03,.90)}}@keyframes panic{25%{transform:rotate(-3deg) translateY(-2px)}75%{transform:rotate(3deg) translateY(-1px)}}${scanAnimationCss}@media(prefers-reduced-motion:reduce){.status-board *{animation:none!important;transition:none!important}}</style><rect x="${view.x}" y="${view.y}" width="${view.width}" height="${view.height}" fill="#fff"/>${fills}<g class="group-boundaries" fill="none" stroke="#183451" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"><path d="${paths(edges.inner)}" stroke-width="2.1"/><path d="${paths(edges.outer)}" stroke-width="3.1"/></g>${marks}<text class="board-time" x="0" y="${view.y + view.height - 6}" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="8" fill="#516b8a">${escapeXml(time)}${escapeXml(rosterLabel)} · ${escapeXml(revision)}</text></svg>`;
 }
