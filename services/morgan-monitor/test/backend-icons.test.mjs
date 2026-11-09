@@ -10,6 +10,7 @@ test('reviewed coordinator roster subjects have deterministic approved icons', (
     ['display_refinement', 'Display refinement', 'graphics'],
     ['monitor_coordination', 'Monitor coordination', 'monitoring'],
     ['monitor_service_implementation', 'Monitor service implementation', 'engineering'],
+    ['ledger_packet_preparation', 'Ledger preparation', 'planning'],
   ]) {
     assert.equal(TOPICS[key], label); assert.equal(iconFor([key]), icon);
   }

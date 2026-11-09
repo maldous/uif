@@ -577,3 +577,71 @@ test('new configured roster generation invalidates old identities without rewrit
   assert.equal(second.sources[0].rosterGeneration, 2); assert.notEqual(second.revision, first.revision);
   assert.deepEqual(await (await get(env, `/api/snapshots/${first.revision}`, NOW + 1000)).json(), first);
 });
+
+test('verified environment keys are explicit public metadata independent of agent domain', async () => {
+  const env = setup([coordinatorSource({ rosterGeneration: 2 })]);
+  const payload = coordinatorEvent({ rosterGeneration: 2 });
+  payload.sessions[0].environmentKey = 'foo_uif';
+  payload.sessions[1].environmentKey = 'foo_tv';
+  payload.sessions[2].environmentKey = 'cloud_scratch';
+  payload.sessions[2].topicKeys = ['ledger_packet_preparation'];
+  assert.equal((await ingest(env, payload)).status, 202);
+  const data = await (await get(env)).json();
+  const slot = alias => data.slots.find(item => item.id === `cloud-${alias}`);
+  assert.equal(slot('A').environmentKey, 'foo_uif');
+  assert.equal(slot('B').environmentKey, 'foo_tv');
+  assert.equal(slot('C').environmentKey, 'cloud_scratch');
+  assert.deepEqual(slot('C').topics, ['Ledger preparation']);
+  assert.equal(slot('A').proof, 'coordinator_lifecycle');
+  assert.equal(data.summary.executionCoverageComplete, false);
+  assert(!Object.hasOwn(slot('D'), 'environmentKey'));
+  assert(!Object.hasOwn(slot('F'), 'environmentKey'));
+  assert(data.slots.filter(item => item.domain === 'foo').every(item => !Object.hasOwn(item, 'environmentKey')));
+  assert.deepEqual(await (await get(env, `/api/snapshots/${data.revision}`)).json(), data);
+  const rpc = await handleRequest(new Request('https://monitor.example/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 'environment', method: 'tools/call', params: { name: 'get_status', arguments: {} } }) }), env, NOW);
+  assert.deepEqual(JSON.parse((await rpc.json()).result.content[0].text).slots, data.slots);
+});
+
+test('environment input rejects free text, private fields and claims on unassigned rows', async () => {
+  for (const environmentKey of [null, '', 'Foo · UIF', 'cloud', '/private/checkout', { path: 'PRIVATE' }, ['foo_uif']]) {
+    assert.equal((await ingest(setup(), event({ sessions: [session('1', { environmentKey })] }))).status, 422);
+  }
+  for (const changes of [
+    { environmentKey: 'foo_uif', environmentLabel: 'PRIVATE' },
+    { environmentKey: 'foo_uif', path: 'PRIVATE' },
+    { environmentKey: 'foo_uif', repository: 'PRIVATE', branch: 'PRIVATE' },
+    { environmentKey: 'cloud_scratch', assignment: 'unassigned', state: 'unknown', topicKeys: [] },
+    { environmentKey: 'cloud_scratch', assignment: 'unavailable', state: 'unknown', topicKeys: [] },
+  ]) assert.equal((await ingest(setup(), event({ sessions: [session('1', changes)] }))).status, 422);
+});
+
+test('environment revisions retain dated history but missing/new-generation observations do not inherit claims', async () => {
+  const env = setup([coordinatorSource()]);
+  const payload = coordinatorEvent(); payload.sessions[0].environmentKey = 'foo_uif';
+  await ingest(env, payload);
+  const first = await (await get(env)).json();
+  const aged = await (await get(env, '/api/status', NOW + 120000)).json();
+  const agedA = aged.slots.find(slot => slot.id === 'cloud-A');
+  assert.equal(agedA.environmentKey, 'foo_uif'); assert.equal(agedA.availability, 'stale');
+  assert.equal(agedA.displayState, null); assert.equal(agedA.observedAt, new Date(NOW).toISOString());
+  const next = coordinatorEvent({ sequence: 2, eventId: '2', observedAt: new Date(NOW + 1000).toISOString() });
+  await ingest(env, next, NOW + 1000);
+  const noClaim = await (await get(env, '/api/status', NOW + 1000)).json();
+  assert(!Object.hasOwn(noClaim.slots.find(slot => slot.id === 'cloud-A'), 'environmentKey'));
+  assert.notEqual(first.revision, noClaim.revision);
+  assert.deepEqual(await (await get(env, `/api/snapshots/${first.revision}`)).json(), first);
+  env.SOURCE_CONFIG_JSON = JSON.stringify({ sources: [coordinatorSource({ rosterGeneration: 2 })] });
+  const newGeneration = await (await get(env, '/api/status', NOW + 2000)).json();
+  assert(newGeneration.slots.filter(slot => slot.domain === 'cloud').every(slot =>
+    slot.rosterGeneration === 2 && slot.assignment === 'unavailable' && !Object.hasOwn(slot, 'environmentKey')));
+});
+
+test('immutable snapshot environment fields remain strictly allowlisted', async () => {
+  const env = setup(); await ingest(env, event({ sessions: [session('1', { environmentKey: 'foo_uif' })] }));
+  const snapshot = await (await get(env)).json();
+  foo(snapshot).environmentKey = { private: 'PRIVATE' };
+  env.DB.sqlite.prepare('UPDATE public_snapshots SET payload = ? WHERE revision = ?').run(JSON.stringify(snapshot), snapshot.revision);
+  const response = await get(env, `/api/snapshots/${snapshot.revision}`);
+  assert.equal(response.status, 503); assert.equal((await response.json()).error, 'snapshot_unavailable');
+});

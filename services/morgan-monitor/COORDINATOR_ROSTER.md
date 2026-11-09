@@ -67,7 +67,8 @@ or worker-fencing mechanism.
 
 The ordinary event envelope gains only `rosterGeneration: 1`. Session rows use
 the existing exact shape: alias, assignment, observedAt, state, proof, topicKeys
-and blockerKeys. A–F positions are never inferred from input array order.
+and blockerKeys, plus optional environmentKey. A–F positions are never inferred
+from input array order.
 
 For example, an explicitly verified current A observation uses:
 
@@ -108,3 +109,35 @@ Old sources and old immutable snapshots without these optional fields retain
 their existing meaning. The reviewed task keys map to fixed local pictograms:
 public deployment → delivery, browser verification → testing, display
 refinement → graphics, monitor coordination → monitoring.
+
+## Verified public-safe work environment
+
+An assigned session may include exactly one optional `environmentKey`:
+
+- `foo_uif`: fixed renderer label `Foo · UIF`.
+- `foo_tv`: fixed renderer label `Foo · TV`.
+- `cloud_scratch`: fixed renderer label `Cloud scratch`.
+
+The authenticated observer must verify the actual work environment before
+including this field. A cloud agent can work on Foo, so the agent's `domain`
+does not imply its environment. Cloud scratch does not claim a verified
+repository checkout. Absence means no environment claim; null, free-form
+labels, paths, repository names, branches and arbitrary keys are rejected.
+Unassigned/unavailable rows cannot carry an environment key.
+
+The public slot carries only the reviewed key, not its private verification
+details. It is dated by the session's existing `observedAt` and subject to the
+same availability/expiry: a retained key on a stale row is historical metadata,
+not a fresh work-location assertion. A new observation without the key removes
+the previous claim. A registration change to generation 2 withholds all prior
+generation claims, including environments, until fresh generation 2 evidence
+arrives. Immutable older revisions remain unchanged.
+
+`ledger_packet_preparation` is the reviewed public subject `Ledger preparation`
+and maps to the fixed planning icon. This file does not install a roster,
+register a source, create a credential or publish an observation.
+
+The later explicit display generation2 reserves C for the C/D packet-preparation
+worker and F for the F packet-preparation worker, with D blank. Those cloud-scratch
+workers have no verified checkout. This is a separate generation; it does not
+reuse generation1 identity claims. Lifecycle states require a new actual capture.

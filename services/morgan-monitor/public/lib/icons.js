@@ -38,6 +38,7 @@ const MAP = Object.freeze({
   display_refinement: "graphics",
   monitor_coordination: "monitoring",
   monitor_service_implementation: "engineering",
+  ledger_packet_preparation: "planning",
 });
 export function iconFor(keys = []) {
   for (const key of keys) if (MAP[key]) return MAP[key];

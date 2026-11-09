@@ -85,3 +85,25 @@ revision133b26744323,10regularcells and matching959×539 screenshot. Its current
 coordinator colors expire at06:10:01 rather than staying green indefinitely.
 The next source tests pass86Node tests; previous86collector and29existing checks
 remain applicable and are rerun before the follow-up checkpoint is committed.
+
+## Visual and environment follow-up, 2026-11-09 06:17 UTC
+
+User-directed refinements remove the large blockage cross and generic Cloud
+label, make the entire cloud-group perimeter consistently heavy, and replace
+attention arrows with articulated scanning arms. Blocker exclamations blink;
+a clear tick requires confirmed current nonblocking evidence across the visible
+ray and a still-present assigned worker. Completed/absent/stale capacity does not
+produce a tick. Actual work environments use an explicit three-key allowlist,
+not domain inference or free text. Tests now pass95service cases.
+
+Roster generation2 was explicitly assigned for current coordination/deployment,
+C's ledger-packet preparation, blank D, backend work in E, and F's completed
+ledger preparation. Cloud-scratch workers have no verified checkout and are not
+labelled Foo/UIF. Current state remains explicitly dated manual observation,
+with expiry, not an automatically qualified native-agent feed.
+
+The BIC exception remains unexecuted after final authorization-review denial.
+The unchanged authenticated collector request also receives403/error1010 before
+Worker validation. No user-agent spoofing, relay, alternate hostname or security
+change was attempted. A human-applied exact approved rule is the remaining
+operational route before unchanged ingestion can be qualified.

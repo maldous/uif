@@ -12,7 +12,10 @@ export const TOPICS = Object.freeze({
   worker_identity_mapping: 'Worker identity mapping', expressive_animation: 'Expressive animation',
   public_deployment: 'Public deployment', browser_verification: 'Browser verification',
   display_refinement: 'Display refinement', monitor_coordination: 'Monitor coordination',
+  ledger_packet_preparation: 'Ledger preparation',
 });
+// Reviewed environments only. Agent domain does not establish its work location.
+const ENVIRONMENT_KEYS = ['foo_uif', 'foo_tv', 'cloud_scratch'];
 export const BLOCKERS = Object.freeze({
   source_unavailable: 'Source unavailable', coverage_partial: 'Partial coverage',
   awaiting_input: 'Awaiting input', dependency_unavailable: 'Dependency unavailable',
@@ -137,7 +140,7 @@ export function validateEvent(input, source, now, enforceClock = true) {
       input.sessions.length > coverage.observed) reject(422, 'invalid_event');
   const aliases = new Set();
   for (const session of input.sessions) {
-    exact(session, ['alias', 'assignment', 'observedAt', 'state', 'proof', 'topicKeys', 'blockerKeys']);
+    exact(session, ['alias', 'assignment', 'observedAt', 'state', 'proof', 'topicKeys', 'blockerKeys'], ['environmentKey']);
     if (!source.aliases.includes(session.alias) || aliases.has(session.alias) ||
         !ASSIGNMENTS.includes(session.assignment) || !STATES.includes(session.state) ||
         !['registry', 'turn_history', 'process', 'coordinator_lifecycle'].includes(session.proof) ||
@@ -151,6 +154,8 @@ export function validateEvent(input, source, now, enforceClock = true) {
     }
     uniqueList(session.topicKeys, Object.keys(TOPICS), 3);
     uniqueList(session.blockerKeys, Object.keys(BLOCKERS), 3);
+    if (Object.hasOwn(session, 'environmentKey') &&
+        (session.assignment !== 'assigned' || !ENVIRONMENT_KEYS.includes(session.environmentKey))) reject(422, 'invalid_event');
     if (session.proof === 'coordinator_lifecycle' && session.state === 'blocked' && session.blockerKeys.length === 0) reject(422, 'invalid_event');
     if (session.assignment !== 'assigned' && (session.state !== 'unknown' || session.topicKeys.length || session.blockerKeys.length)) reject(422, 'invalid_event');
     aliases.add(session.alias);
@@ -334,6 +339,7 @@ export async function projectStatus(env, sources, now) {
       slot.topicKeys = [...session.topicKeys]; slot.blockerKeys = [...session.blockerKeys];
       slot.topics = session.topicKeys.map(key => TOPICS[key]);
       slot.blockers = session.blockerKeys.map(key => BLOCKERS[key]);
+      if (Object.hasOwn(session, 'environmentKey')) slot.environmentKey = session.environmentKey;
     }
     publicSources.push({ alias: source.publicAlias, domain: source.domain, aliases: [...source.aliases],
       capabilities: [...source.capabilities], status, lastReceivedAt: matching ? iso(row.received_at) : null,
@@ -452,11 +458,13 @@ function validatePublicSnapshot(snapshot) {
   const ids = new Set();
   for (const slot of snapshot.slots) {
     exact(slot, ['id', 'domain', 'alias', 'assignment', 'displayState', 'availability', 'recordedState', 'proof',
-      'observedAt', 'ageSeconds', 'topicKeys', 'blockerKeys', 'topics', 'blockers'], ['rosterGeneration']);
+      'observedAt', 'ageSeconds', 'topicKeys', 'blockerKeys', 'topics', 'blockers'], ['rosterGeneration', 'environmentKey']);
     if (!/^(cloud-[A-F]|foo-(?:[1-9]|[1-5][0-9]|6[0-4]))$/.test(slot.id) || ids.has(slot.id) ||
         slot.id !== `${slot.domain}-${slot.alias}` || !ASSIGNMENTS.includes(slot.assignment) ||
         ![null, ...STATES.filter(state => state !== 'unknown')].includes(slot.displayState) || !availability.includes(slot.availability) ||
         ![null, ...STATES].includes(slot.recordedState) || ![null, 'registry', 'turn_history', 'process', 'coordinator_lifecycle'].includes(slot.proof) || !validAge(slot.ageSeconds)) reject(503, 'snapshot_unavailable');
+    if (Object.hasOwn(slot, 'environmentKey') &&
+        (slot.assignment !== 'assigned' || !ENVIRONMENT_KEYS.includes(slot.environmentKey))) reject(503, 'snapshot_unavailable');
     if (Object.hasOwn(slot, 'rosterGeneration')) {
       const owner = snapshot.sources.find(source => source.capabilities.includes('coordinator_lifecycle') && source.domain === slot.domain && source.aliases.includes(slot.alias));
       if (!owner || slot.rosterGeneration !== owner.rosterGeneration ||
