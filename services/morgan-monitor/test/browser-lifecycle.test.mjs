@@ -4,11 +4,17 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFileSync } from "node:fs";
 import { renderSvg, escapeXml } from "../public/lib/render.js";
-import { layoutFor, axialToPixel } from "../public/lib/layout.js";
+import {
+  layoutFor,
+  axialToPixel,
+  historyFor,
+  shouldCompact,
+  shouldRestoreFull,
+} from "../public/lib/layout.js";
 const source = readFileSync(
   new URL("../public/app.js", import.meta.url),
   "utf8",
-).replace(/^import .*;\n/gm, "");
+).replace(/^import [\s\S]*?;\n/gm, "");
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const data = () => ({
   schemaVersion: 1,
@@ -61,6 +67,9 @@ function harness(initialData = data()) {
     escapeXml,
     layoutFor,
     axialToPixel,
+    historyFor,
+    shouldCompact,
+    shouldRestoreFull,
     URLSearchParams,
     AbortController,
     Date,
@@ -177,4 +186,37 @@ test("underlying unknown values are omitted from public details", async () => {
   assert(!h.elements.get("detail-body").innerHTML.includes("unknown"));
   vm.runInNewContext('choose("cloud-A")', h.context);
   assert(!h.elements.get("detail-body").innerHTML.includes("unknown"));
+});
+
+test("selected MCP compact view persists through absent evidence and only restores on verified valid allowance", async () => {
+  const fixture = data(),
+    h = harness(fixture);
+  await settle();
+  assert.match(h.elements.get("board").innerHTML, /data-layout="compact"/);
+  h.mode("error");
+  h.documentEvents.visibilitychange();
+  await settle();
+  assert.match(h.elements.get("board").innerHTML, /data-layout="compact"/);
+  fixture.revision = "b".repeat(64);
+  fixture.fooAllowance = {
+    verified: true,
+    state: "valid",
+    canRunAgents: true,
+    availability: "fresh",
+    observedAt: fixture.generatedAt,
+    staleAfterSeconds: 120,
+  };
+  h.mode("ok");
+  h.documentEvents.visibilitychange();
+  await settle();
+  assert.match(h.elements.get("board").innerHTML, /data-layout="o2"/);
+  fixture.revision = "c".repeat(64);
+  fixture.fooAllowance = {
+    ...fixture.fooAllowance,
+    state: "exhausted",
+    canRunAgents: false,
+  };
+  h.documentEvents.visibilitychange();
+  await settle();
+  assert.match(h.elements.get("board").innerHTML, /data-layout="compact"/);
 });

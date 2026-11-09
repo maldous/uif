@@ -35,6 +35,7 @@ class Observation:
     complete: bool = False
     error_code: str | None = None
     service_state: str | None = None
+    allowance: dict[str, Any] | None = None
 
     @property
     def latest_record_at(self) -> int | None:

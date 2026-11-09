@@ -1,5 +1,11 @@
 import { renderSvg, escapeXml } from "./lib/render.js";
-import { layoutFor, axialToPixel } from "./lib/layout.js";
+import {
+  layoutFor,
+  axialToPixel,
+  historyFor,
+  shouldCompact,
+  shouldRestoreFull,
+} from "./lib/layout.js";
 const $ = (id) => document.getElementById(id),
   params = new URLSearchParams(location.search);
 let polling = false,
@@ -12,7 +18,13 @@ let snapshot = {
     conversationTopics: { voice: [], chat: [] },
   },
   selected = null,
-  layout = params.get("layout") === "focus" ? "focus" : "hexagon",
+  layout =
+    params.get("layout") === "focus"
+      ? "focus"
+      : ["o2", "hexagon"].includes(params.get("layout"))
+        ? "o2"
+        : "compact",
+  renderedLayout = null,
   zoom = 1,
   pan = { x: 0, y: 0 },
   baseBox = null,
@@ -52,7 +64,7 @@ function pair(name, value) {
 }
 function overview() {
   let html =
-    '<p>Six durable cloud slots always surround Morgan. The full hexagon reserves exactly 64 Foo slots and 10 recent subjects for each conversation channel.</p><p class="hint">Capacity is not a live-worker count. Select a cell to inspect public evidence. Drag to pan, or use the zoom controls.</p><h2>Source coverage</h2>';
+    '<p>Six durable cloud slots always surround Morgan. O2 reserves exactly 64 Foo slots and 12 public history cells across the bottom. Newest subjects start at the left; older subjects shift right.</p><p class="hint">Capacity is not a live-worker count. Select a cell to inspect public evidence. Drag to pan, or use the zoom controls.</p><h2>Source coverage</h2>';
   if (!snapshot.sources?.length)
     html += "<p>No monitoring sources are configured.</p>";
   for (const source of snapshot.sources || []) {
@@ -69,7 +81,7 @@ function overview() {
   return html;
 }
 function inspect() {
-  const cell = layoutFor(snapshot, { layout: "hexagon" }).find(
+  const cell = layoutFor(snapshot, { layout: "o2" }).find(
     (c) => c.id === selected,
   );
   $("clear-selection").hidden = !cell;
@@ -84,12 +96,16 @@ function inspect() {
       "<p>Morgan’s expression is driven by verified public state. A fresh blocker can be pointed out. Pride requires complete fresh green execution coverage; fire requires every assigned worker to be explicitly verified stopped.</p><p>Unavailable sources never stand in for a stopped or healthy worker.</p>";
     return;
   }
-  if (cell.group === "voice" || cell.group === "chat") {
-    const topic = snapshot.conversationTopics?.[cell.group]?.[cell.topicIndex];
+  if (cell.group === "history") {
+    const topic = historyFor(snapshot)[cell.topicIndex];
     $("detail-title").textContent =
-      (cell.group === "voice" ? "Voice" : "Chat") + " subject";
+      (topic?.channel === "voice"
+        ? "Voice"
+        : topic?.channel === "chat"
+          ? "Chat"
+          : "History") + " subject";
     $("detail-body").innerHTML = topic
-      ? `<p>${safe(topic.text)}</p><dl>${pair("Curated observation", time(topic.observedAt))}${pair("Order", `Recent subject ${cell.topicIndex + 1}; newest first`)}</dl>`
+      ? `<p>${safe(topic.text)}</p><dl>${pair("Curated observation", time(topic.observedAt))}${pair("Order", `History ${cell.historyLabel}; newest at the left`)}</dl>`
       : "<p>Reserved topic capacity. No subject is populated here.</p>";
     return;
   }
@@ -159,7 +175,27 @@ function applyView() {
   $("zoom-label").textContent = Math.round(zoom * 100) + "%";
 }
 function draw({ fit = false } = {}) {
-  const old = baseBox;
+  if (shouldCompact(snapshot)) layout = "compact";
+  else if (layout === "compact" && shouldRestoreFull(snapshot)) layout = "o2";
+  const old = baseBox,
+    compact = layout === "compact" || shouldCompact(snapshot),
+    mode = compact ? "compact" : layout;
+  if (renderedLayout !== mode) fit = true;
+  renderedLayout = mode;
+  if (
+    selected &&
+    !layoutFor(snapshot, { layout, selected }).some(
+      (cell) => cell.id === selected,
+    )
+  )
+    selected = null;
+  $("layout-full").disabled = compact;
+  $("layout-focus").disabled = compact;
+  $("layout-mode").textContent = compact
+    ? shouldCompact(snapshot)
+      ? "Compact: verified Foo allowance exhausted"
+      : "Compact view: MCP mode"
+    : "";
   $("board").innerHTML = renderSvg(snapshot, {
     width: 1600,
     height: 1000,
@@ -178,8 +214,14 @@ function draw({ fit = false } = {}) {
   $("revision").textContent = snapshot.revision
     ? "Revision " + snapshot.revision.slice(0, 12)
     : "";
-  $("layout-full").setAttribute("aria-pressed", String(layout === "hexagon"));
-  $("layout-focus").setAttribute("aria-pressed", String(layout === "focus"));
+  $("layout-full").setAttribute(
+    "aria-pressed",
+    String(!compact && layout === "o2"),
+  );
+  $("layout-focus").setAttribute(
+    "aria-pressed",
+    String(!compact && layout === "focus"),
+  );
 }
 function choose(id, { focus = false } = {}) {
   selected = id;
@@ -262,7 +304,7 @@ $("fit").onclick = () => {
   applyView();
 };
 $("layout-full").onclick = () => {
-  layout = "hexagon";
+  layout = "o2";
   draw({ fit: true });
 };
 $("layout-focus").onclick = () => {
@@ -319,6 +361,13 @@ function withholdCurrentClaims() {
     ...snapshot,
     revision: undefined,
     summary: { ...snapshot.summary, executionCoverageComplete: false },
+    fooAllowance: {
+      ...snapshot.fooAllowance,
+      verified: false,
+      availability: "unavailable",
+      state: "unavailable",
+      canRunAgents: null,
+    },
     sources: (snapshot.sources || []).map((source) => ({
       ...source,
       status: source.status === "fresh" ? "unavailable" : source.status,

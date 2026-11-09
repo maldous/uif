@@ -74,6 +74,17 @@
       "staleAfterSeconds": 3600,
       "outageAfterSeconds": 86400,
       "tokenEnv": "REVIEWED_TOPICS_INGEST_TOKEN"
+    },
+    {
+      "id": "foo_allowance",
+      "domain": "foo",
+      "aliases": [],
+      "capabilities": [
+        "foo_allowance"
+      ],
+      "staleAfterSeconds": 120,
+      "outageAfterSeconds": 600,
+      "tokenEnv": "FOO_ALLOWANCE_INGEST_TOKEN"
     }
   ]
 }

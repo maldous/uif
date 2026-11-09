@@ -7,13 +7,16 @@ export const TOPICS = Object.freeze({
   testing: 'Testing', delivery: 'Delivery',
   monitoring_coordination: 'Monitoring coordination', status_display: 'Status display',
   status_updates: 'Status updates', offmenu_sync: 'OffMenu sync',
+  monitor_service_implementation: 'Monitor service implementation', compact_display: 'Compact display',
+  layout_design: 'Layout design',
+  worker_identity_mapping: 'Worker identity mapping', expressive_animation: 'Expressive animation',
 });
 export const BLOCKERS = Object.freeze({
   source_unavailable: 'Source unavailable', coverage_partial: 'Partial coverage',
   awaiting_input: 'Awaiting input', dependency_unavailable: 'Dependency unavailable',
   quota_unavailable: 'Capacity unavailable', execution_failed: 'Recorded execution failure',
 });
-const CAPABILITIES = ['registry', 'turn_history', 'process', 'service_process', 'curation'];
+const CAPABILITIES = ['registry', 'turn_history', 'process', 'service_process', 'curation', 'foo_allowance'];
 const STATES = ['running', 'idle', 'stopped', 'completed', 'failed', 'blocked', 'unknown'];
 const ASSIGNMENTS = ['assigned', 'unassigned', 'unavailable'];
 const MIN_DATE = Date.UTC(2000, 0, 1);
@@ -79,7 +82,7 @@ export async function loadConfig(env) {
     exact(config, ['sources']);
     if (!Array.isArray(config.sources) || config.sources.length > 16) throw new Error();
     const ids = new Set(), aliases = new Set(), tokens = new Set();
-    let curationOwners = 0;
+    let curationOwners = 0, allowanceOwners = 0;
     const sources = [];
     for (const source of config.sources) {
       exact(source, ['id', 'domain', 'aliases', 'capabilities', 'staleAfterSeconds', 'outageAfterSeconds', 'tokenEnv']);
@@ -97,6 +100,10 @@ export async function loadConfig(env) {
       }
       if (source.capabilities.includes('curation')) curationOwners++;
       if (curationOwners > 1) throw new Error();
+      if (source.capabilities.includes('foo_allowance')) {
+        allowanceOwners++;
+        if (source.domain !== 'foo' || allowanceOwners > 1) throw new Error();
+      }
       ids.add(source.id); tokens.add(source.tokenEnv);
       sources.push({ ...source, configHash: await hash(canonical(source)), publicAlias: `source-${sources.length + 1}` });
     }
@@ -107,7 +114,7 @@ export async function loadConfig(env) {
 /** Reject unknown fields rather than sanitizing arbitrary private payloads. */
 export function validateEvent(input, source, now, enforceClock = true) {
   exact(input, ['schemaVersion', 'sourceId', 'eventId', 'sequence', 'observedAt', 'health', 'coverage', 'sessions'],
-    ['serviceState', 'conversationTopics']);
+    ['serviceState', 'conversationTopics', 'fooAllowance']);
   if (input.schemaVersion !== 1 || input.sourceId !== source.id ||
       typeof input.eventId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(input.eventId) ||
       !integer(input.sequence, 1, Number.MAX_SAFE_INTEGER) || !['ok', 'error', 'unconfigured'].includes(input.health)) reject(422, 'invalid_event');
@@ -139,11 +146,25 @@ export function validateEvent(input, source, now, enforceClock = true) {
       (input.health !== 'ok' && input.serviceState !== null))) reject(422, 'invalid_event');
   if (Object.hasOwn(input, 'conversationTopics')) {
     if (!source.capabilities.includes('curation') || input.health !== 'ok') reject(422, 'invalid_event');
-    exact(input.conversationTopics, ['voice', 'chat']);
-    uniqueList(input.conversationTopics.voice, Object.keys(TOPICS), 10);
-    uniqueList(input.conversationTopics.chat, Object.keys(TOPICS), 10);
+    exact(input.conversationTopics, [], ['voice', 'chat', 'status']);
+    if (Object.keys(input.conversationTopics).length === 0) reject(422, 'invalid_event');
+    for (const [channel, keys] of Object.entries(input.conversationTopics)) uniqueList(keys, Object.keys(TOPICS), channel === 'status' ? 12 : 10);
+  }
+  if (Object.hasOwn(input, 'fooAllowance')) {
+    if (source.domain !== 'foo' || !source.capabilities.includes('foo_allowance') || input.health !== 'ok') reject(422, 'invalid_event');
+    exact(input.fooAllowance, ['state', 'canRunAgents', 'observedAt']);
+    if (!validAllowancePair(input.fooAllowance.state, input.fooAllowance.canRunAgents)) reject(422, 'invalid_event');
+    // This is a dated allowance observation, not a renewed collector heartbeat.
+    // Future allowance evidence must not produce a compact-layout assertion.
+    timestamp(input.fooAllowance.observedAt, Math.min(observedAt, enforceClock ? now : Infinity));
   }
   return input;
+}
+
+function validAllowancePair(state, canRunAgents) {
+  return (state === 'valid' && canRunAgents === true) ||
+    (state === 'exhausted' && canRunAgents === false) ||
+    (state === 'unavailable' && canRunAgents === null);
 }
 
 async function readBody(request, max = MAX_BODY) {
@@ -205,9 +226,10 @@ async function ingest(request, env, sources, now) {
   }
   try {
     await env.DB.prepare(`INSERT INTO observations
-      (source_id, sequence, event_id, payload_sha256, observed_at, received_at, health, config_hash, payload)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(source.id, event.sequence, event.eventId, digest,
-      timestamp(event.observedAt), now, event.health, source.configHash, payload).run();
+      (source_id, sequence, event_id, payload_sha256, observed_at, received_at, health, config_hash, payload, allowance_observed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(source.id, event.sequence, event.eventId, digest,
+      timestamp(event.observedAt), now, event.health, source.configHash, payload,
+      event.fooAllowance ? timestamp(event.fooAllowance.observedAt) : null).run();
   } catch {
     // Concurrent exact retries may race the pre-read. Inspect committed outcome,
     // never retry the write blindly or leak SQLite errors / binding details.
@@ -220,6 +242,12 @@ async function ingest(request, env, sources, now) {
     if (current?.sequence >= event.sequence) reject(409, 'sequence_replay');
     if (current?.observed_at > timestamp(event.observedAt)) reject(409, 'clock_regression');
     if (current && current.received_at > now - 1000) reject(429, 'rate_limited');
+    if (event.fooAllowance) {
+      const previous = await env.DB.prepare('SELECT state, can_run_agents, observed_at FROM foo_allowances WHERE source_id = ?').bind(source.id).first();
+      if (previous?.observed_at > timestamp(event.fooAllowance.observedAt)) reject(409, 'allowance_clock_regression');
+      if (previous?.observed_at === timestamp(event.fooAllowance.observedAt) &&
+          (previous.state !== event.fooAllowance.state || previous.can_run_agents !== (event.fooAllowance.canRunAgents === null ? null : Number(event.fooAllowance.canRunAgents)))) reject(409, 'allowance_observation_conflict');
+    }
     reject(503, 'storage_unavailable');
   }
   return ack(event, false);
@@ -244,12 +272,15 @@ export async function projectStatus(env, sources, now) {
   const sourceIds = sources.map(source => source.id);
   const records = await env.DB.prepare(`SELECT * FROM source_heads WHERE ${filter}`).bind(...sourceIds).all();
   const topicRecords = await env.DB.prepare(`SELECT * FROM curated_topics WHERE ${filter} ORDER BY observed_at DESC, sequence DESC, position ASC`).bind(...sourceIds).all();
+  const allowanceRecords = await env.DB.prepare(`SELECT * FROM foo_allowances WHERE ${filter}`).bind(...sourceIds).all();
   const byId = new Map(records.results.map(row => [row.source_id, row]));
   const slots = [...'ABCDEF'].map(alias => blankSlot('cloud', alias)).concat(
     Array.from({ length: 64 }, (_, i) => blankSlot('foo', String(i + 1))));
   const bySlot = new Map(slots.map(slot => [slot.id, slot]));
   const publicSources = [];
-  let conversationTopics = { voice: [], chat: [], availability: 'unconfigured', lastObservedAt: null };
+  let conversationTopics = { voice: [], chat: [], status: [], availability: 'unconfigured', lastObservedAt: null };
+  let fooAllowance = { state: 'unavailable', canRunAgents: null, verified: false, availability: 'unconfigured',
+    observedAt: null, ageSeconds: null, staleAfterSeconds: null, outageAfterSeconds: null };
   for (const source of sources) {
     const row = byId.get(source.id);
     const matching = row?.config_hash === source.configHash;
@@ -294,13 +325,28 @@ export async function projectStatus(env, sources, now) {
       serviceState: good?.serviceState ?? null });
     if (source.capabilities.includes('curation')) {
       const topics = topicRecords.results.filter(topic => topic.source_id === source.id && topic.config_hash === source.configHash);
-      if (topics.some(topic => !Object.hasOwn(TOPICS, topic.topic_key) || !['voice', 'chat'].includes(topic.channel))) reject(503, 'storage_unavailable');
-      const projectTopics = channel => topics.filter(topic => topic.channel === channel).slice(0, 10)
+      if (topics.some(topic => !Object.hasOwn(TOPICS, topic.topic_key) || !['voice', 'chat', 'status'].includes(topic.channel))) reject(503, 'storage_unavailable');
+      const projectTopics = channel => topics.filter(topic => topic.channel === channel).slice(0, channel === 'status' ? 12 : 10)
         .map(topic => ({ key: topic.topic_key, text: TOPICS[topic.topic_key], observedAt: iso(topic.observed_at) }));
       const topicAge = topics.length ? age(now, topics[0].observed_at, topics[0].received_at) : null;
-      conversationTopics = { voice: projectTopics('voice'), chat: projectTopics('chat'),
+      conversationTopics = { voice: projectTopics('voice'), chat: projectTopics('chat'), status: projectTopics('status'),
         availability: status === 'fresh' ? freshness(source, topicAge) : status,
         lastObservedAt: topics.length ? iso(topics[0].observed_at) : null };
+    }
+    if (source.capabilities.includes('foo_allowance')) {
+      const observation = allowanceRecords.results.find(item => item.source_id === source.id && item.config_hash === source.configHash);
+      if (observation && (!validAllowancePair(observation.state, observation.can_run_agents === null ? null :
+          observation.can_run_agents === 1 ? true : observation.can_run_agents === 0 ? false : undefined) ||
+          !integer(observation.observed_at, MIN_DATE, Number.MAX_SAFE_INTEGER) ||
+          !integer(observation.received_at, MIN_DATE, Number.MAX_SAFE_INTEGER))) reject(503, 'storage_unavailable');
+      const allowanceAge = observation ? age(now, observation.observed_at, observation.received_at) : null;
+      let allowanceAvailability = status === 'fresh' ? freshness(source, allowanceAge) : status;
+      if (allowanceAvailability === 'fresh' && (observation?.state === 'unavailable' || observation.observed_at > now)) allowanceAvailability = 'unavailable';
+      const verified = allowanceAvailability === 'fresh' && ['valid', 'exhausted'].includes(observation?.state);
+      fooAllowance = { state: verified ? observation.state : 'unavailable',
+        canRunAgents: verified ? observation.can_run_agents === 1 : null, verified,
+        availability: allowanceAvailability, observedAt: observation ? iso(observation.observed_at) : null,
+        ageSeconds: allowanceAge, staleAfterSeconds: source.staleAfterSeconds, outageAfterSeconds: source.outageAfterSeconds };
     }
   }
   const statuses = publicSources.map(source => source.status);
@@ -312,7 +358,7 @@ export async function projectStatus(env, sources, now) {
       executionCoverageComplete: publicSources.some(s => s.aliases.length > 0) &&
         publicSources.filter(s => s.aliases.length > 0).every(s => s.executionCoverageComplete) &&
         slots.every(slot => slot.availability !== 'unconfigured') },
-    sources: publicSources, slots, conversationTopics };
+    sources: publicSources, slots, conversationTopics, fooAllowance };
 }
 
 function revisionContent(snapshot) {
@@ -321,6 +367,7 @@ function revisionContent(snapshot) {
   delete content.revision; delete content.generatedAt;
   for (const source of content.sources) delete source.ageSeconds;
   for (const slot of content.slots) delete slot.ageSeconds;
+  if (content.fooAllowance) delete content.fooAllowance.ageSeconds;
   return content;
 }
 async function saveSnapshot(env, sources, now) {
@@ -345,7 +392,9 @@ async function savedSnapshot(env, revision) {
 /** Revalidate persisted artifacts too: excluded clock fields must never become
  * an unchecked object/string escape hatch in an otherwise verified revision. */
 function validatePublicSnapshot(snapshot) {
-  exact(snapshot, ['schemaVersion', 'generatedAt', 'receiver', 'summary', 'sources', 'slots', 'conversationTopics', 'revision']);
+  // Old immutable revisions remain valid historical artifacts. Do not inject
+  // allowance evidence into them or reinterpret their existing content hash.
+  exact(snapshot, ['schemaVersion', 'generatedAt', 'receiver', 'summary', 'sources', 'slots', 'conversationTopics', 'revision'], ['fooAllowance']);
   const validAge = value => value === null || integer(value, 0, Number.MAX_SAFE_INTEGER);
   const validTime = value => value === null || Number.isFinite(timestamp(value));
   const availability = ['fresh', 'stale', 'outage', 'unconfigured', 'unavailable', 'error'];
@@ -386,17 +435,31 @@ function validatePublicSnapshot(snapshot) {
     if (canonical(slot.topics) !== canonical(slot.topicKeys.map(key => TOPICS[key])) ||
         canonical(slot.blockers) !== canonical(slot.blockerKeys.map(key => BLOCKERS[key]))) reject(503, 'snapshot_unavailable');
   }
-  exact(snapshot.conversationTopics, ['voice', 'chat', 'availability', 'lastObservedAt']);
+  exact(snapshot.conversationTopics, ['voice', 'chat', 'availability', 'lastObservedAt'], ['status']);
   if (!availability.includes(snapshot.conversationTopics.availability)) reject(503, 'snapshot_unavailable');
   validTime(snapshot.conversationTopics.lastObservedAt);
-  for (const channel of ['voice', 'chat']) {
+  for (const channel of ['voice', 'chat', ...(Object.hasOwn(snapshot.conversationTopics, 'status') ? ['status'] : [])]) {
     const topics = snapshot.conversationTopics[channel];
-    if (!Array.isArray(topics) || topics.length > 10) reject(503, 'snapshot_unavailable');
+    if (!Array.isArray(topics) || topics.length > (channel === 'status' ? 12 : 10)) reject(503, 'snapshot_unavailable');
     for (const topic of topics) {
       exact(topic, ['key', 'text', 'observedAt']);
       if (!Object.hasOwn(TOPICS, topic.key) || topic.text !== TOPICS[topic.key]) reject(503, 'snapshot_unavailable');
       timestamp(topic.observedAt);
     }
+  }
+  if (Object.hasOwn(snapshot, 'fooAllowance')) {
+    const allowance = snapshot.fooAllowance;
+    exact(allowance, ['state', 'canRunAgents', 'verified', 'availability', 'observedAt', 'ageSeconds', 'staleAfterSeconds', 'outageAfterSeconds']);
+    const configured = allowance.staleAfterSeconds !== null;
+    if (!validAllowancePair(allowance.state, allowance.canRunAgents) || typeof allowance.verified !== 'boolean' ||
+        !availability.includes(allowance.availability) || !validAge(allowance.ageSeconds) ||
+        (configured ? !integer(allowance.staleAfterSeconds, 30, 3600) ||
+          !integer(allowance.outageAfterSeconds, allowance.staleAfterSeconds + 1, 86400) : allowance.outageAfterSeconds !== null) ||
+        (allowance.verified ? allowance.availability !== 'fresh' || allowance.state === 'unavailable' ||
+          !configured || allowance.observedAt === null || timestamp(allowance.observedAt) > timestamp(snapshot.generatedAt) ||
+          allowance.ageSeconds === null || allowance.ageSeconds >= allowance.staleAfterSeconds :
+          allowance.state !== 'unavailable' || allowance.canRunAgents !== null)) reject(503, 'snapshot_unavailable');
+    validTime(allowance.observedAt);
   }
 }
 
@@ -406,12 +469,19 @@ function renderOptions(value = {}) {
       (value.height !== undefined && !integer(value.height, 240, 2160)) ||
       (value.selected !== undefined && !/^(cloud-[A-F]|foo-(?:[1-9]|[1-5][0-9]|6[0-4]))$/.test(value.selected)) ||
       (value.revision !== undefined && !/^[0-9a-f]{64}$/.test(value.revision)) ||
-      (value.layout !== undefined && !['hexagon', 'focus'].includes(value.layout))) reject(422, 'invalid_options');
+      (value.layout !== undefined && !['o2', 'hexagon', 'focus', 'compact'].includes(value.layout))) reject(422, 'invalid_options');
   return value;
 }
 async function svg(snapshot, options) {
   const { renderSvg } = await import('./public/lib/render.js');
   return renderSvg(snapshot, options);
+}
+async function rendered(snapshot, options) {
+  const text = await svg(snapshot, options);
+  const renderedLayout = text.match(/^<svg\b[^>]*\bdata-layout="(o2|hexagon|focus|compact)"/)?.[1];
+  if (!renderedLayout) reject(503, 'renderer_unavailable');
+  return { text, metadata: { revision: snapshot.revision, renderSha256: await hash(text),
+    requestedLayout: options.layout ?? 'o2', renderedLayout } };
 }
 async function mcp(request, env, sources, now) {
   if (request.headers.has('Origin') && request.headers.get('Origin') !== new URL(request.url).origin) reject(403, 'origin_forbidden');
@@ -428,10 +498,10 @@ async function mcp(request, env, sources, now) {
   if (message.method === 'tools/list') return done({ tools: [
     { name: 'get_status', description: 'Read public, allowlisted monitoring metadata and freshness. No private session details.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
-    { name: 'render_status', description: 'Render the same public monitoring projection as deterministic SVG.',
+    { name: 'render_status', description: 'Render the same public monitoring projection as deterministic SVG. Explicit compact selects the MCP presentation only; it does not assert allowance exhaustion.',
       inputSchema: { type: 'object', properties: { width: { type: 'integer', minimum: 320, maximum: 4096 },
         height: { type: 'integer', minimum: 240, maximum: 2160 }, selected: { type: 'string', pattern: '^(cloud-[A-F]|foo-([1-9]|[1-5][0-9]|6[0-4]))$' },
-        revision: { type: 'string', pattern: '^[0-9a-f]{64}$' }, layout: { type: 'string', enum: ['hexagon', 'focus'] } }, additionalProperties: false },
+        revision: { type: 'string', pattern: '^[0-9a-f]{64}$' }, layout: { type: 'string', enum: ['o2', 'hexagon', 'focus', 'compact'] } }, additionalProperties: false },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
   ] });
   if (message.method === 'tools/call') {
@@ -440,9 +510,12 @@ async function mcp(request, env, sources, now) {
       const args = message.params.arguments ?? {};
       if (message.params.name === 'get_status') exact(args, []);
       else renderOptions(args);
-      const status = args.revision ? await savedSnapshot(env, args.revision) : await saveSnapshot(env, sources, now);
-      const text = message.params.name === 'get_status' ? JSON.stringify(status) : await svg(status, args);
-      return done({ content: [{ type: 'text', text }], isError: false });
+      let status = args.revision ? await savedSnapshot(env, args.revision) : await saveSnapshot(env, sources, now);
+      if (message.params.name === 'get_status') return done({ content: [{ type: 'text', text: JSON.stringify(status) }], isError: false });
+      // Match the web's immutable first capture even when no revision was supplied.
+      if (!args.revision) status = await savedSnapshot(env, status.revision);
+      const output = await rendered(status, args);
+      return done({ content: [{ type: 'text', text: output.text }], structuredContent: output.metadata, isError: false });
     } catch (error) {
       if (error instanceof HttpError && error.status === 422) return fail(-32602, 'Invalid tool arguments');
       return done({ content: [{ type: 'text', text: 'Monitoring storage or renderer unavailable.' }], isError: true });
@@ -474,7 +547,13 @@ export async function handleRequest(request, env, now = Date.now()) {
           if (Object.hasOwn(options, key) || !['width', 'height', 'selected', 'revision', 'layout'].includes(key)) reject(422, 'invalid_options');
           options[key] = ['selected', 'revision', 'layout'].includes(key) ? value : Number(value);
         }
-        return new Response(await svg(status, renderOptions(options)), { headers: { ...SECURITY_HEADERS, 'Content-Type': 'image/svg+xml; charset=utf-8' } });
+        const immutable = url.searchParams.has('revision') ? status : await savedSnapshot(env, status.revision);
+        const output = await rendered(immutable, renderOptions(options));
+        return new Response(output.text, { headers: { ...SECURITY_HEADERS, 'Content-Type': 'image/svg+xml; charset=utf-8',
+          'X-Morgan-Snapshot-Revision': output.metadata.revision,
+          'X-Morgan-Render-SHA256': output.metadata.renderSha256,
+          'X-Morgan-Requested-Layout': output.metadata.requestedLayout,
+          'X-Morgan-Rendered-Layout': output.metadata.renderedLayout } });
       }
       return response(status);
     }

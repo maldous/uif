@@ -28,6 +28,7 @@ The reviewed adapters are:
 | `symphony_registry` | Qualified `leases` and `events` schemas | Lease lifecycle history, no heartbeat/PID/expiry. Never imports or instantiates a pool or calls `Pool.status()`. |
 | `controller_service` | Explicit operator-configured systemd unit | Read-only `systemctl show` of four properties. Read health and running/stopped process state are distinct. |
 | `process_identity` | Explicit PID and kernel start ticks | Matching process identity only. PID reuse and missing processes do not count as the previous process. No command-line/environment reads or process discovery. |
+| `foo_allowance` | Explicitly pinned existing local app-server 0.167.0 Unix socket | Ordinary Codex allowance only, with current account/workspace matching and explicit backend eligibility. No agent count or useful-execution claim. |
 | `cloud_feed` | None | Explicitly unconfigured. No account OAuth/session token copied, conversational tool scraped, or cloud execution inferred from Foo records. |
 
 These SQLite schemas are internal implementation contracts, not a stable vendor
@@ -54,10 +55,24 @@ python3 -m tools.morgan_monitor snapshot --state /APPROVED/PRIVATE/monitor.sqlit
 python3 -m tools.morgan_monitor mcp --state /APPROVED/PRIVATE/monitor.sqlite3
 ```
 
+`selectedSources` is an optional explicit list of source IDs from the table above.
+Omitting it preserves the all-seven default. An allowance-only production config
+uses `"selectedSources":["foo_allowance"]`; only that adapter is constructed, read,
+emitted and eligible for delivery. This avoids generating unsendable placeholder
+streams for receiver sources that have not been provisioned. Unknown, duplicate
+or empty selections and bindings to unselected sources are rejected.
+
+Changing selection does not delete or acknowledge old outbox events. Unselected
+pending records remain in private custody, are not retried, and still count toward
+the storage cap. If old retained events already fill the cap, reconcile their
+approved delivery/retention rather than resetting the database or silently losing
+them. New allowance-only installations should use their explicitly approved empty
+collector state, never a source database or an abandoned queue repurposed blindly.
+
 `config.example.json` has **all source paths/identities unset, no bindings, receiver
 disabled, no URL and no token environment names**. `check-config` does not create
 state or make network calls. Running the example creates only its explicit
-collector-owned state and six unconfigured observations; it does not inspect the
+collector-owned state and seven unconfigured observations; it does not inspect the
 real user sources or send them anywhere.
 
 `run` is a deterministic polling process, not an LLM turn. SIGTERM/SIGINT stop its
@@ -66,6 +81,60 @@ own loop without controlling any observed service. Clock/config errors fail visi
 source observations until the entire collection pass fits again.
 `morgan-monitor.service.example` is a user-level template only; it has placeholders
 and no EnvironmentFile or secrets. No unit is installed, enabled or started here.
+
+### Optional Foo allowance adapter
+
+`fooAllowance` is disabled when its `socketPath` is null (the default). Enabling
+requires a reviewed existing mode-0600 Unix control socket, matching current UID,
+exact executable path and SHA-256, expected Codex home, and qualified server
+version 0.167.0. Every connection verifies the actual `SO_PEERCRED` peer, executable
+hash, process start identity, initialization version/home, and unchanged account
+metadata before/after the allowance read. No process is launched. An update,
+identity mismatch, permission difference or protocol drift becomes unavailable.
+
+The only RPC requests are `initialize`, `account/read` with `refreshToken:false`,
+and `account/rateLimits/read` with `excludeResetCreditDetails:true`, followed by
+a second `account/read` for identity consistency. All known notifications for
+the qualified version are suppressed using the generated schema list. Unexpected
+notifications, error responses or server requests terminate the read with a fixed
+code. There is no generic RPC method, subscription, transcript query, token file
+read, login, quota reset, purchase, restart or Reserve experiment opt-in. The
+WebSocket handshake uses only ephemeral protocol nonces, not credentials.
+
+The usage response must match the selected workspace account. A core `codex`
+bucket is required. Only explicit `ordinaryUsageAllowed:true` with no conflicting
+denial can produce `valid/true`. Only explicit false, `rate_limit_reached`, a
+current exhausted window, and explicit absence of both paid and unlimited credits
+can produce `exhausted/false`. Everything else produces `unavailable/null`,
+including null permission, missing identity, another provider, contradictory
+metadata, a vanished limit, elapsed reset time or a percentage alone. This is
+ordinary Codex eligibility for the pinned execution identity, not a statement
+about alternative accounts/providers or proof that useful execution is occurring.
+
+Proof time is the actual completed read time, not the beginning of a slower
+collection pass. Public output contains only `state`, `canRunAgents`, and
+`observedAt`. Account IDs, emails, workspace names, balances, quota percentages,
+reset-credit details, paths and backend URLs are never stored or published.
+Receiver registration must give exactly one Foo source the `foo_allowance`
+capability and no inferred session aliases. Only fresh verified exhausted/false
+metadata may authorize compact display. Stale, unavailable, contradictory or
+missing evidence cannot do so; restoration requires new valid eligibility.
+
+A bounded one-off read against the existing managed daemon was qualified during
+implementation. This did not install a collector, enable an adapter in persistent
+configuration, create auth, or ingest an event. Persistent production access and
+service installation remain separate approval/setup steps; the checked-in example
+contains no real socket, executable, home, hash, UID or credential values.
+
+Protocol references: [app-server API](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md),
+[usage contract](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/src/protocol/v2/account.rs),
+[Unix transport](https://github.com/openai/codex/blob/main/codex-rs/app-server-transport/src/transport/unix_socket.rs).
+Generated schema from the installed qualified version, rather than a newer remote
+main branch, pins the actual allowed fields and notification names. The exact
+release's per-request backend read/error propagation is documented in
+[allowance-source-evidence.md](allowance-source-evidence.md); no cached successful
+eligibility fallback was found in that path. Ship `allowance_notifications.json`
+with the Python package because it is part of the qualified protocol contract.
 
 ### Explicit optional slot bindings
 
@@ -173,6 +242,8 @@ Every event is an exact versioned DTO:
 ```
 
 An optional `serviceState` is permitted only for a `service_process` source.
+An optional `fooAllowance:{state,canRunAgents,observedAt}` is permitted only for
+`foo_allowance` with health `ok`; it is independent of session execution proof.
 `health` is `ok`, `error` or `unconfigured`. Session objects contain only alias,
 explicit assignment, original `observedAt`, coarse historical state, proof,
 topicKeys and blockerKeys. Source event time is the actual independent probe time;
@@ -223,7 +294,9 @@ rows, read-only enforcement/WAL visibility, service versus registry meaning, PID
 reuse, source outage, field/key allowlisting, unchanged-record timestamp retention,
 state transaction rollback, restart sequence persistence, retry identity, malformed
 acknowledgments, no default networking, HTTPS destination bounds, safe MCP output,
-and CLI/config behavior. The optional Node cross-contract check validates 18
+and CLI/config behavior. Synthetic Unix-socket tests also cover read-only RPCs,
+frame bounds, fragmentation/pings, account switching, identity pins, notification
+suppression, and conservative allowance classification. The optional Node cross-contract check validates 24
 synthetic events against the actual receiver validator; it is explicitly skipped
 if the receiver source or Node is unavailable.
 

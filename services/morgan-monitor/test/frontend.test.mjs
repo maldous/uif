@@ -11,6 +11,9 @@ import {
   DIRECTIONS,
   CLOUD_RING,
   keyOf,
+  historyFor,
+  shouldCompact,
+  O2_ROWS,
 } from "../public/lib/layout.js";
 import {
   renderSvg,
@@ -67,19 +70,22 @@ const connected = (cells) => {
   }
   return seen.size === cells.length;
 };
-test("radius-five honeycomb is exactly 91 unique contiguous cells with correct capacity", () => {
+test("approved O2 has 83 unique contiguous cells with correct capacity", () => {
   const cells = capacityLayout();
-  assert.equal(cells.length, 91);
-  assert.equal(new Set(cells.map((c) => keyOf(c.q, c.r))).size, 91);
-  assert.equal(new Set(cells.map((c) => c.id)).size, 91);
-  assert(cells.every((c) => distance(c.q, c.r) <= 5));
+  assert.equal(cells.length, 83);
+  assert.equal(new Set(cells.map((c) => keyOf(c.q, c.r))).size, 83);
+  assert.equal(new Set(cells.map((c) => c.id)).size, 83);
+  assert.deepEqual(O2_ROWS, [12, 11, 12, 13, 12, 11, 12]);
+  assert.deepEqual(
+    O2_ROWS.map((_, row) => cells.filter((c) => c.row === row).length),
+    O2_ROWS,
+  );
   assert(connected(cells));
   for (const [group, count] of Object.entries({
     foo: 64,
     cloud: 6,
     morgan: 1,
-    voice: 10,
-    chat: 10,
+    history: 12,
   })) {
     const groupCells = cells.filter((c) => c.group === group);
     assert.equal(groupCells.length, count);
@@ -101,12 +107,21 @@ test("durable aliases always occupy the six immediate center neighbours", () => 
     Array.from({ length: 64 }, (_, i) => i + 1),
   );
 });
-test("conversation regions are exact reflected connected regions", () => {
-  const cells = capacityLayout();
-  for (const a of cells.filter((c) => c.group === "voice")) {
-    const b = cells.find((c) => c.id === `chat-${a.topicIndex + 1}`);
-    assert.deepEqual([b.q, b.r], [-a.q, a.r + a.q]);
-  }
+test("O2 shape is symmetric and all twelve history cells are in the bottom row", () => {
+  const cells = capacityLayout(),
+    keys = new Set(cells.map((c) => keyOf(c.q, c.r)));
+  for (const c of cells) assert(keys.has(keyOf(-c.q - c.r, c.r)));
+  const history = cells.filter((c) => c.group === "history");
+  assert.equal(history.length, 12);
+  assert(history.every((c) => c.row === 6));
+  assert(
+    history.every(
+      (c, i) =>
+        i === 0 ||
+        axialToPixel(c.q, c.r).x >
+          axialToPixel(history[i - 1].q, history[i - 1].r).x,
+    ),
+  );
 });
 test("all cell sides are congruent and adjacent cells share exact edges without gaps", () => {
   const size = 34,
@@ -124,7 +139,7 @@ test("all cell sides are congruent and adjacent cells share exact edges without 
 test("group boundary segments are unique and polygon perimeter is exact", () => {
   const cells = capacityLayout(),
     edges = boundaries(cells);
-  assert.equal(edges.outer.length, 66);
+  assert.equal(edges.outer.length, 74);
   const keys = [...edges.inner, ...edges.outer].map(({ a, b }) =>
     [
       `${a.x.toFixed(5)},${a.y.toFixed(5)}`,
@@ -157,9 +172,9 @@ test("focus keeps all six durable agents, only assigned Foo and actual conversat
 test("empty data never fabricates live work, topics, unassigned records, or emotional urgency", () => {
   const s = base(),
     svg = renderSvg(s);
-  assert.equal((svg.match(/<polygon /g) || []).length, 91);
+  assert.equal((svg.match(/<polygon /g) || []).length, 83);
   assert(!svg.includes('fill="#e2f3e7"'));
-  assert(!svg.includes('fill="#ffd2da"'));
+  assert(!svg.includes('fill="#ed6a7e"'));
   assert(!svg.includes(">Unassigned<"));
   assert(!svg.includes("Monitoring coordination"));
   assert(!svg.includes('class="flames"'));
@@ -180,8 +195,8 @@ test("current statuses are colored only when fresh, explicit unassigned stays ne
   ];
   const svg = renderSvg(s);
   assert.equal((svg.match(/fill="#e2f3e7"/g) || []).length, 1);
-  assert.equal((svg.match(/fill="#ffd2da"/g) || []).length, 1);
-  assert(svg.includes(">Unassigned<"));
+  assert.equal((svg.match(/fill="#ed6a7e"/g) || []).length, 1);
+  assert(!svg.includes(">Unassigned<"));
   assert.equal(deriveMorganMode(s).target, "cloud-B");
 });
 test("pride requires complete fresh execution coverage and every assigned worker green", () => {
@@ -221,9 +236,9 @@ test("fire requires explicit stopped process evidence for every assigned slot an
 });
 test("only fresh verified blockers cause geometric pointing and stale blockers cannot", () => {
   const s = base();
-  s.slots = [slot("foo-64", "failed")];
-  assert.deepEqual(deriveMorganMode(s), { mode: "pointing", target: "foo-64" });
-  assert(renderSvg(s).includes('data-pointing-target="foo-64"'));
+  s.slots = [slot("cloud-A", "failed")];
+  assert.deepEqual(deriveMorganMode(s), { mode: "pointing", target: "cloud-A" });
+  assert(renderSvg(s).includes('data-pointing-target="cloud-A"'));
   s.slots[0].availability = "stale";
   assert.equal(deriveMorganMode(s).mode, "neutral");
 });
@@ -260,7 +275,7 @@ test("SVG serializes exact revision and escapes all text/attribute input", () =>
 test("render dimensions are bounded and accessible interactive mode is keyboard selectable", () => {
   const svg = renderSvg(base(), { width: 1e10, height: -2, interactive: true });
   assert(svg.includes('width="4096" height="240"'));
-  assert.equal((svg.match(/role="button" tabindex="0"/g) || []).length, 91);
+  assert.equal((svg.match(/role="button" tabindex="0"/g) || []).length, 83);
   assert(svg.includes("prefers-reduced-motion:reduce"));
 });
 test("icon mapping is deterministic and unrecognized keys safely use generic work", () => {
@@ -276,5 +291,82 @@ test("metadata-only evidence never creates live colors or expressive claims", ()
   assert(!renderSvg(s).includes('fill="#e2f3e7"'));
   s.slots[0].displayState = "blocked";
   assert.equal(deriveMorganMode(s).mode, "neutral");
-  assert(!renderSvg(s).includes('fill="#ffd2da"'));
+  assert(!renderSvg(s).includes('fill="#ed6a7e"'));
+});
+
+const exhausted = () => ({
+  ...base(),
+  fooAllowance: {
+    verified: true,
+    state: "exhausted",
+    canRunAgents: false,
+    availability: "fresh",
+    observedAt: "2026-11-09T06:00:00.000Z",
+    staleAfterSeconds: 120,
+  },
+});
+test("compact requires explicit fresh verified allowance exhaustion and preserves seven core identities", () => {
+  const s = exhausted();
+  assert(shouldCompact(s));
+  const cells = layoutFor(s);
+  assert.equal(cells.length, 10);
+  assert.equal(cells.filter((c) => c.group === "cloud").length, 6);
+  assert.equal(cells.filter((c) => c.group === "foo").length, 0);
+  const history = cells.filter((c) => c.group === "history");
+  assert.deepEqual(
+    history.map((c) => c.historyLabel),
+    ["56", "57", "58"],
+  );
+  assert.deepEqual(
+    history.map((c) => [c.q, c.r]),
+    [
+      [-2, 2],
+      [-1, 2],
+      [0, 2],
+    ],
+  );
+  assert(connected(cells));
+  for (const change of [
+    (v) => delete v.fooAllowance,
+    (v) => (v.fooAllowance.verified = false),
+    (v) => (v.fooAllowance.state = "valid"),
+    (v) => (v.fooAllowance.canRunAgents = null),
+    (v) => (v.fooAllowance.availability = "stale"),
+    (v) => (v.fooAllowance.observedAt = "2026-11-09T05:00:00.000Z"),
+    (v) => (v.fooAllowance.observedAt = "2026-11-09T06:00:01.000Z"),
+  ]) {
+    const n = exhausted();
+    change(n);
+    assert(!shouldCompact(n));
+    assert.equal(layoutFor(n).length, 83);
+  }
+  assert(renderSvg(s).includes('data-layout="compact"'));
+});
+test("public history merges channels newest-left, shifts older subjects right, and caps at twelve", () => {
+  const s = base();
+  s.conversationTopics.voice = Array.from({ length: 8 }, (_, i) => ({
+    text: "Voice" + i,
+    observedAt: new Date(
+      Date.parse(s.generatedAt) - (i * 2 + 2) * 1000,
+    ).toISOString(),
+  }));
+  s.conversationTopics.chat = Array.from({ length: 8 }, (_, i) => ({
+    text: "Chat" + i,
+    observedAt: new Date(
+      Date.parse(s.generatedAt) - (i * 2 + 3) * 1000,
+    ).toISOString(),
+  }));
+  const before = historyFor(s);
+  assert.equal(before.length, 12);
+  assert.deepEqual(
+    before.slice(0, 4).map((t) => t.text),
+    ["Voice0", "Chat0", "Voice1", "Chat1"],
+  );
+  s.conversationTopics.chat.unshift({ text: "New", observedAt: s.generatedAt });
+  const after = historyFor(s);
+  assert.equal(after[0].text, "New");
+  assert.deepEqual(
+    after.slice(1).map((t) => t.text),
+    before.slice(0, 11).map((t) => t.text),
+  );
 });

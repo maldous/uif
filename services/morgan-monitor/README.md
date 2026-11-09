@@ -1,7 +1,8 @@
 # Morgan public monitor
 
 Independent receiver, public HTTP/MCP projection, and deterministic SVG/web UI.
-This is an additive UIF implementation, not a deployed or accepted service.
+This is an additive UIF implementation. See IMPLEMENTATION_STATUS.md for the dated
+release checkpoint and distinguish source validation from live deployment.
 Nothing here restarts observed workers or changes the current TV display.
 
 ## Components and trust boundary
@@ -11,7 +12,7 @@ Private Foo metadata -> separately supervised collector + durable SQLite outbox
                     -> HTTPS authenticated /v1/ingest (one identity per source)
                     -> outside-Foo Cloudflare Worker + D1
                     -> public /api/status, immutable snapshots, SVG, read-only MCP
-                    -> morgan.aldous.info browser (proposed, not configured)
+                    -> morgan.aldous.info browser (deployment target)
 ```
 
 The receiver's one-minute scheduled evaluation remains outside Foo and outside
@@ -22,9 +23,10 @@ failure. A separately operated external uptime probe is still a deployment step.
 
 The private collector and its source qualifications are documented in
 [`../../tools/morgan_monitor/README.md`](../../tools/morgan_monitor/README.md).
-A local stdio MCP and optional fixed-path Windmill wrapper expose safe metadata;
-no Windmill script, source credentials, service, network listener or mount has
-been installed. Connected interactive tools are not daemon credentials.
+A local stdio MCP and fixed-path Windmill wrapper expose safe metadata. The
+credential-free Windmill renderer resource and read-only Bun script have been
+deployed; public image retrieval awaits the independent receiver deployment.
+Connected interactive tools are not daemon credentials.
 
 ## Public privacy contract
 
@@ -42,7 +44,9 @@ Public data contains only:
 - Explicit assignment, coarse verified/recorded state, proof kind and UTC times.
 - Source reachability, observation freshness and coverage completeness.
 - Topic and blockage text selected from reviewed `TOPICS` / `BLOCKERS` catalogs.
-- Recently curated Voice and Chat subjects, newest first, ten per channel.
+- Recently curated Voice/Chat subjects (ten per channel) and generic status
+  subjects (twelve), newest first. Channel provenance is never invented.
+- Separately qualified Foo allowance state, boolean eligibility and freshness.
 
 No transcript access or links exist. Private thread IDs, session titles, local
 paths, raw diagnostics, process arguments, environment values and credentials
@@ -91,12 +95,18 @@ old array positions or the prototype roster.
 
 `public/lib/layout.js` uses an exact axial hexagonal lattice. Morgan occupies the
 center, with cloud A–F in the six immediate neighbouring cells in a stable order.
-The optional full radius-five hexagon has exactly 91 cells:
+The selected full O2 wide-fold grid has exactly 83 cells, in row counts
+`[12,11,12,13,12,11,12]`:
 
-- 1 Morgan, 6 cloud, 64 Foo, 10 Voice and 10 Chat.
-- Congruent regular hexagons with shared edges and no internal layout gaps.
-- Connected groups, reflected Voice/Chat regions, thick shared group boundaries.
-- Blank topic slots are reserved capacity, never invented conversation history.
+- 1 Morgan, 6 cloud, 64 Foo and 12 bottom history cells.
+- Congruent pointy-top regular hexagons with shared edges and no internal gaps.
+- The middle row was expanded symmetrically to preserve all 64 Foo positions.
+- Bottom history runs newest-left to oldest-right; blank capacity is not history.
+
+Compact mode has the core seven cells and three bottom history cells (internal
+56–58, not visible worker numbers). It is the user's selected MCP presentation.
+Fresh verified exhaustion also selects compact; only fresh verified valid
+allowance automatically restores O2. An absent feed never restores capacity.
 
 Assigned focus keeps the six durable cloud neighbours and shows only observed
 assigned Foo slots and actual curated subjects. This is an alternate layout, not
@@ -110,7 +120,9 @@ A projection revision hashes meaningful public state but excludes drifting
 `generatedAt`/age counters. It changes on observations, state, expiry or topics.
 The first snapshot for a revision is immutable. Web rendering retrieves that
 exact snapshot before displaying it, so a separately fetched SVG can match the
-same revision. Unknown/expired revision IDs return 404, never the latest image.
+same revision. Pair revision plus render SHA-256 (or exact embedded SVG), because
+a later renderer deployment may change styling for an older saved snapshot.
+Unknown/expired revision IDs return 404, never the latest image.
 The browser polls at 5 seconds visible / 30 seconds hidden, with bounded failure
 backoff. Fetch failure removes current colors and expressive claims immediately.
 
@@ -119,12 +131,12 @@ backoff. Fetch failure removes current colors and expressive claims immediately.
 - `POST /v1/ingest`: HTTPS, registered source bearer token, exact versioned event.
 - `GET /api/status`: current allowlisted projection and immutable revision.
 - `GET /api/snapshots/<64-character revision>`: immutable public snapshot.
-- `GET /render.svg?revision=...&layout=hexagon`: shared deterministic renderer.
+- `GET /render.svg?revision=...&layout=compact`: shared deterministic renderer.
 - `GET /health`: receiver plus aggregate coverage, no private source identifiers.
 - `POST /mcp`: read-only Streamable HTTP request/response subset: initialize,
   ping, tools/list, tools/call (`get_status`, `render_status`). No mutation tools.
 
-Renderer arguments: width 320–4096, height 240–2160, layout `hexagon` or `focus`,
+Renderer arguments: width 320–4096, height 240–2160, layout `compact`, `o2`, `focus` or legacy `hexagon`,
 optional worker `selected`, optional exact revision. The public MCP endpoint is
 unauthenticated because it exposes only the same public data; ingestion is not.
 A consuming MCP client still needs compatibility qualification before use.
@@ -176,7 +188,7 @@ is not evidence that browser interaction or receiver animation works.
    stable aliases, source ownership, public keys and exact coverage semantics.
    Unavailable integrations stay explicitly unconfigured.
 3. Review Cloudflare account/billing and create a separate Worker/D1 instance with
-   the three migrations. `wrangler.example.jsonc` is a template, not an executed
+   all five ordered migrations. `wrangler.example.jsonc` is a template, not an executed
    deployment. Provision scoped per-source secrets only with required approval.
 4. Verify actual staging D1 semantics, HTTPS auth, negative privacy cases,
    scheduled expiry, replay after uncertain delivery, browser interactions and
@@ -191,11 +203,9 @@ is not evidence that browser interaction or receiver animation works.
    checked-in config. Do not silently enable user lingering or alter host security.
 7. Establish an independent external uptime check and operational owner. Test
    source disconnect and recovery without disrupting actual agent execution.
-8. Preserve the existing TV until the replacement is proven. Any future Cast
-   change is separate from this implementation and requires the user's renewed
-   direction; Cast-adapter development is currently stopped.
+8. Preserve the existing TV until the replacement is proven. The user has requested operational TV updates and paired chat previews.
+   Cast-adapter development remains stopped; do not expand that scope.
 
-At implementation audit time, morgan.aldous.info had no explicit route and its
-wildcard destination returned522. No live domain/secret/D1/service provisioning,
-end-to-end delivery, reboot test, receiver animation or TV cutover has been done.
-Do not present source templates or offline tests as those outcomes.
+At initial hosting audit, morgan.aldous.info had no explicit route and its
+wildcard destination returned522. Deployment progress is a separate dated
+checkpoint. Do not present templates or offline tests as live outcomes.

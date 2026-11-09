@@ -116,6 +116,10 @@ class Store:
                                      "complete": observation.complete},
                 "errorCode": observation.error_code, "serviceState": observation.service_state,
             }
+            if observation.allowance is not None and observation.health == "ok":
+                health["fooAllowance"] = {"state": observation.allowance["state"],
+                                          "canRunAgents": observation.allowance["canRunAgents"],
+                                          "observedAt": observation.allowance["observed_at"]}
             # A failed read must not replace the prior last-good registry data.
             # Current health's coverage is explicitly zero/incomplete on failure.
             db.execute("INSERT INTO source_state VALUES(?,?,?,?,?) ON CONFLICT(source_id) DO UPDATE SET "
@@ -137,20 +141,23 @@ class Store:
                 db.execute("ROLLBACK")
             raise
 
-    def pending(self, now: int, limit: int = 50) -> list[dict[str, Any]]:
+    def pending(self, now: int, limit: int = 50, *, source_ids=None) -> list[dict[str, Any]]:
         # Per-source head-of-line order prevents later sequence delivery before
         # a pending earlier event; one source outage need not block other sources.
         # Durable 2-second integer timestamp gap guarantees at least one real
         # second between new events, including across collector restarts. This
         # avoids the receiver's known per-source rate limit without failed sends.
+        if source_ids is not None and not source_ids:
+            return []
+        condition = "" if source_ids is None else " AND o.source_id IN (" + ",".join("?" for _ in source_ids) + ")"
+        parameters = [now, now - 2] + ([] if source_ids is None else list(source_ids)) + [min(max(limit, 1), 100)]
         rows = self.db.execute("""
             SELECT o.* FROM outbox o WHERE o.acknowledged_at IS NULL AND o.next_attempt_at<=?
             AND NOT EXISTS(SELECT 1 FROM outbox p WHERE p.source_id=o.source_id
                            AND p.acknowledged_at IS NULL AND p.sequence<o.sequence)
             AND NOT EXISTS(SELECT 1 FROM outbox a WHERE a.source_id=o.source_id
                            AND a.acknowledged_at>?)
-            ORDER BY o.id LIMIT ?
-        """, (now, now - 2, min(max(limit, 1), 100))).fetchall()
+        """ + condition + " ORDER BY o.id LIMIT ?", parameters).fetchall()
         return [dict(r) for r in rows]
 
     def acknowledge(self, event_id: int, now: int):
@@ -199,12 +206,12 @@ def read_snapshot(path: str | Path) -> dict[str, Any]:
 def _project_health(value):
     from .events import SOURCE_CAPABILITIES
     keys = {"sourceId", "health", "observedAt", "lastSuccessAt", "capability", "latestRecordAt", "registryCoverage", "errorCode", "serviceState"}
-    if not isinstance(value, dict) or set(value) != keys:
+    if not isinstance(value, dict) or not keys <= set(value) or set(value) - keys - {"fooAllowance"}:
         raise StoreError("state_invalid")
     if (not isinstance(value["sourceId"], str) or value["sourceId"] not in SOURCE_CAPABILITIES
             or value["health"] not in {"ok", "unavailable", "unconfigured"}
-            or value["capability"] not in {"historical_registry", "service_process", "none"}
-            or value["errorCode"] not in {None, "not_configured", "source_unavailable", "schema_drift", "invalid_timestamp", "invalid_record", "clock_skew"}
+            or value["capability"] not in {"historical_registry", "service_process", "none", "foo_allowance"}
+            or value["errorCode"] not in {None, "not_configured", "source_unavailable", "schema_drift", "invalid_timestamp", "invalid_record", "clock_skew", "identity_mismatch", "protocol_drift", "metadata_unavailable"}
             or value["serviceState"] not in {None, "running", "stopped", "unknown"}):
         raise StoreError("state_invalid")
     for key in ("observedAt", "lastSuccessAt", "latestRecordAt"):
@@ -216,4 +223,14 @@ def _project_health(value):
             or type(coverage["total"]) is not int or coverage["total"] < coverage["returned"]
             or type(coverage["complete"]) is not bool):
         raise StoreError("state_invalid")
-    return {key: value[key] for key in sorted(keys)}
+    result = {key: value[key] for key in sorted(keys)}
+    if "fooAllowance" in value:
+        proof = value["fooAllowance"]
+        if (value["sourceId"] != "foo_allowance" or value["health"] != "ok" or not isinstance(proof, dict)
+                or set(proof) != {"state", "canRunAgents", "observedAt"}
+                or (proof["state"], proof["canRunAgents"]) not in (("valid", True), ("exhausted", False), ("unavailable", None))
+                or (proof["canRunAgents"] is not None and type(proof["canRunAgents"]) is not bool)
+                or type(proof["observedAt"]) is not int or not 946684800 <= proof["observedAt"] <= value["observedAt"]):
+            raise StoreError("state_invalid")
+        result["fooAllowance"] = {key: proof[key] for key in ("state", "canRunAgents", "observedAt")}
+    return result

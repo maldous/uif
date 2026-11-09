@@ -60,10 +60,10 @@ class ConfigTests(unittest.TestCase):
         collector = Collector(load_config(self.path))
         try:
             result = collector.collect_once(now=NOW)
-            self.assertEqual(len(result["snapshot"]["sources"]), 6)
+            self.assertEqual(len(result["snapshot"]["sources"]), 7)
             self.assertTrue(all(source["health"] == "unconfigured" for source in result["snapshot"]["sources"]))
             self.assertEqual(result["delivery"], {"sent": 0, "failed": 0})
-            self.assertEqual(result["snapshot"]["outbox"]["pending"], 6)
+            self.assertEqual(result["snapshot"]["outbox"]["pending"], 7)
             self.assertFalse(result["snapshot"]["executionCoverageComplete"])
             self.assertNotIn(str(self.root), json.dumps(result))
         finally:
@@ -78,7 +78,7 @@ class ConfigTests(unittest.TestCase):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             self.assertEqual(main(["outbox-status", "--state", str(state)]), 0)
-        self.assertEqual(json.loads(output.getvalue())["pending"], 6)
+        self.assertEqual(json.loads(output.getvalue())["pending"], 7)
         self.assertEqual(before, state.read_bytes())
 
     def test_cli_errors_never_include_path_or_raw_details(self):
@@ -95,7 +95,7 @@ class ConfigTests(unittest.TestCase):
         try:
             collector.run(stop_requested=lambda: stopped[0], sleep=sleep, on_result=results.append)
             self.assertEqual(len(results), 1)
-            self.assertEqual(results[0]["snapshot"]["outbox"]["pending"], 6)
+            self.assertEqual(results[0]["snapshot"]["outbox"]["pending"], 7)
         finally:
             collector.close()
 
@@ -105,14 +105,15 @@ class ConfigTests(unittest.TestCase):
         collector = Collector(load_config(self.path))
         try:
             result = collector.collect_once(now=NOW)
-            self.assertEqual(result["delivery"]["failed"], 6)
-            self.assertEqual(result["snapshot"]["outbox"]["pending"], 6)
+            self.assertEqual(result["delivery"]["failed"], 7)
+            self.assertEqual(result["snapshot"]["outbox"]["pending"], 7)
         finally:
             collector.close()
 
     def _fill_synthetic_outbox(self, collector):
         from tools.morgan_monitor.sources import Observation
         from tools.morgan_monitor.events import make_event
+        collector.adapters = [adapter for adapter in collector.adapters if adapter.source != "foo_allowance"]
         collector.store.max_pending = 10
         for offset in range(10):
             observation = Observation("codex_turns", NOW + offset, "unconfigured", "historical_registry", error_code="not_configured")
@@ -264,3 +265,69 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(collector.store.status()["pending"], 6)
         finally:
             collector.close()
+
+    def test_allowance_only_selection_never_reads_or_emits_other_sources(self):
+        from unittest.mock import patch
+        self.config["selectedSources"] = ["foo_allowance"]
+        self.path.write_text(json.dumps(self.config))
+        collector = Collector(load_config(self.path))
+        try:
+            self.assertEqual([adapter.source for adapter in collector.adapters], ["foo_allowance"])
+            with patch("tools.morgan_monitor.sources.SQLiteSource.collect", side_effect=AssertionError("unselected source read")), patch("tools.morgan_monitor.sources.SystemdService.collect", side_effect=AssertionError("unselected service read")), patch("tools.morgan_monitor.sources.ProcessIdentity.collect", side_effect=AssertionError("unselected process read")):
+                result = collector.collect_once(now=NOW)
+            self.assertEqual(result["selectedSources"], ["foo_allowance"])
+            self.assertEqual([source["sourceId"] for source in result["snapshot"]["sources"]], ["foo_allowance"])
+            self.assertEqual(result["snapshot"]["outbox"]["pending"], 1)
+        finally:
+            collector.close()
+
+    def test_allowance_only_delivery_does_not_accumulate_missing_token_streams(self):
+        class SyntheticReceiver:
+            config = {"enabled": True}
+            def __init__(self): self.sources = []
+            def send(self, event):
+                if event["sourceId"] != "foo_allowance": raise AssertionError("unregistered source")
+                self.sources.append(event["sourceId"])
+        self.config["selectedSources"] = ["foo_allowance"]
+        self.config["maxPending"] = 10
+        self.path.write_text(json.dumps(self.config))
+        receiver = SyntheticReceiver()
+        collector = Collector(load_config(self.path), receiver=receiver)
+        try:
+            for offset in range(30):
+                result = collector.collect_once(now=NOW + offset * 30)
+                self.assertFalse(result["collectionDeferred"])
+                self.assertEqual(result["snapshot"]["outbox"]["pending"], 0)
+            self.assertEqual(receiver.sources, ["foo_allowance"] * 30)
+        finally:
+            collector.close()
+
+    def test_selection_change_preserves_unacknowledged_old_sources(self):
+        collector = Collector(load_config(self.path))
+        collector.collect_once(now=NOW)
+        retained = [tuple(row) for row in collector.store.db.execute("SELECT source_id,event_json,acknowledged_at,attempts FROM outbox WHERE source_id!='foo_allowance' ORDER BY id")]
+        collector.close()
+        class SyntheticReceiver:
+            config = {"enabled": True}
+            def send(self, event):
+                if event["sourceId"] != "foo_allowance": raise AssertionError("unselected delivery")
+        self.config["selectedSources"] = ["foo_allowance"]
+        self.path.write_text(json.dumps(self.config))
+        collector = Collector(load_config(self.path), receiver=SyntheticReceiver())
+        try:
+            collector.collect_once(now=NOW + 30)
+            after = [tuple(row) for row in collector.store.db.execute("SELECT source_id,event_json,acknowledged_at,attempts FROM outbox WHERE source_id!='foo_allowance' ORDER BY id")]
+            self.assertEqual(after, retained)
+            self.assertEqual(len(after), 6)
+        finally:
+            collector.close()
+
+    def test_source_selection_validation_and_legacy_default(self):
+        from tools.morgan_monitor.events import SOURCE_CAPABILITIES
+        legacy = copy.deepcopy(self.config)
+        legacy.pop("selectedSources", None)
+        self.assertEqual(validate_config(legacy, base=self.root)["selectedSources"], list(SOURCE_CAPABILITIES))
+        for selection in ([], ["foo_allowance", "foo_allowance"], ["secret-source"], "foo_allowance", [None]):
+            invalid = copy.deepcopy(self.config)
+            invalid["selectedSources"] = selection
+            with self.assertRaises(ConfigurationError): validate_config(invalid, base=self.root)

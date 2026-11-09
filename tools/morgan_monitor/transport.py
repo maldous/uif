@@ -61,7 +61,7 @@ class HTTPSReceiver:
         if len(set(str(v) for v in config["tokenEnvs"].values())) != len(config["tokenEnvs"]):
             raise TransportError("invalid_transport_config")
         for source, name in config["tokenEnvs"].items():
-            if source not in {"codex_registry", "codex_turns", "symphony_registry", "controller_service", "process_identity", "cloud_feed"} or not isinstance(name, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{2,63}", name):
+            if source not in {"codex_registry", "codex_turns", "symphony_registry", "controller_service", "process_identity", "cloud_feed", "foo_allowance"} or not isinstance(name, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]{2,63}", name):
                 raise TransportError("invalid_transport_config")
         if config["enabled"] and (config["url"] is None or config["url"] not in config["allowedUrls"]):
             raise TransportError("invalid_destination")
@@ -98,13 +98,13 @@ class HTTPSReceiver:
             raise TransportError("delivery_failed") from None
 
 
-def flush(store, receiver: HTTPSReceiver, now: int | None = None, *, budget: int = 50) -> dict[str, int]:
+def flush(store, receiver: HTTPSReceiver, now: int | None = None, *, budget: int = 50, source_ids=None) -> dict[str, int]:
     result = {"sent": 0, "failed": 0}
     if not receiver.config["enabled"]:
         return result
     for _ in range(min(max(budget, 1), 100)):
         instant = lambda: int(time.time()) if now is None else now
-        ready = store.pending(instant(), limit=1)
+        ready = store.pending(instant(), limit=1, source_ids=source_ids)
         if not ready:
             break
         row = ready[0]

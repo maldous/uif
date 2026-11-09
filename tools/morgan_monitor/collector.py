@@ -6,7 +6,8 @@ from pathlib import Path
 import time
 from typing import Any
 
-from .events import validate_bindings, make_event
+from .events import validate_bindings, make_event, SOURCE_CAPABILITIES
+from .allowance import FooAllowance, DEFAULT_ALLOWANCE_CONFIG, validate_allowance_config
 from .sources import CodexThreads, CodexTurns, SymphonyLeases, SystemdService, ProcessIdentity, UnconfiguredCloud
 from .store import Store
 from .transport import HTTPSReceiver, flush
@@ -44,7 +45,9 @@ def _unique_keys(pairs):
 
 
 def validate_config(config: Any, *, base: Path = Path.cwd()) -> dict[str, Any]:
-    _exact(config, {"schemaVersion", "statePath", "intervalSeconds", "maxPending", "sources", "bindings", "receiver"})
+    required = {"schemaVersion", "statePath", "intervalSeconds", "maxPending", "sources", "bindings", "receiver"}
+    if not isinstance(config, dict) or not required <= set(config) or set(config) - required - {"selectedSources"}:
+        raise ConfigurationError("invalid_config_fields")
     if type(config["schemaVersion"]) is not int or config["schemaVersion"] != 1:
         raise ConfigurationError("invalid_config_version")
     if type(config["intervalSeconds"]) is not int or not 5 <= config["intervalSeconds"] <= 3600:
@@ -54,9 +57,22 @@ def validate_config(config: Any, *, base: Path = Path.cwd()) -> dict[str, Any]:
     if not isinstance(config["statePath"], str) or not config["statePath"] or len(config["statePath"]) > 4096:
         raise ConfigurationError("state_path_required")
     config = json.loads(json.dumps(config, allow_nan=False))
+    selected = config.get("selectedSources", list(SOURCE_CAPABILITIES))
+    if (not isinstance(selected, list) or not 1 <= len(selected) <= len(SOURCE_CAPABILITIES)
+            or any(not isinstance(source, str) or source not in SOURCE_CAPABILITIES for source in selected)
+            or len(set(selected)) != len(selected)):
+        raise ConfigurationError("invalid_source_selection")
+    config["selectedSources"] = list(selected)
     state = Path(config["statePath"]).expanduser()
     config["statePath"] = str((base / state).resolve())
-    sources = _exact(config["sources"], {"codexRegistry", "codexTurns", "symphonyRegistry", "controllerService", "processIdentity"})
+    sources = config["sources"]
+    required_sources = {"codexRegistry", "codexTurns", "symphonyRegistry", "controllerService", "processIdentity"}
+    if not isinstance(sources, dict) or not required_sources <= set(sources) or set(sources) - required_sources - {"fooAllowance"}:
+        raise ConfigurationError("invalid_config_fields")
+    try:
+        sources["fooAllowance"] = validate_allowance_config(sources.get("fooAllowance", DEFAULT_ALLOWANCE_CONFIG), base)
+    except ValueError:
+        raise ConfigurationError("invalid_allowance_config") from None
     for name in ("codexRegistry", "codexTurns", "symphonyRegistry"):
         source = _exact(sources[name], {"path", "pageSize", "maxRecords", "deadlineSeconds"})
         if type(source["pageSize"]) is not int or not 1 <= source["pageSize"] <= 500 or type(source["maxRecords"]) is not int or not 1 <= source["maxRecords"] <= 10000:
@@ -75,6 +91,8 @@ def validate_config(config: Any, *, base: Path = Path.cwd()) -> dict[str, Any]:
         raise ConfigurationError("invalid_service_config")
     process = _exact(sources["processIdentity"], {"pid", "startTicks"})
     validate_bindings(config["bindings"])
+    if any(binding["sourceId"] not in selected for binding in config["bindings"]):
+        raise ConfigurationError("binding_source_not_selected")
     # Constructors validate without reading any sources or making HTTP calls.
     SystemdService(service["unit"], user=service["user"], timeout=service["timeoutSeconds"])
     ProcessIdentity(process["pid"], process["startTicks"])
@@ -91,20 +109,31 @@ class Collector:
 
     def _adapters(self):
         config = self.config["sources"]
+        selected = set(self.config.get("selectedSources", SOURCE_CAPABILITIES))
         result = []
-        for key, cls in (("codexRegistry", CodexThreads), ("codexTurns", CodexTurns), ("symphonyRegistry", SymphonyLeases)):
-            source = config[key]
-            result.append(cls(source["path"], page_size=source["pageSize"], max_records=source["maxRecords"], deadline_seconds=source["deadlineSeconds"]))
-        service, process = config["controllerService"], config["processIdentity"]
-        result += [SystemdService(service["unit"], user=service["user"], timeout=service["timeoutSeconds"]),
-                   ProcessIdentity(process["pid"], process["startTicks"]), UnconfiguredCloud()]
+        for source_id, key, cls in (("codex_registry", "codexRegistry", CodexThreads),
+                                    ("codex_turns", "codexTurns", CodexTurns),
+                                    ("symphony_registry", "symphonyRegistry", SymphonyLeases)):
+            if source_id in selected:
+                source = config[key]
+                result.append(cls(source["path"], page_size=source["pageSize"], max_records=source["maxRecords"], deadline_seconds=source["deadlineSeconds"]))
+        if "controller_service" in selected:
+            service = config["controllerService"]
+            result.append(SystemdService(service["unit"], user=service["user"], timeout=service["timeoutSeconds"]))
+        if "process_identity" in selected:
+            process = config["processIdentity"]
+            result.append(ProcessIdentity(process["pid"], process["startTicks"]))
+        if "cloud_feed" in selected:
+            result.append(UnconfiguredCloud())
+        if "foo_allowance" in selected:
+            result.append(FooAllowance(config["fooAllowance"]))
         return result
 
     def collect_once(self, *, now: int | None = None) -> dict[str, Any]:
         # Delivery must run before a save can reject a full queue. Keep the
         # same total request budget across the pre/post collection drains.
         delivery_budget = 50
-        delivery = flush(self.store, self.receiver, now, budget=delivery_budget)
+        delivery = flush(self.store, self.receiver, now, budget=delivery_budget, source_ids=self.config.get("selectedSources"))
         pending = self.store.status()["pending"]
         # One authoritative collector owns the state. Check headroom for the
         # entire pass so a slow-recovering queue cannot repeatedly admit only
@@ -120,11 +149,12 @@ class Collector:
                 self.store.save(observation, lambda sequence, observation=observation: make_event(observation, sequence, self.config["bindings"]))
             remaining = delivery_budget - delivery["sent"] - delivery["failed"]
             if remaining > 0:
-                after = flush(self.store, self.receiver, now, budget=remaining)
+                after = flush(self.store, self.receiver, now, budget=remaining, source_ids=self.config.get("selectedSources"))
                 for key in delivery:
                     delivery[key] += after[key]
         return {"snapshot": self.store.snapshot(), "delivery": delivery,
                 "collectionDeferred": deferred,
+                "selectedSources": list(self.config.get("selectedSources", SOURCE_CAPABILITIES)),
                 "transportConfigured": self.receiver.config["enabled"]}
 
     def run(self, *, stop_requested=lambda: False, sleep=time.sleep, on_result=lambda value: None):
@@ -145,7 +175,7 @@ class Collector:
                     break
                 sleep(min(remaining, 1))
                 if not stop_requested():
-                    flush(self.store, self.receiver, budget=max(1, len(self.adapters)))
+                    flush(self.store, self.receiver, budget=max(1, len(self.adapters)), source_ids=self.config.get("selectedSources"))
 
     def close(self):
         self.store.close()

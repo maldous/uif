@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { handleRequest } from "../worker.mjs";
 const fixture = process.argv.includes("--fixture");
 const port = Number(process.env.PORT || 8789);
-const root = fileURLToPath(new URL("../public/", import.meta.url));
+const root = resolve(fileURLToPath(new URL("../public/", import.meta.url)));
 class D1 {
   constructor() {
     this.sqlite = new DatabaseSync(":memory:");

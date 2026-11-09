@@ -11,7 +11,7 @@ TOPICS = frozenset({"infrastructure", "monitoring", "research", "planning", "eng
 BLOCKERS = frozenset({"source_unavailable", "coverage_partial", "awaiting_input", "dependency_unavailable", "quota_unavailable", "execution_failed"})
 SOURCE_CAPABILITIES = {
     "codex_registry": "registry", "codex_turns": "turn_history", "symphony_registry": "registry",
-    "controller_service": "service_process", "process_identity": "service_process", "cloud_feed": "none",
+    "controller_service": "service_process", "process_identity": "service_process", "cloud_feed": "none", "foo_allowance": "foo_allowance",
 }
 RECORD_STATES = {"recorded": "unknown", "archived": "unknown", "inProgress": "unknown",
                  "completed": "completed", "failed": "failed", "interrupted": "unknown",
@@ -82,6 +82,10 @@ def make_event(observation: Observation, sequence: int, bindings: list[dict[str,
              "coverage": {"complete": False, "observed": len(sessions), "total": None}, "sessions": sessions}
     if observation.capability == "service_process":
         event["serviceState"] = observation.service_state
+    if observation.allowance is not None and observation.health == "ok":
+        event["fooAllowance"] = {"state": observation.allowance["state"],
+                                 "canRunAgents": observation.allowance["canRunAgents"],
+                                 "observedAt": iso(observation.allowance["observed_at"])}
     validate_event(event)
     return event
 
@@ -89,7 +93,7 @@ def make_event(observation: Observation, sequence: int, bindings: list[dict[str,
 def validate_event(event: dict[str, Any]) -> None:
     """The transport re-validates persisted events, including exact keys."""
     required = {"schemaVersion", "sourceId", "eventId", "sequence", "observedAt", "health", "coverage", "sessions"}
-    if not isinstance(event, dict) or not required <= set(event) or set(event) - required - {"serviceState"}:
+    if not isinstance(event, dict) or not required <= set(event) or set(event) - required - {"serviceState", "fooAllowance"}:
         raise EventError("invalid_event")
     if type(event["schemaVersion"]) is not int or event["schemaVersion"] != 1 or event["sourceId"] not in SOURCE_CAPABILITIES:
         raise EventError("invalid_event")
@@ -100,6 +104,16 @@ def validate_event(event: dict[str, Any]) -> None:
     event_time = _parse_time(event["observedAt"])
     if "serviceState" in event and (SOURCE_CAPABILITIES[event["sourceId"]] != "service_process" or event["serviceState"] not in {None, "running", "stopped", "unknown"}):
         raise EventError("invalid_event")
+    if "fooAllowance" in event:
+        value = event["fooAllowance"]
+        if (event["sourceId"] != "foo_allowance" or event["health"] != "ok" or not isinstance(value, dict)
+                or set(value) != {"state", "canRunAgents", "observedAt"}):
+            raise EventError("invalid_allowance")
+        pair = (value["state"], value["canRunAgents"])
+        if (pair not in (("valid", True), ("exhausted", False), ("unavailable", None))
+                or (value["canRunAgents"] is not None and type(value["canRunAgents"]) is not bool)
+                or _parse_time(value["observedAt"]) > event_time):
+            raise EventError("invalid_allowance")
     coverage, sessions = event["coverage"], event["sessions"]
     if not isinstance(sessions, list) or len(sessions) > 64:
         raise EventError("invalid_event")

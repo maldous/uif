@@ -1,60 +1,58 @@
-# Implementation checkpoint
+# Implementation release checkpoint
 
-Date: 2026-11-09. Repository: private `maldous/uif`.
-Branch: `feature/morgan-monitor`.
-Integration baseline: `develop` at `62bd808ba03528288bb5e395ba319fb54b32a99f`.
-That exact local commit matched the connected GitHub read. Native Git fetch was
-blocked by the environment's GitHub network policy; no bypass was attempted.
-This is a local source checkpoint, not a remotely published or deployed release.
-No existing Linear portfolio migration was reused or expanded.
+Date: 2026-11-09, 05:48 UTC. Repository: private `maldous/uif`.
+Branch: `feature/morgan-monitor`. Integration baseline: `develop`
+`62bd808ba03528288bb5e395ba319fb54b32a99f`, matched connected GitHub read.
+Native `git fetch origin develop` was denied by the environment GitHub network
+policy. No bypass or retry was attempted. Connector publication remains separate.
 
-## Delivered
+## Implemented and tested
 
-- Outside-Foo Worker/D1 receiver, authenticated source isolation and independent
-  scheduled expiry; immutable public snapshots, HTTP SVG and read-only MCP.
-- Private schema-pinned metadata collector, durable ordered outbox, exact HTTPS
-  allowlist, read-only MCP and fixed-path optional Windmill wrapper.
-- Exact axial grid, six durable cloud neighbours of Morgan, capacity64Foo and
-  ten recent curated subjects per conversation channel. Static deterministic
-  icons, guarded expressive mascot, zoom/pan/selection and safe details.
-- Disabled/configuration-only templates and operations/privacy documentation.
+- Independent Cloudflare Worker/D1 receiver, per-source scoped authentication,
+  durable monotonic ingestion and outside-Foo scheduled expiry.
+- Positive public allowlist, immutable snapshots, deterministic SVG/HTTP/MCP.
+- Private metadata collector and durable outbox; pinned read-only Codex allowance
+  adapter; selective allowance-only operation without unrelated source reads.
+- Approved 83-cell O2 geometry: 64 Foo, six durable cloud neighbours, central
+  mascot and 12 bottom history cells. Explicit compact MCP view has ten cells.
+- Newest-left curated status history, task icons, safe selection/zoom/pan, shadows,
+  six-direction scan and strict actual-state expressive gates. Blank unbound cells.
+- 76 Node tests; 86 collector tests including 24 cross-language contract cases;
+  29 existing UIF white-room tests; syntax and whitespace validation.
+- Supported Chrome QA verified selection, keyboard focus, zoom, pan, responsive
+  sizing, reduced motion, actual animation and failure demotion/recovery. Browser
+  SVG download was not established after its tool timed out.
+- Operational compact TV updates are verified separately by receiver revision
+  receipt and a matching-size browser screenshot. Static PNG alone is not TV proof.
 
-## Offline validation passed
+## Live setup at this checkpoint
 
-- 42 Node backend, geometry, renderer and modeled browser-lifecycle tests.
-- 56 collector tests, including18 synthetic cross-language event contract cases.
-- 29 existing UIF white-room tests.
-- JavaScript syntax checks, Python compilation/configuration checks, whitespace.
-- Independent read-only review found and verified fixes for full-outbox deadlock,
-  rate-limited backlog catch-up, slow-send poll overrun and BFCache stale display.
-- Static SVG rasterization inspected full and focus layouts. Fixtures are visibly
-  synthetic and are not platform observations or receiver screenshots.
+- Credential-free Windmill resource and read-only Bun rendering script deployed
+  and read back. Exact fixed endpoint: https://morgan.aldous.info/render.svg.
+- Last actual Windmill job reached a controlled renderer timeout while the public
+  route was not yet deployed. Successful image end-to-end remains unverified.
+- Separate D1 provisioned. Scoped credentials privately generated under explicit
+  approval; collector config pinned and validated, but service not started.
+- Cloudflare Worker/domain and collector installation await this frozen release.
+  Existing portfolio/cq/windmill hosting and TV server remain separate.
+- Billing read returned403; no alternate credentials, upgrade or paid add-on.
+  Independent external uptime monitoring is not yet configured.
 
-## Not established
+## Data qualification and limits
 
-- Real browser interaction/animation QA. The connected browser could not reach
-  the Foo loopback-only development server. No network exposure was added.
-- Cloudflare deployment/D1 integration, scheduled runtime, actual HTTPS delivery,
-  scoped credentials, morgan.aldous.info routing or independent uptime checks.
-- Real process-to-session attribution or a supported durable cloud-agent feed.
-- Windmill deployment, service installation/boot persistence, real host recovery,
-  source disconnect tests or TV cutover. Existing TV prototype is unchanged.
+Current historical databases are metadata, not active worker proof. There is no
+qualified process-to-session adapter or cloud-agent feed; all live A–F bindings
+remain empty. Cast's historical alias is A. Never reuse old array positions or
+assign native workers to durable aliases by recency.
 
-## Source qualification
+The existing pinned app-server0.167.0 account/rateLimits/read path makes a fresh
+backend request per call and propagates failures without cached-success fallback.
+Exact release source evidence is in tools/morgan_monitor/allowance-source-evidence.md.
+This is source/version qualification, not reproducible-build/signature proof.
+The adapter publishes only coarse allowance/eligibility/timestamps, never account
+identifiers or raw responses. Missing/null evidence stays unavailable.
 
-The inspected Foo registry/history databases provide historical lifecycle data,
-not current worker heartbeat or process ownership. Their versioned read-only
-projections are suitable only for metadata. Historic in-progress records must not
-be reported as active. Systemd and exact PID/start-time probes describe a service
-or process, not a session or useful work. Cloud telemetry remains unconfigured.
-
-Only operator-reviewed stable bindings may connect records to display aliases.
-The six cloud letters are durable identities and must not be reassigned from
-array order, list recency or transient task counts. Cast's established alias is A;
-no guessed assignment is shipped. Public summaries and blockage text are catalog
-keys only. No transcripts or conversation links are provided.
-
-At the hosting audit, morgan.aldous.info had no explicit DNS/Worker route and the
-inherited wildcard returned522. The existing aldous.info portfolio and cq/windmill
-routes are separate accepted deployments and must remain unchanged. See README
-for exact staged deployment gates and remaining acceptance tests.
+New Worker/D1 semantics, public TLS, authenticated delivery, scheduled expiry,
+collector restart recovery, successful Windmill image retrieval and remote GitHub
+publication must be verified and recorded after deployment. No reboot or disruptive
+agent outage test has been performed. Never describe this checkpoint as acceptance.
