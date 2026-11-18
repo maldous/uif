@@ -1,0 +1,34 @@
+{
+  "schema": "uif-offmenu-provider-stat-wave-proposal/1",
+  "state": "not-installed-not-admitted",
+  "host": "Foo",
+  "workspace": "foo",
+  "project": "OffMenu",
+  "suggestedSiblingPath": "u/admin/offmenu_provider_asset_stat",
+  "handler": "tools/windmill/offmenu_stat_asset.py:compare_open_file",
+  "operation": "stat-one-retained-original",
+  "worker": {"account": "user", "realUid": 1000, "effectiveUid": 1000, "root": false},
+  "existingOrdinaryDescriptorMustRemain": "27894ef9da36dd58f947afccc80c2a32dd37aa16bb67ff371096c6230ae48a97",
+  "retainedBase": "/home/user/src/offmenu-data",
+  "sourceIndexRevision": "51ad2b27a226f097dcaa9a27db5fade33d9ef4dd",
+  "pathAccess": "one-allowlisted-regular-file-O_PATH-no-follow; no directory export",
+  "effects": {"readContentBytes": 0, "writeCorpusBytes": 0, "networkRequests": 0, "checkCurrentContentHash": false},
+  "suggestedMaximumPerLane": {"workers": 1, "overheadProcesses": 1, "cpuMillis": 250, "memoryBytes": 67108864, "ioSlots": 1, "pidsMax": 4, "metadataOutputBytes": 4096, "deadlineSeconds": 30},
+  "maxConcurrentFirstWave": 2,
+  "units": [
+    {
+      "issue": "UIF-439", "provider": "offmenu-provider:usda", "dataset": "usda-files", "edition": "2026-04-30",
+      "relativeFile": "originals/FoodData_Central_csv_2026-04-30.zip",
+      "originalBytes": 481517495, "originalSha256": "c33d91e5c44ddbcd71ed6038714fb648b26089b3f91fabfa3be63d96d5763a01",
+      "originalReceiptEvidence": ["docs/retained-product-clock.md", "docs/consolidation/2026-10-18/knowledge/sources/377491c6de2b2f549b9a26e146f76bb3b488c2cb.md"],
+      "excludes": ["FoodKeeper", "private normalized indexes", "OFF/USDA staged cohorts", "archive member listing"]
+    },
+    {
+      "issue": "UIF-447", "provider": "offmenu-provider:livsmedelsverket", "dataset": "sweden-food", "edition": "2026-07-01",
+      "relativeFile": "originals/next-national-20261013/sweden-20260701.xlsx",
+      "originalBytes": 678355, "originalSha256": "4424c9e4656368a94517a2c697313e3b8682d959ccc4b4c848181083c4dd6569",
+      "originalReceiptEvidence": ["docs/cache-custody-plan-20261018.json", "docs/collections/next-national-acquisition-20261013.json", "docs/collections/sweden-food-2026-07-01.json"],
+      "excludes": ["other national files", "workbook sheets", "translation", "published redistribution"]
+    }
+  ]
+}
