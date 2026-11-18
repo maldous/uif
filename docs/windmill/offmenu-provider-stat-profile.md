@@ -26,11 +26,18 @@ The old private checkout state needs traversal, job/lock/receipt writes and
 nested permissions. Its resource validator does not authorize the retained
 mounts. A chmod, ACL, symlink, blanket bind, alternate root or bypass is no fix.
 
-The observed host implementation is from UIF deployed release
-`2d2782862330fdc738ebce6d125a9e254ca80f44`, particularly
-`src/uif/host_jobs.py`, `src/uif/shared_job_admission.py` and
-`tools/windmill/foo_user_exec.py`, with a separately pinned local ordinary
-host gate. Its observed capacity policy is `67fa447cae65672c3e6e6d0059c54924bfd6aa1db9fe0e35caaf3e74cc688e2a`.
+The observed host installation has **multiple** source bindings. The ordinary
+host gateway uses UIF release `2d2782862330fdc738ebce6d125a9e254ca80f44`
+(`src/uif/host_jobs.py` and `tools/windmill/foo_user_exec.py`) with a separately
+pinned local ordinary host gate. Its fixed shared-authority wrapper invokes
+the admission helper as UID/GID 1000:1000; that helper pins the shared admission
+module from **different** release `ec6ba73a932ebae5fdabcffbe97baac11cb5d78e`
+(SHA-256 `78121ac8b4faa07740a025135be214dc582b6bea51caa902bf04f66e9d7fd379`),
+and the Nov 13 project-scope module (SHA-256
+`2815ba456f9522d72ffa8c53ab95cd1ac49f76e6d3a766cdb8f4511d4140e85d`).
+The existing project scope requires its exact isolated input and output roots
+and must remain intact. A helper identity does not, on its own, establish
+the project worker's actual identity or allowed data. Its observed capacity policy is `67fa447cae65672c3e6e6d0059c54924bfd6aa1db9fe0e35caaf3e74cc688e2a`.
 These operational sources are not all in the current published develop tree;
 do not copy the installed tree into it, assume deployment from this proposal,
 or relabel an owner's in-progress candidate. The system owner must select
