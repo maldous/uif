@@ -84,6 +84,7 @@ class Port:
                 return receipt
         g=Guard();g.state=state
         yield g  # Crash reservations deliberately remain blocked.
+        host.test_hook('during-guard-exit',cap)
 
 
 class AdapterChecks(unittest.TestCase):
@@ -221,6 +222,20 @@ class AdapterChecks(unittest.TestCase):
         self.p.test_hook=gone
         self.assertEqual(self.ad.handle(CTX,self.req(action='observe')),{'status':'scope-unavailable','bodyReadApproved':False})
         self.assertEqual(self.p.neffect,1)
+
+    def test_disclosure_after_broker_exit_rechecks_fresh_and_prior_results(self):
+        for state in ('fresh','existing','historical','capacity-busy'):
+            with self.subTest(state=state):
+                self.setUp()
+                if state in ('existing','historical'):
+                    self.assertEqual(self.ad.handle(CTX,self.req())['status'],'observed')
+                if state=='historical':self.p.generation+=1
+                if state=='capacity-busy':self.p.third_party=self.p.limit
+                def revoke(phase,_):
+                    if phase=='during-guard-exit':self.p.allow=False
+                self.p.test_hook=revoke
+                self.assertEqual(self.ad.handle(CTX,self.req()),{'status':'scope-unavailable','bodyReadApproved':False})
+                self.assertEqual(self.p.neffect,0 if state=='capacity-busy' else 1)
 
     def test_normal_user_child_rejects_group_and_saved_id_drift_before_leaf(self):
         h=a.ExpectedFile(1,1,0,0,0)

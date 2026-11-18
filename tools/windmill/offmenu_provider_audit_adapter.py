@@ -231,42 +231,47 @@ class Adapter:
             # begin atomically reserves host-wide capacity AND domain/old-ID fence
             # across all existing routes, or returns a non-fresh state. A lease
             # is per effect, not a global mutex held while independent lanes work.
-            with a.begin(self.reg,s.domain,job,req,binding,claim,LIMITS) as held:
-                if held.state=='historical':
-                    return disclose(self._prior(held.receipt(),s))
-                if held.state=='terminal':
-                    return disclose(self._response(held.receipt(),s,req,binding))
-                if held.state=='uncertain':
-                    return dict(UNKNOWN)
-                if held.state in ('busy','prior-reserved','running'):
-                    return disclose({'status':{'busy':'capacity-busy','prior-reserved':'prior-reserved','running':'in-flight'}[held.state],
-                                     'bodyReadApproved':False})
-                if held.state!='fresh':
-                    return dict(HOLD)
-                r=held.reservation()
-                require(type(r) is Reservation and (r.domain,r.request,r.binding)==(s.domain,req,binding)
-                        and type(r.resources) is tuple and len(r.resources)==len(LIMITS)
-                        and all(type(x) is int for x in r.resources) and r.resources==LIMITS and pin(r.reference)
-                        and type(r.deadline_ns) is int and r.deadline_ns<=claim.valid_until_ns)
-                now=check_clock(self.clock)
-                require(now<r.deadline_ns<=now+LIMITS[-1]*1_000_000_000)
-                def current(stage):
-                    require(check_clock(self.clock)<r.deadline_ns and held.assert_fenced(stage,r,claim) is True
-                            and check_clock(self.clock)<r.deadline_ns)
-                current('before-worker')
-                # Typed operation in a distinct confined normal-user child. No
-                # provider bytes, path, command, stdout, UID or user data returned.
-                o=held.run_confined_stat(s,claim,r)
-                require(type(o) is Observation and o.binding==binding and o.reservation==r.reference
-                        and o.status in OUTCOMES and pin(o.exit_attestation))
-                current('before-commit')
-                # Owner atomically verifies exited cgroup, zero body/network,
-                # applied limits & authenticated worker evidence, generation,
-                # current deadline and exactly-once commit. Only then discharge.
-                final=held.commit_if_current(r,claim,o)
-                require(type(final) is Receipt and final.outcome==o.status)
-                return disclose(self._response(final,s,req,binding))
-            return dict(UNKNOWN)  # a malformed context manager suppressed an exception
+            def originate():
+                with a.begin(self.reg,s.domain,job,req,binding,claim,LIMITS) as held:
+                    if held.state=='historical':
+                        return self._prior(held.receipt(),s)
+                    if held.state=='terminal':
+                        return self._response(held.receipt(),s,req,binding)
+                    if held.state=='uncertain':
+                        return dict(UNKNOWN)
+                    if held.state in ('busy','prior-reserved','running'):
+                        return {'status':{'busy':'capacity-busy','prior-reserved':'prior-reserved','running':'in-flight'}[held.state],
+                                         'bodyReadApproved':False}
+                    if held.state!='fresh':
+                        return dict(HOLD)
+                    r=held.reservation()
+                    require(type(r) is Reservation and (r.domain,r.request,r.binding)==(s.domain,req,binding)
+                            and type(r.resources) is tuple and len(r.resources)==len(LIMITS)
+                            and all(type(x) is int for x in r.resources) and r.resources==LIMITS and pin(r.reference)
+                            and type(r.deadline_ns) is int and r.deadline_ns<=claim.valid_until_ns)
+                    now=check_clock(self.clock)
+                    require(now<r.deadline_ns<=now+LIMITS[-1]*1_000_000_000)
+                    def current(stage):
+                        require(check_clock(self.clock)<r.deadline_ns and held.assert_fenced(stage,r,claim) is True
+                                and check_clock(self.clock)<r.deadline_ns)
+                    current('before-worker')
+                    # Typed operation in a distinct confined normal-user child. No
+                    # provider bytes, path, command, stdout, UID or user data returned.
+                    o=held.run_confined_stat(s,claim,r)
+                    require(type(o) is Observation and o.binding==binding and o.reservation==r.reference
+                            and o.status in OUTCOMES and pin(o.exit_attestation))
+                    current('before-commit')
+                    # Owner atomically verifies exited cgroup, zero body/network,
+                    # applied limits & authenticated worker evidence, generation,
+                    # current deadline and exactly-once commit. Only then discharge.
+                    final=held.commit_if_current(r,claim,o)
+                    require(type(final) is Receipt and final.outcome==o.status)
+                    return self._response(final,s,req,binding)
+                return dict(UNKNOWN)  # a malformed context manager suppressed an exception
+            # Exit the potentially blocking broker reservation first. Even a
+            # committed result may NOT be disclosed under the pre-exit grant.
+            decision=originate()
+            return decision if decision in (HOLD, UNKNOWN) else disclose(decision)
         except Exception:
             # Do not emit diagnostics or relabel/replay an ambiguous operation.
             return dict(UNKNOWN)
