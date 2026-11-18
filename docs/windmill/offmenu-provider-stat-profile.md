@@ -158,3 +158,42 @@ An independent reviewer can run the four focused Linux tests offline:
 `python3 -B -m unittest discover -s tests/windmill -p test_offmenu_stat_asset.py -v`.
 They exercise O_PATH and exact stat semantics only. They cannot certify remote
 Windmill, systemd, the shared resource enforcer, mount fencing or real data.
+
+### Uninstalled adapter revision
+
+`tools/windmill/offmenu_provider_audit_adapter.py` implements the disjoint
+caller-to-worker protocol, not a new resource pool. It pins the two-unit wave,
+fixes semantic keys independently of run-ID/descriptor/claim changes, and accepts
+only start/observe with exact request/descriptor identity. It accepts no path,
+command, file handle, credentials, group or permissions from the Windmill caller.
+The separate child helper checks all three UID/GID values and rejects non-user
+supplemental groups before the O_PATH leaf. Supplemental/ambient capabilities
+and real OS confinement must still be enforced by the protected host profile.
+Its resource binding fixes proposed per-lane read/write I/O at 1 MiB/s and
+64 KiB/s and 16/8 operations per second; these are block-device control ceilings,
+not permission to read payloads. Application body I/O remains zero. Account
+control-plane costs separately. Before real installation, qualify these numbers
+against **the actual devices** (including cached/metadata I/O) and do not
+silently ignore unsupported limits. No authority, helper installation, default
+caller or direct shell route is included.
+
+The protected broker must provide authenticated `authorize`, strictly read-only
+`observe_only`, and atomic same-pool `begin` operations. `begin` must resolve
+historical IDs, hold a per-domain fence and reserve resources as one operation;
+it must never hold a global mutex for the entire worker execution. The returned
+held authority verifies the precise registered reservation at each private step,
+or performs no effect. `run_confined_stat` is a fixed child launch, with
+metadata-only descriptor handoff, no extra inherited descriptors, and attested
+zero unintended I/O; `commit_if_current` MUST perform fenced, durable,
+exactly-once commit after checking the signed child-exit/whole-cgroup evidence.
+Neither an adapter-generated hash nor a Boolean from request JSON suffices.
+No ambiguous status is treated as not-found or a fresh start. On lost
+acknowledgment the original is observed; on successful authorized reconciliation
+across a descriptor, claim or boot epoch, return a prior receipt reference only,
+not a newly verified result. No warm restart or cancel operation is introduced.
+
+The adapter tests exercise two simultaneous synthetic reservations, an occupied
+shared budget, old keys, unknown receipts, reaping/reply loss, absent fences,
+expiry during work, mixed identities and a real O_PATH synthetic file handed
+to the normal-user leaf. The test broker is not a live issuer, durable ledger,
+OS sandbox or evidence of deployed host-wide capacity.
