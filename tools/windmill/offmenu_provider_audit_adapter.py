@@ -161,14 +161,20 @@ class Adapter:
     def _response(self,r,s,req,binding):
         require(type(r) is Receipt and r.domain==s.domain and r.request==req
                 and r.binding==binding and pin(r.reference) and r.outcome in OUTCOMES)
-        return {'status':'observed','bodyReadApproved':False,'result':r.outcome,'receipt':r.reference}
+        if r.outcome in ('metadata-match-only','metadata-mismatch'):
+            status='observed'
+        elif r.outcome=='handle-unavailable':
+            status='terminal-unavailable'
+        else:
+            status='terminal-refused'
+        return {'status':status,'bodyReadApproved':False,'result':r.outcome,'receipt':r.reference}
 
     def _prior(self,r,s):
         require(type(r) is PriorObservation and r.domain==s.domain and r.prior_index==self.reg.prior_index
                 and all(pin(x) for x in (r.original_request,r.original_binding,r.reference)))
         # Written across a previous claim/boot/descriptor: reference only, never
         # called a verified observation of this current file or authority stamp.
-        return {'status':'prior-observed','bodyReadApproved':False,'receipt':r.reference}
+        return {'status':'prior-terminal-reference','bodyReadApproved':False,'receipt':r.reference}
 
     def handle(self, trusted_context, request):
         """The context is opaque issuer-authenticated runtime state, never request JSON.
@@ -199,26 +205,42 @@ class Adapter:
         except Exception:
             return dict(HOLD)
         try:
+            def disclose(projection):
+                # Last boundary after potentially delayed disk/issuer operations.
+                # The protected authority must serialize scope/actor revocation
+                # with this projection; a caller boolean or recomputed tag is not
+                # authorization. Never send an old receipt on changed scope.
+                denied={'status':'scope-unavailable','bodyReadApproved':False}
+                try:
+                    if not claim.valid_from_ns<=check_clock(self.clock)<claim.valid_until_ns:
+                        return denied
+                    ok=a.authorize_disclosure(trusted_context,self.reg,s,req,binding,claim,
+                                              dict(projection))
+                    if ok is not True or not claim.valid_from_ns<=check_clock(self.clock)<claim.valid_until_ns:
+                        return denied
+                    return projection
+                except Exception:
+                    return denied
             if request['action']=='observe':
                 # Read-only. Absence, wrong epoch, disallowed receipt, or a stale
                 # lookup never grants a new start nor produces 'not_found'.
                 r=a.observe_only(self.reg,s.domain,job,req,binding,claim)
                 if type(r) is PriorObservation:
-                    return self._prior(r,s)
-                return self._response(r,s,req,binding) if r is not None else dict(UNKNOWN)
+                    return disclose(self._prior(r,s))
+                return disclose(self._response(r,s,req,binding)) if r is not None else dict(UNKNOWN)
             # begin atomically reserves host-wide capacity AND domain/old-ID fence
             # across all existing routes, or returns a non-fresh state. A lease
             # is per effect, not a global mutex held while independent lanes work.
             with a.begin(self.reg,s.domain,job,req,binding,claim,LIMITS) as held:
                 if held.state=='historical':
-                    return self._prior(held.receipt(),s)
+                    return disclose(self._prior(held.receipt(),s))
                 if held.state=='terminal':
-                    return self._response(held.receipt(),s,req,binding)
+                    return disclose(self._response(held.receipt(),s,req,binding))
                 if held.state=='uncertain':
                     return dict(UNKNOWN)
                 if held.state in ('busy','prior-reserved','running'):
-                    return {'status':{'busy':'capacity-busy','prior-reserved':'prior-reserved','running':'in-flight'}[held.state],
-                            'bodyReadApproved':False}
+                    return disclose({'status':{'busy':'capacity-busy','prior-reserved':'prior-reserved','running':'in-flight'}[held.state],
+                                     'bodyReadApproved':False})
                 if held.state!='fresh':
                     return dict(HOLD)
                 r=held.reservation()
@@ -243,7 +265,7 @@ class Adapter:
                 # current deadline and exactly-once commit. Only then discharge.
                 final=held.commit_if_current(r,claim,o)
                 require(type(final) is Receipt and final.outcome==o.status)
-                return self._response(final,s,req,binding)
+                return disclose(self._response(final,s,req,binding))
             return dict(UNKNOWN)  # a malformed context manager suppressed an exception
         except Exception:
             # Do not emit diagnostics or relabel/replay an ambiguous operation.

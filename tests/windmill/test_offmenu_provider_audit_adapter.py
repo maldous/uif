@@ -31,7 +31,12 @@ class Port:
         return a.Claim(scope.domain,self.generation,H('synthetic metadata operation'),H('old-decisions'),
                        H(scope.issue),H('frozen'),H('boot'),getattr(self,'known_stat',a.ExpectedFile(1,1,scope.original_size,2,2)),0,30_000_000_010)
 
+    def authorize_disclosure(self,context,reg,s,req,binding,claim,projection):
+        self.test_hook('before-disclosure',None)
+        return context is CTX and self.allow and reg==REG and self.generation==claim.generation and self.now<claim.valid_until_ns
+
     def observe_only(self,reg,domain,job,req,key,claim):
+        self.test_hook('during-lookup',None)
         with self.lock:
             r=self.completed.get(domain)
             return self.historical(r) if r and r.binding!=key else r
@@ -137,7 +142,7 @@ class AdapterChecks(unittest.TestCase):
         self.assertEqual(self.ad.handle(CTX,self.req(action='observe')),done);self.assertEqual(self.p.neffect,1)
         self.p.generation+=1
         prior=self.ad.handle(CTX,self.req())
-        self.assertEqual(prior,{'status':'prior-observed','bodyReadApproved':False,'receipt':done['receipt']})
+        self.assertEqual(prior,{'status':'prior-terminal-reference','bodyReadApproved':False,'receipt':done['receipt']})
         self.assertEqual(self.ad.handle(CTX,self.req(action='observe')),prior);self.assertEqual(self.p.neffect,1)
 
     def test_gate_loss_resource_or_deadline_mismatch_and_commit_reply_loss(self):
@@ -182,6 +187,40 @@ class AdapterChecks(unittest.TestCase):
                 self.p.worker=leaf
                 self.assertEqual(self.ad.handle(CTX,self.req(self.other))['result'],'metadata-match-only')
             finally:os.close(fd)
+
+    def test_terminal_non_observations_never_count_as_file_observed_even_after_recovery(self):
+        for outcome,meaning in [('handle-unavailable','terminal-unavailable'),('worker-identity-refused','terminal-refused'),('readable-handle-refused','terminal-refused'),
+                                ('type-owner-or-alias-refused','terminal-refused'),('binding-refused','terminal-refused'),('metadata-mismatch','observed')]:
+            with self.subTest(outcome=outcome):
+                self.setUp();self.p.worker=lambda *_:outcome
+                result=self.ad.handle(CTX,self.req())
+                self.assertEqual((result['status'],result['result']),(meaning,outcome))
+                self.assertEqual(self.ad.handle(CTX,self.req(action='observe')),result)
+                self.assertEqual(self.ad.handle(CTX,self.req()),result)
+                self.p.generation+=1
+                old=self.ad.handle(CTX,self.req(action='observe'))
+                self.assertEqual(old,{'status':'prior-terminal-reference','bodyReadApproved':False,'receipt':result['receipt']})
+                self.assertEqual(self.ad.handle(CTX,self.req()),old);self.assertEqual(self.p.neffect,1)
+
+    def test_revocation_expiry_or_session_rotation_on_blocked_disclosure_leaks_no_receipt(self):
+        for action in ('start','observe'):
+            for mode in ('revoked','expires','changes-epoch'):
+                with self.subTest(action=action,mode=mode):
+                    self.setUp();self.assertEqual(self.ad.handle(CTX,self.req())['status'],'observed')
+                    def delay(phase,_):
+                        if phase==('during-lookup' if action=='observe' else 'before-disclosure'):
+                            if mode=='revoked':self.p.allow=False
+                            if mode=='expires':self.p.now=30_000_000_010
+                            if mode=='changes-epoch':self.p.generation+=1
+                    self.p.test_hook=delay
+                    self.assertEqual(self.ad.handle(CTX,self.req(action=action)),{'status':'scope-unavailable','bodyReadApproved':False})
+                    self.assertEqual(self.p.neffect,1)
+        self.setUp();self.assertEqual(self.ad.handle(CTX,self.req())['status'],'observed');self.p.generation+=1
+        def gone(phase,_):
+            if phase=='before-disclosure':self.p.allow=False
+        self.p.test_hook=gone
+        self.assertEqual(self.ad.handle(CTX,self.req(action='observe')),{'status':'scope-unavailable','bodyReadApproved':False})
+        self.assertEqual(self.p.neffect,1)
 
     def test_normal_user_child_rejects_group_and_saved_id_drift_before_leaf(self):
         h=a.ExpectedFile(1,1,0,0,0)

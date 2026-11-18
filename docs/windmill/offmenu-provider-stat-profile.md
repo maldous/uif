@@ -197,3 +197,13 @@ shared budget, old keys, unknown receipts, reaping/reply loss, absent fences,
 expiry during work, mixed identities and a real O_PATH synthetic file handed
 to the normal-user leaf. The test broker is not a live issuer, durable ledger,
 OS sandbox or evidence of deployed host-wide capacity.
+
+Only a completed exact metadata comparison (match or mismatch) counts as a file
+observation. Refusals and unavailable handles have their own terminal state;
+they retain their ID without becoming an observation. A historical cross-epoch
+receipt of any kind is labelled **prior-terminal-reference**, not an observed
+file. The broker's `authorize_disclosure` must atomically verify current caller,
+scope, generation and revocation for each returned receipt/reference or domain
+status, including after a delayed status lookup. Expiry is rechecked on both
+sides of that final authorization. Unavailable disclosure never returns a
+receipt reference, prior outcome or sensitive metadata and never re-runs work.
