@@ -1,10 +1,23 @@
-# White-room validation v1
+# White-room validation and transition reuse
 
 This is executable, read-only **preflight comparison**, not a new scheduler,
 lease manager, auto-installer, or service recovery mechanism. It implements a
 bounded first part of UIF-247 without waiting for portfolio reconciliation.
 It does not claim complete dependency discovery or deployed failover.
-The root AGENTS.md remains authoritative; no existing custody ledger is replaced.
+The root AGENTS.md remains authoritative, with the preserved detailed
+[startup/recovery contract](startup-and-recovery.md). Native Linear is the live
+intake; historical ledgers remain provenance and custody evidence.
+Use the [repository and setup verification checklist](repositories-and-setup.md)
+for actual project mounts/baselines, shared storage boundaries, caller-local
+plugins/skills and completed task setup. Saved configurations and submitted
+restarts do not establish those facts; the existing inventory/comparator does
+not automatically discover or enforce them.
+
+The [14 November reuse checkpoint](recovery-reuse-20261114.md) maps accepted
+comparison/reconstruction source, retained persistence/original-effect recovery
+and allowance evidence to the current quota-transition integration. Credit
+accepted work and resume only unaccepted stages; a lane change is not a reason
+to replay completed effects.
 
 ## Language and tooling
 
@@ -63,6 +76,17 @@ A resumed checkpoint additionally binds issue/commit/owner/epoch, compatibility
 and its original receipt. A missing checkpoint needs verified absence, not silence.
 These are necessary comparisons, not proof that supplied assertions are true.
 
+## Reusable operation-scoped alignment
+
+Use the repository-owned [environment alignment skill](../../.agents/skills/uif-environment-alignment/SKILL.md)
+at startup, on demand and at quota/Morgan MCP transitions. It reuses the current
+comparison/recovery contracts while collecting actual source, instruction,
+capability/authentication, toolchain/dependency, check and project-constraint
+evidence for the next operation. Its uniform categories do not require identical
+tools or every product to pass before independent work continues. Readable skill
+source, installed/discoverable distribution and actual invocation remain separate
+from runtime enforcement or full product compliance.
+
 ## Non-destructive sequence
 
 1. Discover current remote GitHub and Linear, existing ownership and original
@@ -94,9 +118,27 @@ An isolated temporary Git fixture verifies inventory preserves file bytes, repor
 never runs configured fsmonitor/clean filters or returns file contents. Running these tests on Foo proves interpreter and
 logic compatibility on Foo, **not** actual reboot recovery or distributed fencing.
 
-Remaining implementation: authenticated evidence adapters for each project;
-complete managed dependency declarations and effective bindings; durable shared
-ownership/CAS fencing; checkpoint migration and supersession consumers; integrated
-harness admission; independent cloud worker/coordinator reconstruction; qualified
-actual Foo/cloud handoffs and crash/termination recovery. No disruptive service
-experiment is authorized or performed by these tools.
+## Transition integration source
+
+`remote_evidence.ProjectScope` extends the retained UIF/cloud default only through
+reviewed repository/ref/project/executor and native Linear UUID bindings. It is
+configuration supplied by the integrating owner, not authority inferred from a
+task or arbitrary connector response. See the [reader contract](remote-evidence.md).
+
+`tools.white_room.transition.WhiteRoomVerifier` composes that reader with this
+unchanged evaluator and a registered `CheckpointRead` at the supported ownership
+boundary. It binds current source/issue/owner/generation and verifies the latest
+registered checkpoint, compatible metadata/wire version and no unresolved pending
+writes. Origin-bound checkpoints retain their original evidence; successor resume
+requires an explicit reconciled origin-to-successor handoff, never rewritten
+historical ownership. The integrating authority independently fences claims and
+effects; neither this comparison nor a JSON report grants admission.
+
+Current source adds quota-handoff ownership/fencing and recovery adapters with
+synthetic tests. Still requiring actual integration/qualification: authenticated
+readers and receipt observers, complete managed dependency declarations/effective
+bindings, installed native dispatch/publisher hooks, provider observations,
+coordinator continuity and actual Foo/cloud handoffs. Source and focused tests do
+not establish deployment or BAU. The [rollout checkpoint](../operations/policy-2.0-rollout-qualification-20261114.md)
+records the inspected existing service separately; no disruptive service experiment
+is performed by these tools.
