@@ -22,8 +22,9 @@ This is functional journey evidence, not a product UAT sign-off.
 | Restore bytes, then supply a missing evidence path | Reviewer | Exit 1 and a specific evidence blocker | Exit 1, missing or unsupported provenance schema | Bytes alone do not establish the evidence contract. |
 
 All three results left provenance authenticity, rebuild/install verification,
-and deployment authorization false. This showed that a successful comparison
-cannot be mistaken by automation for permission to deploy. Exit status plus
+and deployment authorization false. The CLI reported identity matching
+separately from deployment authorization. No downstream consumer interpretation
+was tested. Exit status plus
 JSON gave a machine-readable outcome, but no actual reader was observed;
 human comprehension, phrasing, translations, assistive technology and device
 coverage remain untested. The missing-artifact diagnostic groups missing,
