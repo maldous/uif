@@ -73,8 +73,15 @@ def screen(repo, placement, accepted, protected_paths=(), live_refs=()):
     tips = {git(repo, "rev-parse", "--verify", x + "^{commit}").stdout.strip().decode()
             for x in refnames}
     refs = set(refnames)
-    has_alternates = ((common / "objects/info/alternates").exists() or
-                      bool(os.getenv("GIT_ALTERNATE_OBJECT_DIRECTORIES")))
+    expected_objects = common / "objects"
+    effective_objects = Path(os.fsdecode(git(
+        repo, "rev-parse", "--path-format=absolute", "--git-path", "objects"
+    ).stdout.rstrip(b"\0\r\n")))
+    object_redirected = ("GIT_OBJECT_DIRECTORY" in os.environ
+                         or effective_objects != expected_objects
+                         or effective_objects.resolve() != expected_objects)
+    has_alternates = (os.path.lexists(effective_objects / "info/alternates")
+                      or bool(os.getenv("GIT_ALTERNATE_OBJECT_DIRECTORIES")))
     placement = placement.resolve()
     result = []
     for row in rows:
@@ -96,12 +103,22 @@ def screen(repo, placement, accepted, protected_paths=(), live_refs=()):
             reasons.append("missing-or-prunable")
         if has_alternates:
             reasons.append("shared-alternate-object-store")
+        if object_redirected:
+            reasons.append("noncanonical-or-redirected-object-store")
         if not reasons:
             try:
                 observed = path_of(git(p, "rev-parse", "--path-format=absolute",
                                        "--git-common-dir").stdout.rstrip(b"\n"))
                 if observed != common:
                     reasons.append("shared-or-foreign-git-store")
+                else:
+                    private = path_of(git(p, "rev-parse", "--absolute-git-dir").stdout.rstrip(b"\n"))
+                    linked_root = common / "worktrees"
+                    backlink = private / "gitdir"
+                    if (private.parent != linked_root or backlink.is_symlink()
+                            or not backlink.is_file()
+                            or path_of(backlink.read_bytes().rstrip(b"\n")) != p / ".git"):
+                        reasons.append("linked-private-metadata-unverified")
                 if git(p, "rev-parse", "--verify", "HEAD").stdout.strip().decode() != head:
                     reasons.append("worktree-changed-during-observation")
                 guards = index_guards(p)

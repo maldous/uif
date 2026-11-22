@@ -1,12 +1,14 @@
 """Dry-run safeguards on isolated synthetic worktree registries."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[2] / "tools/delivery/screen_worktree_retirement.py"
 spec = importlib.util.spec_from_file_location("screen_worktrees", SCRIPT)
@@ -166,3 +168,28 @@ class ScreenWorktree(unittest.TestCase):
         self.git(p, "update-index", "--add", "--cacheinfo",
                  "160000," + self.base + ",nested")
         self.assertIn("submodule-or-gitlink-ownership-unverified", self.row(p)["reasons"])
+
+    def test_object_directory_override_requires_a_hold(self):
+        p = self.add("object-override")
+        copied = self.root / "object-cache"
+        shutil.copytree(self.repo / ".git/objects", copied)
+        with patch.dict(os.environ, {"GIT_OBJECT_DIRECTORY": str(copied)}):
+            r = self.row(p)
+            self.assertEqual(r["finding"], "hold")
+            self.assertIn("noncanonical-or-redirected-object-store", r["reasons"])
+
+    def test_private_git_metadata_guard_is_distinct_from_object_hold(self):
+        p = self.add("linked-metadata")
+        self.assertEqual(self.row(p)["finding"], "candidate-for-independent-review")
+        real_git = mod.git
+
+        def simulate_unrelated_link_metadata(repo, *args, **kwargs):
+            if repo == p and args == ("rev-parse", "--absolute-git-dir"):
+                return subprocess.CompletedProcess([], 0, stdout=bytes(self.repo / ".git") + b"\n")
+            return real_git(repo, *args, **kwargs)
+
+        with patch.object(mod, "git", side_effect=simulate_unrelated_link_metadata):
+            r = self.row(p)
+            self.assertEqual(r["finding"], "hold")
+            self.assertIn("linked-private-metadata-unverified", r["reasons"])
+            self.assertNotIn("noncanonical-or-redirected-object-store", r["reasons"])

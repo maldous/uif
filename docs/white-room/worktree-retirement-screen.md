@@ -22,6 +22,11 @@ independent recovery. A detached unaccepted object not covered by a named branch
 is specially flagged. An accepted, otherwise clear result is only a candidate
 for independent review.
 
+An ambient object-directory override or a noncanonical effective object store
+is held separately from configured alternates. A linked candidate needs its
+own matching per-worktree metadata backlink, not just the expected common
+Git directory.
+
 Before any separately authorized retirement, independently verify canonical
 remote reachability, acceptance or supersession, object-store custody,
 process/mount/service/deployment references, ignored or external evidence,
