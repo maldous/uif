@@ -75,8 +75,12 @@ def verify(repo, checkout_commit, checkout_tree, expected_artifact_name, artifac
             errors.append("external artifact " + k + " is missing")
     loc = art.get("provenance_reference")
     try:
-        uri = urlsplit(loc if isinstance(loc, str) else "")
-        if (uri.scheme != "https" or not uri.hostname or uri.username or uri.password
+        ref = loc if isinstance(loc, str) else ""
+        uri = urlsplit(ref)
+        port = uri.port  # Reject malformed and out-of-range ports before using the authority.
+        if (uri.scheme != "https" or not uri.hostname or uri.username is not None
+                or uri.password is not None or uri.netloc.endswith(":") or port == 0
+                or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in ref)
                 or uri.query or uri.fragment or not uri.path.strip("/")):
             errors.append("credential-free external artifact provenance reference is required")
     except ValueError:
@@ -99,6 +103,15 @@ def verify(repo, checkout_commit, checkout_tree, expected_artifact_name, artifac
     }
 
 
+def _strict_object(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError("duplicate provenance field")
+        obj[key] = value
+    return obj
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--repo", type=Path, required=True)
@@ -109,7 +122,7 @@ def main():
     ap.add_argument("--evidence", type=Path, required=True)
     a = ap.parse_args()
     try:
-        evidence = json.loads(a.evidence.read_text(encoding="utf-8"))
+        evidence = json.loads(a.evidence.read_text(encoding="utf-8"), object_pairs_hook=_strict_object)
     except (OSError, ValueError):
         evidence = None
     result = verify(a.repo, a.commit, a.tree, a.artifact_name, a.artifact_root, evidence)

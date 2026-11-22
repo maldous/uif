@@ -116,3 +116,35 @@ class IdentityCheck(unittest.TestCase):
                             str(self.art / "missing")], text=True, capture_output=True)
         self.assertEqual(p.returncode, 1, p.stderr)
         self.assertEqual(json.loads(p.stdout)["status"], "blocked")
+
+    def test_malformed_authority_ports_are_refused(self):
+        for port in ("word", "65536", "", "0"):
+            with self.subTest(port=port):
+                self.evidence["artifact"]["provenance_reference"] = (
+                    f"https://example.invalid:{port}/releases/fixture-v1"
+                )
+                self.check()
+
+    def test_valid_explicit_port_is_accepted(self):
+        self.evidence["artifact"]["provenance_reference"] = (
+            "https://example.invalid:8443/releases/fixture-v1"
+        )
+        self.check("identity-matched")
+
+    def test_duplicate_evidence_keys_fail_cli_at_any_depth(self):
+        encoded = json.dumps(self.evidence)
+        cases = (
+            encoded.replace('"schema":', '"schema": "ignored", "schema":', 1),
+            encoded.replace('"sha256":', '"sha256": "ignored", "sha256":', 1),
+        )
+        for raw in cases:
+            with self.subTest(raw=raw):
+                fp = self.art / "provenance.json"
+                fp.write_text(raw, encoding="utf-8")
+                p = subprocess.run([sys.executable, str(SCRIPT), "--repo", str(self.repo),
+                                    "--commit", self.commit, "--tree", self.tree,
+                                    "--artifact-name", "external.bin", "--artifact-root",
+                                    str(self.art), "--evidence", str(fp)],
+                                   text=True, capture_output=True)
+                self.assertEqual(p.returncode, 1, p.stderr)
+                self.assertEqual(json.loads(p.stdout)["status"], "blocked")
