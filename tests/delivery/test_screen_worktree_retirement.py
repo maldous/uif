@@ -95,7 +95,7 @@ class ScreenWorktree(unittest.TestCase):
         self.commit(p)
         self.git(self.repo, "branch", "fixture/topic", self.git(p, "rev-parse", "HEAD"))
         r = self.row(p)["reasons"]
-        self.assertIn("not-reproducible-from-accepted-commit", r)
+        self.assertIn("not-in-accepted-ancestry", r)
         self.assertNotIn("sole-unpublished-object-risk", r)
 
     def test_live_ref_holds_even_accepted_commit(self):
@@ -140,3 +140,29 @@ class ScreenWorktree(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
         self.assertEqual(json.loads(result.stdout)["finding"], "blocked")
+
+    def test_assume_unchanged_is_held_even_when_porcelain_omits_edit(self):
+        p = self.add("assume-unchanged")
+        self.git(p, "update-index", "--assume-unchanged", "tracked")
+        (p / "tracked").write_text("hidden fixture edit")
+        self.assertEqual(self.git(p, "status", "--porcelain"), "")
+        self.assertIn("assume-unchanged-index-entry", self.row(p)["reasons"])
+
+    def test_skip_worktree_is_held_even_when_porcelain_omits_edit(self):
+        p = self.add("skip-worktree")
+        self.git(p, "update-index", "--skip-worktree", "tracked")
+        (p / "tracked").write_text("hidden fixture edit")
+        self.assertEqual(self.git(p, "status", "--porcelain"), "")
+        self.assertIn("skip-worktree-index-entry", self.row(p)["reasons"])
+
+    def test_sparse_index_configuration_is_held(self):
+        p = self.add("sparse")
+        self.git(p, "config", "index.sparse", "true")
+        self.assertIn("sparse-checkout-or-index", self.row(p)["reasons"])
+
+    def test_gitlink_is_held_even_with_ignore_configuration(self):
+        p = self.add("gitlink")
+        self.git(p, "config", "diff.ignoreSubmodules", "all")
+        self.git(p, "update-index", "--add", "--cacheinfo",
+                 "160000," + self.base + ",nested")
+        self.assertIn("submodule-or-gitlink-ownership-unverified", self.row(p)["reasons"])

@@ -14,8 +14,11 @@ accepted commit and the actual project placement root:
 Repeat --shared-path for known consumers that must remain in place and
 --live-ref for each resolved full Git ref. The report holds canonical,
 out-of-placement, shared Git stores or known paths, live or locked refs, dirty
-or untracked content, ignored evidence, absent registrations and unaccepted
-commits. A detached unaccepted object not covered by a named branch or tag
+or untracked content, ignored evidence, absent registrations and commits
+outside locally observed accepted ancestry. It also holds assume-unchanged,
+skip-worktree, sparse-index/worktree state, and gitlinks without traversing
+their independent object stores. Local accepted ancestry is not proof of
+independent recovery. A detached unaccepted object not covered by a named branch or tag
 is specially flagged. An accepted, otherwise clear result is only a candidate
 for independent review.
 

@@ -37,6 +37,28 @@ def parse_registry(raw):
     return rows
 
 
+def index_guards(repo):
+    """Fail closed for worktrees where porcelain can omit tracked state."""
+    reasons = []
+    tags = {entry[:1] for entry in git(repo, "ls-files", "-v", "-z").stdout.split(b"\0") if entry}
+    if any(tag.islower() for tag in tags):
+        reasons.append("assume-unchanged-index-entry")
+    if tags.intersection((b"S", b"s")):
+        reasons.append("skip-worktree-index-entry")
+    entries = git(repo, "ls-files", "--stage", "--sparse", "-z").stdout.split(b"\0")
+    if any(e.startswith(b"160000 ") for e in entries):
+        reasons.append("submodule-or-gitlink-ownership-unverified")
+    sparse = any(e.startswith(b"040000 ") for e in entries)
+    for key in ("core.sparseCheckout", "index.sparse"):
+        setting = git(repo, "config", "--bool", "--get", key, check=False)
+        if setting.returncode not in (0, 1):
+            raise ValueError("index configuration unavailable")
+        sparse |= setting.stdout.strip() == b"true"
+    if sparse:
+        reasons.append("sparse-checkout-or-index")
+    return reasons
+
+
 def screen(repo, placement, accepted, protected_paths=(), live_refs=()):
     if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", accepted):
         raise ValueError("accepted must be a full Git commit object ID")
@@ -82,8 +104,13 @@ def screen(repo, placement, accepted, protected_paths=(), live_refs=()):
                     reasons.append("shared-or-foreign-git-store")
                 if git(p, "rev-parse", "--verify", "HEAD").stdout.strip().decode() != head:
                     reasons.append("worktree-changed-during-observation")
+                guards = index_guards(p)
+                reasons.extend(guards)
+                # Never traverse a detected gitlink to decide another checkout's custody.
+                mode = ("all" if "submodule-or-gitlink-ownership-unverified" in guards
+                        else "none")
                 status = git(p, "status", "--porcelain=v1", "-z", "--untracked-files=all",
-                             "--ignored=matching").stdout
+                             "--ignored=matching", "--ignore-submodules=" + mode).stdout
                 for item in status.split(b"\0"):
                     if item.startswith(b"!! "):
                         if "ignored-evidence" not in reasons:
@@ -92,7 +119,7 @@ def screen(repo, placement, accepted, protected_paths=(), live_refs=()):
                         reasons.append("dirty-or-untracked")
                 contains = git(repo, "merge-base", "--is-ancestor", head, accepted, check=False)
                 if contains.returncode == 1:
-                    reasons.append("not-reproducible-from-accepted-commit")
+                    reasons.append("not-in-accepted-ancestry")
                     refs_for_head = git(repo, "for-each-ref", "--format=%(refname)",
                                         "--contains", head, "refs/heads", "refs/tags").stdout.strip()
                     if not refs_for_head:
