@@ -112,6 +112,10 @@ def _strict_object(pairs):
     return obj
 
 
+def _reject_nonstandard_constant(_token):
+    raise ValueError("nonstandard JSON number constant")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--repo", type=Path, required=True)
@@ -122,7 +126,9 @@ def main():
     ap.add_argument("--evidence", type=Path, required=True)
     a = ap.parse_args()
     try:
-        evidence = json.loads(a.evidence.read_text(encoding="utf-8"), object_pairs_hook=_strict_object)
+        evidence = json.loads(a.evidence.read_text(encoding="utf-8"),
+                              object_pairs_hook=_strict_object,
+                              parse_constant=_reject_nonstandard_constant)
     except (OSError, ValueError):
         evidence = None
     result = verify(a.repo, a.commit, a.tree, a.artifact_name, a.artifact_root, evidence)

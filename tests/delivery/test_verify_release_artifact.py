@@ -148,3 +148,20 @@ class IdentityCheck(unittest.TestCase):
                                    text=True, capture_output=True)
                 self.assertEqual(p.returncode, 1, p.stderr)
                 self.assertEqual(json.loads(p.stdout)["status"], "blocked")
+
+    def test_nonstandard_json_constants_fail_even_under_optional_metadata(self):
+        encoded = json.dumps(self.evidence)
+        evidence_file = self.art / "provenance.json"
+        cmd = [sys.executable, str(SCRIPT), "--repo", str(self.repo),
+               "--commit", self.commit, "--tree", self.tree,
+               "--artifact-name", "external.bin", "--artifact-root", str(self.art),
+               "--evidence", str(evidence_file)]
+        for token, expected_code in (("NaN", 1), ("Infinity", 1), ("-Infinity", 1),
+                                     ("1.25", 0)):
+            with self.subTest(token=token):
+                raw = encoded[:-1] + ', "optional": {"measurement": ' + token + '}}'
+                evidence_file.write_text(raw, encoding="utf-8")
+                result = subprocess.run(cmd, capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected_code, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["status"],
+                                 "blocked" if expected_code else "identity-matched")
