@@ -1,73 +1,252 @@
-# Project integration and legacy dispositions
+# Project integration and historical dispositions
 
-Historical foundation context: the sections before “Client capabilities and project-specific applicability” are retained from accepted foundation commit `c8efa916a4bd98c4b59d24c774ff6510f2bd1a32`. Product pins, publication status, toolchain/dependency observations and transfer status in those sections describe that source checkpoint, not current product status; reconcile current owner evidence before execution.
+The [policy 2.0.1](agents/uif-worker-policy.md) is environment-owned. Its
+[profiles](agents/environment-profiles.json) retain UIF, ANQR, OffMenu,
+CircularQuay and CIX project roles plus the assigned Cloud infrastructure role.
+Cloud owns maldous/aldous-info-platform and provider adapters, not a sixth product
+gate; original live-site/publisher custody remains separate from repository source. Product AGENTS.md remains self-contained; the overlay does not become
+a product build/runtime dependency. UIF owns shared Stokowski, Windmill,
+LangChain/LangGraph, GitHub and Linear integration corrections; products retain
+their own source, acceptance and publication controls.
 
-These are five actual Linear projects in the UIF team. UIF is the logical shared foundation; the four product projects retain their own source, rights and acceptance. Snapshot facts below are discovery inputs, not automatic admission.
+## Current role and product boundaries
 
-| Project | Linear UUID | Source/workspace and profile facts | Disposition / unresolved inputs |
-| --- | --- | --- | --- |
-| [UIF](https://linear.app/maldous/project/uif-21558318e036) | ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0 | Private maldous/uif; normal-user workspace /home/user/src/uif. Foundation documentation/profile; no service or product execution | Shared methodology and runtime bindings. Existing runtime stays in its current custody. UIF-161 shared alignment; UIF-108 repository reconciliation/custody coordination |
-| [OffMenu](https://linear.app/maldous/project/offmenu-ccd080f4f6f0) | ce60c1ab-a732-4a71-8471-14c9dc393886 | Product maldous/offmenu accepted develop `3540b2d4d5f4e96a518a63c832ccd6c3db809686`; product, control and b8500ca consumer sources are distinct roles | Preserve active UI owner. Main/develop configuration and task-source bindings require explicit reconciliation. Help inventory/search/UIF-182 remains product work |
-| [CIX](https://linear.app/maldous/project/cix-36ab0f59f007) | 9015ca89-b012-4b29-98f9-dbc17c9b8eb6 | Product clone /home/user/src/colour-index-compression; clean main `7904a130fdea8e121f44381cfa0bad383af749d3`, tree `11920b7bd734fc8d49f7bc598565e8c791880c32`, reported by owner. Toolchain1.98.1; lz4/snappy development dependencies unresolved | Existing C12 source integration and C370 rights/provider closure retain their scopes. START/build/server/benchmark/publication holds remain. Read-only preparation is not a native coding receipt |
-| [ANQR](https://linear.app/maldous/project/anqr-d89f5658aa84) | e780fce4-7412-4060-90bc-68b1fc000502 | Historical real-QR source and unfinished V3 candidates; current accepted implementation baseline remains unselected | Assess individual reusable code/contract/i18n evidence. Real PNG/SVG independently decoded output is the proposed first slice; synthetic matrix/text/image checks do not prove QR correctness |
-| [CQ](https://linear.app/maldous/project/cq-656f1967b41c) | 98c8070a-2fb0-438c-9358-634064bf3cca | Product maldous/CircularQuay; canonical base `3ecffe7` remains unchanged; local isolated candidate `d70ec22c911ecf279f871cea720c109dc96aeff6`, tree `0ca79f2d3e26b0aa5c59936a1dfbb48a7e7c4a4c`, contains the four exact patches with a passing diff check. No push or runtime/CI acceptance is established. Current isolated integration workspace /home/user/src/2026-11-06/circularquay-native-integration | Preserve source/frontend ownership and saved empty config. `e7475f4` original effect must not replay. Full Go/publisher support is separate from first read-only UIF-179 assessment |
+Revalidate the selected branch and accepted source before work. These bindings
+route execution; they do not assert agent provisioning or product readiness.
 
-## Required per-unit profile
-
-Before a unit executes or transfers, resolve its canonical issue, accountable owner, stage, repository/base/head/tree/acquisition, allowed paths, workspace/resource lease, execution route and normal user, toolchain/fixed checks, rights/privacy, review/output and publication authority, original operation and recovery contract. Record missing inputs as unknown. A repository clone or project association supplies none of the missing grants.
-
-Use one common procedure with project-specific facts. Do not build four custom bridges or erase product holds to make profiles look uniform. Wrong-project/repository/source/path/tool/rights and conflicting ownership must refuse before effects.
-
-## CQ pin preservation
-
-UIF-179 intentionally uses source `74e17dd62ac83d6504d6589e9d7a46b26ee77252`, tree `b47d902663d55c400498d0eebe6fbc68096613be`, input manifest SHA256 `dab0bdb45c8cc30c525bbe0a915d818e813ff7c5ee0bc357c42831c5ccc72279`. It must not silently follow newer CQ integration commits.
-
-UIF-178 qualifies read-only acquisition, isolation, bounded investigation and evidence return for that unit. Full Go/SDK build, working publisher and OffMenu completion are not prerequisites for this no-build/no-publication assessment.
-
-## Legacy treatment
-
-USF and old UIF/TID physical-infrastructure proposals retain original names, identities, accepted evidence and unresolved effects. No blanket migration, history relabeling or new baseline is authorized. TID semantics may be considered later. Recognize already accepted work and identify only current gaps; do not create duplicate product obligations.
-
-## Current issue-key policy
-
-All new current product delivery issues belong to the UIF team and use UIF keys, while retaining the correct product project. The selected current CIX transfer is in progress, not completed. Preserve UUIDs, old-key mappings, comments, evidence, dependencies and affected consumer references; historical CIX keys remain provenance. Do not bulk-rewrite the 389-issue inventory. Administrative effects require exact owner readback and consumer-impact reconciliation.
-
-## Client capabilities and project-specific applicability
-
-UIF records reusable capability patterns and their limits. It does not require every product to adopt the same vendor, browser feature or telemetry policy. Reuse a maintained component only after binding the consuming product, selected source, client surface, purpose, rights, consent where applicable, configuration schema and update owner. Keep evidence of source presence, configuration, deployment, entitlement and observed behavior separate.
-
-### Accepted source baseline
-
-The finite OffMenu inventory uses commit `3540b2d4d5f4e96a518a63c832ccd6c3db809686`, tree `62efa45bb564affe4f1f1b2388bbb3447a14482c`. Nine source/document files were independently checked against SHA256 and Git blob identity. This is the accepted inventory baseline, not a claim that it is today's installed source or the current writable checkout.
-
-The source surfaces inspected are browser and server JavaScript. A bounded tracked-path scan found no Android directory or Kotlin/Gradle paths at that pin. Native Android support and actual mobile behavior remain unqualified. Additional locale requirements and provider entitlements remain explicit unknowns until sourced.
-
-### Maintained patterns
-
-| Capability | Existing OffMenu source and configuration names | Reusable boundary and evidence limit |
+| Role/surface | Repository and baseline | Contracts retained |
 | --- | --- | --- |
-| Diagnostics | `apps/web/server/service-observability.mjs`, `service-config.mjs`; `THIRD_PARTY_CONFIG.client.diagnostics.enabled`, `SENTRY_DSN`, `SERVICE_GLOBAL_SETTINGS` | Same-origin authenticated reports, explicit diagnostic consent, allowlisted codes, bounded body/rate and filtered server transport. The custom Sentry envelope is not a full browser SDK, replay, provider entitlement, retention policy or verified live service. |
-| Consent and feedback | `apps/web/src/services-model.js`, `services-ui.js`, `docs/third-party-client.md`; `client.consent.siteId`, `cookiePolicyId`, `tcfEnabled`, `policyLanguage`, `client.feedback.productId`, `boardUrl` | Separate device choices and fixed iubenda/Sleekplan loaders. Optional OffMenu browser categories default off. Withdrawal removes injected UI/scripts; remaining in-memory vendor state may require reload. Copy neither vendor identifiers nor tenant configuration. |
-| Advertising | Existing service model/UI/config; `client.ads.client`, `slot`, `approved` | AdSense source requires approved configuration, local advertising choice, TCF enabled and a qualifying TCF decision; personalized advertising has additional conditional consent. This does not prove provider/site approval and is not a requirement for another product to serve ads. |
-| Analytics | Existing service model/UI/config; `client.analytics.purposeId` and enabled configuration | Zaraz source requires local choice and matching vendor-purpose consent. Its exposed tracking interface accepts only coarse allowlisted actions, not arbitrary properties. This is separate from required audit, native telemetry and commercial metering. |
-| CSP and data projection | `serviceCSP` in `service-config.mjs` and `apps/web/server/handler.mjs` | Keep project-owned origin allowlists, safe public metadata projection and separate consent/state. A CSP permission is not proof of consent, script loading or collection. Do not transplant another project's origin list. |
-| Hosting and authentication | `netlify.toml`, handler and `apps/web/server/auth-runtime.mjs`; `OFFMENU_AUTH_MODE` | Source preserves existing Netlify/Better Auth selection and rejects unsupported modes; the Better Auth failure path does not silently fall back. Source wiring does not establish deployment or identity interoperability. Cloudflare and Netlify Identity presentation labels are unconditionally reported as configured, even with an empty environment, so those labels establish neither plan nor entitlement nor actual operation. |
+| UIF | maldous/uif; develop | Shared infrastructure, native Linear integration, source/deployment drift and recovery; a running service does not prove autonomous delivery. |
+| ANQR | maldous/anqr-v3; develop | Current product AGENTS, Node/npm pins, lockfile, typecheck/tests/conformance, rights and source-history preservation. Source checks do not establish browser/API/MCP journeys or deployment. |
+| OffMenu | maldous/offmenu; develop | Repository standard/ADRs, typed delivery and validation, independent review, sole integration writer, release-candidate rules and private .delivery custody. Preserve applicable data/UI holds. |
+| CircularQuay | maldous/CircularQuay; feature/initial-implementation during PR1 bootstrap | Current product AGENTS, contribution/security/qualification contracts and actual Go/SDK/browser pins. Empty develop is not its current bootstrap source. Preserve exact provider/data grants and synthetic-versus-real evidence. |
+| CIX product | cix-project/cix; develop | Product activation record and independent review, Rust/native/codec requirements and Gitflow. Governance checks are not a native build/runtime pass. |
+| CIX operations | private cix-project/cix-operations; develop | Current custodian/Ready issue, separate reviewer, owned paths and resource budget. Preserve stopped-benchmark and publication holds; dated historical resource policies are not today's global defaults. |
+| Cloud infrastructure | maldous/aldous-info-platform; main | Assigned source and infrastructure/provider adapters only. Preserve existing live-site/publisher custody; not a sixth product delivery gate or inferred deployment permission. Public-safe infrastructure configuration/assets may be kept in the public repository without mandatory homepage presentation; secrets and private provider details stay private. No visibility change. |
 
-Only configuration field names are recorded here. No tenant IDs, DSN values, keys, secrets, private client configurations or customer data belong in this baseline.
+CIX surfaces share one logical role but retain separate repositories and disclosure
+boundaries. Do not expose private operational source, receipts or data in public
+product packaging. USF is a separately selected foundation surface when actually
+needed; its GOAL.md remains semantic authority and no competing doctrine is added.
 
-### Product distinctions and update ownership
+ANQR's accepted removal of maintenance-policy copies and CircularQuay's equivalent
+product boundary remain valid. Reconcile CIX's existing removal candidate through
+its owner. OffMenu/CIX operations may keep short environment-policy references
+while preserving old copies as history; such references do not require a UIF
+checkout for product builds. Source publication, environment installation and
+owner acknowledgment are separate evidence.
 
-- **UIF:** maintain this shared capability/evidence model and selected applicability through the existing client-capability obligation. Do not copy product implementation or introduce a generic activation layer.
-- **OffMenu:** existing source/UI/client/admin owners retain the V1 preference model, consent lifecycle, optional browser defaults and vendor-specific implementation. Its developer-reference owner retains the declared-schema versus actual-response-envelope gap. The observed OpenAPI description under-specifies envelopes; strict schema invalidation was not established because required fields were absent and extra properties were allowed.
-- **CircularQuay:** the sole CQ coordinator retains native observability and hosting obligations. Native metrics have a distinct default-on contract, explicit disable must prevent initialization, and telemetry is not customer-billable. Optional browser diagnostics, replay, analytics and advertising still require their own justified applicability and rights. OffMenu browser defaults do not silently replace CQ's native policy. These are retained CQ requirements and owner readbacks, not new CQ runtime verification by this inventory.
-- **CIX and ANQR:** this finite inventory provides no new product-specific capability qualification. Do not assign OffMenu vendors, native/browser defaults or runtime outcomes to them without their own selected evidence and owners.
+## Select and recover the current per-unit profile
 
-For optional third-party collection, advertising, replay or analytics, default to no collection until purpose, consent, rights and entitlement are qualified. This is not a replacement for a separately specified native telemetry or audit contract. No provider activation, purchase, subscription, external collection, deployment or production action follows from this documentation.
+Native Linear supplies current issue scope, immutable workspace/project/issue
+identity, dependencies, acceptance and execution restrictions. Historical source
+IDs remain provenance; no original-ledger selector or second intake is enabled.
+Resolve the owner/claim generation and coordinator epoch, exact repository/
+base/head/tree, allowed paths, worktree and actual OS user, executor/resource
+budget, toolchain/fixed checks, rights/privacy, reviewer/publisher and original
+operation/recovery contract before effects.
 
-### Evidence and continuation
+Apply the existing [white-room procedure](white-room/README.md) and read-only
+[comparison](../tools/white_room/check.py) to the applicable Foo or cloud
+requirements. The retained [remote reconstruction adapter](../tools/white_room/remote_evidence.py)
+retains its UIF/cloud default; its source ProjectScope extension requires
+reviewed target and native Linear UUID bindings. The source
+[transition verifier](../tools/white_room/transition.py) composes this reader,
+declared comparison and owner-scoped checkpoint checks at an ownership boundary.
+Qualify actual connectors and native/publisher hooks separately; source is not
+proof of deployed reconstruction or ownership. Compare the destination's declared configuration with
+observed installation/state and preserve accepted source/operation evidence to
+avoid replay. Reconcile selected persistence/checkpoint versions, source, stage,
+owner and original effects before the first unaccepted step resumes.
 
-Use the inventory's immutable source and original review references in [Evidence references](evidence.md#client-capability-inventory-evidence). Existing tests were identified, not executed. The metadata receipt contains six assert statements despite its hardcoded seven label; record only passed bounded source assertions, not a seven-test suite or runtime verification.
+### Compare native and MCP issue presentation
 
-Future selected source changes must compare the actual consuming revision, declared schema and observed response independently. Historical acceptance is provenance, not proof of a feature at a later pin. Preserve accepted finite work when an aggregate remains incomplete.
+For a comparison with a caller-authenticated native scope digest, use
+[`normalize_issue_scope(issue, expected_native_sha256)`](../src/uif/linear_scope.py).
+Supply native-shaped `id` (immutable UUID), `identifier`, `title` and full
+`description`; do not substitute an MCP display key for the UUID. Native scope is
+SHA-256 of `json.dumps([id, identifier, title, description], ensure_ascii=False)`
+encoded as UTF-8, with default JSON separators.
 
-Canonical documentation integration is a documentation outcome. Product follow-through remains in its existing obligations, with exact acceptance, evidence and update ownership. Deferred BAU is not a prerequisite for this documentation-only outcome. The accepted foundation source was published separately at `c8efa916a4bd98c4b59d24c774ff6510f2bd1a32`; that source checkpoint does not establish integration into develop or runtime adoption. The inventory does not confer admission, publication or activation authority.
+The pure helper returns an already-matching input unchanged, including literal
+example tags. Otherwise it converts only the proven MCP renderer form
+`<issue id="UUID" label="KEY-1" href="https://linear.app/workspace/issue/KEY-1/slug" />`
+to `[KEY-1](FULLhref)`, preserving the full href and every other byte/field. It
+returns a description-only copy only if the resulting digest exactly matches;
+unknown markup or a real requirements change is not forced into an old scope.
+A mismatch raises `ScopeNormalizationError`. No HTML unescaping, title guessing,
+history deletion or unrelated HTML canonicalization occurs.
+
+Authenticate the expected digest for the particular comparison. This helper is
+not a new intake/admission gate and does not require a new receiving scope to
+equal an older producer scope. It grants no authority, claim, full-scope
+acceptance, checkpoint, review or publication outcome; existing controls remain.
+It has no host/API/model operation or automatic native-runtime installation.
+
+An off-Foo control authority must fence coordinator epochs and task claims/effects
+for both lanes; its concrete platform is not selected and the current adapter is
+unimplemented. Foo/MCP loss must not prevent eligible cloud issue intake, claims,
+execution, review, integration, publication or refill through reachable authority
+and actual project dependencies. Default to a configurable 15-minute sustained
+Foo/MCP failure grace with multiple qualified probes and reset on a healthy probe
+before changing ownership; preserve unresolved original operations. Authority
+loss itself holds only dependent claims/effects. Quota reset is not environment
+readiness. Foo-only prerequisites apply only to selected dependent work; unrelated
+cloud and pure UIF work retain lighter gates. The durable Morgan lifecycle
+reconstructs the same configured roles without this chat; all-inference exhaustion
+preserves work and resumes automatically using existing authorized capacity only.
+Use the [operating procedure](operating-procedure.md) and relevant
+[capability inventory](agents/skills-and-plugins.md), not copied host paths or
+historical worker counts. Wrong target, rights, source or ownership refuses the
+affected operation; no project hold is erased to make profiles appear uniform.
+
+## Historical project snapshot: 6 November 2026
+
+The donor recorded these five sibling Linear projects in the UIF team. Logical
+parenthood did not imply an API hierarchy. The source, path, toolchain and status
+observations below are historical inputs, not current admission or execution
+facts. Current owners reconcile their own profiles; this document does not move
+issues, publish product source or select a configuration effect.
+
+| Project and recorded Linear UUID | Historical source/profile observation | Retained boundary |
+| --- | --- | --- |
+| UIF — ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0 | maldous/uif foundation documentation profile; a Foo workspace was then recorded | The then-documentation-only scope is not a permanent limit on UIF ownership of shared implementation |
+| OffMenu — ce60c1ab-a732-4a71-8471-14c9dc393886 | Published develop 3540b2d4d5f4e96a518a63c832ccd6c3db809686; product, control and b850 consumer sources were distinct roles | Preserve actual source/UI ownership; historical source roles do not select today's task source |
+| CIX — 9015ca89-b012-4b29-98f9-dbc17c9b8eb6 | Owner-reported main 7904a130fdea8e121f44381cfa0bad383af749d3, tree 11920b7bd734fc8d49f7bc598565e8c791880c32; toolchain 1.98.1 and lz4/snappy dependencies were unresolved | Those were bounded owner observations and holds, not current build/runtime proof or automatic permission |
+| ANQR — e780fce4-7412-4060-90bc-68b1fc000502 | Retained real-QR source and unfinished V3 candidates; accepted implementation was then unselected | Assess particular reusable source/contracts through the current owner; synthetic checks alone do not prove QR correctness |
+| CQ — 98c8070a-2fb0-438c-9358-634064bf3cca | Recorded base 3ecffe7 and local candidate d70ec22c911ecf279f871cea720c109dc96aeff6, tree 0ca79f2d3e26b0aa5c59936a1dfbb48a7e7c4a4c; push/runtime/CI acceptance were not established | Preserve source/frontend ownership and original effect e7475f4; no replay or current configuration selection |
+
+The donor's then-selected CIX transfer and 389-record inventory wording were
+also time-bound. Preserve UUIDs, old-key mappings, history and affected consumer
+references. Do not infer migration completion or bulk-rewrite history from that
+snapshot. Resolve the actual current team/project/issue identity before any
+administrative effect.
+
+## Exact historical CQ unit pin
+
+UIF-179 selected source 74e17dd62ac83d6504d6589e9d7a46b26ee77252,
+tree b47d902663d55c400498d0eebe6fbc68096613be and input-manifest SHA-256
+dab0bdb45c8cc30c525bbe0a915d818e813ff7c5ee0bc357c42831c5ccc72279.
+That exact unit must not silently follow a newer integration commit. Its pin is
+not a default source for every current CQ task.
+
+UIF-178's recorded scope was read-only acquisition, investigation and evidence
+return.
+Full Go/SDK build, a working publisher and OffMenu completion were not
+prerequisites for that no-build/no-publication unit. This is historical scope,
+not a present claim that those products or capabilities are accepted.
+
+## Legacy treatment and adoption
+
+USF and old UIF/TID physical-infrastructure proposals retain original names,
+identities, accepted evidence and unresolved effects. No blanket migration,
+history relabeling or new baseline is authorized. Recognize accepted work and
+identify current gaps only through the actual applicable contract and owner.
+
+Shared lessons belong to existing UIF obligations with explicit applicability.
+Source publication, merge, owner acknowledgment, checkout adoption and actual
+execution are separate. Use permitted evidence for each claim; unavailable
+historical receipts do not prevent qualification of available current source or
+authorize replay. These documents introduce no new scheduler, publication
+identity, product dependency, native admission or runtime transition.
+
+## Source-edition reconciliation for UIF-192
+
+The following 12 November section is retained verbatim from the documentary
+change in [UIF PR50](https://github.com/maldous/uif/pull/50) at
+`54a4ead9a2b7292111cb517080196805ecfcc5e1`. Its uses of “current” refer
+to that selected source edition, not to a fresh runtime or provider audit.
+Its final paragraph describes the separate historical ledger assessment in
+that PR; this doc-only extraction does not import those files, recreate a
+ledger, assert current row status, or make their resolution a delivery gate.
+The later accepted inventory section below is a separately pinned evidence
+edition, not evidence that every intervening product change was inspected.
+Both preserve project ownership and apply only to their stated source scope.
+
+## Current shared client-capability inventory: 12 November 2026
+
+This section integrates the accepted OffMenu and CircularQuay documentation slices for the current shared client baseline. It preserves product ownership and does not activate a provider, deploy a service, grant an entitlement or select a new runtime profile.
+
+| Shared boundary | OffMenu-owned contract | CircularQuay-owned contract |
+| --- | --- | --- |
+| Client configuration and authority | The browser consumes sanitised public `/api/services` configuration. Optional service choices are isolated in `offmenu-third-party-consent-v1`, separate from pantry/account/health stores. | Applications own SDK/MCP transport, authentication, resource authorization and session lifecycle. A client token is not a provider credential; local configuration and provider custody stay distinct. |
+| Optional integrations | Diagnostics and analytics are disabled in the example; advertising IDs/approval and consent/feedback configuration are unset. Current client behavior requires configuration and matching opt-in before optional effects. | Skills, client plugins, SDK sessions, protected MCP servers and distribution packages are different artifacts and contracts. An example URL, manifest or build is not publication, activation or provider authority. |
+| Confirmed effects and recovery | Support/document delivery requires the product's sign-in, explicit preview/confirmation and original idempotency/unknown-outcome rules. Existing app callers use `setupServices()`; no caller may attach arbitrary tracking properties. | Preserve protected per-operation policy, actual caller/provider capability, original operations and release/readback obligations. Do not infer broader provider or native capability from a portable client artifact. |
+| Product independence | OffMenu retains its application, consent and service configuration ownership. | CQ retains its CLI/SDK/MCP and provider policy ownership. Optional UIF orchestration does not become a product dependency. |
+
+Exact OffMenu source is [e16267d](https://github.com/maldous/offmenu/tree/e16267d26c75fb96047ea34159889988220c1677): [client contract](https://github.com/maldous/offmenu/blob/e16267d26c75fb96047ea34159889988220c1677/docs/third-party-client.md), [service inventory](https://github.com/maldous/offmenu/blob/e16267d26c75fb96047ea34159889988220c1677/docs/third-party-service-inventory.json), and [configuration example](https://github.com/maldous/offmenu/blob/e16267d26c75fb96047ea34159889988220c1677/config/third-party.example.json). The inventory retains its own dated observations; this integration is not a fresh provider audit. The current caller is `apps/web/src/app.js:24,302` to `services-ui.js:21`.
+
+Exact CQ source is [192b413](https://github.com/maldous/CircularQuay/tree/192b413662afcf9f323d4afbcaddc6452d174bd4): [agent/client integrations](https://github.com/maldous/CircularQuay/blob/192b413662afcf9f323d4afbcaddc6452d174bd4/docs/agent-integrations.md), [SDK contracts](https://github.com/maldous/CircularQuay/blob/192b413662afcf9f323d4afbcaddc6452d174bd4/docs/sdks.md), [release boundaries](https://github.com/maldous/CircularQuay/blob/192b413662afcf9f323d4afbcaddc6452d174bd4/RELEASE.md), and [portable skill](https://github.com/maldous/CircularQuay/blob/192b413662afcf9f323d4afbcaddc6452d174bd4/integrations/skills/cq/SKILL.md). The existing owners supplied these current slices; ANQR/CIX have no additional selected contribution for this scoped join.
+
+The accompanying ledger assessment records the finite OffMenu profile support, unavailable original routing-candidate relation and CQ continuation plan separately. GitHub server PR records provide supported correlation for a normal authorised PR operation; row 051 remains open because no current shared CQ write/owner-held intent is selected and old raw-push correlation remains unavailable. None of these documentary dispositions releases a live combined effect or relabels missing old receipts successful.
+
+## Accepted client-capability baseline (UIF-192)
+
+This section integrates the independently accepted, bounded source-metadata
+inventory from [UIF-192](https://linear.app/maldous/issue/UIF-192).
+It is a historical source baseline, not a claim that today's product editions,
+service installations or entitlements have been reverified.
+
+The accepted OffMenu edition is commit
+`3540b2d4d5f4e96a518a63c832ccd6c3db809686`, tree
+`62efa45bb564affe4f1f1b2388bbb3447a14482c`. The nine-file inventory SHA-256 is
+`1f52e20702f1faab8c82ddf9fb3688ef25bfa8cc9e456284386267fba0c1e76d`;
+independent review SHA-256 is
+`852b899a535a5a8f304ba78b820ffc0af7143191e797e57e9dd22db8a96ab66d`.
+The [accepted review record](https://linear.app/maldous/issue/UIF-192#comment-617ee572-e937-490d-a7af-26477584bc6a)
+supersedes the earlier pending-review wording without rewriting its history.
+Reuse that acceptance; no repeat inventory or test suite is required solely
+to integrate these source-qualified lessons.
+
+| Accepted source evidence | Shared lesson and product boundary |
+| --- | --- |
+| OffMenu service-config.mjs projects strict V1 public metadata using THIRD_PARTY_CONFIG, SERVICE_GLOBAL_SETTINGS and SENTRY_DSN configuration names. | Record schema/name and applicability separately from actual configured values. Do not copy tenant identifiers, credentials or private configuration into shared documentation. |
+| service-observability.mjs implements a filtered server Sentry envelope, diagnostic-code allowlist, authenticated same-origin consent route, bounded body/rate handling and five-second abort/redirect refusal. | A source hook is not a full browser SDK, replay installation, provider entitlement or demonstrated runtime delivery. |
+| services-model.js/services-ui.js and docs/third-party-client.md describe independent device choices, optional OffMenu categories defaulting off, fixed vendor loaders, Zaraz purpose consent and local/TCF AdSense requirements. | Optional collection remains off until its particular purpose, consent, rights and entitlement are qualified. Preserve the recorded withdrawal limitations; a shared baseline does not activate ads, analytics or replay. |
+| serviceCSP and handler.mjs contain conditional vendor origins. | CSP permission is neither user consent nor evidence that a vendor loaded. |
+| auth-runtime.mjs/netlify.toml contain source-level hosting/auth wiring; OFFMENU_AUTH_MODE selects the existing Netlify/Better Auth route. | Presentation labels that mark Cloudflare or Netlify Identity configured even with an empty environment do not prove deployment, authentication, plan, capacity or entitlement. |
+
+### Applicability and existing follow-ups
+
+The accepted inventory observed browser/server JavaScript. Its bounded path
+scan found no Android directory or .kt/.gradle/.kts files at that edition;
+native Android and actual mobile behavior remain unqualified, not universally
+absent. Eight existing service/consent test files were identified, not run.
+The terminal metadata receipt's hardcoded seven-assertion label was inaccurate:
+the original script contained six assert statements, some covering multiple
+conditions. Preserve that correction; it is not a test-suite count.
+
+Circular Quay adopted the source-hook versus SDK/runtime and configured-label
+versus entitlement distinctions through its existing coordinator. Its
+[UIF-172](https://linear.app/maldous/issue/UIF-172) native telemetry contract
+retains default-on metrics, explicit disable before initialization and optional
+browser diagnostics. OffMenu's optional browser default-off choices do not
+override that different native contract.
+[UIF-176](https://linear.app/maldous/issue/UIF-176) and CQ's existing RELEASE
+documentation retain hosting, provider entitlement, identity and provisioning.
+No product flags or private configuration are selected here.
+
+OffMenu [UIF-184](https://linear.app/maldous/issue/UIF-184) retains its
+developer-interface response-envelope/reference gap. An under-specified OpenAPI
+envelope was observed, but strict schema invalidation was not established:
+missing required-field declarations and allowed extra fields matter.
+Bind a declared schema and actual current response evidence separately.
+Do not duplicate these product follow-ups in a shared queue.
+
+For later reuse, the existing project owner records the selected current source
+and maintained module, configuration schema/name, client surface, purpose,
+entitlement/applicability, consent/privacy/redaction, lifecycle/recovery behavior
+and qualified evidence. Keep compiled, configured, deployed and actually verified
+states distinct. Unknown fields remain unknown; public provider documentation
+and accepted historical source are not grants.
+
+This documentary integration does not resolve all client-surface, entitlement,
+consent or recovery obligations under UIF-192 and does not hold unrelated
+delivery. Current product changes remain with their owners; service activation
+and provider effects require their existing authorization. No new platform,
+adapter, universal release gate or collection requirement is introduced.
+
+Original [submission](https://windmill.aldous.info/run/01a1ae0d-ab59-a4c5-163d-56af76bf8362?workspace=offmenu)
+and [terminal metadata receipt](https://windmill.aldous.info/run/01a1ae0d-e68d-6d21-af54-723203ea5f1e?workspace=offmenu)
+retain their original scope. Publication of this section is not a new runtime
+or provider verification.

@@ -17,21 +17,21 @@
       }
     },
     "circularquay": {
-      "repository": null,
+      "repository": "maldous/CircularQuay",
       "discovery_complete": {
         "foo": false,
         "cloud": false
       }
     },
     "cix": {
-      "repository": null,
+      "repository": "cix-project/cix",
       "discovery_complete": {
         "foo": false,
         "cloud": false
       }
     },
     "anqr": {
-      "repository": null,
+      "repository": "maldous/anqr-v3",
       "discovery_complete": {
         "foo": false,
         "cloud": false
@@ -282,22 +282,8 @@
         "cix",
         "anqr"
       ],
-      "expected": {
-        "workspace": "offmenu",
-        "path": "u/admin/foo_root_jobs",
-        "tool": "mcp__codex_apps__windmill_foo_root_chat_foo_root_jobs",
-        "parameters": [
-          "action",
-          "command",
-          "cwd",
-          "job_id",
-          "timeout_seconds"
-        ],
-        "enabled": true,
-        "host": "foo",
-        "protocol": "foo-root-exec-v1"
-      },
-      "declaration_source": "Windmill deployed script and terminal host identity receipt, 2026-11-09",
+      "expected": null,
+      "declaration_source": "Generic Foo Workspace exposes foo and its root identity probe verified host foo; operation-specific production grant and installed runner remain unqualified",
       "max_age_seconds": 300
     },
     {
@@ -313,7 +299,7 @@
         "anqr"
       ],
       "expected": null,
-      "declaration_source": "Windmill offmenu list_workers: declare task-specific tags/capacity before admission",
+      "declaration_source": "Windmill workspace foo: declare task-specific worker tags and capacity before admission",
       "max_age_seconds": 300
     },
     {
@@ -329,11 +315,11 @@
         "anqr"
       ],
       "expected": {
-        "unit": "offmenu-stokowski-current.service",
+        "unit": "stokowski-foo.service",
         "active_state": "active",
         "sub_state": "running"
       },
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
+      "declaration_source": "UIF operating policy 2.0.0; current unit binding independently read 2026-11-14. Required running state applies only to selected live execution; no start is implied.",
       "max_age_seconds": 300
     },
     {
@@ -344,17 +330,13 @@
       "projects": [
         "offmenu"
       ],
-      "expected": {
-        "workspace": "offmenu",
-        "path": "u/admin/foo_jobs_20261027",
-        "dispatch": "u/admin/offmenu_delivery_dispatch"
-      },
-      "declaration_source": "https://github.com/maldous/offmenu/blob/develop/tools/delivery/README.md",
+      "expected": null,
+      "declaration_source": "Product-specific bridge in workspace foo requires explicit qualification; prior bridge is historical",
       "max_age_seconds": 300
     }
   ],
   "unqualified": [
-    "Repository names except UIF/OffMenu require authoritative project mapping validation.",
+    "Canonical repository identities are declared; selected task source, CIX private operations profile and complete project dependencies still require actual owner qualification.",
     "Null expectations cannot pass; select reviewed project-specific contracts before use.",
     "Windmill MCP aliases are environment-specific: changes require explicit review, not fuzzy matching.",
     "Foo-only dependencies must be added to a cloud task contract if that task actually needs them."
