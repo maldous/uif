@@ -1,0 +1,89 @@
+# Provider pool selection (UIF-1313)
+
+The source-only selector does not run another scheduler or claim ledger. It is
+an advisory step for the authenticated owner adapter: use the current accepted
+scope to choose one explicit route, and ask the existing authority for a real
+reservation before any provider, worktree, Git or Linear effect.
+
+## Inputs and decisions
+
+- Build a `PoolRequest` from the *verified* current Linear workspace, project,
+  issue UUID and repository; hash the exact source and the owner-approved
+  ordinary software scope; bind the original operation and author/review role.
+  A description or an agent-supplied classification is not an approval.
+- Give only the routes explicitly permitted for **this** request in policy
+  order. The registry rows name the exact provider, client build, model,
+  non-secret account fingerprint, credential epoch, project route and role.
+  Known families are Codex, Workers AI, Groq/OpenCode and OpenRouter/OpenCode.
+  A listed family is not an enabled route. The metered OpenAI API,
+  Antigravity and all other routes have no admission here.
+- Normalize only already authenticated evidence from the applicable
+  provider-specific adapter into `RouteAvailability`. Merely resolving an
+  executable, key reference, model name or plan label does not establish
+  availability. The independently admitted adapter must check the real
+  included quota/rate windows, request upper bound, pending liabilities, reset
+  and exclusions; its evidence must bind the entire request and exact route.
+  A receipt-shaped hash or a true boolean is not authentication.
+- An explicit stop or unknown stop state prevents all selection. A missing,
+  ambiguous, stale, throttled or out-of-scope route is held independently;
+  other explicitly admitted routes for independent work remain eligible.
+  A held original effect blocks any replacement of that operation. A
+  continuation or retry can only retain its original full route binding.
+  An independent reviewer needs a different verified account fingerprint.
+- `can_reserve` is advisory headroom for this bounded request, never a lease,
+  reusable credit, a sum of route capacities, or permission to dispatch.
+  Multiple admitted models on the same account cannot each get a copy of its
+  included capacity. The authority must account for the real shared account.
+
+## Owner integration boundary (not installed)
+
+At the existing `AsyncNativeQuotaBoundary.dispatch_stage` adapter seam,
+`pool_admit(profile, operation_id)` remains the only place that can return a
+real `PoolPermit` (or a verified `PoolRefusal` without a reservation/child).
+`PoolSelection` cannot substitute for either. Deterministic gates do not use
+provider selection. Do not turn one provider's readiness into the legacy
+singleton Registry's provider observation: it cannot express independently
+held routes, exact account bindings or multiple windows.
+
+### Typed shared-authority wiring proposal
+
+At the ordinary Stokowski dispatch admission boundary, derive `PoolRequest`
+from the authenticated current `Lease`, its `ClaimFence.scope` and
+`SourcePin`, the admitted task scope, and the original call. Compare the
+canonical repository ID from `Scope` in the authority; the selector's
+repository name is only a routing label. A selected route is not a claim.
+
+Bind the selected route/configuration fingerprint, exact account and
+credential epoch, bounded provider-specific quota quote, source, operation
+role and request body hash to `Operation(fence=lease.fence,
+original_id=request.operation_id, payload_sha256=canonical_intent_sha256)`.
+An owner's composed backend must compare the live claim and admission and
+reserve that account's worst case **in the same transaction** that registers
+the original intent. Keep the existing `PendingEffect` / `TerminalEffect`
+binding: an original terminal result is read back, not sent again; a
+genuine new pending result also needs its matching reservation receipt.
+
+The proposed `RegistrySharedStore.begin` registers a pending original
+effect, but is not an atomic provider-budget reservation. Calling it and
+reserving a separate local ledger afterwards does not satisfy this requirement.
+The future owner-supplied backend must couple the two. Its receiver may use the
+existing `consume_once(identity, pending, receive=...)` fence only when it
+also verifies that exact durable reservation, route, provider and request at
+actual egress. Use its `last_guard` immediately before the bounded effect and
+require separate destination readback. If receipt, quota, policy or route
+identity is stale, refuse and retain the original operation for reconciliation.
+Never dispatch a replacement route for a pending original.
+
+Do not call the shared store's `begin` or receiver from inside the same
+legacy `Registry.perform_effect(_async)` per-issue fence: that boundary is
+non-reentrant. The owner must compose one authority-facing effect path,
+not stack two intent journals behind `pool_admit`. Existing launchers stay
+unchanged in this patch. Authenticated remote authority/receiver, provider
+senders, atomic account reservation, hosting and installation are still
+unqualified.
+
+The deterministic tests include independently admitted tasks on two routes
+while one is throttled, fresh capacity readback, source/scope changes and
+binding drift, no paid/implicit fallback, and both legacy dispatch boundaries
+rejecting an advisory decision where a real reservation is required. These
+are synthetic controls, not live provider, fairness, quota or BAU proof.
