@@ -15,6 +15,7 @@ class Route:
     model: str
     binary_sha256: str
     account: str
+    upstream: str | None = None
 
 
 @dataclass(frozen=True)
@@ -26,16 +27,30 @@ class FreeEvidence:
     no_paid_fallback: bool
 
 
+def _provider_known(route):
+    if type(route) is not Route or type(route.model) is not str:
+        return False
+    if route.provider == "openrouter":
+        return (type(route.upstream) is str
+                and bool(re.fullmatch(r"[a-z0-9_.-]+", route.upstream))
+                and bool(re.fullmatch(r"[a-z0-9_.-]+/[a-z0-9_.-]+:free", route.model)))
+    return (route.provider == "groq" and route.upstream is None
+            and bool(re.fullmatch(r"[a-z0-9_.-]+(?:/[a-z0-9_.-]+)?", route.model)))
+
+
 def admissible(route: Route, evidence: FreeEvidence, *, now: datetime,
                observed_binary_sha256: str) -> bool:
     """Check freshness and identity; caller owns provenance of all observations."""
+    if not _provider_known(route) or type(evidence) is not FreeEvidence:
+        return False
     times = (now, evidence.observed_at, evidence.expires_at)
-    if not all(isinstance(value, datetime) and value.utcoffset() == timedelta(0)
+    if not all(type(value) is datetime and value.utcoffset() == timedelta(0)
                for value in times):
         return False
     if not (evidence.route == route and evidence.free_only is True
             and evidence.no_paid_fallback is True
             and evidence.observed_at <= now < evidence.expires_at
+            and now - evidence.observed_at <= timedelta(seconds=90)
             and all(isinstance(value, str) for value in (
                 route.provider, route.model, route.binary_sha256,
                 route.account, observed_binary_sha256,
@@ -44,11 +59,7 @@ def admissible(route: Route, evidence: FreeEvidence, *, now: datetime,
             and re.fullmatch(r"[a-f0-9]{64}", route.binary_sha256)
             and route.binary_sha256 == observed_binary_sha256):
         return False
-    if route.provider == "openrouter":
-        return bool(re.fullmatch(r"[a-z0-9_.-]+/[a-z0-9_.-]+:free", route.model))
-    if route.provider == "groq":
-        return bool(re.fullmatch(r"[a-z0-9_.-]+(?:/[a-z0-9_.-]+)?", route.model))
-    return False
+    return True
 
 
 def request_matches(route: Route, *, method: str, url: str, body: dict) -> bool:
@@ -57,7 +68,7 @@ def request_matches(route: Route, *, method: str, url: str, body: dict) -> bool:
     No server-side tools, plugins or extra provider parameters are admitted.
     This is not proof of quota, prices, client retries, or user data permission.
     """
-    if method != "POST" or type(body) is not dict or body.get("model") != route.model:
+    if not _provider_known(route) or method != "POST" or type(body) is not dict or body.get("model") != route.model:
         return False
     common = {"model", "messages", "stream", "max_tokens", "max_completion_tokens"}
     if route.provider == "openrouter":
@@ -66,8 +77,9 @@ def request_matches(route: Route, *, method: str, url: str, body: dict) -> bool:
         if not re.fullmatch(r"[a-z0-9_.-]+/[a-z0-9_.-]+:free", route.model):
             return False
         flags = body.get("provider")
-        if (type(flags) is not dict or flags.keys() != {"allow_fallbacks", "max_price"}
-                or flags["allow_fallbacks"] is not False):
+        if (type(flags) is not dict or flags.keys() != {"allow_fallbacks", "max_price", "only"}
+                or flags["allow_fallbacks"] is not False
+                or flags["only"] != [route.upstream]):
             return False
         ceiling = flags["max_price"]
         return (body.keys() <= common | {"provider"} and type(ceiling) is dict
@@ -92,6 +104,8 @@ class SingleChatAttempt:
     """
     def __init__(self, route: Route, *, max_output_tokens: int):
         from threading import Lock
+        if not _provider_known(route):
+            raise ValueError("exact route and upstream required")
         if type(max_output_tokens) is not int or max_output_tokens <= 0:
             raise ValueError("positive output ceiling required")
         self._route = route
@@ -143,6 +157,7 @@ class SingleChatAttempt:
                     "stream": streaming, "max_completion_tokens": cap}
             if self._route.provider == "openrouter":
                 wire["provider"] = {"allow_fallbacks": False,
+                                    "only": [self._route.upstream],
                                     "max_price": {"prompt": 0, "completion": 0}}
             if not request_matches(self._route, method=method, url=url, body=wire):
                 raise Refused("wrong provider destination")

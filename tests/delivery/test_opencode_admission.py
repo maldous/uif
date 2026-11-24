@@ -8,7 +8,7 @@ from uif.opencode_admission import FreeEvidence, Refused, Route, SingleChatAttem
 class OpenCodeAdmission(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 11, 23, tzinfo=UTC)
-        self.router = Route("openrouter", "fixture/ordinary:free", "a" * 64, "fixture")
+        self.router = Route("openrouter", "fixture/ordinary:free", "a" * 64, "fixture", "fixture-upstream")
         self.groq = Route("groq", "fixture/ordinary", "a" * 64, "fixture-org")
 
     def test_exact_credential_and_binary_and_current_free_only_evidence(self):
@@ -19,6 +19,8 @@ class OpenCodeAdmission(unittest.TestCase):
             self.assertTrue(ready())
             for mutation in (
                     replace(evidence, expires_at=self.now),
+                    replace(evidence, observed_at=self.now - timedelta(seconds=91)),
+                    None, object(),
                     replace(evidence, observed_at=self.now + timedelta(seconds=1)),
                     replace(evidence, observed_at=self.now.replace(tzinfo=None)),
                     replace(evidence, route=replace(route, account="other")),
@@ -26,6 +28,11 @@ class OpenCodeAdmission(unittest.TestCase):
                     replace(evidence, no_paid_fallback=False)):
                 self.assertFalse(ready(mutation))
             self.assertFalse(ready(digest="b" * 64))
+        self.assertFalse(admissible(None, None, now=self.now, observed_binary_sha256="a" * 64))
+        unknown = replace(self.router, upstream=None)
+        self.assertFalse(admissible(unknown, FreeEvidence(unknown, self.now,
+                         self.now + timedelta(minutes=1), True, True),
+                         now=self.now, observed_binary_sha256="a" * 64))
         for model in ("openrouter/free", "fixture/ordinary"):
             route = replace(self.router, model=model)
             evidence = FreeEvidence(route, self.now, self.now + timedelta(minutes=1), True, True)
@@ -33,7 +40,7 @@ class OpenCodeAdmission(unittest.TestCase):
 
     def test_openrouter_wire_blocks_paid_and_implicit_fallback(self):
         url = "https://openrouter.ai/api/v1/chat/completions"
-        flags = {"allow_fallbacks": False, "max_price": {"prompt": 0, "completion": 0}}
+        flags = {"allow_fallbacks": False, "only": ["fixture-upstream"], "max_price": {"prompt": 0, "completion": 0}}
         body = {"model": self.router.model, "provider": flags}
         self.assertTrue(request_matches(self.router, method="POST", url=url, body=body))
         for changes in (
@@ -41,6 +48,7 @@ class OpenCodeAdmission(unittest.TestCase):
             {"models": ["fixture/paid"]}, {"route": "fallback"}, {"preset": "fixture"},
             {"plugins": [{"id": "web"}]},
             {"provider": {**flags, "allow_fallbacks": True}},
+            {"provider": {**flags, "only": ["other-upstream"]}},
             {"provider": {**flags, "max_price": {"prompt": 0, "completion": 1}}},
         ):
             self.assertFalse(request_matches(self.router, method="POST", url=url, body=body | changes))
@@ -70,6 +78,7 @@ class OpenCodeAdmission(unittest.TestCase):
                     self.assertEqual(wire["max_completion_tokens"], 100)
                     if route.provider == "openrouter":
                         self.assertEqual(wire["provider"], {"allow_fallbacks": False,
+                                         "only": ["fixture-upstream"],
                                          "max_price": {"prompt": 0, "completion": 0}})
                     # A second concurrent send is impossible before outcome, too.
                     with self.assertRaises(Refused):
