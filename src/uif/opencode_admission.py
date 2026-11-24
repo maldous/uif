@@ -77,3 +77,74 @@ def request_matches(route: Route, *, method: str, url: str, body: dict) -> bool:
             and bool(re.fullmatch(r"[a-z0-9_.-]+(?:/[a-z0-9_.-]+)?", route.model))
             and url == "https://api.groq.com/openai/v1/chat/completions"
             and body.keys() <= common)
+
+
+class Refused(ValueError):
+    """The request must not reach the provider."""
+
+
+class SingleChatAttempt:
+    """Single-turn relay gate; does not perform I/O or identify client roles.
+
+    Instantiate once per admitted turn, not once per incoming request. A trusted
+    launcher must distinguish the main caller from helpers before calling this
+    gate. Even after a success, failure or timeout, do not replenish the slot.
+    """
+    def __init__(self, route: Route, *, max_output_tokens: int):
+        from threading import Lock
+        if type(max_output_tokens) is not int or max_output_tokens <= 0:
+            raise ValueError("positive output ceiling required")
+        self._route = route
+        self._ceiling = max_output_tokens
+        self._lock = Lock()
+        self._attempts = 0
+        self._blocked = False
+
+    @property
+    def attempts(self):
+        with self._lock:
+            return self._attempts
+
+    def stop(self):
+        """Close the turn on a terminal transport outcome, including 402/429."""
+        with self._lock:
+            self._blocked = True
+
+    def admit(self, *, purpose: str, method: str, url: str, body: dict):
+        with self._lock:
+            if self._blocked or self._attempts:
+                raise Refused("turn request limit reached")
+            # No arbitrary extra knobs, tools, or client-directed billing flags.
+            keys = {"model", "messages", "stream", "stream_options", "max_completion_tokens"}
+            if (purpose != "main" or type(body) is not dict or not body.keys() <= keys
+                    or body.get("model") != self._route.model):
+                raise Refused("unexpected chat shape")
+            messages = body.get("messages")
+            cap = body.get("max_completion_tokens", self._ceiling)
+            streaming = body.get("stream", False)
+            if (type(messages) is not list or not messages
+                    or type(streaming) is not bool
+                    or type(cap) is not int or not 0 < cap <= self._ceiling):
+                raise Refused("invalid chat bounds")
+            if "stream_options" in body:
+                options = body["stream_options"]
+                if (not streaming or type(options) is not dict
+                        or options.keys() != {"include_usage"}
+                        or options["include_usage"] is not True):
+                    raise Refused("unsupported stream options")
+            normalized = []
+            for message in messages:
+                if (type(message) is not dict or message.keys() != {"role", "content"}
+                        or message["role"] not in ("system", "user", "assistant")
+                        or type(message["content"]) is not str):
+                    raise Refused("only text messages allowed")
+                normalized.append(dict(message))
+            wire = {"model": self._route.model, "messages": normalized,
+                    "stream": streaming, "max_completion_tokens": cap}
+            if self._route.provider == "openrouter":
+                wire["provider"] = {"allow_fallbacks": False,
+                                    "max_price": {"prompt": 0, "completion": 0}}
+            if not request_matches(self._route, method=method, url=url, body=wire):
+                raise Refused("wrong provider destination")
+            self._attempts += 1
+            return wire

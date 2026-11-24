@@ -2,7 +2,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 import unittest
 
-from uif.opencode_admission import FreeEvidence, Route, admissible, request_matches
+from uif.opencode_admission import FreeEvidence, Refused, Route, SingleChatAttempt, admissible, request_matches
 
 
 class OpenCodeAdmission(unittest.TestCase):
@@ -52,3 +52,48 @@ class OpenCodeAdmission(unittest.TestCase):
         self.assertFalse(request_matches(self.groq, method="POST", url=url + "?redirect", body=body))
         self.assertFalse(request_matches(self.groq, method="POST", url=url, body=body | {"model": "other"}))
         self.assertFalse(request_matches(self.groq, method="POST", url=url, body=body | {"models": ["other"]}))
+
+    def test_relay_normalizes_once_and_refuses_follow_up_on_quota_or_billing(self):
+        for status in (200, 402, 429, 503):
+            for route, url in (
+                (self.router, "https://openrouter.ai/api/v1/chat/completions"),
+                (self.groq, "https://api.groq.com/openai/v1/chat/completions"),
+            ):
+                with self.subTest(status=status, route=route.provider):
+                    slot = SingleChatAttempt(route, max_output_tokens=100)
+                    call = dict(purpose="main", method="POST", url=url)
+                    body = {"model": route.model, "messages": [{"role": "user", "content": "fixture"}],
+                            "stream": True, "stream_options": {"include_usage": True}}
+                    wire = slot.admit(**call, body=body)
+                    self.assertTrue(request_matches(route, method="POST", url=url, body=wire))
+                    self.assertNotIn("stream_options", wire)
+                    self.assertEqual(wire["max_completion_tokens"], 100)
+                    if route.provider == "openrouter":
+                        self.assertEqual(wire["provider"], {"allow_fallbacks": False,
+                                         "max_price": {"prompt": 0, "completion": 0}})
+                    # A second concurrent send is impossible before outcome, too.
+                    with self.assertRaises(Refused):
+                        slot.admit(**call, body=body)
+                    if status >= 400:
+                        slot.stop()
+                    with self.assertRaises(Refused):
+                        slot.admit(**call, body=body)
+                    self.assertEqual(slot.attempts, 1)
+
+    def test_relay_denies_recorded_helper_and_tool_shapes_before_consuming_slot(self):
+        slot = SingleChatAttempt(self.router, max_output_tokens=100)
+        call = dict(method="POST", url="https://openrouter.ai/api/v1/chat/completions")
+        body = {"model": self.router.model, "messages": [{"role": "user", "content": "fixture"}]}
+        with self.assertRaises(Refused):
+            slot.admit(**call, purpose="helper", body=body)
+        for changes in (
+            {"tools": []}, {"reasoning_effort": "medium"}, {"model": "other:free"},
+            {"route": "fallback"}, {"provider": {}}, {"max_completion_tokens": 101},
+            {"messages": [{"role": "tool", "content": "not approved"}]},
+        ):
+            with self.assertRaises(Refused):
+                slot.admit(**call, purpose="main", body=body | changes)
+        self.assertEqual(slot.attempts, 0)
+        slot.stop()
+        with self.assertRaises(Refused):
+            slot.admit(**call, purpose="main", body=body)
