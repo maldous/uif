@@ -22,9 +22,9 @@ PIN = "a" * 64
 SOURCE, SCOPE = "b" * 64, "c" * 64
 KEY = LinearKey(WORKSPACE, PROJECT, ISSUE)
 ROUTE_A = ProviderRoute("codex-approved", "codex", "codex", "model-a", PIN, "1" * 64,
-                        "2" * 64, WORKSPACE, PROJECT, "owner/repo", frozenset({"author", "review"}))
+                        "2" * 64, "8" * 64, WORKSPACE, PROJECT, "owner/repo", frozenset({"author", "review"}))
 ROUTE_B = ProviderRoute("groq-approved", "groq", "opencode", "model-b", PIN, "3" * 64,
-                        "4" * 64, WORKSPACE, PROJECT, "owner/repo", frozenset({"author", "review"}))
+                        "4" * 64, "9" * 64, WORKSPACE, PROJECT, "owner/repo", frozenset({"author", "review"}))
 REQUEST = PoolRequest(KEY, "owner/repo", SOURCE, SCOPE, "op-original", "ordinary-software",
                       "author", "new", (ROUTE_A.route_id,))
 
@@ -84,6 +84,37 @@ class CommonPoolTests(unittest.TestCase):
                        dict(can_reserve=False), dict(can_reserve=True, receipt_sha256="not-a-pin")):
             with self.subTest(fields=fields):
                 self.assertIsNone(advise(rows=(evidence(**fields),)).route)
+
+    def test_openrouter_requires_explicit_terminal_free_model_even_with_available_receipt(self):
+        route = replace(ROUTE_A, provider="openrouter", client="opencode", model="vendor/model:free")
+        self.assertEqual(advise(routes=(route,), rows=(evidence(route),)).route, route)
+        for model in ("vendor/model", "vendor/model:paid", "vendor/model:free:variant",
+                      "vendor/model:free/path", "vendor/auto:free", "model:free",
+                      "Vendor/model:free", "vendor/model:FREE"):
+            with self.subTest(model=model):
+                other = replace(route, model=model)
+                result = advise(routes=(other,), rows=(evidence(other),))
+                self.assertIsNone(result.route)
+        paid = replace(route, model="vendor/model")
+        self.assertEqual(advise(routes=(paid,), rows=(evidence(paid),)).rejected,
+                         ((paid.route_id, "openrouter-free-model-required"),))
+
+    def test_actual_upstream_descriptor_digest_cannot_relabel_available_receipt(self):
+        def fingerprint(upstream):
+            return digest({"schema": "offline-adapter-route-example/1", "provider": "openrouter",
+                           "model": "vendor/model:free", "upstream": upstream})
+        configured = replace(ROUTE_A, provider="openrouter", client="opencode",
+                             model="vendor/model:free", adapter_route_sha256=fingerprint("a"))
+        intended = replace(configured, adapter_route_sha256=fingerprint("b"))
+        # All display/provider/model, account, binary and operation fields are equal.
+        original = evidence(configured)
+        self.assertEqual(advise(routes=(configured,), rows=(original,)).route, configured)
+        self.assertEqual(advise(routes=(intended,), rows=(original,)).rejected,
+                         ((intended.route_id, "evidence-binding-mismatch"),))
+        self.assertEqual(advise(routes=(intended,), rows=(evidence(intended),)).route, intended)
+        invalid = replace(configured, adapter_route_sha256="unsigned-upstream")
+        self.assertEqual(advise(routes=(invalid,), rows=(evidence(invalid),)).rejected,
+                         ((invalid.route_id, "route-invalid"),))
 
     def test_stop_unknown_pause_pending_original_and_bad_task_scope_hold(self):
         for kwargs in ({"paused": True}, {"paused": None}, {"paused": 0},

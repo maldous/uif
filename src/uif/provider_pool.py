@@ -25,6 +25,7 @@ _INTENTS = frozenset({"new", "continuation", "retry"})
 _HELD = frozenset({"throttled", "hard-quota", "soft-quota", "auth-failure", "transient", "unknown"})
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _MODEL = re.compile(r"[A-Za-z0-9@][A-Za-z0-9@./_:-]{0,191}")
+_OPENROUTER_FREE_MODEL = re.compile(r"[a-z0-9_.-]+/[a-z0-9_.-]+:free")
 
 
 def _match(pattern, value):
@@ -45,6 +46,7 @@ class ProviderRoute:
     client_build_sha256: str
     account_sha256: str
     credential_epoch_sha256: str
+    adapter_route_sha256: str
     workspace_id: str
     project_id: str
     repository: str
@@ -118,12 +120,15 @@ def _route_hold(route, request):
     if (not _match(_MODEL, route.model)
             or route.model.lower().rsplit("/", 1)[-1].split(":", 1)[0] in {"auto", "default", "latest"}
             or not all(_match(SHA, value) for value in (
-                route.client_build_sha256, route.account_sha256, route.credential_epoch_sha256))
+                route.client_build_sha256, route.account_sha256, route.credential_epoch_sha256,
+                route.adapter_route_sha256))
             or type(route.workspace_id) is not str or type(route.project_id) is not str
             or not _match(_REPO, route.repository)
             or type(route.roles) is not frozenset
             or not route.roles or not route.roles <= _ROLES):
         return "route-invalid"
+    if route.provider == "openrouter" and not _match(_OPENROUTER_FREE_MODEL, route.model):
+        return "openrouter-free-model-required"
     if (route.workspace_id != request.key.workspace_id
             or route.project_id != request.key.project_id
             or route.repository != request.repository

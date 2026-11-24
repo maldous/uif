@@ -14,9 +14,22 @@ reservation before any provider, worktree, Git or Linear effect.
 - Give only the routes explicitly permitted for **this** request in policy
   order. The registry rows name the exact provider, client build, model,
   non-secret account fingerprint, credential epoch, project route and role.
-  Known families are Codex, Workers AI, Groq/OpenCode and OpenRouter/OpenCode.
-  A listed family is not an enabled route. The metered OpenAI API,
-  Antigravity and all other routes have no admission here.
+  The trusted adapter must provide its canonical full route fingerprint
+  (`adapter_route_sha256`), including exact upstream or gateway and policy
+  details absent from the generic display fields. A changed fingerprint
+  cannot reuse old readiness evidence; the selector verifies the binding shape,
+  and the owner adapter and receiver verify its provenance.
+
+| Route family | Scope of this source | Production dispatch |
+| --- | --- | --- |
+| Included Codex | Advisory candidate; account and window proof stays with its adapter | None |
+| Cloudflare Workers AI | Advisory candidate; account and reservation proof stays with its adapter | None |
+| Groq / OpenCode | Advisory candidate; exact client, tool and quota proof stays with its adapter | None |
+| OpenRouter / OpenCode | Advisory candidate with exact non-auto `vendor/model:free`; upstream, price and fallback proof stays with its adapter | None |
+| Metered OpenAI API, Antigravity, all other families | Not allowlisted here | None |
+
+The selector configures or enables none of these routes. The table describes
+this source, not the state of a separate installed legacy runtime.
 - Normalize only already authenticated evidence from the applicable
   provider-specific adapter into `RouteAvailability`. Merely resolving an
   executable, key reference, model name or plan label does not establish
