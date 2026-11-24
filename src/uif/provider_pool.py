@@ -6,9 +6,11 @@ a structurally valid observation is not authentication. The existing Pool and
 the fenced effect receiver must independently verify and consume their bindings.
 """
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime, timezone
 import re
 
+from .handoff_store import digest
 from .quota_handoff import FRESH_SECONDS, SHA, TOKEN, LinearKey
 
 # Deliberately no OpenAI metered API, other OpenCode backends, or experimental
@@ -19,6 +21,7 @@ _CLIENT = {
     "cloudflare": "workers-ai",
     "groq": "opencode",
     "openrouter": "opencode",
+    "openai-responses": "responses",
 }
 _ROLES = frozenset({"author", "review"})
 _INTENTS = frozenset({"new", "continuation", "retry"})
@@ -54,6 +57,25 @@ class ProviderRoute:
 
 
 @dataclass(frozen=True)
+class IncludedResponsesRequest:
+    opt_in: bool
+    payload_sha256: str
+    deadline: float
+    upper_microusd: int
+
+
+@dataclass(frozen=True)
+class IncludedResponsesGrant:
+    # The separately qualified adapter's exact dataclass types are checked
+    # at use, not inferred from the shape of an object supplied by a caller.
+    route: object
+    evidence: object
+    receipt_sha256: str
+    request_bound_sha256: str
+    unsettled_upper_microusd: int
+
+
+@dataclass(frozen=True)
 class PoolRequest:
     key: LinearKey
     repository: str
@@ -66,6 +88,7 @@ class PoolRequest:
     route_ids: tuple[str, ...]
     original_route: ProviderRoute | None = None
     author_account_sha256: str | None = None
+    responses: IncludedResponsesRequest | None = None
 
 
 @dataclass(frozen=True)
@@ -79,6 +102,7 @@ class RouteAvailability:
     included_only: bool
     fallback_disabled: bool
     can_reserve: bool
+    responses_grant: IncludedResponsesGrant | None = None
 
 
 @dataclass(frozen=True)
@@ -87,6 +111,16 @@ class PoolSelection:
     observation: RouteAvailability | None
     hold: str | None
     rejected: tuple[tuple[str, str], ...] = ()
+
+
+def responses_request_binding(request: PoolRequest, route: ProviderRoute) -> str:
+    """Canonical quote binding for an already admitted Responses request/route."""
+    # For continuation/retry the caller also verifies original_route == route.
+    return digest({
+        "schema": "uif-included-responses-request/1",
+        "request": asdict(replace(request, original_route=None)),
+        "route": {**asdict(route), "roles": sorted(route.roles)},
+    })
 
 
 def _valid_request(request):
@@ -129,6 +163,13 @@ def _route_hold(route, request):
         return "route-invalid"
     if route.provider == "openrouter" and not _match(_OPENROUTER_FREE_MODEL, route.model):
         return "openrouter-free-model-required"
+    if route.provider == "openai-responses":
+        call = request.responses
+        if (type(call) is not IncludedResponsesRequest or call.opt_in is not True
+                or not _match(SHA, call.payload_sha256) or not _time(call.deadline)
+                or type(call.upper_microusd) is not int
+                or not 0 < call.upper_microusd < 2**63):
+            return "responses-explicit-included-request-required"
     if (route.workspace_id != request.key.workspace_id
             or route.project_id != request.key.project_id
             or route.repository != request.repository
@@ -138,6 +179,55 @@ def _route_hold(route, request):
         return "original-route-drift"
     if request.role == "review" and route.account_sha256 == request.author_account_sha256:
         return "independent-review-required"
+    return None
+
+
+def _responses_grant_hold(observation, route, request, now):
+    call, grant = request.responses, observation.responses_grant
+    if type(grant) is not IncludedResponsesGrant:
+        return "responses-typed-grant-required"
+    if (not _match(SHA, grant.receipt_sha256) or grant.receipt_sha256 != observation.receipt_sha256
+            or not _match(SHA, grant.request_bound_sha256)
+            or grant.request_bound_sha256 != responses_request_binding(request, route)):
+        return "responses-grant-binding-mismatch"
+
+    # This independent provider policy may be absent in an uncomposed build.
+    # Absence does not disable the other admitted families or enable metered use.
+    try:
+        from .openai_quota_admission import ApiCreditEvidence, ApiRoute, allows_openai_api
+    except ImportError:
+        return "responses-adapter-unavailable"
+    adapter_route = grant.route
+    if type(adapter_route) is not ApiRoute or type(grant.evidence) is not ApiCreditEvidence:
+        return "responses-typed-grant-required"
+    if (type(adapter_route.operation) is not str or adapter_route.operation != "responses.create"
+            or type(adapter_route.model) is not str or type(adapter_route.credential_epoch) is not str
+            or adapter_route.model != route.model
+            or adapter_route.credential_epoch != route.credential_epoch_sha256):
+        return "responses-grant-binding-mismatch"
+    if call.deadline > observation.expires_at:
+        return "responses-included-grant-unproved"
+
+    try:
+        admitted = allows_openai_api(
+            adapter_route, grant.evidence,
+            intent="continue" if request.intent == "continuation" else request.intent,
+            now=datetime.fromtimestamp(now, timezone.utc),
+            deadline=datetime.fromtimestamp(call.deadline, timezone.utc),
+            unsettled_upper_microusd=grant.unsettled_upper_microusd,
+            request_upper_microusd=call.upper_microusd,
+        )
+    except (OverflowError, OSError, ValueError):
+        return "responses-included-grant-unproved"
+    if not admitted:
+        return "responses-included-grant-unproved"
+    if (route.adapter_route_sha256 != digest(asdict(adapter_route))
+            # Project scope remains in the route fingerprint. Projects at the
+            # same organization are not different accounts for reviewer checks.
+            or route.account_sha256 != digest({"organization": adapter_route.organization})
+            or grant.evidence.observed_at.timestamp() != observation.observed_at
+            or grant.evidence.valid_until.timestamp() < observation.expires_at):
+        return "responses-grant-binding-mismatch"
     return None
 
 
@@ -158,6 +248,8 @@ def _availability_hold(observation, route, request, now):
         return "included-only-routing-unproved"
     if observation.can_reserve is not True:
         return "capacity-unproved"
+    if route.provider == "openai-responses":
+        return _responses_grant_hold(observation, route, request, now)
     return None
 
 

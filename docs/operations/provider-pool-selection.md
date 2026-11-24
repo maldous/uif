@@ -26,7 +26,8 @@ reservation before any provider, worktree, Git or Linear effect.
 | Cloudflare Workers AI | Advisory candidate; account and reservation proof stays with its adapter | None |
 | Groq / OpenCode | Advisory candidate; exact client, tool and quota proof stays with its adapter | None |
 | OpenRouter / OpenCode | Advisory candidate with exact non-auto `vendor/model:free`; upstream, price and fallback proof stays with its adapter | None |
-| Metered OpenAI API, Antigravity, all other families | Not allowlisted here | None |
+| Included OpenAI Responses | Separate opt-in advisory candidate; requires the exact typed included-grant adapter and no-overage proof | None |
+| Metered or prepaid OpenAI API, Antigravity, all other families | Not allowlisted here | None |
 
 The selector configures or enables none of these routes. The table describes
 this source, not the state of a separate installed legacy runtime.
@@ -47,6 +48,27 @@ this source, not the state of a separate installed legacy runtime.
   reusable credit, a sum of route capacities, or permission to dispatch.
   Multiple admitted models on the same account cannot each get a copy of its
   included capacity. The authority must account for the real shared account.
+
+### Included OpenAI Responses (not Codex)
+
+The owner must explicitly list a registered `openai-responses` / `responses`
+route and set `IncludedResponsesRequest.opt_in` to true for the exact payload
+hash, deadline and maximum request cost in microdollars. Neither a default
+model nor a Codex subscription qualifies this separate route.
+The trusted adapter must provide a matching receipt, the
+`responses_request_binding(request, route)` for this exact call/scope/route,
+and an `IncludedResponsesGrant` with the companion policy's actual
+`ApiRoute` and `ApiCreditEvidence` plus the upper bound for unsettled usage.
+The provider route is specifically `responses.create`. Its fingerprint is
+`digest(asdict(ApiRoute))`; the account fingerprint is
+`digest({"organization": ApiRoute.organization})`, so two projects in one
+organization cannot count as different reviewer accounts. The adapter binds
+the exact project separately in the route fingerprint.
+The selector delegates credit lifetime, projected balance and intent
+thresholds to the separate adapter. An absent adapter, stale or mismatched
+proof, an alert-only budget, paid/prepaid funding or unproved hard
+no-overage never qualifies. The owner must still authenticate the proof and
+reserve this exact bounded call at the real atomic authority before egress.
 
 ## Owner integration boundary (not installed)
 

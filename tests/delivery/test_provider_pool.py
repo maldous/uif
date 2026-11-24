@@ -1,15 +1,27 @@
 """Local synthetic provider observations. No provider, service or tracker calls."""
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import asdict, replace
+from datetime import datetime, timezone
+import sys
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import test_quota_handoff as fixtures
 from uif.handoff_store import Hold, digest
 from uif.native_quota import AsyncNativeQuotaBoundary, NativeProfile, NativeQuotaBoundary, PoolPermit
-from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability, select_route
+from uif.provider_pool import (IncludedResponsesGrant, IncludedResponsesRequest, PoolRequest,
+                               ProviderRoute, RouteAvailability, responses_request_binding,
+                               select_route)
 from uif.quota_handoff import LinearKey
+
+try:
+    from uif.openai_quota_admission import ApiCreditEvidence, ApiRoute
+except ModuleNotFoundError as exc:
+    if exc.name != "uif.openai_quota_admission":
+        raise
+    ApiRoute = None
 
 
 WORKSPACE = "00000000-0000-0000-0000-000000000001"
@@ -27,6 +39,11 @@ ROUTE_B = ProviderRoute("groq-approved", "groq", "opencode", "model-b", PIN, "3"
                         "4" * 64, "9" * 64, WORKSPACE, PROJECT, "owner/repo", frozenset({"author", "review"}))
 REQUEST = PoolRequest(KEY, "owner/repo", SOURCE, SCOPE, "op-original", "ordinary-software",
                       "author", "new", (ROUTE_A.route_id,))
+RESPONSES_ROUTE = replace(ROUTE_A, route_id="responses-approved", provider="openai-responses",
+                          client="responses", model="exact-example-id")
+RESPONSES_CALL = IncludedResponsesRequest(True, "f" * 64, NOW + 10, 100)
+RESPONSES_REQUEST = replace(REQUEST, route_ids=(RESPONSES_ROUTE.route_id,),
+                            responses=RESPONSES_CALL)
 
 
 def evidence(route=ROUTE_A, request=REQUEST, **change):
@@ -221,6 +238,127 @@ class NativeReservationBoundaryTests(unittest.TestCase):
             boundary.dispatch(issue, operation_id=request.operation_id,
                               dispatch_native=lambda *args: self.fail("unreserved replay"))
         self.assertEqual(calls, ["pool"])
+
+
+class ResponsesAvailabilityTests(unittest.TestCase):
+    def test_exact_list_and_literal_opt_in_are_independently_required(self):
+        for call in (None, replace(RESPONSES_CALL, opt_in=False),
+                     replace(RESPONSES_CALL, opt_in=1), replace(RESPONSES_CALL, payload_sha256=""),
+                     replace(RESPONSES_CALL, deadline=True), replace(RESPONSES_CALL, upper_microusd=0),
+                     replace(RESPONSES_CALL, upper_microusd=2**100)):
+            req = replace(RESPONSES_REQUEST, responses=call)
+            result = advise(req, (RESPONSES_ROUTE,), rows=(evidence(RESPONSES_ROUTE, req),))
+            self.assertEqual(result.rejected, ((RESPONSES_ROUTE.route_id,
+                                                "responses-explicit-included-request-required"),))
+        req = replace(RESPONSES_REQUEST, route_ids=(ROUTE_A.route_id,))
+        self.assertEqual(advise(req, (RESPONSES_ROUTE, ROUTE_A),
+                                rows=(evidence(RESPONSES_ROUTE, req), evidence(ROUTE_A, req))).route,
+                         ROUTE_A)
+
+    def test_uncomposed_adapter_holds_only_responses_and_never_adds_fallback(self):
+        for ids, chosen in (((RESPONSES_ROUTE.route_id,), None),
+                            ((RESPONSES_ROUTE.route_id, ROUTE_A.route_id), ROUTE_A)):
+            req = replace(RESPONSES_REQUEST, route_ids=ids)
+            grant = IncludedResponsesGrant(object(), object(), PIN,
+                                            responses_request_binding(req, RESPONSES_ROUTE), 0)
+            with patch.dict(sys.modules, {"uif.openai_quota_admission": None}):
+                result = advise(req, (RESPONSES_ROUTE, ROUTE_A),
+                                rows=(evidence(RESPONSES_ROUTE, req, responses_grant=grant),
+                                      evidence(ROUTE_A, req)))
+            self.assertEqual(result.rejected,
+                             ((RESPONSES_ROUTE.route_id, "responses-adapter-unavailable"),))
+            self.assertEqual(result.route, chosen)
+
+
+@unittest.skipUnless(ApiRoute is not None, "requires the separate typed Responses adapter")
+class ComposedResponsesGrantTests(unittest.TestCase):
+    def setUp(self):
+        self.api = ApiRoute("fixture-org", "fixture-project", RESPONSES_ROUTE.credential_epoch_sha256,
+                            RESPONSES_ROUTE.model, "responses.create")
+        stamps = tuple(datetime.fromtimestamp(NOW + delta, timezone.utc) for delta in (-1, 30, 60))
+        self.credit = ApiCreditEvidence(self.api, *stamps, 1000, 500, True, True, True)
+        self.route = self.bind(self.api)
+        self.grant = IncludedResponsesGrant(self.api, self.credit, PIN,
+                                            responses_request_binding(RESPONSES_REQUEST, self.route), 10)
+
+    def bind(self, api):
+        return replace(RESPONSES_ROUTE, adapter_route_sha256=digest(asdict(api)),
+                       account_sha256=digest({"organization": api.organization}))
+
+    def outcome(self, *, request=RESPONSES_REQUEST, route=None, grant=None, **fields):
+        if route is None:
+            route = self.route
+        return advise(request, (route, ROUTE_A),
+                      rows=(evidence(route, request, responses_grant=grant, **fields),
+                            evidence(ROUTE_A, request)))
+
+    def test_explicit_typed_included_grant_selects_advice_not_permit(self):
+        result = self.outcome(grant=self.grant)
+        self.assertEqual(result.route, self.route)
+        self.assertIs(result.observation.responses_grant, self.grant)
+        self.assertNotIsInstance(result, PoolPermit)
+        self.assertEqual(self.outcome().rejected,
+                         ((self.route.route_id, "responses-typed-grant-required"),))
+        lookalike = replace(self.grant, evidence=SimpleNamespace(**asdict(self.credit)))
+        self.assertIsNone(self.outcome(grant=lookalike).route)
+
+    def test_included_no_overage_and_concurrent_request_upper_bound(self):
+        for fields in ({"included_only": False}, {"hard_no_overage": False},
+                       {"complete_binding": False}, {"hard_no_overage": 1},
+                       {"included_balance_lower_microusd": 260},
+                       {"credit_expires_at": datetime.fromtimestamp(NOW + 10, timezone.utc)}):
+            with self.subTest(fields=fields):
+                self.assertIsNone(self.outcome(grant=replace(self.grant,
+                                                            evidence=replace(self.credit, **fields))).route)
+        self.assertIsNone(self.outcome(grant=replace(self.grant, unsettled_upper_microusd=250)).route)
+        self.assertIsNone(self.outcome(grant=self.grant, fallback_disabled=False).route)
+        self.assertIsNone(self.outcome(grant=self.grant, expires_at=NOW + 9).route)
+        self.assertIsNone(self.outcome(grant=self.grant, expires_at=NOW + 31).route)
+        self.assertIsNone(self.outcome(grant=self.grant, observed_at=NOW - 2).route)
+
+    def test_exact_provider_operation_project_account_model_and_credential_are_bound(self):
+        for changes in ({"project": "changed-project"}, {"organization": "other-org"},
+                        {"model": "another-model"}, {"credential_epoch": "5" * 64},
+                        {"operation": "chat.completions.create"}):
+            api = replace(self.api, **changes)
+            with self.subTest(changes=changes):
+                self.assertIsNone(self.outcome(grant=replace(
+                    self.grant, route=api, evidence=replace(self.credit, route=api))).route)
+        same_account = self.bind(replace(self.api, project="another-project"))
+        self.assertEqual(same_account.account_sha256, self.route.account_sha256)
+        self.assertNotEqual(same_account.adapter_route_sha256, self.route.adapter_route_sha256)
+        review = replace(RESPONSES_REQUEST, role="review",
+                         author_account_sha256=same_account.account_sha256)
+        self.assertEqual(self.outcome(request=review, grant=self.grant).rejected,
+                         ((self.route.route_id, "independent-review-required"),))
+        self.assertIsNone(self.outcome(
+            grant=replace(self.grant, route=replace(self.api, model="wrong-model"))).route)
+
+    def test_body_bound_and_matching_receipt_no_silent_quote_reuse(self):
+        for fields in ({"payload_sha256": "e" * 64}, {"upper_microusd": 99},
+                       {"deadline": NOW + 11}):
+            req = replace(RESPONSES_REQUEST, responses=replace(RESPONSES_CALL, **fields))
+            self.assertEqual(self.outcome(request=req, grant=self.grant).rejected,
+                             ((self.route.route_id, "responses-grant-binding-mismatch"),))
+        self.assertIsNone(self.outcome(grant=self.grant, receipt_sha256="a9" * 32).route)
+        for req in (replace(RESPONSES_REQUEST, operation_id="other-operation"),
+                    replace(RESPONSES_REQUEST, key=LinearKey(WORKSPACE, PROJECT, OTHER_ISSUE)),
+                    replace(RESPONSES_REQUEST, source_sha256="e" * 64)):
+            self.assertIsNone(self.outcome(request=req, grant=self.grant).route)
+
+    def test_continuation_and_retry_use_their_exact_route_and_separate_floor(self):
+        lower = replace(self.grant, evidence=replace(self.credit,
+                                                     included_balance_lower_microusd=250))
+        self.assertIsNone(self.outcome(grant=lower).route)
+        for intent in ("continuation", "retry"):
+            req = replace(RESPONSES_REQUEST, intent=intent, original_route=self.route)
+            self.assertIsNone(self.outcome(request=req, grant=lower).route)
+            continued = replace(lower, request_bound_sha256=responses_request_binding(req, self.route))
+            self.assertEqual(self.outcome(request=req, grant=continued).route, self.route)
+            self.assertIsNone(self.outcome(request=req,
+                                          grant=replace(continued, unsettled_upper_microusd=150)).route)
+            self.assertEqual(self.outcome(request=replace(req, route_ids=(ROUTE_A.route_id,)),
+                                          grant=continued).hold, "request-not-admitted")
 
 
 class AwaitedReservationBoundaryTests(unittest.IsolatedAsyncioTestCase):
