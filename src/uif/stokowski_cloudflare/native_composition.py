@@ -407,6 +407,7 @@ class NativeComposition:
         self.remote, self.path = remote, Path(path)
         self._codex_metadata = codex_metadata
         self._running = ContextVar('shared_native_effect_assignment', default=None)
+        self._review_checkpoint_context = ContextVar('native_review_checkpoint_owner', default=None)
         self._slot = ContextVar('native_original_linear_effect', default=None)
         self._recipient_execution = ContextVar('native_recipient_first_entry', default=None)
         self._fresh_assessment = ContextVar('native_fresh_assessment_result', default=None)
@@ -934,9 +935,11 @@ class NativeComposition:
             self._seen_fences[issue.id] = claim.lease.fence
             self._private_postimages[issue.id] = workspace_recovery_digest(path)
             binding = self._running.set((grant, claim))
+            checkpoint_context = self._review_checkpoint_context.set((owner, issue, record))
             try:
                 yield
             finally:
+                self._review_checkpoint_context.reset(checkpoint_context)
                 self._running.reset(binding)
 
         if not marked:
@@ -2391,6 +2394,9 @@ _COMMENT_SLOTS = (
 def install_sinks(orchestration, composition):
     """Install before native start, on the reviewed pinned classes only."""
     advancing_review = ContextVar('verified_local_review_continuation', default=None)
+    from .review_checkpoint import install_checkpoint_reuse
+    if hasattr(orchestration.publication_mod, 'source_free_checkpoint'):
+        install_checkpoint_reuse(orchestration.publication_mod, composition)
     original_client = orchestration.LinearClient
     require(not getattr(original_client, '_shared_receiver', False), 'authority_composition_already_installed')
     owner = orchestration.Orchestrator
