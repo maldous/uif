@@ -62,6 +62,7 @@ const storage = {
 const h = digit => digit.repeat(64);
 const projection = { route, utc_day: day(now), covered_through: now, valid_until: now + 250,
   upper: 0, gap_upper: 0, free_standard_no_fallback: true, completeness_verified: true };
+const reviewProjection = seed.reviewer_route && {...projection, route:seed.reviewer_route};
 const out = [];
 const report = recovered || seed.marked ? JSON.stringify({ summary: 'Synthetic bounded report.', verdict: 'approve',
   data_sources: [{name: 'Detached issue assignment', how_verified: 'Pinned fixture original and task scope.'}],
@@ -76,7 +77,9 @@ const startAuthority = () => new Authority(storage, { ...scope.key, repository_i
 }, {
   clock: () => now, providerToken: 'fixture-only', linearAuthorization: 'fixture-only',
   reviewerProviderToken: seed.reviewer_route ? 'reviewer-fixture-only' : undefined,
-  quotaVerifier: async () => ({ projection, binding_sha256: h('d'), source_receipt_sha256: h('5'),
+  quotaVerifier: async (source_receipt_sha256, selected) => ({
+    projection: selected.account_id === route.account_id ? projection : reviewProjection,
+    binding_sha256: h('d'), source_receipt_sha256,
     coverage: 'entire-account-all-routes-from-utc-midnight', gap_evidence_sha256: h('f'),
     checkpoint: { sha256: h('3'), opening_sha256: h('4'), unresolved_upper: 0, opening_upper: 0 } }),
   provider: async (req) => {
@@ -93,6 +96,13 @@ const startAuthority = () => new Authority(storage, { ...scope.key, repository_i
       out.push('provider');
       return Response.json({ model: route.model, choices: [{ message: { content } }],
         usage: { neurons: 0.001 } }, { headers: { 'cf-aig-log-id': 'fixture-only' } });
+    }
+    if (seed.reviewer_route && req.url === `https://api.cloudflare.com/client/v4/accounts/${seed.reviewer_route.account_id}/ai/v1/chat/completions`) {
+      if (req.headers.get('authorization') !== 'Bearer reviewer-fixture-only') throw Error('wrong reviewer account');
+      out.push('reviewer-provider');
+      return Response.json({model:route.model, choices:[{message:{content:JSON.stringify({
+        summary:'The controlled run verifies reviewer routing only.',verdict:'blocked',
+      })}}], usage:{neurons:0.001}}, {headers:{'cf-aig-log-id':'review-fixture-only'}});
     }
     if (req.url === 'https://api.linear.app/graphql') {
       const { variables: { input } } = await req.json();
@@ -138,6 +148,9 @@ if (recovered) {
   original = await call('native', 'handoff', submitted);
 }
 await call('quota', 'usage/write', { request_id: 'meter', projection, source_receipt_sha256: h('5') });
+if (reviewProjection) await call('quota', 'usage/write', {
+  request_id:'review-meter', projection:reviewProjection, source_receipt_sha256:h('6'),
+});
 console.log(JSON.stringify({ submitted, original, realm: authority.realm }));
 for (;;) {
   const next = await lines.next();
@@ -154,6 +167,10 @@ for (;;) {
   }
   if (seed.marked && input.path === '@approve-marked-assessment') {
     console.log(JSON.stringify(await call('control', 'attempt/attest', input.body)));
+    continue;
+  }
+  if (input.path === '@bind-review') {
+    console.log(JSON.stringify(await call('control', 'review/bind', input.body)));
     continue;
   }
   if (input.path === '@restart') {
@@ -378,6 +395,7 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(launcher, '_protected_json', return_value=policy))
         for module, names in ((self.orchestrator, ('LinearClient', 'run_turn', 'ensure_workspace')),
                               (self.runner, ('run_turn',)),
+                              (self.publication, ('source_free_checkpoint',)),
                               (self.orchestrator.MultiOrchestrator, ('start',)),
                               (self.orchestrator.Orchestrator, ('_dispatch', '_is_eligible', '_run_worker', '_reconcile',
                                 '_resume_settlement', '_publication_preflight', *fixture._COMMENT_SLOTS))):
@@ -479,15 +497,16 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls.count(('/v1/send',True)),2)
         self.assertEqual(self.calls.count(('/v1/linear/comment',True)),3)
 
-    async def test_marked_investigation_reaches_review_after_lost_replies_without_review_dispatch(self):
+    async def test_marked_investigation_reuses_original_for_authenticated_review_dispatch(self):
         self.require_recipient_runtime()
         self.issue.state = 'Active'
         self.owner.pool.available_for = lambda project: 1
+        self.case.git('update-ref', 'refs/remotes/origin/develop', self.case.base)
         states = self.owner.workflow.config.states
         states['investigate'] = self.config.StateConfig(name='investigate', runner='cloudflare',
             permission_mode='plan', session='fresh', transitions={'complete':'independent-review'})
         states['independent-review'] = self.config.StateConfig(name='independent-review', runner='cloudflare',
-            permission_mode='plan', session='fresh')
+            permission_mode='plan', session='fresh', publication={'role':'review'})
         self.start_worker(recovered=False, marked=True, with_review=True)
         self.lose_investigation_report_reply = self.lose_review_tracking_reply = True
         self.wire_normal()
@@ -520,6 +539,34 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.exchange('/v1/linear/receipt', {'operation':operation})['body']['id'], tracking[0]['id'])
         self.assertEqual(self.exchange('@inspect-review'), {'bindings':0, 'attempt':self.successor_attempt})
         self.assertEqual(self.exchange('@inspect')['out'], ['provider','linear','linear','provider','linear','linear'])
+
+        self.owner._last_issues[self.issue.id] = self.issue
+        await self.owner._reconcile()
+        journal = self.case.path / '.git/uif-original-effects'
+        requests = list(journal.glob('*.review-bind'))
+        self.assertEqual(len(requests), 1, self.calls)
+        original = requests[0].read_bytes()
+        request = decode(original)
+        checkpoint = (journal / (request['request_id'] + '.review-checkpoint')).read_bytes()
+        self.assertEqual(request['checkpoint_kind'], 'source-free-binding/1')
+        self.assertEqual(request['checkpoint_receipt_sha256'], sha256(checkpoint).hexdigest())
+        self.assertEqual(request['candidate']['review_attempt_id'], self.reviewer_attempt)
+        self.assertFalse((self.case.path / self.publication.BINDING).exists())
+        self.assertEqual(self.exchange('@inspect-review'), {'bindings':0, 'attempt':self.successor_attempt})
+        bound = self.exchange('@bind-review', request)
+        self.exchange('@restart')
+        await self.owner._reconcile()
+        self.assertEqual(requests[0].read_bytes(), original)
+        readback = self.exchange('/v1/review/read', {'current':request['current'],
+            'author_attempt_id':self.successor_attempt, 'review_attempt_id':self.reviewer_attempt})
+        self.assertEqual((readback['status'], readback['body']), (200, bound))
+        self.assertEqual(self.exchange('@inspect-review'), {'bindings':1, 'attempt':self.successor_attempt})
+        self.assertEqual(self.exchange('@inspect')['out'], ['provider','linear','linear','provider','linear','linear'])
+        await self.dispatch()
+        self.assertEqual(self.exchange('@inspect-review'), {'bindings':1, 'attempt':self.reviewer_attempt})
+        out = self.exchange('@inspect')['out']
+        self.assertEqual(out.count('reviewer-provider'), 1, (self.calls, out))
+        self.assertEqual((self.case.path / self.publication.BINDING).read_bytes(), checkpoint)
 
     async def test_unregistered_issue_cannot_reach_any_native_worker_effect(self):
         self.start_worker(recovered=False)

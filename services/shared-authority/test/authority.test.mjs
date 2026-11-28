@@ -3307,3 +3307,152 @@ test('review announcement fences post-reservation changes and preserves unknown 
     }
   }
 });
+
+async function sourceFreeReviewBinding(f) {
+  await f.resume();
+  const claim = await f.addGrant(scope,'attempt',start+600,{'attempt-next':'attempt'});
+  const {lease} = await f.call('native','claim',claim);
+  const author = await f.request(lease,await f.quota());
+  await f.call('native','send',author);
+  const {terminal} = await f.call('native','original',{operation:author.intent.operation});
+  return {request_id:'source-free-review-bind',current:lease,
+    candidate:{kind:'uif.native-review-candidate/1',issue_id:scope.key.issue_id,scope_sha256:hex('b'),
+      author_attempt_id:'attempt',review_attempt_id:'attempt-next',source,candidate_tree:null,review_prompt_sha256:hex('c')},
+    author_operation:author.intent.operation,author_receipt_sha256:terminal.receipt_sha256,
+    checkpoint_receipt_sha256:await digestBytes(Buffer.from('exact native source-free BINDING bytes')),
+    send_prompt_sha256:hex('d')};
+}
+
+test('typed source-free checkpoint uses the existing immutable review digest and readback', async () => {
+  const f = fixture(), input = {...await sourceFreeReviewBinding(f),checkpoint_kind:'source-free-binding/1'};
+  const before = f.calls.length;
+  const record = await f.call('control','review/bind',input);
+  assert.equal(record.checkpoint_kind,input.checkpoint_kind);
+  assert.equal(record.checkpoint_receipt_sha256,input.checkpoint_receipt_sha256);
+  assert.deepEqual(await f.call('control','review/bind',input),record);
+  f.a = f.restart();
+  assert.deepEqual(await f.call('native','review/read',{current:input.current,
+    author_attempt_id:'attempt',review_attempt_id:'attempt-next'}),record);
+  assert.deepEqual(await f.call('control','review/bind',input),record);
+  assert.equal(f.calls.length,before);
+  assert.equal(f.a.row('SELECT COUNT(*) AS n FROM review_bindings').n,1);
+  assert.equal(f.a.row('SELECT attempt FROM claims').attempt,'attempt');
+});
+
+test('checkpoint typing cannot silently replace legacy semantics or an existing typed original', async () => {
+  for (const typed of [false,true]) {
+    const f = fixture(), base = await sourceFreeReviewBinding(f);
+    const input = typed ? {...base,checkpoint_kind:'source-free-binding/1'} : base;
+    const original = await f.call('control','review/bind',input);
+    const changed = typed ? base : {...base,checkpoint_kind:'source-free-binding/1'};
+    await assert.rejects(f.call('control','review/bind',changed),/original_request_changed/);
+    await assert.rejects(f.call('control','review/bind',{...changed,request_id:'new-type-request'}),/review_candidate_already_bound/);
+    await assert.rejects(f.call('control','review/bind',{...input,request_id:'new-digest-request',
+      checkpoint_receipt_sha256:hex('f')}),/review_candidate_already_bound/);
+    assert.deepEqual(await f.call('native','review/read',{current:input.current,
+      author_attempt_id:'attempt',review_attempt_id:'attempt-next'}),original);
+    assert.equal(Object.hasOwn(original,'checkpoint_kind'),typed);
+  }
+});
+
+test('typed checkpoint rejects other kinds, Git/source candidates, overlays and non-control callers', async () => {
+  const f = fixture(), base = await sourceFreeReviewBinding(f);
+  const input = {...base,checkpoint_kind:'source-free-binding/1'};
+  for (const changed of [
+    {...base,checkpoint_kind:'unknown'}, {...base,checkpoint_kind:null},
+    {...input,candidate:{...input.candidate,candidate_tree:git('f')}},
+    {...input,candidate:{...input.candidate,source_candidate_sha256:hex('a')}},
+  ]) await assert.rejects(f.call('control','review/bind',changed),/review_checkpoint_kind_not_bound/);
+  for (const peer of ['native','morgan','quota'])
+    await assert.rejects(f.call(peer,'review/bind',input),/peer_role_not_granted/);
+  f.a.put('INSERT INTO source_attempts VALUES (?,?,?,0,0,0,NULL)', 'attempt',canonical(input.current.fence),hex('b'));
+  await assert.rejects(f.call('control','review/bind',input),/frozen_source_candidate_required/);
+  assert.equal(f.a.row('SELECT COUNT(*) AS n FROM review_bindings').n,0);
+});
+
+async function boundMarkedReviewContinuation(f,{typed = true,tracking = true} = {}) {
+  const result = await reviewTracking(f);
+  if (tracking) await f.call('native','linear/comment',result.review,result.permit);
+  const author = result.input.attempt_id, reviewer = author + '-auto-review';
+  const provider = await f.call('native','original',{operation:result.send.intent.operation});
+  const candidate = {kind:'uif.native-review-candidate/1',issue_id:scope.key.issue_id,scope_sha256:hex('1'),
+    author_attempt_id:author,review_attempt_id:reviewer,source,candidate_tree:null,review_prompt_sha256:hex('c')};
+  const bind = {request_id:'marked-review-bind',current:result.a.current,candidate,
+    author_operation:result.send.intent.operation,author_receipt_sha256:provider.terminal.receipt_sha256,
+    checkpoint_receipt_sha256:hex('d'),send_prompt_sha256:hex('e'),...(typed ? {checkpoint_kind:'source-free-binding/1'} : {})};
+  await f.call('control','review/bind',bind);
+  const advance = {request_id:await digest({lease:result.a.current.fence.lease_id,attempt:reviewer}),
+    current:result.a.current,expected_attempt_id:author,attempt_id:reviewer};
+  return {...result,bind,advance};
+}
+
+test('typed verified marked review continues once without the completed author permit', async () => {
+  const f = fixture(), {advance} = await boundMarkedReviewContinuation(f);
+  const before = f.calls.length;
+  f.a = f.restart();
+  const result = await f.call('native','claim/attempt',advance);
+  assert.equal(result.attempt_id,advance.attempt_id);
+  assert.deepEqual(await f.call('native','claim/attempt',advance),result);
+  f.a = f.restart();
+  assert.deepEqual(await f.call('native','claim/attempt',advance),result);
+  await assert.rejects(f.call('native','claim/attempt',{...advance,request_id:'other-cas'}),/review_continuation_original_changed/);
+  await assert.rejects(f.call('native','claim/attempt',{...advance,attempt_id:advance.expected_attempt_id}),/original_request_changed/);
+  assert.equal(f.calls.length,before);
+  assert.equal(f.a.row('SELECT attempt FROM claims').attempt,advance.attempt_id);
+});
+
+test('marked continuation requires typed same-fence binding, original report and verified review tracking', async () => {
+  for (const mode of ['legacy','no-tracking','binding-absent','author','fence','digest','provider','report','tracking','destination','recovery']) {
+    const f = fixture(), {input,review,send,advance} = await boundMarkedReviewContinuation(f,
+      {typed:mode !== 'legacy',tracking:mode !== 'no-tracking'});
+    if (mode === 'binding-absent') f.a.put('DELETE FROM review_bindings');
+    if (['author','fence','digest'].includes(mode)) {
+      const row = JSON.parse(f.a.row('SELECT body FROM review_bindings').body);
+      if (mode === 'author') row.candidate.author_attempt_id = 'other-author';
+      if (mode === 'fence') row.fence.generation++;
+      if (mode === 'digest') row.candidate_sha256 = hex('a');
+      f.a.put('UPDATE review_bindings SET body=?',canonical(row));
+    }
+    if (mode === 'provider') f.a.put('UPDATE provider_results SET body_sha=? WHERE id=?',hex('b'),send.intent.operation.original_id);
+    if (mode === 'report') f.a.put("UPDATE effects SET state='denied' WHERE id=?",input.operation.original_id);
+    if (mode === 'tracking') f.a.put("UPDATE effects SET state='sending' WHERE id=?",review.operation.original_id);
+    if (mode === 'destination') f.a.put('UPDATE destination_results SET result=? WHERE id=?','{}',review.operation.original_id);
+    if (mode === 'recovery') f.a.put('DELETE FROM recovery_entries WHERE attempt=?',advance.expected_attempt_id);
+    const before = f.calls.length;
+    await assert.rejects(f.call('native','claim/attempt',advance),
+      /review_continuation_|investigation_review_report_unverified|assessment_report_provider_receipt/);
+    assert.equal(f.calls.length,before);
+    assert.equal(f.a.row('SELECT attempt FROM claims').attempt,advance.expected_attempt_id);
+  }
+});
+
+test('marked review continuation rejects other roles and preserves every unrelated permit requirement', async () => {
+  const f = fixture(), {advance,send,review,input} = await boundMarkedReviewContinuation(f);
+  for (const peer of ['morgan','control','quota'])
+    await assert.rejects(f.call(peer,'claim/attempt',advance),/peer_role_not_granted/);
+  for (const [path,body] of [['send',send],['linear/comment',review],['linear/comment',input]])
+    await assert.rejects(f.call('native',path,body),/native_recovery_permit_required/);
+  await assert.rejects(f.call('native','claim/attempt',{...advance,attempt_id:advance.expected_attempt_id+'-other',request_id:'other-stage'}),
+    /native_recovery_permit_required/);
+});
+
+test('marked review continuation rechecks owner and causal records inside the claim CAS', async () => {
+  for (const mode of ['binding','tracking','stop','edge']) {
+    const f = fixture(), {advance,review} = await boundMarkedReviewContinuation(f);
+    const original = f.a.investigationEffectCheck.bind(f.a);
+    f.a.investigationEffectCheck = async (...args) => {
+      const check = await original(...args);
+      if (args[3] === 'review-continuation') {
+        if (mode === 'binding') f.a.put('DELETE FROM review_bindings');
+        if (mode === 'tracking') f.a.put("UPDATE effects SET state='denied' WHERE id=?",review.operation.original_id);
+        if (mode === 'edge') f.a.put('DELETE FROM next_attempts');
+        if (mode === 'stop') await f.call('control','control',{request_id:'stop-before-review-cas',expected_coordinator_epoch:2,stopped:true});
+      }
+      return check;
+    };
+    await assert.rejects(f.call('native','claim/attempt',advance),
+      /review_continuation_|stopped_expired_or_superseded|prior_attempt_terminal_unverified/);
+    assert.equal(f.a.row('SELECT attempt FROM claims').attempt,advance.expected_attempt_id);
+    assert.equal(f.a.row('SELECT 1 FROM attempts WHERE id=?',advance.attempt_id),undefined);
+  }
+});

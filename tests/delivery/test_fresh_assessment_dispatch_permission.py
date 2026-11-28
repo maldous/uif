@@ -50,7 +50,7 @@ class PermissionTest(IsolatedAsyncioTestCase):
             return await asyncio.to_thread(self.access.request, '/v1/linear/comment', edge)
         Owner._announce_state = ordinary_announcement
         Owner._publish_run_report = qualified_report
-        install_sinks(SimpleNamespace(LinearClient=type('FixtureLinear', (), {}),
+        install_sinks(SimpleNamespace(publication_mod=SimpleNamespace(), LinearClient=type('FixtureLinear', (), {}),
                                       Orchestrator=Owner), composition)
         composition._verified_assessment_report_sink = qualified_report  # Transport fixture only.
         owner = Owner()

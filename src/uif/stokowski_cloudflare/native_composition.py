@@ -407,6 +407,7 @@ class NativeComposition:
         self.remote, self.path = remote, Path(path)
         self._codex_metadata = codex_metadata
         self._running = ContextVar('shared_native_effect_assignment', default=None)
+        self._review_checkpoint_context = ContextVar('native_review_checkpoint_owner', default=None)
         self._slot = ContextVar('native_original_linear_effect', default=None)
         self._recipient_execution = ContextVar('native_recipient_first_entry', default=None)
         self._fresh_assessment = ContextVar('native_fresh_assessment_result', default=None)
@@ -421,6 +422,7 @@ class NativeComposition:
         self._receiving_after = {}
         self.remote.retain_intent = self.retain_intent
         self._provider_discovery = None
+        self._prepare_marked_reviews = None
 
     def installation(self):
         record = protected_record(self.path)
@@ -746,7 +748,7 @@ class NativeComposition:
             permit.report = _VerifiedAssessmentReport(run, content.encode(), rendered)
         return finish
 
-    def _successor_report_original(self, fence, attempt_id, issue, run, scope_sha256, workspace):
+    def _successor_report_original(self, fence, attempt_id, issue, run, scope_sha256, workspace, *, include_original=False):
         """Recover only the existing report receipt from its original provider result."""
         from .investigation_report import render_investigation_report
         require(type(fence) is ClaimFence and fence.scope.key.issue_id == issue.id,
@@ -781,6 +783,9 @@ class NativeComposition:
         with _handoff_directory(directory) as fd:
             saved = _retained_handoff_bytes(fd, report_operation.original_id + '.linear', 8192)
         require(saved == wire(asdict(report_operation)), 'authority_successor_report_recovery_original')
+        require(type(include_original) is bool, 'authority_successor_report_read_shape')
+        if include_original:
+            return content.encode(), body, operation, response.receipt_sha256
         return content.encode(), body
 
     def observe_successor_report(self, fence, attempt_id, issue, run, scope_sha256, workspace):
@@ -934,9 +939,11 @@ class NativeComposition:
             self._seen_fences[issue.id] = claim.lease.fence
             self._private_postimages[issue.id] = workspace_recovery_digest(path)
             binding = self._running.set((grant, claim))
+            checkpoint_context = self._review_checkpoint_context.set((owner, issue, record))
             try:
                 yield
             finally:
+                self._review_checkpoint_context.reset(checkpoint_context)
                 self._running.reset(binding)
 
         if not marked:
@@ -1566,6 +1573,12 @@ class NativeComposition:
             await asyncio.to_thread(self.receive_late_completions, native_owner)
         except (OSError, Hold):
             logger.warning('Native shared completion observation unavailable')
+        if self._prepare_marked_reviews is not None:
+            require(callable(self._prepare_marked_reviews), 'authority_review_preparer_callback')
+            try:
+                await self._prepare_marked_reviews(native_owner)
+            except (OSError, Hold):
+                logger.warning('Native marked review preparation unavailable')
 
     async def receive_pending(self, native_owner):
         if native_owner.project_name != 'OffMenu':
@@ -2391,6 +2404,9 @@ _COMMENT_SLOTS = (
 def install_sinks(orchestration, composition):
     """Install before native start, on the reviewed pinned classes only."""
     advancing_review = ContextVar('verified_local_review_continuation', default=None)
+    from .review_checkpoint import install_checkpoint_reuse
+    if hasattr(orchestration.publication_mod, 'source_free_checkpoint'):
+        install_checkpoint_reuse(orchestration.publication_mod, composition)
     original_client = orchestration.LinearClient
     require(not getattr(original_client, '_shared_receiver', False), 'authority_composition_already_installed')
     owner = orchestration.Orchestrator
@@ -2629,7 +2645,8 @@ def install_sinks(orchestration, composition):
         require(states['investigate'].transitions.get('complete') == 'independent-review'
                 and target is not None and target.type == 'agent'
                 and target.permission_mode == 'plan' and target.runner == 'cloudflare'
-                and not target.publication
+                and (target.publication is None or type(target.publication) is dict
+                    and (not target.publication or target.publication.get('role') == 'review'))
                 and record.get('issue_id') == issue.id and record.get('session_id') == author
                 and record.get('run') == run and record.get('state') == 'investigate'
                 and record.get('event') == 'complete' and record.get('target') == 'independent-review',
@@ -2779,7 +2796,28 @@ def install_sinks(orchestration, composition):
         contexts = (composition._recipient_execution, composition._running)
         tokens = [context.set(None) for context in contexts]
         try:
-            return await original_settle(native_owner, issue, attempt)
+            result = await original_settle(native_owner, issue, attempt)
+            if result is True and record.get('phase') == 'complete':
+                # Native completion owns scheduling/bookkeeping. Retain its exact private bytes
+                # for the same fence before the existing retry can prepare independent review.
+                try:
+                    require(asyncio.current_task() is selected_task and not selected_task.cancelling()
+                            and issue.id not in native_owner.running and issue.id not in native_owner._tasks
+                            and native_owner._issue_current_state.get(issue.id) == 'independent-review'
+                            and native_owner._issue_state_runs.get(issue.id, 1) == run
+                            and decode(settlement_path.read_bytes(), limit=64_000) == record
+                            and digest(composition.installation()['assignments'].get(issue.id)) == item_sha
+                            and composition._seen_fences.get(issue.id) == claim.lease.fence,
+                            'authority_review_settled_custody')
+                    now = composition.remote.read_claim('OffMenu', author, True)
+                    require(now is not None and now.attempt_id == author and now.lease.fence == claim.lease.fence
+                            and composition.remote.clock().timestamp() < now.lease.expires_at
+                            and composition.verify_workspace(native_owner, issue, grant) == path,
+                            'authority_review_settled_fence')
+                    composition._private_postimages[issue.id] = workspace_recovery_digest(path)
+                except (OSError, Hold):
+                    orchestration.logger.warning('Native review settled; private checkpoint refresh awaiting reconciliation')
+            return result
         finally:
             for context, token in zip(contexts, tokens):
                 context.reset(token)

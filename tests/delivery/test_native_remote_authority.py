@@ -642,7 +642,7 @@ class RealCheckoutTest(unittest.TestCase):
 
         for name in (*_COMMENT_SLOTS, '_reconcile'):
             setattr(Native, name, AsyncMock())
-        install_sinks(SimpleNamespace(Orchestrator=Native, LinearClient=object, logger=Mock()), self.c)
+        install_sinks(SimpleNamespace(publication_mod=SimpleNamespace(), Orchestrator=Native, LinearClient=object, logger=Mock()), self.c)
         native = Native()
         native.project_name, native.cfg = self.owner.project_name, self.owner.cfg
         native._issue_state_runs = {ISSUE: 1}
@@ -705,7 +705,7 @@ class RealCheckoutTest(unittest.TestCase):
         self.c.requires_publisher = Mock(return_value=True)
         self.c.send_handoff = AsyncMock(side_effect=Hold('receipt_not_yet_available'))
         self.c.record_settled = Mock()
-        module = SimpleNamespace(Orchestrator=Native, LinearClient=object, logger=Mock())
+        module = SimpleNamespace(publication_mod=SimpleNamespace(), Orchestrator=Native, LinearClient=object, logger=Mock())
         install_sinks(module, self.c)
         order = []
         async def receive(_):

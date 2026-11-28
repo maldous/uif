@@ -88,6 +88,58 @@ Review dispatch uses the existing authenticated review binding on the completed
 author settlement and prepared reviewer input. The tracking comment alone does
 not advance the claim or start the reviewer.
 
+### Prepare and reuse the source-free review checkpoint
+
+For a marked OffMenu investigation with an admitted independent UIF reviewer,
+the existing native reconcile tick prepares the review after its original
+handoff and completion reads. It verifies the completed investigation settlement
+against the retained provider result and original report receipt, then rereads
+the current issue, comments, assignment, author lease and coordinator state.
+The source-free workspace must still match the admitted source; an active task,
+pause, pending gate, changed settlement or stale fence holds this preparation.
+This uses the existing scheduler and owners.
+
+Under the current author fence, preparation retains one private pair in
+`.git/uif-original-effects`: `<request_id>.review-bind` and
+`<request_id>.review-checkpoint`. The request ID binds the fence and reviewer
+attempt independently of the request body. The checkpoint uses the native
+`json.dumps(binding, sort_keys=True, indent=2) + '\n'` serialization. The prepared
+request hashes those exact file bytes and the finalized native user prompt,
+including the source identity and decoded checkpoint in its native insertion
+order. It binds the original verified author operation and receipt, current
+lease and candidate, with `checkpoint_kind: source-free-binding/1`, a null
+candidate tree and no source-overlay candidate field. Private settlement,
+report and prompt payloads stay in their existing custody.
+
+The existing authenticated control caller supplies that exact original to
+`/v1/review/bind`. Preparing the private pair does not submit it or advance the
+claim. Review dispatch reads `/v1/review/read`, compares the typed proof with
+the retained pair and reconstructs the same request bytes before using the
+existing reviewer transition. The current control-bound edge and verified
+author effects allow that exact same-fence advance after the investigator's
+task has exited. A lost control acknowledgment is reconciled
+through the same original; changed inputs never justify a fresh request ID
+for the same fence and reviewer attempt.
+
+Once the reviewer holds the current claim, the checkpoint guard checks the
+typed proof, exact checkpoint digest, issue identity and scope, run, human
+context, assignment, original reviewer attempt and current native task custody.
+An absent `.stokowski/review-binding.json` can be materialized create-only from
+the retained `.review-checkpoint` after those checks. An existing file must
+match exactly; replay returns the original checkpoint without rewriting it or
+generating another invocation. Ownership, source, file custody and bytes are
+checked again around materialization and readback. Missing prepared bytes,
+changed human context, canceled or replaced attempts, pauses, expired leases
+and mismatched proofs remain held for same-original reconciliation.
+
+These are the [preparation source contract](../../src/uif/stokowski_cloudflare/review_preparation.py)
+and [checkpoint reuse contract](../../src/uif/stokowski_cloudflare/review_checkpoint.py),
+with focused fixture coverage. They do not establish installation or unattended
+execution. The existing control caller's mounted preparation-to-bind path
+remains operationally unverified until its actual authenticated original and
+receipt are observed; no additional caller, role or manual scheduling step is
+introduced by this playbook.
+
 ## Locate and continue the normal Foo release
 
 1. Start from the last **installation** receipt and the current service

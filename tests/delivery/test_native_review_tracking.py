@@ -38,9 +38,12 @@ class NativeReviewTrackingTest(fixture.SuccessorEntryTest):
             owner._save_settlement(issue, record)
             owner._finish_worker_bookkeeping(issue, attempt)
             return True
+        def save(owner,issue,record):
+            saved.append(dict(record))
+            (self.case.path/'.stokowski/settlement.json').write_bytes(wire(record))
         namespace = {name:empty for name in _COMMENT_SLOTS}
         namespace.update(_publication_current_issue=current_issue, _reconcile=empty, _resume_settlement=settle, _transition=transition,
-            _save_settlement=lambda owner, issue, record:saved.append(dict(record)),
+            _save_settlement=save,
             _schedule_retry=lambda *args, **kwargs:None)
         Owner = type('Owner', (), namespace)
         owner = Owner()
@@ -48,7 +51,11 @@ class NativeReviewTrackingTest(fixture.SuccessorEntryTest):
         self.owner = owner
         owner.retry_attempts = {}
         owner._settlement_path = lambda issue:self.case.path
-        owner._finish_worker_bookkeeping = Mock(side_effect=lambda *args:effects.append('finish'))
+        def finish(issue,attempt):
+            effects.append('finish')
+            owner.running.pop(issue.id,None)
+            owner._tasks.pop(issue.id,None)
+        owner._finish_worker_bookkeeping = Mock(side_effect=finish)
         owner._states_for = lambda issue:{
             'investigate':SimpleNamespace(transitions={'complete':'independent-review'}),
             'independent-review':self.review_stage}
@@ -83,6 +90,7 @@ class NativeReviewTrackingTest(fixture.SuccessorEntryTest):
         owner,saved,effects=self.install_owner()
         context=self.enter(self.select())
         context.__enter__()
+        self.native._seen_fences[self.issue.id]=self.claim.lease.fence
         self.addCleanup(context.__exit__,None,None,None)
         content=self.original_record()
         (self.case.path/'.stokowski/settlement.json').write_bytes(wire(self.attempt.settlement_record))
@@ -105,18 +113,22 @@ class NativeReviewTrackingTest(fixture.SuccessorEntryTest):
         self.assertTrue(await owner._resume_settlement(self.issue,self.attempt),getattr(self.attempt,'error',None))
         self.assertEqual(effects,['attempted','transition','schedule','finish'])
         self.assertEqual(self.attempt.settlement_record['phase'],'complete')
+        from uif.stokowski_cloudflare.native_composition import workspace_recovery_digest
+        self.assertEqual(self.native._private_postimages[self.issue.id],workspace_recovery_digest(self.case.path))
         self.assertEqual(self.calls.count('/v1/send'),1)
         self.assertEqual(self.calls.count('/v1/linear/comment'),2)
         self.assertFalse(any('/review/' in path or '/release' in path for path in self.calls))
 
     async def test_wrong_review_edge_and_nonplan_stage_hold_without_attempt(self):
         owner,saved,effects=await self.ready()
-        for change in ('edge','plan','runner'):
+        for change in ('edge','plan','runner','publication'):
             self.case.item['review_of']={self.successor+'-auto-review':self.successor}
             self.review_stage.permission_mode='plan';self.review_stage.runner='cloudflare'
+            self.review_stage.publication=None
             if change=='edge':self.case.item['review_of']={}
             if change=='plan':self.review_stage.permission_mode='default'
             if change=='runner':self.review_stage.runner='codex'
+            if change=='publication':self.review_stage.publication={'role':'publish'}
             self.assertFalse(await owner._resume_settlement(self.issue,self.attempt))
             self.assertNotIn('attempted',self.attempt.settlement_record)
         self.assertEqual(effects,[])
@@ -194,3 +206,11 @@ class NativeReviewTrackingTest(fixture.SuccessorEntryTest):
         self.assertNotIn('attempted',self.attempt.settlement_record)
         self.assertEqual(effects,[])
         self.assertEqual(owner.retry_attempts,{})
+
+    async def test_exact_review_publication_role_preserves_completed_postimage(self):
+        owner,saved,effects=await self.ready()
+        self.review_stage.publication={'role':'review'}
+        self.assertTrue(await owner._resume_settlement(self.issue,self.attempt))
+        from uif.stokowski_cloudflare.native_composition import workspace_recovery_digest
+        self.assertEqual(self.native._private_postimages[self.issue.id],workspace_recovery_digest(self.case.path))
+        self.assertEqual(effects,['attempted','transition','schedule','finish'])

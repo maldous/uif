@@ -3,7 +3,7 @@
 import asyncio
 from contextlib import nullcontext
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 from inspect import getclosurevars, getsource
@@ -19,13 +19,27 @@ import stat
 import subprocess
 import time
 
+from ..handoff_store import decode, digest, require
 from .account_admission import FreeRoute
 from .budget import BudgetRefused, PAID_ACCOUNT, PROJECTS, ProjectAccountRouter
 from .client import MODEL, WorkersAIClient
 from .intake import READY_STATES, intake_profile, intake_stages
 from .native import NativeTurnBinding, install_native_runner
 from .review import prepare_review
+from .review_preparation import prepare_review_binding
 from .turn import Attempt
+
+
+def _native_source_prompt(prompt, head, branch, review_binding=None):
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError('Workers AI requires a scoped owner prompt')
+    prompt += ('\nController-verified current worktree source: '
+               + json.dumps({'head': head, 'branch': branch})
+               + '. Use this source identity for current observations. '
+                 'Treat other source identities in issue history as provenance.\n')
+    if review_binding is not None:
+        prompt += '\nNative review binding for the admitted candidate: ' + json.dumps(review_binding)
+    return prompt
 
 
 @dataclass
@@ -475,6 +489,149 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             raise ValueError('Original Workers AI source has moved')
         return dict(author, **{key: bound[key] for key in ('source_head', 'branch', 'read_paths')})
 
+    def marked_review_grant(owner, issue, author):
+        if authority_lifecycle is None or owner.project_name != 'OffMenu' or not author:
+            return None
+        grant = authority_lifecycle.assignment('OffMenu', issue.id, publication.scope(issue))
+        if grant is not None and grant.first_intent_sha256 is not None:
+            require(author['attempt'] == grant.attempts[0].removesuffix('-assess') + '-investigate',
+                    'authority_review_original_author')
+            return grant
+        return None
+
+    def review_original_id(fence, reviewer):
+        return digest({'kind': 'uif.native-review-bind/1', 'fence': asdict(fence),
+                       'review_attempt_id': reviewer})
+
+    def source_free_review(owner, issue, author, grant, run):
+        workspace = authority_lifecycle.verify_workspace(owner, issue, grant)
+        reviewer = author['attempt'] + '-auto-review'
+        item = authority_lifecycle.installation()['assignments'][issue.id]
+        require(item.get('review_of', {}).get(reviewer) == author['attempt']
+                and reviewer in grant.attempts and authority_lifecycle.attempt_account(grant, reviewer) == 'UIF'
+                and not author.get('write_roots') and not item.get('source_overlays')
+                and publication.source_free_clean(workspace), 'authority_source_free_review_scope')
+        source = author_source(workspace, author) if 'project_intake' in author else author
+        record = prepare_review(workspace, issue, run, source, 'UIF', publication)
+        require(record['attempt'] == reviewer and record['source_head'] == grant.source.head
+                and record['branch'] == grant.source.branch and not record.get('candidate_tree'),
+                'authority_source_free_review_source')
+        return workspace, dict(record, automatic_author=author)
+
+    def authorized_marked_review(owner, issue, author, grant, run):
+        from .native_composition import _handoff_directory, _retained_handoff_bytes
+
+        workspace, record = source_free_review(owner, issue, author, grant, run)
+        current = authority_lifecycle.remote.read_claim('OffMenu', issue.id, False)
+        require(current is not None and current.attempt_id in (author['attempt'], record['attempt'])
+                and current.lease.fence.scope == grant.scope and current.lease.fence.source == grant.source
+                and current.lease.fence.coordinator_epoch == grant.expected_coordinator_epoch
+                and authority_lifecycle.remote.clock().timestamp() < current.lease.expires_at,
+                'authority_review_preparation_current')
+        original_id = review_original_id(current.lease.fence, record['attempt'])
+        with _handoff_directory(workspace / '.git/uif-original-effects') as fd:
+            original = _retained_handoff_bytes(fd, original_id + '.review-bind', 64_000)
+            checkpoint = _retained_handoff_bytes(fd, original_id + '.review-checkpoint', 8192)
+        prepared = decode(original, limit=64_000)
+        proof = authority_lifecycle.remote.transport.request('/v1/review/read', {
+            'current': asdict(current.lease), 'author_attempt_id': author['attempt'],
+            'review_attempt_id': record['attempt']})
+        require(proof['fence'] == asdict(current.lease.fence) == prepared['current']['fence']
+                and proof['candidate_sha256'] == digest(proof['candidate'])
+                and all(proof.get(key) == prepared.get(key) for key in (
+                    'candidate', 'author_operation', 'author_receipt_sha256', 'checkpoint_kind',
+                    'checkpoint_receipt_sha256', 'send_prompt_sha256')),
+                'authority_review_preparation_unbound')
+        prompt = _native_source_prompt(record['prompt'], grant.source.head, grant.source.branch, decode(checkpoint))
+        expected = prepare_review_binding(record=record, current=prepared['current'],
+                author_operation=proof['author_operation'], author_receipt_sha256=proof['author_receipt_sha256'],
+                checkpoint_bytes=checkpoint, final_prompt=prompt)
+        require(expected.request_bytes == original and expected.request_id == original_id,
+                'authority_review_preparation_changed')
+        return record
+
+    async def prepare_marked_reviews(owner):
+        if (owner.project_name != 'OffMenu' or owner.pool is None or owner.pool.is_paused('OffMenu')):
+            return
+        from .assessment_readiness import parse_assessment_report
+        from .native_composition import _retain_handoff_original
+
+        for issue_id, issue in tuple(owner._last_issues.items()):
+            stage = owner._states_for(issue).get('independent-review')
+            active = owner._tasks.get(issue_id)
+            if (owner._issue_current_state.get(issue_id) != 'independent-review' or issue_id in owner.running
+                    or issue_id in owner.completed or issue_id in owner._pending_gates
+                    or active is not None and not active.done()
+                    or not stage or stage.type != 'agent' or stage.permission_mode != 'plan'
+                    or not stage.publication or stage.publication.get('role') != 'review'):
+                continue
+            try:
+                author = admissions(owner, issue).get('investigate')
+                grant = marked_review_grant(owner, issue, author)
+                if grant is None:
+                    continue
+                claim = authority_lifecycle.remote.read_claim('OffMenu', issue_id, False)
+                if claim is None or claim.attempt_id != author['attempt']:
+                    continue
+                run = owner._issue_state_runs.get(issue_id, 1)
+                workspace, record = source_free_review(owner, issue, author, grant, run)
+                settlement_path = workspace / '.stokowski/settlement.json'
+                original_id = review_original_id(claim.lease.fence, record['attempt'])
+                directory = workspace / '.git/uif-original-effects'
+                if (directory / (original_id + '.review-bind')).is_file():
+                    continue  # Dispatch authenticates and rereads the retained pair.
+                with settlement_path.open('rb') as stream:
+                    settlement_bytes = stream.read(64_001)
+                settlement = decode(settlement_bytes, limit=64_000)
+                raw, report, operation, receipt = await asyncio.to_thread(
+                    authority_lifecycle._successor_report_original, claim.lease.fence, author['attempt'],
+                    issue, run, grant.scope_sha256, workspace, include_original=True)
+                require(settlement.get('report') == parse_assessment_report(raw)
+                        and await asyncio.to_thread(authority_lifecycle.observe_stage_report,
+                            claim.lease.fence, author['attempt'], report) is not None,
+                        'authority_review_preparation_report')
+                comments = await owner._publication_comments(issue_id)
+                await owner._publication_current_issue(issue)
+                observed = authority_lifecycle.remote.read_claim('OffMenu', issue_id, False)
+                status = authority_lifecycle.remote.status()
+                active = owner._tasks.get(issue_id)
+                with settlement_path.open('rb') as stream:
+                    current_settlement = stream.read(64_001)
+                require(observed == claim and claim.lease.fence.scope == grant.scope
+                        and claim.lease.fence.source == grant.source
+                        and status['coordinator_epoch'] == grant.expected_coordinator_epoch
+                        and not status['stopped'] and authority_lifecycle.remote.clock().timestamp() < claim.lease.expires_at
+                        and owner._issue_current_state.get(issue_id) == 'independent-review'
+                        and owner._issue_state_runs.get(issue_id, 1) == run
+                        and issue_id not in owner.running and issue_id not in owner.completed
+                        and issue_id not in owner._pending_gates and (active is None or active.done())
+                        and owner.pool is not None and not owner.pool.is_paused('OffMenu')
+                        and marked_review_grant(owner, issue, admissions(owner, issue).get('investigate')) == grant
+                        and source_free_review(owner, issue, author, grant, run) == (workspace, record)
+                        and settlement_path.resolve(strict=True) == settlement_path
+                        and current_settlement == settlement_bytes,
+                        'authority_review_preparation_changed')
+                human = publication.human_context(comments)
+                invocation = digest({'request_id': original_id, 'settlement': sha256(settlement_bytes).hexdigest(),
+                                     'human_context': human})[:32]
+                checkpoint = {'issue': issue.identifier, 'issue_id': issue_id, 'state': 'independent-review',
+                              'run': run, 'scope_sha256': grant.scope_sha256, 'kind': 'source-free',
+                              'candidate': issue_id, 'invocation': invocation, 'human_context_sha256': human}
+                checkpoint_bytes = (json.dumps(checkpoint, sort_keys=True, indent=2) + '\n').encode()
+                final_prompt = _native_source_prompt(record['prompt'], grant.source.head, grant.source.branch,
+                                                     decode(checkpoint_bytes))
+                prepared = prepare_review_binding(record=record, current=asdict(claim.lease),
+                        author_operation=asdict(operation), author_receipt_sha256=receipt,
+                        checkpoint_bytes=checkpoint_bytes, final_prompt=final_prompt)
+                require(prepared.request_id == original_id, 'authority_review_preparation_original')
+                _retain_handoff_original(directory, original_id + '.review-checkpoint', checkpoint_bytes, 8192)
+                _retain_handoff_original(directory, original_id + '.review-bind', prepared.request_bytes, 64_000)
+            except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+                logger.warning('Original review preparation held for %s (%s)', issue.identifier, type(error).__name__)
+
+    if authority_lifecycle is not None:
+        authority_lifecycle._prepare_marked_reviews = prepare_marked_reviews
+
     def automatic_stage_allowed(owner, issue, state, record, stages):
         if state == 'assess':
             linear_state = orchestration.state_key(issue.state)
@@ -722,23 +879,28 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     reviewer = None
                 if reviewer is not None:
                     try:
-                        review_identity = dict(attempt=author['attempt'] + '-auto-review',
-                                               review_of=author['attempt'], reviewer_project=reviewer)
-                        prepare_binding = (authority_lifecycle.bind_dispatch(
-                            owner, issue, author['scope_sha256'], review_identity)
-                            if authority_lifecycle is not None else nullcontext())
-                        # Preparing the original review can write to the
-                        # isolated Git object store. Bind the review attempt
-                        # before preparation as well as before native launch.
-                        with prepare_binding:
-                            workspace = scoped_workspace(owner, issue)
-                            source = author_source(workspace, author) if 'project_intake' in author else author
-                            record = prepare_review(workspace, issue,
-                                                    owner._issue_state_runs.get(issue.id, 1),
-                                                    source, reviewer, publication)
-                            if authority_lifecycle is not None:
-                                record = authority_lifecycle.prepare_source_review(issue.id, author, record)
-                            record['automatic_author'] = author
+                        grant = marked_review_grant(owner, issue, author)
+                        run = owner._issue_state_runs.get(issue.id, 1)
+                        if grant is not None:
+                            require(reviewer == 'UIF' and stage and stage.publication
+                                    and stage.publication.get('role') == 'review',
+                                    'authority_source_free_review_scope')
+                            record = authorized_marked_review(owner, issue, author, grant, run)
+                        else:
+                            review_identity = dict(attempt=author['attempt'] + '-auto-review',
+                                                   review_of=author['attempt'], reviewer_project=reviewer)
+                            prepare_binding = (authority_lifecycle.bind_dispatch(
+                                owner, issue, author['scope_sha256'], review_identity)
+                                if authority_lifecycle is not None else nullcontext())
+                            # Other reviews may prepare a Git candidate in the
+                            # already-bound private worktree.
+                            with prepare_binding:
+                                workspace = scoped_workspace(owner, issue)
+                                source = author_source(workspace, author) if 'project_intake' in author else author
+                                record = prepare_review(workspace, issue, run, source, reviewer, publication)
+                                if authority_lifecycle is not None:
+                                    record = authority_lifecycle.prepare_source_review(issue.id, author, record)
+                                record['automatic_author'] = author
                     except (OSError, ValueError, subprocess.SubprocessError) as error:
                         logger.warning('Automatic Workers AI review held: %s (%s)',
                                        issue.identifier, type(error).__name__)
@@ -971,13 +1133,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         paths = tuple(selected['read_paths'])
         if not set(paths) <= tracked:
             raise ValueError('Workers AI read scope includes an untracked file')
-        prompt = record['prompt']
-        if not isinstance(prompt, str) or not prompt.strip():
-            raise ValueError('Workers AI requires a scoped owner prompt')
-        prompt += ('\nController-verified current worktree source: ' +
-                   json.dumps({'head': head, 'branch': branch}) +
-                   '. Use this source identity for current observations. '
-                   'Treat other source identities in issue history as provenance.\n')
+        prompt = _native_source_prompt(record['prompt'], head, branch, review_binding)
         if attempt.state_name == 'assess':
             routing = {
                 'issue': issue.identifier, 'state': attempt.state_name,
@@ -1002,8 +1158,6 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 + '\nFor a genuine dependency or unresolved outcome use verdict blocked or '
                 'deferred, explain it, and retain the exact issue, state, and run in routing.'
             )
-        if review_binding is not None:
-            prompt += '\nNative review binding for the admitted candidate: ' + json.dumps(review_binding)
         if successor:
             prompt += ('\nThis bounded investigation uses the approved issue statement. '
                        'No source tools or test runner are available. Report any additional evidence '
