@@ -80,7 +80,11 @@ const startAuthority = () => new Authority(storage, { ...scope.key, repository_i
     if (req.url === `https://api.cloudflare.com/client/v4/accounts/${route.account_id}/ai/v1/chat/completions`) {
       const body = await req.json();
       if (body.model !== route.model || body.stream !== false) throw Error('unbound fixture request');
-      const content = seed.marked && out.includes('provider')
+      const investigation = seed.marked && out.includes('provider');
+      if (investigation && seed.reviewer && !body.messages.some(m => typeof m.content === 'string'
+          && m.content.includes('Use "approve" only when the original issue deliverable')))
+        throw Error('investigation prompt did not request the supported positive verdict');
+      const content = investigation
         ? JSON.stringify({summary:'Confirmed @review <input> with ``` and café evidence.',
           verdict:seed.reviewer ? 'approve' : 'blocked'}) : report;
       out.push('provider');
