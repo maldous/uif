@@ -64,7 +64,7 @@ def _credits(value):
 
 
 def parse_account_rate_limits(raw, *, account, limit_id, now_epoch_seconds):
-    """Read exactly the configured metered bucket and its two current windows.
+    """Read the configured metered bucket's explicitly reported current windows.
 
     Never substitute the compatibility mirror for a missing identified bucket.
     This deliberately holds incomplete/unknown-version evidence, and the
@@ -94,7 +94,13 @@ def parse_account_rate_limits(raw, *, account, limit_id, now_epoch_seconds):
         return None
     windows = []
     for name in ("primary", "secondary"):
-        entry = bucket.get(name)
+        if name not in bucket:
+            return None
+        entry = bucket[name]
+        # The App Server wire contract permits either window to be null.
+        # This diagnostic does not prove completeness for sender admission.
+        if entry is None:
+            continue
         if type(entry) is not dict:
             return None
         used, duration, reset = (entry.get(k) for k in
@@ -104,5 +110,7 @@ def parse_account_rate_limits(raw, *, account, limit_id, now_epoch_seconds):
                 or not _iso_epoch(reset) or reset <= now_epoch_seconds):
             return None
         windows.append(QuotaWindow(name, used, duration, reset))
+    if not windows:
+        return None
     return AccountRateLimitObservation(tuple(windows), allowed, reached,
                                        now_epoch_seconds, _credits(bucket.get("credits")))
