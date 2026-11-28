@@ -191,7 +191,7 @@ async function renderInvestigationComment(raw, {fence, attempt_id, ownerBinding}
   const body = '<!-- stokowski:report -->\n\n### Native routing evidence\n\n```json\n' + binding +
     '\n```\n\n## investigate — ' + issue_identifier + '\n\n' + label +
     '\n\nIndependent review is required before a workflow transition.';
-  return {body, report_sha256, operation:{fence,
+  return {body, report_sha256, verdict:parsed.verdict, operation:{fence,
     original_id:await digest({attempt:attempt_id,slot:'_publish_run_report',kind:'comment',issue:issue_id}),
     payload_sha256:await digest({kind:'uif.linear-comment/1',attempt_id,issue_id,body}),
   }};

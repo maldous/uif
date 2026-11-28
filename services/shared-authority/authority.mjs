@@ -65,14 +65,15 @@ const leaseKind = (name) => 'uif.shared-lease.' + name + '/3';
 const issueKey = (s) => s.key.workspace_id + ':' + s.key.issue_id;
 // Match the pinned native make_state_comment serialization. The native owner
 // selects the optional workflow name. It cannot introduce free text or another marker.
-function investigationTracking(text, run) {
-  const match = /^<!-- stokowski:state \{"state": "investigate", "run": ([1-9][0-9]*), "timestamp": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.[0-9]{6})?\+00:00"(?:, "workflow": "([A-Za-z0-9][A-Za-z0-9_.-]{0,63})")?\} -->\n\n/.exec(text);
+function investigationTracking(text, run, state = 'investigate') {
+  const pattern = /^<!-- stokowski:state \{"state": "investigate", "run": ([1-9][0-9]*), "timestamp": "([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.[0-9]{6})?\+00:00"(?:, "workflow": "([A-Za-z0-9][A-Za-z0-9_.-]{0,63})")?\} -->\n\n/;
+  const match = new RegExp(pattern.source.replaceAll('investigate', state)).exec(text);
   need(match && match[1] === String(run), 'investigation_tracking_changed');
   const [, , seconds, workflow] = match;
   const date = new Date(seconds + 'Z');
   need(!seconds.startsWith('0000') && Number.isFinite(date.getTime()) &&
     date.toISOString().slice(0,19) === seconds, 'investigation_tracking_changed');
-  const human = '**[Stokowski]** Entering state: **investigate** (run ' + run + ')' +
+  const human = '**[Stokowski]** Entering state: **' + state + '** (run ' + run + ')' +
     (workflow ? ' · workflow `' + workflow + '`' : '');
   need(text.slice(match[0].length) === human, 'investigation_tracking_changed');
 }
@@ -632,8 +633,10 @@ export class Authority {
     const providerID = await digestBytes(new TextEncoder().encode(attempt + ':1'));
     const trackingID = await digest({attempt, slot:'_announce_state', kind:'comment', issue});
     const reportID = await digest({attempt, slot:'_publish_run_report', kind:'comment', issue});
+    const reviewID = await digest({attempt, slot:'_announce_review_state', kind:'comment', issue});
+    const review = !provider && op.original_id === reviewID;
     const report = !provider && op.original_id === reportID;
-    const original = provider ? providerID : report ? reportID : trackingID;
+    const original = provider ? providerID : report ? reportID : review ? reviewID : trackingID;
     need(op.original_id === original, 'investigation_effect_original_changed');
     if (provider) {
       need(equal(value.route, this.c.route) && !Object.hasOwn(value.request, 'tools') &&
@@ -650,17 +653,22 @@ export class Authority {
       need(peer.role === 'native' && row.attempt === attempt &&
         grant.fresh_assessment?.attempt_id === previous && grant.fresh_assessment.report_binding,
         'investigation_effect_not_admitted');
-      if (!provider && !report) investigationTracking(value, grant.fresh_assessment.report_binding.run);
-      // Only these two canonical comment slots are distinct. An unknown older
+      if (!provider && !report) investigationTracking(value, grant.fresh_assessment.report_binding.run,
+        review ? 'independent-review' : 'investigate');
+      // This fixed comment only announces the native local state. Review dispatch
+      // still needs the separately authenticated complete /v1/review/bind record.
+      if (review) need(grant.review_of[attempt + '-auto-review'] === attempt &&
+        grant.attempt_ids.includes(attempt + '-auto-review'), 'investigation_review_edge_not_bound');
+      // Only these three canonical comment slots are distinct. An unknown older
       // comment remains consumed custody and cannot be relabelled as a new slot.
       if (provider) need(!this.row(`SELECT 1 FROM effects WHERE issue=? AND attempt=?
         AND account IS NOT NULL AND (id<>? OR op<>?)`,
         issueKey(op.fence.scope), attempt, original, canonical(op)), 'investigation_effect_original_changed');
       else need(!this.row(`SELECT 1 FROM effects WHERE issue=? AND attempt=? AND account IS NULL
-        AND (id NOT IN (?,?) OR (id=? AND op<>?))`,
-        issueKey(op.fence.scope), attempt, trackingID, reportID, original, canonical(op)),
+        AND (id NOT IN (?,?,?) OR (id=? AND op<>?))`,
+        issueKey(op.fence.scope), attempt, trackingID, reportID, reviewID, original, canonical(op)),
         'investigation_effect_original_changed');
-      if (!report) return;
+      if (!report && !review) return;
       const retained = this.row('SELECT * FROM assessment_dispatch WHERE attempt=?', previous);
       const effect = this.row('SELECT * FROM effects WHERE id=?', providerID);
       const result = this.row('SELECT * FROM provider_results WHERE id=?', providerID);
@@ -676,12 +684,20 @@ export class Authority {
         (result.response instanceof ArrayBuffer || result.response instanceof Uint8Array) &&
         result.response.byteLength <= 256 * 1024,
         'investigation_report_result_unavailable', 403);
-      return {binding, bindingSHA:retained.report_binding_sha, operation:JSON.parse(effect.op),
+      let posted;
+      if (review) {
+        const row = this.row('SELECT * FROM effects WHERE id=?', reportID);
+        const destination = this.row('SELECT result FROM destination_results WHERE id=?', reportID);
+        need(row?.state === 'verified' && row.attempt === attempt && row.issue === issueKey(op.fence.scope) &&
+          row.account === null && sha(row.receipt) && destination, 'investigation_review_report_unverified');
+        posted = {operation:row.op, receipt:row.receipt, result:destination.result};
+      }
+      return {binding, bindingSHA:retained.report_binding_sha, operation:JSON.parse(effect.op), posted,
         bytes:new Uint8Array(result.response).slice(), receipt:effect.receipt,
         bodySHA:result.body_sha, gateway:result.gateway};
     };
     const before = read();
-    if (report) {
+    if (report || review) {
       const expected = await deriveInvestigationCommentFromVerifiedOriginal({
         config:this.c, currentFence:op.fence, ownerBinding:before.binding,
         ownerBindingSha256:before.bindingSHA, attempt_id:attempt,
@@ -689,11 +705,20 @@ export class Authority {
         providerEffect:{operation:before.operation,attempt_id:attempt,status:'verified',receipt_sha256:before.receipt},
         retainedResponse:{body_sha256:before.bodySHA,gateway_receipt:before.gateway},responseBytes:before.bytes,
       });
-      need(expected.body === value && equal(expected.operation, op), 'investigation_report_original_changed', 403);
+      if (report) need(expected.body === value && equal(expected.operation, op), 'investigation_report_original_changed', 403);
+      else {
+        need(expected.verdict === 'approve' && before.posted.operation === canonical(expected.operation),
+          'investigation_review_report_not_complete');
+        const hash = await digest({kind:'uif.linear-comment-id/1',operation:expected.operation});
+        const id = `${hash.slice(0,8)}-${hash.slice(8,12)}-4${hash.slice(13,16)}-8${hash.slice(17,20)}-${hash.slice(20,32)}`;
+        need(before.posted.result === canonical({id,receipt_sha256:before.posted.receipt}),
+          'investigation_review_report_unverified');
+      }
     }
     return () => {
       const after = read();
-      if (report) this.assessmentReportSnapshotUnchanged(before, after);
+      if (report || review) this.assessmentReportSnapshotUnchanged(before, after);
+      if (review) need(equal(before.posted, after.posted), 'investigation_review_report_evidence_changed');
     };
   }
   async handle(path, body, peer, dispatchPermit) {
