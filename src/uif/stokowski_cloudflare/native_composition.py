@@ -33,6 +33,7 @@ from ..shared_issue_coordinator import _lease
 from ..quota_handoff import LinearKey
 from ..codex_metadata_bridge import CodexMetadataBinding, describe_codex_metadata
 from ..provider_discovery import Adapter, MetadataAdapter, NormalProviderDiscovery
+from ..provider_candidates import join_candidate_diagnostics
 from ..provider_pool import ProviderRoute, RouteAvailability
 from .account_admission import (LIMIT_MILLINEURONS, MAX_EVIDENCE_AGE, FreeRoute,
                                 allows_request, current_usage_evidence)
@@ -1923,7 +1924,7 @@ class NativeComposition:
             observe_codex if self._codex_metadata is not None else None, describe_codex_metadata)
         self._provider_discovery = NormalProviderDiscovery(tuple(adapters),
             clock=lambda: self.remote.clock().timestamp(), interval=20, timeout=8,
-            diagnostics=(codex,))
+            diagnostics=join_candidate_diagnostics((codex,), tuple(adapters)))
         return self._provider_discovery
 
     def _discovered_preview(self, name, timeout):

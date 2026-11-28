@@ -44,7 +44,8 @@ class CodexRosterTests(unittest.IsolatedAsyncioTestCase):
 
         async def normal_start(owner):
             self.assertTrue(discovery.active)
-            candidate, = owner.uif_provider_roster()["metadata_candidates"]
+            candidate = next(row for row in owner.uif_provider_roster()["metadata_candidates"]
+                             if row["route_id"] == "codex-app-server")
             self.assertEqual(candidate["provider"], "codex")
             self.assertEqual(candidate["reader_status"], "reader-unmounted")
             self.assertIsNone(candidate["account_observation"])
