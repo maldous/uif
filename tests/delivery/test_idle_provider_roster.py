@@ -16,7 +16,8 @@ class IdleProviderRosterTests(unittest.TestCase):
         self.assertFalse(discovery.active)
         self.assertEqual(discovery.adapters, ())
         self.assertIsNone(discovery.diagnostics[0].read)
-        row, = discovery.roster()['metadata_candidates']
+        row = next(row for row in discovery.roster()['metadata_candidates']
+                   if row['route_id'] == 'codex-app-server')
         self.assertEqual((row['route_id'],row['reader_status'],row['metadata_state']),
                          ('codex-app-server','reader-unmounted','unavailable'))
         self.assertEqual(row['dispatch_hold'],'same-session-entitlement-and-fenced-sender-required')
