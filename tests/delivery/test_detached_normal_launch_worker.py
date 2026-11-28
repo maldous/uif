@@ -86,6 +86,16 @@ const startAuthority = () => new Authority(storage, { ...scope.key, repository_i
     if (req.url === `https://api.cloudflare.com/client/v4/accounts/${route.account_id}/ai/v1/chat/completions`) {
       const body = await req.json();
       if (body.model !== route.model || body.stream !== false) throw Error('unbound fixture request');
+      const acceptedMarker = '\nAccepted source-free native report: ';
+      const prompt = body.messages[0].content;
+      if (seed.publisher && prompt.includes(acceptedMarker)) {
+        const reviewed = JSON.parse(prompt.slice(prompt.lastIndexOf(acceptedMarker) + acceptedMarker.length));
+        out.push('publisher-provider');
+        return Response.json({model:route.model, choices:[{message:{content:JSON.stringify({
+          summary:'The original fixture documentary result is published with its accepted review.',
+          verdict:'approve',routing:reviewed.routing,
+        })}}], usage:{neurons:0.001}}, {headers:{'cf-aig-log-id':'publish-fixture-only'}});
+      }
       const investigation = seed.marked && out.includes('provider');
       if (investigation && seed.reviewer && !body.messages.some(m => typeof m.content === 'string'
           && m.content.includes('Use "approve" only when the original issue deliverable')))
@@ -99,9 +109,16 @@ const startAuthority = () => new Authority(storage, { ...scope.key, repository_i
     }
     if (seed.reviewer_route && req.url === `https://api.cloudflare.com/client/v4/accounts/${seed.reviewer_route.account_id}/ai/v1/chat/completions`) {
       if (req.headers.get('authorization') !== 'Bearer reviewer-fixture-only') throw Error('wrong reviewer account');
+      const {messages} = await req.json();
+      const marker = '\nNative review binding for the admitted candidate: ';
+      const prompt = messages[0].content;
+      if (!prompt.includes(marker)) throw Error('reviewer did not receive the original binding');
+      const binding = JSON.parse(prompt.slice(prompt.lastIndexOf(marker) + marker.length));
       out.push('reviewer-provider');
       return Response.json({model:route.model, choices:[{message:{content:JSON.stringify({
-        summary:'The controlled run verifies reviewer routing only.',verdict:'blocked',
+        summary:'The fixture documentary evidence satisfies the original issue.',verdict:'approve',
+        routing:{...binding,scope:'full-original-issue',scope_complete:true,
+          unresolved_findings:[],remaining_human_decision:false},
       })}}], usage:{neurons:0.001}}, {headers:{'cf-aig-log-id':'review-fixture-only'}});
     }
     if (req.url === 'https://api.linear.app/graphql') {
@@ -125,7 +142,7 @@ const grant = { scope, source, sessions: ['native-session', 'morgan-session'], a
 if (seed.marked) {
   grant.attempt_ids.push(seed.successor);
   if (seed.reviewer) {
-    grant.attempt_ids.push(seed.reviewer);
+    grant.attempt_ids.push(seed.reviewer, seed.publisher);
     grant.review_of[seed.reviewer] = seed.successor;
   }
   grant.fresh_assessment = {attempt_id:attempt, first_intent_sha256:seed.marked,
@@ -171,6 +188,10 @@ for (;;) {
   }
   if (input.path === '@bind-review') {
     console.log(JSON.stringify(await call('control', 'review/bind', input.body)));
+    continue;
+  }
+  if (input.path === '@attest-publish') {
+    console.log(JSON.stringify(await call('control', 'attempt/attest', input.body)));
     continue;
   }
   if (input.path === '@restart') {
@@ -262,7 +283,7 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
     def start_worker(self, *, recovered, marked=False, with_review=False):
         self.recovered = recovered
         self.marked = marked
-        self.successor_attempt = self.reviewer_attempt = None
+        self.successor_attempt = self.reviewer_attempt = self.publisher_attempt = None
         reviewer_route = (replace(fixture.ROUTE, account_id='a'*32, gateway_id='fixture-review')
                           if with_review else None)
         if marked:
@@ -273,7 +294,8 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
             attempts = (previous, successor)
             if with_review:
                 self.reviewer_attempt = successor + '-auto-review'
-                attempts += (self.reviewer_attempt,)
+                self.publisher_attempt = previous.removesuffix('assess') + 'publish'
+                attempts += (self.reviewer_attempt, self.publisher_attempt)
             self.grant = replace(self.grant, attempts=attempts)
             request = self.grant.claim(fixture.OWNER)
             self.case.item['workspace_binding']['original_claim_id'] = request.request_id
@@ -300,7 +322,8 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
             'now': int(self.now.timestamp()), 'route': asdict(fixture.ROUTE), 'recovered': recovered,
             'identifier': self.issue.identifier, 'scope_sha256':self.scope,
             'marked': self.grant.first_intent_sha256, 'successor': self.successor_attempt,
-            'reviewer': self.reviewer_attempt, 'reviewer_route': asdict(reviewer_route) if with_review else None}) + '\n')
+            'reviewer': self.reviewer_attempt, 'publisher': self.publisher_attempt,
+            'reviewer_route': asdict(reviewer_route) if with_review else None}) + '\n')
         self.bridge.stdin.flush()
         original = self.bridge_read()
         self.expected_fence = original['original']['lease']['fence'] if original['original'] else None
@@ -506,7 +529,11 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         states['investigate'] = self.config.StateConfig(name='investigate', runner='cloudflare',
             permission_mode='plan', session='fresh', transitions={'complete':'independent-review'})
         states['independent-review'] = self.config.StateConfig(name='independent-review', runner='cloudflare',
-            permission_mode='plan', session='fresh', publication={'role':'review'})
+            permission_mode='plan', session='fresh', publication={'role':'review'},
+            transitions={'full-accept':'publish'})
+        states['publish'] = self.config.StateConfig(name='publish', runner='cloudflare', permission_mode='plan',
+            session='fresh', publication={'role':'publish'}, transitions={'complete':'done'})
+        states['done'] = self.config.StateConfig(name='done', type='terminal', linear_state='done')
         self.start_worker(recovered=False, marked=True, with_review=True)
         self.lose_investigation_report_reply = self.lose_review_tracking_reply = True
         self.wire_normal()
@@ -567,6 +594,35 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         out = self.exchange('@inspect')['out']
         self.assertEqual(out.count('reviewer-provider'), 1, (self.calls, out))
         self.assertEqual((self.case.path / self.publication.BINDING).read_bytes(), checkpoint)
+        disposition = self.publication.read(self.case.path, Path('.stokowski/settlement.json'))
+        self.assertEqual((disposition['session_id'], disposition['phase'], disposition['event'],
+                          disposition['target'], disposition['report_posted']),
+                         (self.reviewer_attempt, 'complete', 'full-accept', 'publish', True),
+                         disposition.get('error'))
+        accepted = self.publication.read(self.case.path, self.publication.RECORD)
+        self.assertTrue(self.publication.full_accept(accepted['accepted_review'], accepted['binding']))
+        reports = [c for c in self.comments if '<!-- stokowski:acceptance -->' in c['body']]
+        self.assertEqual(len(reports), 1)
+        self.assertFalse((journal / (self.grant.claim(fixture.OWNER).request_id + '.settled')).exists(),
+                         'An intermediate review outcome must keep the claim available to the original publisher')
+
+        trusted = self.composition.remote.read_claim('OffMenu', self.reviewer_attempt, True)
+        review_operation = self.composition._linear_operation(trusted.lease.fence, self.reviewer_attempt,
+            '_publish_run_report', 'comment', {'body':reports[0]['body']})
+        review_receipt = self.exchange('/v1/linear/receipt', {'operation':asdict(review_operation)})
+        self.assertEqual((review_receipt['status'], review_receipt['body']['id']), (200, reports[0]['id']))
+        verified = {'settlement_sha256':sha256((self.case.path / '.stokowski/settlement.json').read_bytes()).hexdigest(),
+                    'operation':asdict(review_operation), 'receipt':review_receipt['body']}
+        self.exchange('@attest-publish', {'request_id':'fixture-control-verified-review',
+            'fence':asdict(trusted.lease.fence),'previous':self.reviewer_attempt,
+            'successor':self.publisher_attempt,'terminal_receipt_sha256':digest(verified)})
+        await self.dispatch()
+        self.assertEqual(self.exchange('@inspect')['out'].count('publisher-provider'), 1, self.calls[-30:])
+        delivered = self.publication.read(self.case.path, self.publication.RECORD)
+        self.assertEqual(delivered['publication_receipt']['kind'], 'source-free')
+        self.assertEqual(len([c for c in self.comments if c['body'] == delivered['source_free_report_body']]), 1)
+        self.assertEqual(self.issue.state, 'Active')
+        self.assertFalse((journal / (self.grant.claim(fixture.OWNER).request_id + '.released')).exists())
 
     async def test_unregistered_issue_cannot_reach_any_native_worker_effect(self):
         self.start_worker(recovered=False)
