@@ -265,6 +265,7 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.investigation_report_reply_lost = False
         self.lose_review_tracking_reply = False
         self.review_tracking_reply_lost = False
+        self.publish_tracking_reply_lost = False
         self._bridge_lock = Lock()
 
     def bridge_read(self):
@@ -363,6 +364,12 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
                         self.review_tracking_reply_lost = True
                         self.exchange('@restart')
                         raise OSError('fixture lost review tracking reply after SQLite commit')
+                    if (self.publisher_attempt and not self.publish_tracking_reply_lost
+                            and request['attempt_id'] == self.reviewer_attempt
+                            and request['body'].startswith('<!-- stokowski:state {"state": "publish"')):
+                        self.publish_tracking_reply_lost = True
+                        self.exchange('@restart')
+                        raise OSError('fixture lost publish tracking reply after SQLite commit')
                 if self.lost and path == '/v1/recovery/enter':
                     raise OSError('fixture lost entry acknowledgement after SQLite commit')
                 connection.getresponse.return_value = Reply(result)
@@ -601,6 +608,9 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
                          disposition.get('error'))
         accepted = self.publication.read(self.case.path, self.publication.RECORD)
         self.assertTrue(self.publication.full_accept(accepted['accepted_review'], accepted['binding']))
+        self.assertTrue(self.publish_tracking_reply_lost)
+        announce = '<!-- stokowski:state {"state": "publish"'
+        self.assertEqual(len([c for c in self.comments if c['body'].startswith(announce)]), 1)
         reports = [c for c in self.comments if '<!-- stokowski:acceptance -->' in c['body']]
         self.assertEqual(len(reports), 1)
         self.assertFalse((journal / (self.grant.claim(fixture.OWNER).request_id + '.settled')).exists(),
@@ -620,8 +630,20 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.exchange('@inspect')['out'].count('publisher-provider'), 1, self.calls[-30:])
         delivered = self.publication.read(self.case.path, self.publication.RECORD)
         self.assertEqual(delivered['publication_receipt']['kind'], 'source-free')
-        self.assertEqual(len([c for c in self.comments if c['body'] == delivered['source_free_report_body']]), 1)
+        deliveries = [c for c in self.comments if c['body'] == delivered['source_free_report_body']]
+        self.assertEqual(len(deliveries), 1)
+        publisher = self.composition.remote.read_claim('OffMenu', self.publisher_attempt, True)
+        publication_operation = self.composition._linear_operation(publisher.lease.fence, self.publisher_attempt,
+            '_publish_run_report', 'comment', {'body':deliveries[0]['body']})
+        self.exchange('@restart')
+        published = self.exchange('/v1/linear/receipt', {'operation':asdict(publication_operation)})
+        self.assertEqual((published['status'], published['body']['id']), (200, deliveries[0]['id']))
         self.assertEqual(self.issue.state, 'Active')
+        terminal = self.publication.read(self.case.path, Path('.stokowski/settlement.json'))
+        self.assertEqual((terminal['state'], terminal['phase'], terminal['target']),
+                         ('publish', 'transition', 'done'))
+        self.assertIn('Original terminal state update unresolved', terminal['error'])
+        self.assertNotIn(('/v1/release', False), self.calls)
         self.assertFalse((journal / (self.grant.claim(fixture.OWNER).request_id + '.released')).exists())
 
     async def test_unregistered_issue_cannot_reach_any_native_worker_effect(self):

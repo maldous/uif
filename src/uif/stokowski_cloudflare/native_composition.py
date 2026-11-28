@@ -2626,7 +2626,7 @@ def install_sinks(orchestration, composition):
                         current = native_owner.running.get(issue.id)
                         record = getattr(current, 'settlement_record', {})
                         require(not kwargs and current is not None and current.state_name == 'independent-review'
-                                and current.session_id == current_attempt and record.get('event') == 'complete'
+                                and current.session_id == current_attempt and record.get('event') == 'full-accept'
                                 and record.get('target') == 'publish' and record.get('run') == run
                                 and record.get('report_posted') is True
                                 and native_owner._issue_current_state.get(issue.id) == 'publish',
