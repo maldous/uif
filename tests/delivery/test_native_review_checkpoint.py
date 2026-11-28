@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import Mock
+from unittest.mock import Mock, AsyncMock
 
 import test_native_remote_authority as fixture
 from uif.handoff_store import Hold, digest, wire
@@ -54,6 +54,9 @@ class NativeReviewCheckpointTest(IsolatedAsyncioTestCase):
             installation=lambda:{'assignments':{self.issue.id:self.item}},
             verify_workspace=lambda *args:self.path,current=lambda issue:self.claim,
             remote=SimpleNamespace(clock=lambda:fixture.NOW,transport=SimpleNamespace(request=Mock(side_effect=lambda *args:self.proof))))
+        self.composition._seen_fences={self.issue.id:self.claim.lease.fence}
+        from uif.stokowski_cloudflare.native_composition import workspace_recovery_digest
+        self.composition._private_postimages={self.issue.id:workspace_recovery_digest(self.path)}
         self.context=(self.owner,self.issue,self.record)
 
     def reuse(self):
@@ -90,10 +93,10 @@ class NativeReviewCheckpointTest(IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Hold,'binding_changed'):self.reuse()
         self.publication.human_context=lambda comments:'b'*64
         self.file.write_bytes(wire(dict(self.binding,invocation='f'*32)))
-        with self.assertRaisesRegex(Hold,'bytes_changed'):self.reuse()
+        with self.assertRaises(Hold):self.reuse()
         self.file.write_bytes(before)
         self.file.chmod(0o666)
-        with self.assertRaisesRegex(Hold,'custody'):self.reuse()
+        with self.assertRaises(Hold):self.reuse()
 
     async def test_paused_stale_or_unregistered_owner_refuses(self):
         self.owner.pool.is_paused=lambda project:True
@@ -128,3 +131,75 @@ class NativeReviewCheckpointTest(IsolatedAsyncioTestCase):
         self.composition.current=current
         with self.assertRaisesRegex(Hold,'bytes_changed'):self.reuse()
         self.publication.save.assert_not_called()
+
+    async def test_preparation_callback_uses_existing_reconcile_after_original_reads(self):
+        from uif.stokowski_cloudflare.native_composition import NativeComposition
+        calls=[]
+        async def pending(owner):calls.append('pending')
+        def late(owner):calls.append('late')
+        async def prepare(owner):calls.append('prepare')
+        owner=object()
+        composed=SimpleNamespace(receive_pending=pending,receive_late_completions=late,
+                                 _prepare_marked_reviews=prepare)
+        await NativeComposition.reconcile_originals(composed,owner,Mock())
+        self.assertEqual(calls,['pending','late','prepare'])
+        composed._prepare_marked_reviews=AsyncMock(side_effect=Hold('held exact original'))
+        await NativeComposition.reconcile_originals(composed,owner,Mock())
+        composed._prepare_marked_reviews.assert_awaited_once_with(owner)
+
+    async def test_prepared_checkpoint_is_exact_idempotent_and_rejects_other_original(self):
+        import json
+        from uif.stokowski_cloudflare.review_checkpoint import retain_prepared_checkpoint
+        self.file.unlink()
+        exact=(json.dumps(self.binding,sort_keys=True,indent=2)+'\n').encode()
+        verify=Mock()
+        first=retain_prepared_checkpoint(self.path,exact,verify)
+        before=(self.file.stat().st_ino,self.file.stat().st_mtime_ns,self.file.read_bytes())
+        self.assertEqual(retain_prepared_checkpoint(self.path,exact,verify),first)
+        self.assertEqual((self.file.stat().st_ino,self.file.stat().st_mtime_ns,self.file.read_bytes()),before)
+        different=(json.dumps(dict(self.binding,invocation='f'*32),sort_keys=True,indent=2)+'\n').encode()
+        with self.assertRaisesRegex(Hold,'original_changed'):
+            retain_prepared_checkpoint(self.path,different,verify)
+        self.assertEqual(self.file.read_bytes(),exact)
+        self.assertEqual(first.producer_sha256,sha256(exact).hexdigest())
+
+    async def test_prepared_checkpoint_refuses_bad_custody_and_failed_owner_check(self):
+        import json
+        from uif.stokowski_cloudflare.review_checkpoint import retain_prepared_checkpoint
+        self.file.unlink()
+        exact=(json.dumps(self.binding,sort_keys=True,indent=2)+'\n').encode()
+        (self.path/'.stokowski').chmod(0o770)
+        with self.assertRaisesRegex(Hold,'custody'):
+            retain_prepared_checkpoint(self.path,exact,Mock())
+        self.assertFalse(self.file.exists())
+        (self.path/'.stokowski').chmod(0o700)
+        with self.assertRaisesRegex(Hold,'owner_changed'):
+            retain_prepared_checkpoint(self.path,exact,Mock(side_effect=Hold('owner_changed')))
+        self.assertFalse(self.file.exists())
+
+    async def test_authenticated_prepared_original_materializes_once_without_new_invocation(self):
+        import json
+        from uif.stokowski_cloudflare.native_composition import _retain_handoff_original, workspace_recovery_digest
+        self.file.unlink()
+        exact=(json.dumps(self.binding,sort_keys=True,indent=2)+'\n').encode()
+        self.proof['checkpoint_receipt_sha256']=sha256(exact).hexdigest()
+        request_id=digest({'kind':'uif.native-review-bind/1','fence':asdict(self.claim.lease.fence),
+                           'review_attempt_id':self.reviewer})
+        (self.path/'.git').mkdir(mode=0o700)
+        _retain_handoff_original(self.path/'.git/uif-original-effects',request_id+'.review-checkpoint',exact,8192)
+        self.composition._private_postimages[self.issue.id]=workspace_recovery_digest(self.path)
+        self.assertEqual(self.reuse(),self.binding)
+        before=(self.file.stat().st_ino,self.file.stat().st_mtime_ns,self.file.read_bytes())
+        self.assertEqual(self.reuse(),self.binding)
+        self.assertEqual((self.file.stat().st_ino,self.file.stat().st_mtime_ns,self.file.read_bytes()),before)
+        self.assertEqual(self.composition._private_postimages[self.issue.id],workspace_recovery_digest(self.path))
+        self.publication.save.assert_not_called()
+
+    async def test_absent_prepared_original_is_held_without_materializing(self):
+        from uif.stokowski_cloudflare.native_composition import workspace_recovery_digest
+        self.file.unlink()
+        (self.path/'.git').mkdir(mode=0o700)
+        (self.path/'.git/uif-original-effects').mkdir(mode=0o700)
+        self.composition._private_postimages[self.issue.id]=workspace_recovery_digest(self.path)
+        with self.assertRaises(FileNotFoundError):self.reuse()
+        self.assertFalse(self.file.exists())

@@ -103,6 +103,12 @@ class NativeInvestigationReportTest(successor_fixture.SuccessorEntryTest):
         result = self.native.observe_successor_report(self.claim.lease.fence, self.successor,
             self.issue, 1, self.scope, self.case.path)
         self.assertEqual(result[0], 'receipt')
+        content, recovered_body, original_operation, original_receipt = self.native._successor_report_original(
+            self.claim.lease.fence, self.successor, self.issue, 1, self.scope, self.case.path, include_original=True)
+        self.assertEqual(recovered_body, body)
+        self.assertEqual(content, b'{"summary":"Evidence found", "verdict":"approve"}')
+        self.assertEqual(original_operation.original_id, sha256(f'{self.successor}:1'.encode()).hexdigest())
+        self.assertEqual(original_receipt, 'c'*64)
         self.assertEqual(self.calls.count('/v1/send'), 1)
         self.assertEqual(self.calls.count('/v1/linear/comment'), 2)
         self.native.observe_stage_report.assert_called_once_with(self.claim.lease.fence, self.successor, body)
