@@ -3,6 +3,7 @@ from dataclasses import replace
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from uif.provider_catalogue import catalogue_diagnostic
 from uif.provider_discovery import (
     Adapter, MetadataAdapter, NormalProviderDiscovery, ProviderReadCooldown, neutral_route_order,
 )
@@ -11,6 +12,64 @@ from uif.quota_handoff import LinearKey
 
 
 class TestRuntimeDiscovery(unittest.IsolatedAsyncioTestCase):
+    async def test_catalogues_expire_and_recover_independently_without_admitting_work(self):
+        now = 100
+        polls = 0
+        recovery = asyncio.Event()
+        rate_limited = asyncio.Event()
+
+        async def read_router():
+            nonlocal polls
+            polls += 1
+            if polls == 1:
+                return {"data": [{"id": "vendor/old:free"}, {"id": "vendor/paid"},
+                                 {"id": "openrouter/free"}]}
+            if polls == 2:
+                rate_limited.set()
+                raise ProviderReadCooldown(0)
+            await recovery.wait()
+            return {"data": [{"id": "vendor/new:free"}]}
+
+        async def read_upstream():
+            return {"data": [{"id": "upstream/fixed"}]}
+
+        metadata = (
+            catalogue_diagnostic("openrouter", "openrouter-models", read_router, max_age_seconds=5),
+            catalogue_diagnostic("configured-upstream", "openai-models", read_upstream,
+                                 max_age_seconds=30),
+        )
+        discovery = NormalProviderDiscovery((), clock=lambda: now, interval=.05,
+                                            timeout=.04, diagnostics=metadata)
+
+        def row(route):
+            return next(row for row in discovery.roster()["metadata_candidates"]
+                        if row["route_id"] == route)
+
+        async def until(predicate):
+            async with asyncio.timeout(1):
+                while not predicate():
+                    await asyncio.sleep(.001)
+
+        async def normal_start():
+            nonlocal now
+            await until(lambda: row("openrouter")["reader_status"] == "observed" and
+                        row("configured-upstream")["reader_status"] == "observed")
+            self.assertEqual(row("openrouter")["catalogue_models"], ("vendor/old:free",))
+            now = 105
+            self.assertEqual(row("openrouter")["reader_status"], "evidence-stale")
+            self.assertEqual(row("openrouter")["catalogue_models"], ())
+            self.assertEqual(row("configured-upstream")["catalogue_models"], ("upstream/fixed",))
+            await rate_limited.wait()
+            await until(lambda: row("openrouter")["reader_status"] == "reader-throttled")
+            self.assertEqual(row("configured-upstream")["reader_status"], "observed")
+            recovery.set()
+            await until(lambda: row("openrouter")["catalogue_models"] == ("vendor/new:free",))
+            self.assertEqual(row("openrouter")["dispatch_hold"], "catalogue-only")
+            self.assertEqual(discovery.roster()["routes"], ())
+
+        await discovery.run(normal_start)
+        self.assertEqual(row("openrouter")["catalogue_models"], ())
+
     def test_unprioritized_routes_have_stable_operation_order_and_no_fixed_winner(self):
         routes = ("codex", "groq", "workers-ai")
         winners = set()

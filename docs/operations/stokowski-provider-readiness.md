@@ -76,6 +76,15 @@ It also reads `models[].id` from the [xAI language catalogue](https://docs.x.ai/
 The projector retains explicit model IDs only. Its observations establish
 discovery and carry no pricing, quota, or dispatch permission.
 
+An owner-mounted catalogue reader can use `catalogue_diagnostic` to join the
+existing diagnostic pollers with its own freshness window. Each fresh response
+replaces that reader's model list. Expiry clears the displayed candidates, and
+failures back off only the affected reader. Use `openrouter-models` to project
+explicit `vendor/model:free` variants and `openai-models` for an approved
+OpenAI-compatible upstream used by OpenCode. These entries stay diagnostic.
+The owner still supplies the scoped read-only client and verifies capabilities,
+account entitlement, and the exact route before any send.
+
 On refresh, a newly listed model can enter assessment under the existing owner.
 An unavailable, stale, or incomplete read cannot renew an earlier availability
 observation. Recheck an exact configured route before dispatch and reconcile any
