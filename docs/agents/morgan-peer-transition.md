@@ -181,6 +181,22 @@ receipt recovery. Installed qualification requires the actual receiver readback.
 Git and source-overlay candidates retain their existing sole publisher and
 handoff requirements, with their current custodians.
 
+### Recover an interrupted claim release
+
+After native settlement, the existing native reconciliation tick can pick up
+the independent completion for that exact fence. It derives the original
+release request and checks its receipt under the authenticated installation
+and native session before sending. If the authority already recorded the
+release, native retains that exact receipt alongside the settlement and
+continues through the existing issue selector. If the receipt lookup is
+unavailable or the returned receipt fails verification, the tick retains the
+settlement for another read. An authenticated absence allows the existing
+release action to check the completion and fence at the receiver.
+
+This recovery applies to claim release after terminal settlement. An issue
+still waiting for terminal evidence or an independently attested completion
+remains in its original stage.
+
 ## Locate and continue the normal Foo release
 
 1. Start from the last **installation** receipt and the current service

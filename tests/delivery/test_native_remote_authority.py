@@ -47,12 +47,14 @@ class Worker:
         self.calls = []
         self.original, self.claim, self.completion = None, None, None
         self.effects = {}
+        self.transitions = {}
 
     def request(self, path, data=None, **options):
         self.calls.append((path, data, options))
         if path == '/v1/status':
             return dict(asdict(OWNER), stopped=False, role='native', coordinator_epoch=1,
-                        lease_seconds=300, quota_issuer=asdict(QUOTA))
+                        lease_seconds=300, quota_issuer=asdict(QUOTA),
+                        installation_sha256='3'*64, commissioned_sha256='3'*64)
         if path == '/v1/claim/read':
             return asdict(self.claim) if self.claim else None
         if path == '/v1/claim/observe':
@@ -82,9 +84,15 @@ class Worker:
             return dict(data,**asdict(OWNER),coordinator_epoch=1,expires_at=int(NOW.timestamp())+5)
         if path == '/v1/completion/read':
             return asdict(self.completion) if self.completion else None
+        if path == '/v1/transition/original':
+            if data['installation_sha256'] != '3'*64 or data['session_id'] != OWNER.session_id:
+                raise Hold('fixture original realm or owner changed')
+            return self.transitions.get(data['request_id'])
         if path == '/v1/release':
             req = ReleaseRequest(OWNER,self.completion,data['request_id'])
-            return asdict(ReleaseReceipt(req.kind,req.request_id,transition_request_sha256(req),self.completion))
+            reply = asdict(ReleaseReceipt(req.kind,req.request_id,transition_request_sha256(req),self.completion))
+            self.transitions[req.request_id] = reply
+            return reply
         if path == '/v1/linear/receipt':
             previous = self.effects.get(data['operation']['original_id'])
             if previous:
@@ -397,6 +405,86 @@ class NativeRemoteTest(unittest.TestCase):
             c=workspace_recovery_digest(p)
             (p/'.git/index').write_bytes(b'another-index')
             self.assertEqual(len({a,b,c,workspace_recovery_digest(p)}),4)
+
+    def test_release_lookup_failure_never_transmits_or_claims_success(self):
+        from uif.stokowski_cloudflare.remote_authority import AuthorityUnavailable
+        for failure in (AuthorityUnavailable('original lookup transport failed'), Hold('original lookup refused')):
+            worker, remote = make()
+            worker.completion = Completion(FENCE, True, 'a'*64)
+            transport = worker.request
+            def request(path, body=None, **options):
+                if path == '/v1/transition/original':
+                    raise failure
+                return transport(path, body, **options)
+            worker.request = request
+            with self.subTest(failure=type(failure).__name__), self.assertRaises(type(failure)):
+                remote.release_verified(RECORD.lease)
+            self.assertFalse(any(path == '/v1/release' for path, _, _ in worker.calls))
+
+    def test_release_lookup_rejects_mismatched_and_foreign_receipts_before_send(self):
+        for field in ('request_kind', 'request_id', 'request_sha256', 'completion'):
+            worker, remote = make()
+            completion = worker.completion = Completion(FENCE, True, 'a'*64)
+            request = ReleaseRequest(OWNER, completion, digest({'release':asdict(completion)}))
+            receipt = asdict(ReleaseReceipt(request.kind, request.request_id, transition_request_sha256(request), completion))
+            receipt[field] = (asdict(Completion(replace(FENCE, owner_session='foreign-session'), True, 'a'*64))
+                              if field == 'completion' else 'f'*64)
+            worker.transitions[request.request_id] = receipt
+            with self.subTest(field=field), self.assertRaises(Hold):
+                remote.release_verified(RECORD.lease)
+            self.assertFalse(any(path == '/v1/release' for path, _, _ in worker.calls))
+
+    def test_release_original_under_stop_is_read_only_and_false_completion_stays_exact(self):
+        worker, remote = make()
+        completion = worker.completion = Completion(FENCE, False, 'a'*64)
+        request = ReleaseRequest(OWNER, completion, digest({'release':asdict(completion)}))
+        exact = asdict(ReleaseReceipt(request.kind, request.request_id, transition_request_sha256(request), completion))
+        worker.transitions[request.request_id] = exact
+        transport = worker.request
+        def stopped(path, body=None, **options):
+            result = transport(path, body, **options)
+            if path == '/v1/status':
+                result.update(stopped=True, coordinator_epoch=2)
+            return result
+        worker.request = stopped
+        self.assertEqual(asdict(remote.release_verified(RECORD.lease)), exact)
+        self.assertFalse(any(path == '/v1/release' for path, _, _ in worker.calls))
+        lookup = next(body for path, body, _ in worker.calls if path == '/v1/transition/original')
+        self.assertEqual(lookup, {'installation_sha256':'3'*64, 'session_id':OWNER.session_id,
+                                  'request_id':request.request_id})
+
+    def test_release_first_absence_keeps_worker_eligibility_and_false_completion(self):
+        worker, remote = make()
+        worker.completion = Completion(FENCE, False, 'a'*64)
+        transport = worker.request
+        def stopped(path, body=None, **options):
+            result = transport(path, body, **options)
+            if path == '/v1/status':
+                result.update(stopped=True, coordinator_epoch=2)
+            return result
+        worker.request = stopped
+        self.assertEqual(remote.release_verified(RECORD.lease).completion, worker.completion)
+        paths = [path for path, _, _ in worker.calls]
+        self.assertLess(paths.index('/v1/transition/original'), paths.index('/v1/release'))
+        self.assertEqual(paths.count('/v1/release'), 1)
+        self.assertFalse(any(path.startswith('/v1/linear') or path == '/v1/send' for path in paths))
+
+    def test_release_lookup_requires_commissioned_same_authority_realm(self):
+        for change in ('realm', 'authority'):
+            worker, remote = make()
+            worker.completion = Completion(FENCE, True, 'a'*64)
+            transport = worker.request
+            def status(path, body=None, **options):
+                result = transport(path, body, **options)
+                if path == '/v1/status':
+                    if change == 'realm': result['commissioned_sha256'] = '4'*64
+                    else: result['session_id'] = 'foreign-session'
+                return result
+            worker.request = status
+            with self.subTest(change=change), self.assertRaises(Hold):
+                remote.release_verified(RECORD.lease)
+            self.assertFalse(any(path in ('/v1/release', '/v1/transition/original') for path, _, _ in worker.calls))
+
 
 class RealCheckoutTest(unittest.TestCase):
     def setUp(self):
@@ -914,7 +1002,12 @@ class RealCheckoutTest(unittest.TestCase):
         history, mutations = {}, []
         transport = self.worker.request
 
-        def request(path, body, **kwargs):
+        immediate_lookup_failed = False
+        def request(path, body=None, **kwargs):
+            nonlocal immediate_lookup_failed
+            if path == '/v1/transition/original' and history and not immediate_lookup_failed:
+                immediate_lookup_failed = True
+                raise AuthorityUnavailable('fixture original lookup temporarily unavailable')
             if path != '/v1/release':
                 return transport(path, body, **kwargs)
             mutations.append(body)
@@ -945,12 +1038,12 @@ class RealCheckoutTest(unittest.TestCase):
         native = SimpleNamespace(project_name='OffMenu', running={})
         asyncio.run(reboot.reconcile_originals(native, Mock()))
         self.assertEqual(len(history), 1)
-        self.assertEqual(mutations[0], mutations[1])
+        self.assertEqual(len(mutations), 1)
         self.assertEqual(released.read_bytes(), wire(next(iter(history.values()))[1]))
         self.assertEqual(released.stat().st_mode & 0o777, 0o600)
         self.assertEqual(released.stat().st_nlink, 1)
         reboot.try_release(self.grant, self.path)
-        self.assertEqual(len(mutations), 2)
+        self.assertEqual(len(mutations), 1)
         self.assertEqual((original.read_bytes(), received.read_bytes()), (orig_bytes, received_before))
 
     def test_release_receipt_collision_is_bounded_and_retains_original(self):
@@ -969,7 +1062,7 @@ class RealCheckoutTest(unittest.TestCase):
         transport = self.worker.request
         oversized = b'x'*8193
 
-        def request(path, body, **kwargs):
+        def request(path, body=None, **kwargs):
             reply = transport(path, body, **kwargs)
             if path == '/v1/release':
                 released.write_bytes(oversized)
