@@ -60,6 +60,17 @@ dispatch authority. Existing route admission governs live use.
 | **Anthropic Messages / Claude Code** | Messages uses Anthropic API credentials and billing; signed-in headless Claude Code has separate entitlement. No current eligible binding or included-only allowance established for either. |
 | **Other typed candidates / local runtimes** | Legacy metadata-only tooling checks catalogues for Hugging Face and Nous, account state for Fireworks, and balance for DeepSeek; none is an inference receipt. Cerebras, Cohere, Mistral, NVIDIA, SambaNova, Together and Z.ai are disabled references, not usable routes. Codebuff/Ollama drafts do not establish a qualified relay or local daemon. GitHub Models is [retired](https://docs.github.com/en/github-models), not the Copilot CLI. |
 
+The normal launcher exposes `uif_provider_roster()` during the existing
+discovery lifecycle. It reports each installed sender's reader state and lists
+Codex App Server as a configured candidate. `reader-unmounted` means the
+installer has supplied no verified same-account, same-session metadata port
+that prevents refresh and inference. Once mounted, the same discovery loop
+publishes current windows and typed credit diagnostics from the exact metered
+bucket. Changed or stale evidence drops out of the current view. The credits
+snapshot describes account state. Credit-backed dispatch requires its own
+bounded and authorized spending controls. Included-allowance dispatch still
+requires exact verified entitlement, capability, quota and sender fences.
+
 ### Reusable offline protocol fixtures from ANQR
 
 [ANQR #217](https://github.com/maldous/anqr/issues/217) records the archived
