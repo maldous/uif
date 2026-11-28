@@ -87,6 +87,35 @@ required tool support, approved data handling, bounded retries, and no alternate
 models or paid fallback. The first live scope remains the authorized OffMenu
 rollout under the existing shared reservation and effect fence.
 
+### Interpret the candidate roster
+
+The [candidate descriptors](../../src/uif/provider_candidates.py) retain the
+owner's [9 November 2026 inventory](../../config/windmill/observed-2026-11-09.json)
+of 21 references across 18 provider families as diagnostics. A reference
+identifies a candidate family; it does not establish
+a current credential, model, capability, included allowance or sender. Unknown
+model and capability fields remain unknown rather than excluding potential
+routes or treating them as qualified. Credential references and account
+observations are not copied into journal status.
+An inventory record's `deployed` or `draft` state describes that resource,
+not a mounted runtime adapter or dispatch permission.
+
+The roster preserves Codex's separate signed-in metadata path and the exact
+Workers AI `@cf/zai-org/glm-4.7-flash` path. The latter's documented reasoning
+and function-calling capabilities do not qualify account quota or a sender.
+An exact mounted GLM adapter retains its own evidence row; otherwise the GLM
+descriptor is diagnostic-only. Existing qualified dynamically mounted adapters
+remain available through their own evidence and admission rules.
+
+Both commissioned idle and routed construction join these descriptors to the
+existing discovery lifecycle. Structured journal status exposes only candidate
+ID, reader status, metadata state and dispatch hold. `reader-unmounted`,
+unavailable metadata and a sender/entitlement hold describe different missing
+facts; none is an eligible sender. Fresh metadata alone cannot install or
+promote a route. The existing conservative quota, entitlement, capability and
+physical-send fences still govern every actual request. Source and fixture
+coverage do not prove these descriptors are installed in a running service.
+
 ### Codex roster status
 
 The normal launcher exposes `uif_provider_roster()` during the existing

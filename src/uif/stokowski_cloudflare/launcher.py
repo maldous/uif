@@ -138,8 +138,10 @@ def no_route_provider_discovery():
     """Installed diagnostic descriptors only; never fabricate a sender/reader."""
     from ..codex_metadata_bridge import describe_codex_metadata
     from ..provider_discovery import MetadataAdapter
+    from ..provider_candidates import join_candidate_diagnostics
     return NormalProviderDiscovery((), clock=time.time, interval=20, timeout=8,
-        diagnostics=(MetadataAdapter('codex-app-server', None, describe_codex_metadata),))
+        diagnostics=join_candidate_diagnostics((
+            MetadataAdapter('codex-app-server', None, describe_codex_metadata),)))
 
 
 def serve_commissioned_no_route_idle(verify, *, provider_discovery=None):
@@ -163,10 +165,10 @@ def _serve_idle(status, *, verify=None, provider_discovery=None):
         def report_roster():
             nonlocal last_roster
             if provider_discovery is not None:
-                # Reader labels only: do not log account observations or treat
+                # Bounded status only: do not log account observations or treat
                 # a diagnostic projection as route admission.
-                roster = tuple((row['route_id'], row['reader_status'])
-                               for row in provider_discovery.roster()['metadata_candidates'])
+                from ..provider_candidates import diagnostic_status
+                roster = diagnostic_status(provider_discovery.roster())
                 if roster != last_roster:
                     print(f'Stokowski provider roster: {roster}', flush=True)
                     last_roster = roster
@@ -1259,6 +1261,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             setattr(runtime, name, hook)
         try:
             roster = provider_discovery.roster()
+            from ..provider_candidates import diagnostic_status
+            logger.info('Stokowski provider candidate status: %s', diagnostic_status(roster))
             logger.info('Stokowski provider roster configured: %s',
                         tuple(route_id for route_id, _ in roster['route_readers'])
                         + tuple(item['route_id'] for item in roster['metadata_candidates']))
