@@ -140,10 +140,14 @@ There are three distinct startup paths. The guarded-idle trial below uses
 normal mount can instead use `uif.stokowski-remote-authority/1` with an explicit
 `route: null`. That branch authenticates the exact installed unit, stage,
 native identity and coordinator epoch through the mounted startup challenge,
-then serves commissioned no-route supervised idle. It constructs no provider
-reader or scheduler and performs no inference, issue admission or publication.
-It keeps the process alive and rechecks authority; it cannot discover a route
-or promote itself. Installing an exact route binding uses the existing
+then serves commissioned no-route supervised idle within the existing
+`NormalProviderDiscovery` diagnostic lifecycle, even with no eligible sender.
+It keeps the process alive and rechecks authority without a scheduler,
+physical provider sends, claims or publication. The built-in Codex candidate
+reports `reader-unmounted` unless a separately qualified metadata port is
+mounted; only genuinely mounted diagnostic readers refresh on their existing
+backoff schedule. Metadata observations do not install a sender or promote
+idle into dispatch. Installing an exact route binding uses the existing
 controlled release process, without an additional gate.
 
 A runtime with an exact configured route starts its existing discovery
