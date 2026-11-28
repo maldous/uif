@@ -203,3 +203,16 @@ class NativeReviewCheckpointTest(IsolatedAsyncioTestCase):
         self.composition._private_postimages[self.issue.id]=workspace_recovery_digest(self.path)
         with self.assertRaises(FileNotFoundError):self.reuse()
         self.assertFalse(self.file.exists())
+
+    async def test_refetched_issue_matches_scope_without_replacing_original_attempt(self):
+        self.context=(self.owner,SimpleNamespace(id=self.issue.id,identifier=self.issue.identifier),self.record)
+        self.assertEqual(self.reuse(),self.binding)
+        reads=0
+        def replace_attempt(issue):
+            nonlocal reads
+            reads+=1
+            if reads==2:
+                self.owner.running[issue]=SimpleNamespace(state_name='independent-review',workers_ai_review=self.record)
+            return self.claim
+        self.composition.current=replace_attempt
+        with self.assertRaisesRegex(Hold,'native_owner'):self.reuse()
