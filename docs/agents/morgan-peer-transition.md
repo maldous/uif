@@ -140,6 +140,47 @@ remains operationally unverified until its actual authenticated original and
 receipt are observed; no additional caller, role or manual scheduling step is
 introduced by this playbook.
 
+### Continue an accepted source-free review into publication
+
+Native `full-accept` requires a supported acceptance verdict, every checkpoint
+binding field copied exactly with its original type, and routing qualifications
+`scope: full-original-issue`, `scope_complete: true`,
+`unresolved_findings: []` and `remaining_human_decision: false`.
+The existing native publication path checks the accepted report and checkpoint
+again against the full original issue scope.
+
+For the admitted source-free path, a completed independent review targeting
+`publish` keeps the same issue claim available for the existing native publish
+attempt. Review completion preserves the private workspace postimage without
+recording a terminal settlement or releasing the claim. Publish-entry tracking
+has its own original. A clock-only retry recovers the first retained tracking
+bytes. Cold review recovery restores the
+already verified review announcement from its original receipt.
+
+After an uncertain review report or publish-entry tracking response, native
+reconciliation reads the receipt for that exact original and verifies it before
+continuing. An absent or ambiguous receipt keeps the original held. The existing
+control role verifies the completed review settlement and original accepted
+report receipt, then supplies the existing same-fence review-to-publish attempt
+attestation. The normal native dispatch checks that authority and starts the
+admitted publisher.
+
+Publication then retains its source-free body and receipt through the native
+publication contract. Recover a lost response through the retained publication
+original and its receipt/readback before progressing to the configured Linear
+terminal transition. A verified published body is evidence of that publication.
+Terminal Linear state, terminal settlement and claim release each require their
+own observed result. A missing or unauthorized terminal transition can safely
+leave the issue Active and its claim unreleased after the body is published.
+Preserve that outcome and continue only its unresolved original through the
+existing authority.
+
+The [native composition](../../src/uif/stokowski_cloudflare/native_composition.py)
+and focused source-free publication fixtures cover this continuation and its
+receipt recovery. Installed qualification requires the actual receiver readback.
+Git and source-overlay candidates retain their existing sole publisher and
+handoff requirements, with their current custodians.
+
 ## Locate and continue the normal Foo release
 
 1. Start from the last **installation** receipt and the current service
