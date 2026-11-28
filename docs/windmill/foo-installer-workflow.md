@@ -219,17 +219,22 @@ startup and useful service readback.
 
 ### Fix forward from an existing normal selection
 
-Keep first installation and normal-to-normal upgrade separate. The first
-selection receiver verifies the guarded predecessor; it is not an upgrade
-wrapper for an already selected normal release. The
+The first selection receiver verifies the guarded predecessor. A change to
+an already selected normal release uses the
 [normal upgrade transaction](../../tools/delivery/commit_commissioned_normal_upgrade.py)
 uses a canonical `UpgradeOriginal` (`uif.foo-normal-upgrade-original/1`) that
 pins the exact predecessor selection original, selector, drop-in and stopped
 manager observation, plus the accepted target stage and normal pair. Its
 [protected owner adapter](../../tools/delivery/install_commissioned_normal_upgrade.py)
 requires both exact release closures and their original provenance from the
-existing trusted owner resolver. These source interfaces do not establish a
-deployed callable; root transport alone cannot choose the original or inputs.
+existing trusted owner resolver.
+
+The [fixed upgrade receiver renderer](../../tools/delivery/render_normal_upgrade_receiver.py)
+pins the reviewed modules and the upgrade original. Mount the generated
+receiver and exact prior and target inputs under the protected
+`normal-upgrades-v1/<operation_id>` directory. Verify the rendered receiver
+digest in the existing authorized carrier and run it with
+`/usr/bin/python3 -I -S -B` and no caller arguments.
 
 Reuse an already staged target under its immutable stage approval and receipt,
 verifying the complete closure without restaging it. A target originally staged
