@@ -654,22 +654,34 @@ class RemoteAuthority:
         require(type(completion) is Completion and completion.fence.owner_session == self.identity.session_id,
                 'authority_release_owner')
         request = ReleaseRequest(self.identity, completion, digest({'release': asdict(completion)}))
+        # A cold reconciler may retain .settled after the release already committed.
+        # Observe that authenticated original before transmitting its mutation again.
+        previous = self._original_release(request)
+        if previous is not None:
+            return previous
         try:
             raw = self.transport.request('/v1/release', _mutation_body(request))
         except AuthorityUnavailable as uncertain:
-            # One read of the same authenticated receipt; a missing or
-            # unverified answer leaves the release outcome uncertain.
+            # One read of the same original after a lost reply. If neither lookup
+            # verifies it, preserve uncertainty rather than creating another request.
             try:
-                status = self.status()
-                realm = status.get('installation_sha256')
-                pinned_sha(realm)
-                require(status.get('commissioned_sha256') == realm, 'authority_release_realm')
-                raw = self.transport.request('/v1/transition/original',
-                    {'installation_sha256': realm, 'session_id': self.identity.session_id,
-                     'request_id': request.request_id}, allow_absent=True)
-                return self._validated_release(request, raw)
+                previous = self._original_release(request)
+                require(previous is not None, 'authority_release_original_unknown')
+                return previous
             except (Hold, KeyError, TypeError, ValueError):
                 raise uncertain from None
+        return self._validated_release(request, raw)
+
+    def _original_release(self, request):
+        status = self.status()
+        realm = status.get('installation_sha256')
+        pinned_sha(realm)
+        require(status.get('commissioned_sha256') == realm, 'authority_release_realm')
+        raw = self.transport.request('/v1/transition/original',
+            {'installation_sha256': realm, 'session_id': self.identity.session_id,
+             'request_id': request.request_id}, allow_absent=True)
+        if raw is None:
+            return None
         return self._validated_release(request, raw)
 
     @staticmethod
