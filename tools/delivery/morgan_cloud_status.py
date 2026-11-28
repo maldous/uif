@@ -84,6 +84,12 @@ def begin_identity_readback(expected):
     return begin_same_role_readback(expected, role="morgan", observe=_observe_authenticated)
 
 
+def verify_runtime_identity(expected):
+    """Verify trusted continuity pins with one GET in this managed runtime."""
+    from uif.service_identity_readback import verify_identity_readback
+    return verify_identity_readback(expected, role="morgan", observe=_observe_authenticated)
+
+
 def main():
     if len(sys.argv) != 1:
         return 2
