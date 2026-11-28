@@ -70,6 +70,7 @@ class MetadataAdapter:
     route_id: str
     read: object | None
     describe: object
+    max_age_seconds: float | None = None
 
 
 class NormalProviderDiscovery:
@@ -91,10 +92,18 @@ class NormalProviderDiscovery:
         keys = tuple(a.route.route_id for a in adapters) + tuple(a.route_id for a in diagnostics)
         if len(set(keys)) != len(keys):
             raise ValueError("Duplicate discovery route IDs")
+        if any(a.max_age_seconds is not None and (
+            type(a.max_age_seconds) not in (int, float)
+            or not isfinite(a.max_age_seconds) or a.max_age_seconds <= 0
+        ) for a in diagnostics):
+            raise ValueError("Invalid diagnostic freshness window")
         self.adapters = adapters
         self.diagnostics = diagnostics
+        self._diagnostic_max_age = {a.route_id: a.max_age_seconds for a in diagnostics
+                                    if a.max_age_seconds is not None}
         self.clock, self.interval, self.timeout = clock, interval, timeout
         self._evidence = {}
+        self._observed_at = {}
         self._state = {}
         self._inflight = {}
         self._running = False
@@ -138,6 +147,8 @@ class NormalProviderDiscovery:
                     else:
                         self._state[key] = ("observed" if self._evidence[key] is not None
                                             else "evidence-missing")
+                        if key in self._diagnostic_max_age and self._evidence[key] is not None:
+                            self._observed_at[key] = self.clock()
             observed = self._state[key] == "observed"
             if observed:
                 delay = self.interval
@@ -153,8 +164,11 @@ class NormalProviderDiscovery:
     def _metadata_row(self, adapter, now):
         reader_status = ("reader-unmounted" if adapter.read is None
                          else self._state.get(adapter.route_id, "not-observed"))
+        evidence = self.observed(adapter.route_id)
+        if evidence is None and reader_status == "observed":
+            reader_status = "evidence-stale"
         try:
-            description = adapter.describe(self.observed(adapter.route_id), now=now)
+            description = adapter.describe(evidence, now=now)
             if type(description) is not dict:
                 raise ValueError("Invalid metadata diagnostics")
         except Exception:
@@ -197,7 +211,13 @@ class NormalProviderDiscovery:
 
     def observed(self, route_id):
         """Return only this lifecycle's latest owner adapter observation."""
-        return self._evidence.get(route_id) if self._running else None
+        if not self._running:
+            return None
+        observed_at = self._observed_at.get(route_id)
+        if observed_at is not None:
+            if not 0 <= self.clock() - observed_at < self._diagnostic_max_age[route_id]:
+                return None
+        return self._evidence.get(route_id)
 
     def select(self, request, *, owner_paused, pending_original, required_capabilities=frozenset(),
                owner_priority=False):
@@ -280,5 +300,6 @@ class NormalProviderDiscovery:
                 if not task.done() and not task.cancelling():
                     task.cancel()
             self._evidence.clear()
+            self._observed_at.clear()
             self._state.clear()
             self._running = False

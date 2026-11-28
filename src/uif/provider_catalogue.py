@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 import re
 
+from .provider_discovery import MetadataAdapter
 from .provider_pool import ProviderRoute
 
 _MAX_ROWS = 4096
@@ -11,6 +12,7 @@ _ID = re.compile(r"[A-Za-z0-9@][A-Za-z0-9@./_:-]*")
 # The parser is selected by an installed caller, never by upstream JSON.
 _SHAPES = {
     "openai-models": ("data", "id", ""),
+    "openrouter-models": ("data", "id", ""),
     "xai-language-models": ("models", "id", ""),
     "gemini-models": ("models", "name", "models/"),
     "cloudflare-workers-ai": ("result", "name", ""),
@@ -71,7 +73,33 @@ def normalize_model_catalogue(protocol: str, payload: dict) -> CatalogueObservat
         if (type(value) is not str or not value.startswith(prefix)
                 or not _valid_id(value[len(prefix):])):
             raise ValueError("malformed model identifier")
-        models.add(value[len(prefix):])
+        model = value[len(prefix):]
+        if protocol != "openrouter-models" or ("/" in model and model.endswith(":free")):
+            models.add(model)
     # Only Ollama tags has an unpaged, complete local response in these
     # supported shapes. No other parser guesses completeness from an empty page.
     return CatalogueObservation(tuple(sorted(models)), protocol == "ollama-tags")
+
+
+def catalogue_diagnostic(route_id, protocol, read, *, max_age_seconds):
+    """Adapt a mounted catalogue reader to the existing diagnostic lifecycle."""
+    if type(protocol) is not str or protocol not in _SHAPES or not callable(read):
+        raise ValueError("expected a configured catalogue reader and freshness window")
+    if max_age_seconds is None:
+        raise ValueError("expected a catalogue freshness window")
+
+    async def observe():
+        payload = await read()
+        if payload is None:
+            return None
+        return normalize_model_catalogue(protocol, payload)
+
+    def describe(evidence, *, now):
+        return {
+            "metadata_state": "observed" if evidence is not None else "unavailable",
+            "catalogue_models": evidence.models if evidence is not None else (),
+            "catalogue_complete": evidence.complete if evidence is not None else False,
+            "dispatch_hold": "catalogue-only",
+        }
+
+    return MetadataAdapter(route_id, observe, describe, max_age_seconds=max_age_seconds)
