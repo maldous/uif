@@ -48,7 +48,7 @@ class PinnedNativeSuccessorTrackingTest(IsolatedAsyncioTestCase):
                 setattr(owner_type, key, AsyncMock())
         self.worker, remote = fixture.make()
         self.composition = NativeComposition(remote, '/unused')
-        install_sinks(SimpleNamespace(Orchestrator=owner_type, LinearClient=object, logger=Mock()), self.composition)
+        install_sinks(SimpleNamespace(publication_mod=SimpleNamespace(), Orchestrator=owner_type, LinearClient=object, logger=Mock()), self.composition)
         self.owner = owner_type()
         self.native_settle = namespace['_resume_settlement'].__get__(self.owner)
         self.owner.project_name = 'OffMenu'

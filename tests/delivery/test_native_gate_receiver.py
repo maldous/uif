@@ -43,7 +43,7 @@ class NativeGateReceiverTest(IsolatedAsyncioTestCase):
 
         native = type('Native', (), {**dict.fromkeys(_COMMENT_SLOTS, unused),
             '_enter_gate': enter, '_reconcile': unused, '_resume_settlement': unused})
-        orchestration = SimpleNamespace(Orchestrator=native, LinearClient=lambda: None)
+        orchestration = SimpleNamespace(publication_mod=SimpleNamespace(), Orchestrator=native, LinearClient=lambda: None)
         install_sinks(orchestration, composition)
 
         async def revoke():
@@ -143,7 +143,7 @@ class NativeUpstreamGatePipelineTest(IsolatedAsyncioTestCase):
                 raise AssertionError('unexpected hook')
             native = type('Native', (), {**dict.fromkeys(_COMMENT_SLOTS, unused),
                 '_enter_gate': namespace['_enter_gate'], '_reconcile': unused, '_resume_settlement': unused})
-            orchestration = SimpleNamespace(Orchestrator=native, LinearClient=lambda: None)
+            orchestration = SimpleNamespace(publication_mod=SimpleNamespace(), Orchestrator=native, LinearClient=lambda: None)
             install_sinks(orchestration, composition)
 
             gate = SimpleNamespace(prompt='Original assistant gate prompt', linear_state='review')
