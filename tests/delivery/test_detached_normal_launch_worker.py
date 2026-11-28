@@ -1,6 +1,7 @@
 """Pinned Stokowski normal launch against disposable SQLite Worker authority."""
 
 import asyncio
+from contextlib import contextmanager
 from contextvars import copy_context
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
@@ -645,6 +646,52 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.assertIn('Original terminal state update unresolved', terminal['error'])
         self.assertNotIn(('/v1/release', False), self.calls)
         self.assertFalse((journal / (self.grant.claim(fixture.OWNER).request_id + '.released')).exists())
+
+        # The authorized external tracker observes a terminal state later.
+        # Exercise the actual normal reconcile tick with the held publisher original.
+        late_terminal = replace(self.issue, state='Done')
+        self.assertIn('done', {state.lower() for state in self.owner.cfg.terminal_linear_states()})
+        self.owner._linear._reader.fetch_issue.return_value = late_terminal
+        self.owner._last_issues[self.issue.id] = self.issue
+        held_attempt = self.owner.running[self.issue.id]
+        self.assertEqual(held_attempt.status, 'settling')
+        outward = self.exchange('@inspect')
+        original_context = self.composition.settlement_context
+        holds = []
+
+        @contextmanager
+        def trace_settlement(*arguments):
+            try:
+                with original_context(*arguments) as bound:
+                    yield bound
+            except fixture.Hold as error:
+                holds.append(str(error))
+                raise
+
+        read_count = self.owner._linear._reader.fetch_issue.await_count
+        with patch.object(self.composition, 'settlement_context', trace_settlement):
+            await self.owner._reconcile()
+            resumed = self.owner._tasks[self.issue.id]
+            await asyncio.wait_for(resumed, 5)
+        observed = self.publication.read(self.case.path, Path('.stokowski/settlement.json'))
+        self.assertEqual(observed['session_id'], held_attempt.session_id)
+        self.assertIsNone(observed.get('terminal_readback'))
+        self.assertEqual(holds, ['authority_private_checkpoint_changed'])
+        self.assertEqual(self.owner._linear._reader.fetch_issue.await_count, read_count)
+        self.assertEqual(self.exchange('@inspect'), outward)
+
+        # Simulate the existing protected, independently pinned recovery input
+        # for these exact synthetic bytes. This isolates the native refusal
+        # that remains after valid checkout reconstruction.
+        from uif.stokowski_cloudflare.native_composition import workspace_recovery_digest
+        self.entries[self.issue.id]['recovered_tree_sha256'] = workspace_recovery_digest(self.case.path)
+        self.composition._seen_fences.clear()
+        await self.owner._reconcile()
+        await asyncio.wait_for(self.owner._tasks[self.issue.id], 5)
+        observed = self.publication.read(self.case.path, Path('.stokowski/settlement.json'))
+        self.assertIn('Original non-gate effect outcome unresolved', observed['error'])
+        self.assertIsNone(observed.get('terminal_readback'))
+        self.assertEqual(self.exchange('@inspect'), outward)
 
     async def test_unregistered_issue_cannot_reach_any_native_worker_effect(self):
         self.start_worker(recovered=False)
