@@ -194,6 +194,18 @@ of waiting for another status poll. If a separate owner holds the next action,
 deliver the exact evidence through the existing release handoff and track the
 same original to its terminal result. The installer itself never lifts a stop.
 
+The [fixed normal activation caller](../../src/uif/stokowski_cloudflare/normal_activation_caller.py)
+uses the existing control owner's protected Access transport and trusted
+installation resolver. The resolver supplies the verified on-disk install
+receipt and independent effective-manager stopped readback for the exact
+native binding. The caller durably reserves that activation original before
+its first submit. After reservation, every invocation only reads the same
+original acknowledgment, including recovery from a crash before the send;
+an unknown acknowledgment does not reopen submission. The library does not
+locate credentials or mount itself into the owner runtime. Verify that actual
+mount separately, and distinguish the activation acknowledgment from native
+startup and useful service readback.
+
 ### Fix forward when a retained release cannot be reused
 
 A missing or mismatched artifact ends the **reuse** path, not the restoration
