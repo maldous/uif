@@ -653,7 +653,7 @@ export class Authority {
       need(peer.role === 'native' && row.attempt === attempt &&
         grant.fresh_assessment?.attempt_id === previous && grant.fresh_assessment.report_binding,
         'investigation_effect_not_admitted');
-      if (!provider && !report) investigationTracking(value, grant.fresh_assessment.report_binding.run,
+      if (!provider && !report && family !== 'review-continuation') investigationTracking(value, grant.fresh_assessment.report_binding.run,
         review ? 'independent-review' : 'investigate');
       // This fixed comment only announces the native local state. Review dispatch
       // still needs the separately authenticated complete /v1/review/bind record.
@@ -719,6 +719,59 @@ export class Authority {
       const after = read();
       if (report || review) this.assessmentReportSnapshotUnchanged(before, after);
       if (review) need(equal(before.posted, after.posted), 'investigation_review_report_evidence_changed');
+    };
+  }
+  // Private read-only proof for one completed author -> typed reviewer CAS.
+  // No caller can select the internal continuation mode at an effect endpoint.
+  async markedReviewContinuationCheck(body, peer) {
+    const author = body.expected_attempt_id, reviewer = body.attempt_id, fence = body.current?.fence;
+    if (fence?.generation !== 1 || !/^cf-intake-[a-f0-9]{64}-investigate$/.test(author ?? '') ||
+      reviewer !== author + '-auto-review' || !this.recoveryEntry(fence, author)) return;
+    only(peer, 'native');
+    need(body.request_id === await digest({lease:fence.lease_id,attempt:reviewer}),
+      'review_continuation_original_changed');
+    const trackingID = await digest({attempt:author,slot:'_announce_review_state',kind:'comment',issue:fence.scope.key.issue_id});
+    const providerID = await digestBytes(new TextEncoder().encode(author + ':1'));
+    const read = () => {
+      const {row,lease} = this.owner(peer,fence);
+      const recovery = this.recoveryEntry(fence,author);
+      need(recovery?.original && sha(recovery.permit_sha), 'review_continuation_recovery_original_absent');
+      const grant = this.grant(fence.scope,fence.source,peer);
+      need(row.attempt === author && equal(lease,body.current) && grant.review_of[reviewer] === author &&
+        grant.attempt_ids.includes(reviewer), 'review_continuation_not_current');
+      const stored = this.row('SELECT body FROM review_bindings WHERE attempt=?',reviewer);
+      need(stored, 'review_continuation_binding_absent');
+      const record = JSON.parse(stored.body), candidate = record.candidate;
+      const provider = this.row('SELECT * FROM effects WHERE id=?',providerID);
+      need(record.checkpoint_kind === 'source-free-binding/1' && sha(record.checkpoint_receipt_sha256) &&
+        equal(record.fence,fence) && candidate?.kind === 'uif.native-review-candidate/1' &&
+        candidate.author_attempt_id === author && candidate.review_attempt_id === reviewer &&
+        candidate.issue_id === fence.scope.key.issue_id && equal(candidate.source,fence.source) &&
+        candidate.scope_sha256 === grant.fresh_assessment?.report_binding?.scope_sha256 &&
+        candidate.candidate_tree === null && !Object.hasOwn(candidate,'source_candidate_sha256') &&
+        !this.row('SELECT 1 FROM source_attempts WHERE attempt=?',author) &&
+        provider?.op === canonical(record.author_operation) && provider.receipt === record.author_receipt_sha256,
+        'review_continuation_binding_changed');
+      const effect = this.row('SELECT * FROM effects WHERE id=?',trackingID);
+      const destination = this.row('SELECT result FROM destination_results WHERE id=?',trackingID);
+      need(effect?.state === 'verified' && effect.attempt === author && effect.issue === issueKey(fence.scope) &&
+        effect.account === null && sha(effect.receipt) && destination,
+        'review_continuation_tracking_unverified');
+      const operation = JSON.parse(effect.op);
+      need(operation.original_id === trackingID && equal(operation.fence,fence) && sha(operation.payload_sha256),
+        'review_continuation_tracking_changed');
+      return {binding:stored.body,operation,receipt:effect.receipt,result:destination.result,recovery};
+    };
+    const before = read();
+    const reportCheck = await this.investigationEffectCheck(peer,before.operation,author,'review-continuation');
+    const hash = await digest({kind:'uif.linear-comment-id/1',operation:before.operation});
+    const id = `${hash.slice(0,8)}-${hash.slice(8,12)}-4${hash.slice(13,16)}-8${hash.slice(17,20)}-${hash.slice(20,32)}`;
+    need(before.result === canonical({id,receipt_sha256:before.receipt}), 'review_continuation_tracking_unverified');
+    need(JSON.parse(before.binding).candidate_sha256 === await digest(JSON.parse(before.binding).candidate),
+      'review_continuation_binding_changed');
+    return () => {
+      reportCheck();
+      need(equal(before,read()), 'review_continuation_evidence_changed');
     };
   }
   async handle(path, body, peer, dispatchPermit) {
@@ -1810,12 +1863,20 @@ export class Authority {
       const approved = marked && await this.assessmentEdgeCheck({current:body.current,
         previous:body.expected_attempt_id, successor:body.attempt_id}, peer, false);
       const expectedId = marked && await digest({lease:fence.lease_id, attempt:body.attempt_id});
+      // Same-original CAS readback remains available after the author has moved.
+      if (peer.role === 'native' && fence?.generation === 1 &&
+        /^cf-intake-[a-f0-9]{64}-investigate$/.test(body.expected_attempt_id ?? '') &&
+        body.attempt_id === body.expected_attempt_id + '-auto-review' &&
+        this.originalReceipt(peer,body.request_id,await digest({path,body})) !== undefined)
+        return this.receipt(peer,body.request_id,path,body,() => {throw new Refusal('original_receipt_absent');});
+      const continuation = await this.markedReviewContinuationCheck(body,peer);
       const recoveryHash = await this.recoveryPermitHash(body.current?.fence, body.expected_attempt_id, peer, dispatchPermit);
       return this.receipt(peer, body.request_id, path, body, () => {
         const l = body.current,
           { lease, row } = this.owner(peer, l.fence);
         need(equal(lease, l), 'claim_fence_changed');
-        this.requireRecoveryPermit(l.fence, row.attempt, recoveryHash);
+        if (continuation) continuation();
+        else this.requireRecoveryPermit(l.fence, row.attempt, recoveryHash);
         const g = this.grant(l.fence.scope, l.fence.source, peer);
         need(
           g.attempt_ids.includes(body.attempt_id) && row.attempt === body.expected_attempt_id,
