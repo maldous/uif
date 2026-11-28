@@ -28,6 +28,18 @@ from .review import prepare_review
 from .turn import Attempt
 
 
+def _native_source_prompt(prompt, head, branch, review_binding=None):
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError('Workers AI requires a scoped owner prompt')
+    prompt += ('\nController-verified current worktree source: '
+               + json.dumps({'head': head, 'branch': branch})
+               + '. Use this source identity for current observations. '
+                 'Treat other source identities in issue history as provenance.\n')
+    if review_binding is not None:
+        prompt += '\nNative review binding for the admitted candidate: ' + json.dumps(review_binding)
+    return prompt
+
+
 @dataclass
 class _RecipientDispatch:
     owner: object
@@ -971,13 +983,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         paths = tuple(selected['read_paths'])
         if not set(paths) <= tracked:
             raise ValueError('Workers AI read scope includes an untracked file')
-        prompt = record['prompt']
-        if not isinstance(prompt, str) or not prompt.strip():
-            raise ValueError('Workers AI requires a scoped owner prompt')
-        prompt += ('\nController-verified current worktree source: ' +
-                   json.dumps({'head': head, 'branch': branch}) +
-                   '. Use this source identity for current observations. '
-                   'Treat other source identities in issue history as provenance.\n')
+        prompt = _native_source_prompt(record['prompt'], head, branch, review_binding)
         if attempt.state_name == 'assess':
             routing = {
                 'issue': issue.identifier, 'state': attempt.state_name,
@@ -1002,8 +1008,6 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 + '\nFor a genuine dependency or unresolved outcome use verdict blocked or '
                 'deferred, explain it, and retain the exact issue, state, and run in routing.'
             )
-        if review_binding is not None:
-            prompt += '\nNative review binding for the admitted candidate: ' + json.dumps(review_binding)
         if successor:
             prompt += ('\nThis bounded investigation uses the approved issue statement. '
                        'No source tools or test runner are available. Report any additional evidence '
