@@ -53,15 +53,18 @@ def reuse_checkpoint(publication, composition, context, pair, item, path, issue,
     reviewer = author + '-auto-review'
     item_sha = digest(item)
     task = asyncio.current_task()
+    selected_attempt = owner.running.get(issue.id)
 
     def verify_owner():
         attempt = owner.running.get(issue.id)
-        require(selected_issue is issue and owner.project_name == 'OffMenu'
+        require(selected_issue.id == issue.id and selected_issue.identifier == issue.identifier
+                and publication.scope(selected_issue) == publication.scope(issue)
+                and owner.project_name == 'OffMenu'
                 and type(run) is int and run > 0 and owner._issue_state_runs.get(issue.id, 1) == run
                 and owner._issue_current_state.get(issue.id) == 'independent-review'
                 and isinstance(task, asyncio.Task) and asyncio.current_task() is task
                 and not task.done() and not task.cancelling() and owner._tasks.get(issue.id) is task
-                and attempt is not None and attempt.state_name == 'independent-review'
+                and attempt is selected_attempt and attempt is not None and attempt.state_name == 'independent-review'
                 and getattr(attempt, 'workers_ai_review', None) is record
                 and issue.id in owner.claimed and issue.id not in owner.completed
                 and issue.id not in owner._pending_gates and issue.id not in getattr(owner, '_terminal_observed', {})
@@ -86,6 +89,16 @@ def reuse_checkpoint(publication, composition, context, pair, item, path, issue,
         require(current.attempt_id == reviewer and current.lease.fence == selected_claim.lease.fence
                 and composition.remote.clock().timestamp() < current.lease.expires_at,
                 'authority_checkpoint_current_claim')
+        # Claim readback can yield to a control change. Check the selected local custody again.
+        require(owner.running.get(issue.id) is selected_attempt and owner._tasks.get(issue.id) is task
+                and not task.done() and not task.cancelling() and issue.id in owner.claimed
+                and issue.id not in owner.completed and issue.id not in owner._pending_gates
+                and issue.id not in getattr(owner, '_terminal_observed', {})
+                and not owner.pool.is_paused(owner.project_name)
+                and digest(composition.installation()['assignments'].get(issue.id)) == item_sha,
+                'authority_checkpoint_native_owner')
+        require(composition.verify_workspace(owner, issue, grant) == path
+                and publication.source_free_clean(path), 'authority_checkpoint_source_changed')
         return current
 
     current = verify_owner()
@@ -164,7 +177,7 @@ def reuse_checkpoint(publication, composition, context, pair, item, path, issue,
     finally:
         os.close(final_directory)
     require(composition._seen_fences.get(issue.id) == current.lease.fence
-            and not task.cancelling() and owner.running.get(issue.id) is not None
+            and not task.cancelling() and owner.running.get(issue.id) is selected_attempt
             and owner._tasks.get(issue.id) is task and issue.id in owner.claimed
             and issue.id not in owner.completed and not owner.pool.is_paused(owner.project_name),
             'authority_checkpoint_postimage_fence')
