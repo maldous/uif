@@ -115,7 +115,9 @@ The existing authenticated control caller supplies that exact original to
 `/v1/review/bind`. Preparing the private pair does not submit it or advance the
 claim. Review dispatch reads `/v1/review/read`, compares the typed proof with
 the retained pair and reconstructs the same request bytes before using the
-existing reviewer transition. A lost control acknowledgment is reconciled
+existing reviewer transition. The current control-bound edge and verified
+author effects allow that exact same-fence advance after the investigator's
+task has exited. A lost control acknowledgment is reconciled
 through the same original; changed inputs never justify a fresh request ID
 for the same fence and reviewer attempt.
 
