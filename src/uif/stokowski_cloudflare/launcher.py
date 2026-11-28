@@ -558,8 +558,10 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
 
         for issue_id, issue in tuple(owner._last_issues.items()):
             stage = owner._states_for(issue).get('independent-review')
+            active = owner._tasks.get(issue_id)
             if (owner._issue_current_state.get(issue_id) != 'independent-review' or issue_id in owner.running
                     or issue_id in owner.completed or issue_id in owner._pending_gates
+                    or active is not None and not active.done()
                     or not stage or stage.type != 'agent' or stage.permission_mode != 'plan'
                     or not stage.publication or stage.publication.get('role') != 'review'):
                 continue
@@ -592,6 +594,9 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 await owner._publication_current_issue(issue)
                 observed = authority_lifecycle.remote.read_claim('OffMenu', issue_id, False)
                 status = authority_lifecycle.remote.status()
+                active = owner._tasks.get(issue_id)
+                with settlement_path.open('rb') as stream:
+                    current_settlement = stream.read(64_001)
                 require(observed == claim and claim.lease.fence.scope == grant.scope
                         and claim.lease.fence.source == grant.source
                         and status['coordinator_epoch'] == grant.expected_coordinator_epoch
@@ -599,11 +604,12 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                         and owner._issue_current_state.get(issue_id) == 'independent-review'
                         and owner._issue_state_runs.get(issue_id, 1) == run
                         and issue_id not in owner.running and issue_id not in owner.completed
-                        and issue_id not in owner._pending_gates and not owner.pool.is_paused('OffMenu')
+                        and issue_id not in owner._pending_gates and (active is None or active.done())
+                        and owner.pool is not None and not owner.pool.is_paused('OffMenu')
                         and marked_review_grant(owner, issue, admissions(owner, issue).get('investigate')) == grant
                         and source_free_review(owner, issue, author, grant, run) == (workspace, record)
                         and settlement_path.resolve(strict=True) == settlement_path
-                        and settlement_path.read_bytes() == settlement_bytes,
+                        and current_settlement == settlement_bytes,
                         'authority_review_preparation_changed')
                 human = publication.human_context(comments)
                 invocation = digest({'request_id': original_id, 'settlement': sha256(settlement_bytes).hexdigest(),
