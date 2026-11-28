@@ -163,3 +163,34 @@ class NativeReviewTrackingTest(fixture.SuccessorEntryTest):
         self.assertEqual(effects,[])
         self.assertNotIn('attempted',self.attempt.settlement_record)
         self.assertEqual(self.calls.count('/v1/linear/comment'),1)
+
+    async def test_pause_during_publication_reread_preserves_unattempted_original(self):
+        owner,saved,effects=await self.ready()
+        disk=self.case.path/'.stokowski/settlement.json'
+        original_disk=disk.read_bytes()
+        original_record=dict(self.attempt.settlement_record)
+        async def pause_during_reread(issue):
+            await asyncio.sleep(0)
+            owner.pool.is_paused=lambda project:True
+            return issue
+        owner._publication_current_issue=pause_during_reread
+        self.assertFalse(await owner._resume_settlement(self.issue,self.attempt))
+        self.assertEqual(self.attempt.settlement_record,original_record)
+        self.assertEqual(disk.read_bytes(),original_disk)
+        self.assertEqual(effects,[])
+        self.assertEqual(owner._issue_current_state[self.issue.id],'investigate')
+        self.assertEqual(owner.retry_attempts,{})
+        self.assertIs(owner.running[self.issue.id],self.attempt)
+        self.assertNotIn('attempted',self.attempt.settlement_record)
+
+    async def test_completion_during_publication_reread_does_not_transition_original(self):
+        owner,saved,effects=await self.ready()
+        async def complete_during_reread(issue):
+            await asyncio.sleep(0)
+            owner.completed.add(issue.id)
+            return issue
+        owner._publication_current_issue=complete_during_reread
+        self.assertFalse(await owner._resume_settlement(self.issue,self.attempt))
+        self.assertNotIn('attempted',self.attempt.settlement_record)
+        self.assertEqual(effects,[])
+        self.assertEqual(owner.retry_attempts,{})
