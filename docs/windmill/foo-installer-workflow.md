@@ -148,6 +148,39 @@ If an owner reference, callable action, or original receipt cannot be verified,
 record the exact missing item and keep unrelated authorized work moving. This
 section links existing actions; it creates no role, approval step, or bypass.
 
+### Provision the fixed normal installer
+
+The [fixed provisioner renderer](../../tools/delivery/render_normal_installer_provisioner.py)
+prepares the installer closure for the existing protected release action.
+Supply the exact reviewed installer source siblings, a distinct provisioning
+original ID, an absolute input directory, the independently retained SHA-256 of
+the owner's canonical `SelectionOriginal`, and the hashes of its three named
+artifacts: `bundle.tar`, `selection.json` and
+`90-uif-commissioned-normal.conf`. The input directory also contains the source
+siblings and exact `selection-original.json`. Rendering embeds the fixed
+receiver and its digest; it does not originate or approve the selection original.
+
+The existing authorized root carrier verifies the rendered action's exact
+bytes and executes it with `/usr/bin/python3.12 -I -S -B`, with no caller
+arguments. The action requires real, effective and saved UID 0, an already
+protected parent directory and root custody. It checks the pinned inputs,
+canonical selection and archive membership, then creates only the fixed
+`/var/lib/uif-stokowski/idle-upgrade/normal-install-v1` closure under its
+existing parent lock. It never replaces an existing closure. An identical
+retry verifies the retained original and destination and can finish a missing
+receipt after directory publication. Conflicting evidence stays held for
+reconciliation of that same original.
+
+Read back `.normal-install-v1.provision-intent.json` and
+`.normal-install-v1.provision-receipt.json` in the parent directory together
+with the exact installed member hashes. `provisioned_not_selected` proves
+provisioning only. It neither invokes the installer nor changes the selector,
+unit or service, and it issues no activation marker. Continue through the
+fixed receiver under the independent canonical selection original, then carry
+its separate install receipt and effective unit readback to the existing
+control/start handoff below. Provisioning, selection and startup retain their
+own originals and receipts.
+
 When the installer returns its verified terminal result, the installation owner
 hands the exact release, unit and stage plus the original install receipt and
 effective unit readback to the existing control owner. The
