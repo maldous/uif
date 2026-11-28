@@ -423,6 +423,7 @@ class NativeComposition:
         self.remote.retain_intent = self.retain_intent
         self._provider_discovery = None
         self._prepare_marked_reviews = None
+        self._source_free_terminal = None
 
     def installation(self):
         record = protected_record(self.path)
@@ -1644,6 +1645,11 @@ class NativeComposition:
             await asyncio.to_thread(self.receive_late_completions, native_owner)
         except (OSError, Hold):
             logger.warning('Native shared completion observation unavailable')
+        if getattr(self, '_source_free_terminal', None) is not None:
+            try:
+                await self._source_free_terminal.reconcile(native_owner)
+            except (OSError, Hold):
+                logger.warning('Verified source-free terminal recovery unavailable')
         if self._prepare_marked_reviews is not None:
             require(callable(self._prepare_marked_reviews), 'authority_review_preparer_callback')
             try:
@@ -2502,6 +2508,9 @@ def install_sinks(orchestration, composition):
     original_client = orchestration.LinearClient
     require(not getattr(original_client, '_shared_receiver', False), 'authority_composition_already_installed')
     owner = orchestration.Orchestrator
+    from .source_free_terminal import SourceFreeTerminalRecovery
+    terminal_recovery = SourceFreeTerminalRecovery(orchestration, composition)
+    composition._source_free_terminal = terminal_recovery
     original_reconcile = owner._reconcile
     original_settle = owner._resume_settlement
     original_preflight = owner._publication_preflight
@@ -2935,6 +2944,9 @@ def install_sinks(orchestration, composition):
             advancing_review.reset(active)
 
     async def settle_bound(native_owner, issue, attempt):
+        terminal = await terminal_recovery.resume(native_owner, issue, attempt)
+        if terminal is not None:
+            return terminal
         mark = composition.installation()['assignments'].get(issue.id, {}).get('fresh_assessment')
         if (mark is not None and attempt.state_name == 'investigate'
                 and attempt.session_id == mark['attempt_id'].removesuffix('-assess') + '-investigate'):
