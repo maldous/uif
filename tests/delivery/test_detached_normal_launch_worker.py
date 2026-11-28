@@ -347,6 +347,12 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         return task
 
     async def test_marked_assessment_advances_only_after_control_and_starts_one_investigation(self):
+        await self.run_marked_assessment_successor(cold=False)
+
+    async def test_completed_assessment_survives_lost_timer_and_missing_final_workspace_marker(self):
+        await self.run_marked_assessment_successor(cold=True)
+
+    async def run_marked_assessment_successor(self, *, cold):
         self.require_recipient_runtime()
         self.issue.state = 'Active'
         self.owner.pool.available_for = lambda project: 1
@@ -387,8 +393,32 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(('/v1/attempt/successor/enter',False),self.calls)
         self.assertFalse(original.settlement_record.get('attempted'))
         self.exchange('@restart')
-        self.assertTrue(await self.owner._resume_settlement(self.issue, original), (original.error,self.calls))
-        # The pinned native transition schedules its own original retry.
+        if cold:
+            from uif.stokowski_cloudflare import native_composition
+            retain_workspace = native_composition._retain_handoff_original
+            def interrupt_before_postimage(directory, name, raw, limit):
+                if name.endswith('.successor-workspace'):
+                    raise OSError('fixture crash after durable completed phase')
+                return retain_workspace(directory, name, raw, limit)
+            with patch.object(native_composition, '_retain_handoff_original', side_effect=interrupt_before_postimage):
+                self.assertFalse(await self.owner._resume_settlement(self.issue, original))
+            self.assertEqual(original.settlement_record['phase'], 'complete')
+            self.owner._retry_timers[self.issue.id].cancel()
+            self.exchange('@restart')
+            self.composition._seen_fences.clear()
+            self.composition._private_postimages.clear()
+            prior = self.owner
+            self.owner = self.orchestrator.Orchestrator(self.case.path.parent / 'workflow.yaml', 'OffMenu',
+                                                        pool=prior.pool)
+            self.owner.workflow, self.owner._linear = prior.workflow, prior._linear
+            await self.owner._resolve_current_state(self.issue, comments=self.comments)
+            self.assertTrue(self.owner._is_eligible(self.issue))
+            self.assertEqual(self.owner._issue_current_state[self.issue.id], 'investigate')
+            self.assertIsNotNone(await self.dispatch())
+        else:
+            self.assertTrue(await self.owner._resume_settlement(self.issue, original), (original.error,self.calls))
+        # The warm native transition schedules its original retry. A cold owner
+        # resolves the saved state and selects the same unentered task.
         async with asyncio.timeout(5):
             while not tuple((self.case.path / '.git/uif-original-effects').glob('*.investigation-result')):
                 await asyncio.sleep(0.05)
