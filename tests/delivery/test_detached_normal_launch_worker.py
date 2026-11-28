@@ -71,8 +71,10 @@ let authority;
 const startAuthority = () => new Authority(storage, { ...scope.key, repository_id: scope.repository_id,
   peers, route, authority_id: 'realm', quota_authority_id: 'quota', quota_verification_sha256: h('d'),
   deployment_sha256: h('a'), policy_sha256: h('b'), lease_seconds: 300, upload_hosts: [],
+  ...(seed.reviewer_route ? {reviewer_route:seed.reviewer_route} : {}),
 }, {
   clock: () => now, providerToken: 'fixture-only', linearAuthorization: 'fixture-only',
+  reviewerProviderToken: seed.reviewer_route ? 'reviewer-fixture-only' : undefined,
   quotaVerifier: async () => ({ projection, binding_sha256: h('d'), source_receipt_sha256: h('5'),
     coverage: 'entire-account-all-routes-from-utc-midnight', gap_evidence_sha256: h('f'),
     checkpoint: { sha256: h('3'), opening_sha256: h('4'), unresolved_upper: 0, opening_upper: 0 } }),
@@ -243,6 +245,8 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.recovered = recovered
         self.marked = marked
         self.successor_attempt = self.reviewer_attempt = None
+        reviewer_route = (replace(fixture.ROUTE, account_id='a'*32, gateway_id='fixture-review')
+                          if with_review else None)
         if marked:
             from uif.stokowski_cloudflare.fresh_assessment_dispatch import _first_dispatch_intent
             previous = self.grant.attempts[0]
@@ -278,7 +282,7 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
             'now': int(self.now.timestamp()), 'route': asdict(fixture.ROUTE), 'recovered': recovered,
             'identifier': self.issue.identifier, 'scope_sha256':self.scope,
             'marked': self.grant.first_intent_sha256, 'successor': self.successor_attempt,
-            'reviewer': self.reviewer_attempt}) + '\n')
+            'reviewer': self.reviewer_attempt, 'reviewer_route': asdict(reviewer_route) if with_review else None}) + '\n')
         self.bridge.stdin.flush()
         original = self.bridge_read()
         self.expected_fence = original['original']['lease']['fence'] if original['original'] else None
@@ -331,7 +335,7 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         remote = RemoteAuthority(transport, native=fixture.OWNER, quota_issuer=fixture.QUOTA,
             route=fixture.ROUTE, repository_id=self.grant.scope.repository_id,
             workspace_id=self.grant.scope.key.workspace_id, project_id=self.grant.scope.key.project_id,
-            clock=lambda: self.now)
+            reviewer_route=reviewer_route, clock=lambda: self.now)
         self.composition = NativeComposition(remote, '/unused-fixture')
         item = {**self.case.item, 'source': asdict(self.grant.source), 'scope_sha256': self.scope,
                 'reconstruction_sha256': self.grant.reconstruction_sha256, 'attempts': list(self.grant.attempts)}
