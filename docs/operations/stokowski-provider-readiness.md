@@ -106,7 +106,9 @@ as account, quota or dispatch evidence.
 With a qualified same-account, same-session port that prevents refresh and
 inference mounted, the same discovery loop
 publishes current windows and typed credit diagnostics from the exact metered
-bucket. Changed or stale evidence drops out of the current view. The credits
+bucket. An explicitly null window leaves the other valid window visible.
+The sender still needs independent proof of every applicable window.
+Changed or stale evidence drops out of the current view. The credits
 snapshot describes account state. Credit-backed dispatch requires its own
 bounded and authorized spending controls. Included-allowance dispatch still
 requires exact verified entitlement, capability, quota and sender fences.

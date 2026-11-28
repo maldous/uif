@@ -41,9 +41,36 @@ class CodexAppServerQuotaObservationTests(unittest.TestCase):
         self.reply.pop("accountId")
         self.assertIsNone(self.parse())
 
-    def test_missing_or_expired_secondary_refuses(self):
+    def test_expired_window_refuses(self):
         self.assertIsNone(self.parse(now_epoch_seconds=2000000000))
-        self.reply["rateLimitsByLimitId"]["codex"]["secondary"] = None
+
+    def test_explicit_null_accepts_the_other_current_window(self):
+        bucket = self.reply["rateLimitsByLimitId"]["codex"]
+        for absent, present in (("primary", "secondary"), ("secondary", "primary")):
+            with self.subTest(absent=absent):
+                saved = bucket[absent]
+                bucket[absent] = None
+                obs = self.parse()
+                self.assertEqual([w.name for w in obs.windows], [present])
+                self.assertEqual(obs.windows[0].used_percent, bucket[present]["usedPercent"])
+                self.assertIsNone(self.parse(now_epoch_seconds=bucket[present]["resetsAt"]))
+                bucket[absent] = saved
+
+    def test_missing_or_malformed_window_refuses_even_with_valid_other(self):
+        bucket = self.reply["rateLimitsByLimitId"]["codex"]
+        for name in ("primary", "secondary"):
+            saved = bucket.pop(name)
+            with self.subTest(name=name, shape="missing"):
+                self.assertIsNone(self.parse())
+            for malformed in (False, [], {}, {"usedPercent": 0}):
+                with self.subTest(name=name, shape=malformed):
+                    bucket[name] = malformed
+                    self.assertIsNone(self.parse())
+            bucket[name] = saved
+
+    def test_all_null_windows_refuse(self):
+        bucket = self.reply["rateLimitsByLimitId"]["codex"]
+        bucket["primary"] = bucket["secondary"] = None
         self.assertIsNone(self.parse())
 
     def test_null_is_not_inferred_allowed(self):
