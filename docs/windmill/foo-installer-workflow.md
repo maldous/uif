@@ -181,6 +181,17 @@ its separate install receipt and effective unit readback to the existing
 control/start handoff below. Provisioning, selection and startup retain their
 own originals and receipts.
 
+A `normal_pair_committed_on_disk` result with
+`disk_matches_manager_reload_needed` records successful disk selection with a
+pending manager action. Preserve that immutable install receipt; use the
+existing authorized manager reload/readback path, then retain the independent
+`effective_normal_stopped_same_original_observation` for the same selection
+original. Same-original manager observation or replay reconciles that committed
+selection; it is not a second install transaction. Carry both observations to
+control without reprovisioning, creating another install original or starting
+the service to refresh a receipt. Effective normal stopped readback remains
+separate from activation acknowledgment and native startup.
+
 When the installer returns its verified terminal result, the installation owner
 hands the exact release, unit and stage plus the original install receipt and
 effective unit readback to the existing control owner. The
