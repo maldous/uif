@@ -1307,6 +1307,7 @@ export class Authority {
         'author_receipt_sha256',
         'checkpoint_receipt_sha256',
         'send_prompt_sha256',
+        ...(Object.hasOwn(body, 'checkpoint_kind') ? ['checkpoint_kind'] : []),
       );
       const { current, candidate, author_operation } = body;
       fields(
@@ -1338,6 +1339,11 @@ export class Authority {
           equal(author_operation.fence, f),
         'review_candidate_not_bound',
       );
+      if (Object.hasOwn(body, 'checkpoint_kind')) need(
+        body.checkpoint_kind === 'source-free-binding/1' && candidate.candidate_tree === null &&
+          !Object.hasOwn(candidate, 'source_candidate_sha256'),
+        'review_checkpoint_kind_not_bound', 400,
+      );
       const record = {
         fence: f,
         send_prompt_sha256: body.send_prompt_sha256,
@@ -1346,6 +1352,7 @@ export class Authority {
         author_operation,
         author_receipt_sha256: body.author_receipt_sha256,
         checkpoint_receipt_sha256: body.checkpoint_receipt_sha256,
+        ...(Object.hasOwn(body, 'checkpoint_kind') ? {checkpoint_kind:body.checkpoint_kind} : {}),
       };
       return this.receipt(peer, body.request_id, path, body, () => {
         const id = issueKey(f.scope),

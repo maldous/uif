@@ -3307,3 +3307,65 @@ test('review announcement fences post-reservation changes and preserves unknown 
     }
   }
 });
+
+async function sourceFreeReviewBinding(f) {
+  await f.resume();
+  const claim = await f.addGrant(scope,'attempt',start+600,{'attempt-next':'attempt'});
+  const {lease} = await f.call('native','claim',claim);
+  const author = await f.request(lease,await f.quota());
+  await f.call('native','send',author);
+  const {terminal} = await f.call('native','original',{operation:author.intent.operation});
+  return {request_id:'source-free-review-bind',current:lease,
+    candidate:{kind:'uif.native-review-candidate/1',issue_id:scope.key.issue_id,scope_sha256:hex('b'),
+      author_attempt_id:'attempt',review_attempt_id:'attempt-next',source,candidate_tree:null,review_prompt_sha256:hex('c')},
+    author_operation:author.intent.operation,author_receipt_sha256:terminal.receipt_sha256,
+    checkpoint_receipt_sha256:await digestBytes(Buffer.from('exact native source-free BINDING bytes')),
+    send_prompt_sha256:hex('d')};
+}
+
+test('typed source-free checkpoint uses the existing immutable review digest and readback', async () => {
+  const f = fixture(), input = {...await sourceFreeReviewBinding(f),checkpoint_kind:'source-free-binding/1'};
+  const before = f.calls.length;
+  const record = await f.call('control','review/bind',input);
+  assert.equal(record.checkpoint_kind,input.checkpoint_kind);
+  assert.equal(record.checkpoint_receipt_sha256,input.checkpoint_receipt_sha256);
+  assert.deepEqual(await f.call('control','review/bind',input),record);
+  f.a = f.restart();
+  assert.deepEqual(await f.call('native','review/read',{current:input.current,
+    author_attempt_id:'attempt',review_attempt_id:'attempt-next'}),record);
+  assert.deepEqual(await f.call('control','review/bind',input),record);
+  assert.equal(f.calls.length,before);
+  assert.equal(f.a.row('SELECT COUNT(*) AS n FROM review_bindings').n,1);
+  assert.equal(f.a.row('SELECT attempt FROM claims').attempt,'attempt');
+});
+
+test('checkpoint typing cannot silently replace legacy semantics or an existing typed original', async () => {
+  for (const typed of [false,true]) {
+    const f = fixture(), base = await sourceFreeReviewBinding(f);
+    const input = typed ? {...base,checkpoint_kind:'source-free-binding/1'} : base;
+    const original = await f.call('control','review/bind',input);
+    const changed = typed ? base : {...base,checkpoint_kind:'source-free-binding/1'};
+    await assert.rejects(f.call('control','review/bind',changed),/original_request_changed/);
+    await assert.rejects(f.call('control','review/bind',{...changed,request_id:'new-type-request'}),/review_candidate_already_bound/);
+    await assert.rejects(f.call('control','review/bind',{...input,request_id:'new-digest-request',
+      checkpoint_receipt_sha256:hex('f')}),/review_candidate_already_bound/);
+    assert.deepEqual(await f.call('native','review/read',{current:input.current,
+      author_attempt_id:'attempt',review_attempt_id:'attempt-next'}),original);
+    assert.equal(Object.hasOwn(original,'checkpoint_kind'),typed);
+  }
+});
+
+test('typed checkpoint rejects other kinds, Git/source candidates, overlays and non-control callers', async () => {
+  const f = fixture(), base = await sourceFreeReviewBinding(f);
+  const input = {...base,checkpoint_kind:'source-free-binding/1'};
+  for (const changed of [
+    {...base,checkpoint_kind:'unknown'}, {...base,checkpoint_kind:null},
+    {...input,candidate:{...input.candidate,candidate_tree:git('f')}},
+    {...input,candidate:{...input.candidate,source_candidate_sha256:hex('a')}},
+  ]) await assert.rejects(f.call('control','review/bind',changed),/review_checkpoint_kind_not_bound/);
+  for (const peer of ['native','morgan','quota'])
+    await assert.rejects(f.call(peer,'review/bind',input),/peer_role_not_granted/);
+  f.a.put('INSERT INTO source_attempts VALUES (?,?,?,0,0,0,NULL)', 'attempt',canonical(input.current.fence),hex('b'));
+  await assert.rejects(f.call('control','review/bind',input),/frozen_source_candidate_required/);
+  assert.equal(f.a.row('SELECT COUNT(*) AS n FROM review_bindings').n,0);
+});
