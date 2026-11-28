@@ -746,7 +746,7 @@ class NativeComposition:
             permit.report = _VerifiedAssessmentReport(run, content.encode(), rendered)
         return finish
 
-    def observe_successor_report(self, fence, attempt_id, issue, run, scope_sha256, workspace):
+    def _successor_report_original(self, fence, attempt_id, issue, run, scope_sha256, workspace):
         """Recover only the existing report receipt from its original provider result."""
         from .investigation_report import render_investigation_report
         require(type(fence) is ClaimFence and fence.scope.key.issue_id == issue.id,
@@ -781,6 +781,10 @@ class NativeComposition:
         with _handoff_directory(directory) as fd:
             saved = _retained_handoff_bytes(fd, report_operation.original_id + '.linear', 8192)
         require(saved == wire(asdict(report_operation)), 'authority_successor_report_recovery_original')
+        return content.encode(), body
+
+    def observe_successor_report(self, fence, attempt_id, issue, run, scope_sha256, workspace):
+        _, body = self._successor_report_original(fence, attempt_id, issue, run, scope_sha256, workspace)
         return self.observe_stage_report(fence, attempt_id, body)
 
     def selected(self, project, issue, scope_sha):
@@ -2067,10 +2071,15 @@ class NativeComposition:
         fresh = self._fresh_assessment.get() if recipient is None else recipient
         successor = recipient is not None and recipient.stage == 'marked-investigation'
         successor_report = successor and slot == '_publish_run_report'
+        successor_review = successor and slot == '_announce_review_state'
         if recipient is not None:
-            recipient.require_actor('report-comment' if successor_report else 'comment', delegate_only=True)
+            recipient.require_actor('review-comment' if successor_review else
+                    'report-comment' if successor_report else 'comment', delegate_only=True)
         if successor:
-            if successor_report:
+            if successor_review:
+                require(kind == 'comment' and payload == {'body': body}, 'authority_successor_review_tracking_scope')
+                recipient.verify_review_tracking(slot, issue_id, body)
+            elif successor_report:
                 require(kind == 'comment' and payload == {'body': body}, 'authority_successor_report_scope')
                 recipient.verify_report(slot, issue_id, body)
             else:
@@ -2082,7 +2091,7 @@ class NativeComposition:
                     and issue_id == fresh.claim.lease.fence.scope.key.issue_id,
                     'authority_assessment_report_only_effect')
         claim = self.current(issue_id)
-        if successor_report:
+        if successor_report or successor_review:
             require(claim.attempt_id == recipient.claim.attempt_id
                     and claim.lease.fence == recipient.claim.lease.fence, 'authority_successor_report_fence')
         if fresh is not None:
@@ -2113,21 +2122,26 @@ class NativeComposition:
         # Different semantic bytes for the same native stage and effect slot
         # remain a conflict. A clock-only retry recovers the exact first bytes.
         op = self._linear_operation(claim.lease.fence, claim.attempt_id, slot, kind, payload)
-        if successor_tracking or successor_report:
+        if successor_tracking or successor_report or successor_review:
             may_submit = self._retain_investigation_tracking_intent(op)
         else:
             self.retained_linear(op)
             may_submit = True
         result = self.remote.transport.request('/v1/linear/receipt', {'operation': asdict(op)}, allow_absent=True)
         if result is None:
-            require(may_submit, 'authority_successor_report_outcome_unknown' if successor_report
+            require(may_submit, 'authority_successor_report_outcome_unknown' if successor_report or successor_review
                     else 'authority_successor_tracking_outcome_unknown')
             try:
                 result = self.remote.transport.request('/v1/linear/' + kind,
                             {'operation': asdict(op), 'attempt_id': claim.attempt_id, **payload})
             except AuthorityUnavailable:
-                if fresh is None and not successor_report:
+                if fresh is None and not (successor_report or successor_review):
                     raise
+                if successor_review:
+                    result = self.remote.transport.request('/v1/linear/receipt', {'operation': asdict(op)}, allow_absent=True)
+                    require(result is not None, 'authority_successor_review_tracking_outcome_unknown')
+                    self._verified_terminal(op, result)
+                    return True
                 require(self.observe_stage_report(claim.lease.fence, claim.attempt_id, body) is not None,
                         'authority_assessment_report_outcome_unknown')
                 return True
@@ -2198,7 +2212,10 @@ class _LinearClient:
         permit.require_actor(owner_only=True)
         family = 'comment'
         if permit.stage == 'marked-investigation':
-            if native._slot.get() == '_publish_run_report':
+            if native._slot.get() == '_announce_review_state':
+                permit.verify_review_tracking(native._slot.get(), issue_id, body)
+                family = 'review-comment'
+            elif native._slot.get() == '_publish_run_report':
                 permit.verify_report(native._slot.get(), issue_id, body)
                 family = 'report-comment'
             else:
@@ -2373,6 +2390,7 @@ _COMMENT_SLOTS = (
 
 def install_sinks(orchestration, composition):
     """Install before native start, on the reviewed pinned classes only."""
+    advancing_review = ContextVar('verified_local_review_continuation', default=None)
     original_client = orchestration.LinearClient
     require(not getattr(original_client, '_shared_receiver', False), 'authority_composition_already_installed')
     owner = orchestration.Orchestrator
@@ -2420,6 +2438,20 @@ def install_sinks(orchestration, composition):
         async def with_original(*args, **kwargs):
             slot = composition._slot.set(name)
             try:
+                review = advancing_review.get()
+                if review is not None:
+                    verify, selected_owner, selected_issue, selected_run, selected_record = review
+                    verify()
+                    if name == '_announce_state':
+                        require(args == (selected_owner, selected_issue, 'independent-review', selected_run)
+                                and not kwargs, 'authority_review_continuation_scope')
+                        return None  # Exact tracking original was independently verified before native attempted.
+                    require(name == '_transition' and args == (selected_owner, selected_issue, 'complete')
+                            and kwargs.get('settlement') is selected_record
+                            and set(kwargs) == {'assessed_input', 'settlement'}, 'authority_review_continuation_scope')
+                    # This bounded agent transition cannot retire a terminal issue or release custody.
+                    # Current active scope was read before native marked its local transition attempted.
+                    return await native(*args, assessed_input=kwargs['assessed_input'], settlement=None)
                 advancing = composition._advancing_assessment.get()
                 if advancing is not None and advancing[0]:
                     _, verify, expected_owner, expected_issue, expected_run = advancing
@@ -2442,6 +2474,10 @@ def install_sinks(orchestration, composition):
                                 and attempt.result_text == _native_report(recipient.report.raw.decode()),
                                 'authority_successor_report_original')
                         await _LinearClient(None, composition).post_comment(issue.id, recipient.report.body)
+                        report = parse_assessment_report(recipient.report.raw)
+                        if report.get('verdict') == 'approve':
+                            attempt.report = report
+                            attempt.report_posted = True
                         return None
                     require(name == '_announce_state' and args[2:] == ('investigate', recipient.run) and not kwargs,
                             'authority_successor_downstream_held')
@@ -2574,7 +2610,173 @@ def install_sinks(orchestration, composition):
                     wire({'advance': advance, 'workspace_sha256': workspace_recovery_digest(path)}), 8192)
             return result
 
+    async def settle_marked_review(native_owner, issue, attempt, mark):
+        """Verify both external originals before the pinned local-only transition."""
+        record = attempt.settlement_record
+        run = native_owner._issue_state_runs.get(issue.id, 1)
+        scope = record['scope_sha256']
+        author = mark['attempt_id'].removesuffix('-assess') + '-investigate'
+        reviewer = author + '-auto-review'
+        item = composition.installation()['assignments'][issue.id]
+        grant = composition.assignment('OffMenu', issue.id, scope)
+        require(composition._successor_settlement_qualified and composition._successor_native_worker_qualified
+                and grant is not None and author == attempt.session_id and reviewer in grant.attempts
+                and item.get('review_of', {}).get(reviewer) == author
+                and composition.attempt_account(grant, reviewer) == 'UIF', 'authority_review_continuation_reviewer')
+        states = native_owner._states_for(issue)
+        target = states.get('independent-review')
+        require(states['investigate'].transitions.get('complete') == 'independent-review'
+                and target is not None and target.type == 'agent'
+                and target.permission_mode == 'plan' and target.runner == 'cloudflare'
+                and not target.publication
+                and record.get('issue_id') == issue.id and record.get('session_id') == author
+                and record.get('run') == run and record.get('state') == 'investigate'
+                and record.get('event') == 'complete' and record.get('target') == 'independent-review',
+                'authority_review_continuation_native_route')
+        current = composition.remote.read_claim('OffMenu', author, True)
+        require(current is not None and current.attempt_id == author
+                and current.lease.fence.source == grant.source and current.lease.fence.scope == grant.scope
+                and current.lease.fence.coordinator_epoch == grant.expected_coordinator_epoch
+                and composition.remote.clock().timestamp() < current.lease.expires_at,
+                'authority_review_continuation_current')
+        path = native_owner._settlement_path(issue)
+        selected_task = asyncio.current_task()
+        require(isinstance(selected_task, asyncio.Task) and not selected_task.done() and not selected_task.cancelling()
+                and native_owner.running.get(issue.id) is attempt and native_owner._tasks.get(issue.id) is selected_task
+                and issue.id in native_owner.claimed and issue.id not in native_owner.completed
+                and native_owner.pool is not None and not native_owner.pool.is_paused(native_owner.project_name),
+                'authority_review_continuation_owner')
+        info = path.lstat()
+        binding = item['workspace_binding']
+        require(path == Path(binding['path']) and path.resolve(strict=True) == path
+                and stat.S_ISDIR(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o700 and info.st_uid == os.geteuid()
+                and (info.st_dev, info.st_ino) == (binding['device'], binding['inode']),
+                'authority_review_continuation_workspace')
+        _verify_source_checkout(path, grant.source, item['git_config_sha256'])
+        settlement_path = path / '.stokowski/settlement.json'
+        require(settlement_path.resolve(strict=True) == settlement_path
+                and decode(settlement_path.read_bytes(), limit=64_000) == record,
+                'authority_review_continuation_settlement_changed')
+        raw, report_body = await asyncio.to_thread(composition._successor_report_original,
+                current.lease.fence, author, issue, run, scope, path)
+        report = parse_assessment_report(raw)
+        require(report.get('verdict') == 'approve' and attempt.result_text == _native_report(raw.decode())
+                and attempt.report == report and record.get('report') == report
+                and attempt.report_posted is True and record.get('report_posted') is True,
+                'authority_review_continuation_report')
+        require(await asyncio.to_thread(composition.observe_stage_report,
+                current.lease.fence, author, report_body) is not None,
+                'authority_review_continuation_report_unknown')
+        original_id = composition._linear_original_id(current.lease.fence, author,
+                '_announce_review_state', 'comment')
+        body = orchestration.make_state_comment(state='independent-review', run=run,
+                workflow=native_owner._workflow_name_for(issue))
+        prefix, human = body.split('\n\n', 1)
+        marker = decode(prefix[len('<!-- stokowski:state '):-len(' -->')].encode(), limit=8192)
+        permit = composition._recipient_execution.get()
+        if permit is not None:
+            body = composition._retain_tracking_clock(current, issue.id, original_id, body,
+                    prefix, human, marker, '.review-state-clock')
+        else:
+            with _handoff_directory(path / '.git/uif-original-effects') as fd:
+                clock_raw = _retained_handoff_bytes(fd, original_id + '.review-state-clock', 8192)
+                prior_operation = _retained_handoff_bytes(fd, original_id + '.linear', 8192)
+            clock = decode(clock_raw, limit=8192)
+            stamp, prior = marker['timestamp'], clock.get('timestamp')
+            field = f'"timestamp": "{stamp}"'
+            semantic = prefix.replace(field, '"timestamp": null', 1) + '\n\n' + human
+            require(type(prior) is str and re.fullmatch(
+                    r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{6})?\+00:00', prior)
+                    and clock == {'fence':asdict(current.lease.fence), 'original_id':original_id,
+                        'semantic_sha256':sha256(semantic.encode()).hexdigest(), 'timestamp':prior}
+                    and clock_raw == wire(clock), 'authority_review_tracking_clock_original')
+            body = prefix.replace(field, f'"timestamp": "{prior}"', 1) + '\n\n' + human
+        operation = composition._linear_operation(current.lease.fence, author,
+                '_announce_review_state', 'comment', {'body':body})
+        if permit is not None:
+            permit.require_actor(owner_only=True)
+            permit.review_body = body
+            token = composition._slot.set('_announce_review_state')
+            try:
+                await _LinearClient(None, composition).post_comment(issue.id, body)
+            finally:
+                composition._slot.reset(token)
+        else:
+            # A cold reader can recover an already sent original, never mint a permit or send.
+            require(prior_operation == wire(asdict(operation)), 'authority_review_tracking_original')
+        receipt = composition.remote.transport.request('/v1/linear/receipt',
+                {'operation':asdict(operation)}, allow_absent=True)
+        require(receipt is not None, 'authority_successor_review_tracking_outcome_unknown')
+        composition._verified_terminal(operation, receipt)
+        claim = composition.remote.read_claim('OffMenu', author, True)
+        require(claim is not None and claim.attempt_id == author and claim.lease.fence == current.lease.fence
+                and composition.remote.clock().timestamp() < claim.lease.expires_at,
+                'authority_review_continuation_current')
+        require(decode(settlement_path.read_bytes(), limit=64_000) == record,
+                'authority_review_continuation_settlement_changed')
+        # Preserve one original preimage before native can mark its local transition attempted.
+        preimage = dict(record)
+        for key in ('attempted', 'error'):
+            preimage.pop(key, None)
+        preimage['phase'] = 'transition'
+        frozen = {'schema':'uif.marked-review-continuation/1', 'fence':asdict(claim.lease.fence),
+                  'attempt_id':author, 'report_body_sha256':sha256(report_body.encode()).hexdigest(),
+                  'tracking_operation':asdict(operation), 'tracking_body':body, 'settlement':preimage}
+        if permit is not None:
+            _retain_handoff_original(path / '.git/uif-original-effects',
+                    original_id + '.review-continuation', wire(frozen), 64_000)
+        else:
+            with _handoff_directory(path / '.git/uif-original-effects') as fd:
+                require(_retained_handoff_bytes(fd, original_id + '.review-continuation', 64_000) == wire(frozen),
+                        'authority_review_continuation_preimage')
+
+        def verify_local():
+            require(asyncio.current_task() is selected_task and native_owner.running.get(issue.id) is attempt
+                    and native_owner._tasks.get(issue.id) is selected_task
+                    and attempt.settlement_record is record and native_owner._issue_state_runs.get(issue.id, 1) == run
+                    and native_owner._issue_current_state.get(issue.id) in ('investigate', 'independent-review')
+                    and composition.remote.clock().timestamp() < claim.lease.expires_at,
+                    'authority_review_continuation_owner')
+        await native_owner._publication_current_issue(issue)
+        current_now = composition.remote.read_claim('OffMenu', author, True)
+        require(current_now is not None and current_now.attempt_id == author
+                and current_now.lease.fence == claim.lease.fence
+                and composition.remote.clock().timestamp() < current_now.lease.expires_at,
+                'authority_review_continuation_current')
+        verify_local()
+        require(decode(settlement_path.read_bytes(), limit=64_000) == record,
+                'authority_review_continuation_settlement_changed')
+        _verify_source_checkout(path, grant.source, item['git_config_sha256'])
+        verify_local()
+        if record.get('attempted'):
+            # An existing exact retry proves the only local scheduling effect already happened.
+            retry = native_owner.retry_attempts.get(issue.id)
+            expected_context = (native_owner._workflow_name_for(issue), 'independent-review', run, scope)
+            require(record.get('phase') == 'transition' and retry is not None
+                    and getattr(retry, 'native_context', None) == expected_context
+                    and native_owner._issue_current_state.get(issue.id) == 'independent-review',
+                    'authority_review_local_attempt_unknown')
+            record['phase'] = 'complete'
+            native_owner._save_settlement(issue, record)
+            attempt.status = record.get('original_status', 'controller-settled')
+            native_owner._finish_worker_bookkeeping(issue, attempt)
+            return True
+        require(record.get('phase') == 'transition', 'authority_review_continuation_phase')
+        active = advancing_review.set((verify_local, native_owner, issue, run, record))
+        contexts = (composition._recipient_execution, composition._running)
+        tokens = [context.set(None) for context in contexts]
+        try:
+            return await original_settle(native_owner, issue, attempt)
+        finally:
+            for context, token in zip(contexts, tokens):
+                context.reset(token)
+            advancing_review.reset(active)
+
     async def settle_bound(native_owner, issue, attempt):
+        mark = composition.installation()['assignments'].get(issue.id, {}).get('fresh_assessment')
+        if (mark is not None and attempt.state_name == 'investigate'
+                and attempt.session_id == mark['attempt_id'].removesuffix('-assess') + '-investigate'):
+            return await settle_marked_review(native_owner, issue, attempt, mark)
         if (composition._successor_native_worker_qualified and composition._successor_settlement_qualified
                 and callable(composition._successor_stage_qualification)
                 and attempt.state_name == 'assess' and isinstance(attempt.settlement_record, dict)
