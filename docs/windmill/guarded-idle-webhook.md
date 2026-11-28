@@ -1,5 +1,11 @@
 # Authenticated Windmill webhook for guarded Stokowski idle
 
+This runbook covers the temporary guarded-idle bootstrap and its one-shot
+start. After the marker is consumed or expires, retain the original and its
+receipts for readback. Use the [normal commissioning procedure](foo-installer-workflow.md#commission-the-normal-stokowski-release)
+to select the commissioned profile. Routine restarts then use that profile
+and its authenticated startup check.
+
 This is an alternative to the existing signed workflow, not a reinterpretation
 of a signature. The fixed, private Windmill endpoint's existing execute ACL
 is approval. The endpoint has no arguments. Its internal `WM_JOB_ID` is audit
@@ -54,7 +60,7 @@ the old unit and drop-in. An independent review of the exact effective unit
 and stage supplies the existing `review.json`; do not mint it from the
 installer output or reuse a stale witness.
 
-## Private normal invocation
+## Private guarded-idle invocation
 
 Mount the Windmill entry using `bind_webhook` and a fixed trusted carrier
 that invokes the protected Foo composition, never the generic command
