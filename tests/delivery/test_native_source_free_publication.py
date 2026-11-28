@@ -20,6 +20,13 @@ class NativeSourceFreePublicationTest(IsolatedAsyncioTestCase):
         self.case=fixture.RealCheckoutTest();self.case.setUp();self.addCleanup(self.case.doCleanups)
         self.native=self.case.c
         self.issue=self.case.issue
+        self.author='cf-intake-fixture-investigate';self.reviewer=self.author+'-auto-review'
+        self.case.grant=replace(self.case.grant,attempts=('cf-intake-fixture-assess',self.author,self.reviewer,'publish'))
+        self.claim=replace(fixture.RECORD,attempt_id=self.reviewer,
+            lease=replace(fixture.RECORD.lease,fence=replace(fixture.FENCE,source=self.case.grant.source)))
+        self.case.item.update(fresh_assessment={'attempt_id':self.case.grant.attempts[0]},
+                              review_of={self.reviewer:self.author})
+        self.case.item['workspace_binding']['original_claim_id']=self.case.grant.claim(self.case.r.identity).request_id
         self.owner,self.module=self.owner_fixture()
         self.native.record_settled=Mock()
         self.native.prepare_handoff=Mock()
@@ -36,14 +43,15 @@ class NativeSourceFreePublicationTest(IsolatedAsyncioTestCase):
         owner.cfg=self.case.owner.cfg
         owner.project_name='OffMenu'
         owner.running={};owner._tasks={}
-        self.native.current=Mock(return_value=fixture.RECORD)
+        self.native.current=Mock(return_value=self.claim)
         owner._settlement_path=lambda issue:self.case.path
-        owner._states_for=lambda issue:{'publish':SimpleNamespace(publication={'role':'publish'})}
+        owner._states_for=lambda issue:{'publish':SimpleNamespace(publication={'role':'publish'}),
+            'independent-review':SimpleNamespace(publication={'role':'review'})}
         owner._delivery_authority=lambda destination:destination
         self.selected={'binding':{'kind':'source-free'},'accepted_review':{'routing':{}}}
         owner._accepted_publication=AsyncMock(side_effect=lambda *args:self.selected)
         @contextmanager
-        def context(*args):yield self.case.grant,fixture.RECORD
+        def context(*args):yield self.case.grant,self.claim
         self.native.settlement_context=context
         module=SimpleNamespace(Orchestrator=Owner,LinearClient=object,
             publication_mod=SimpleNamespace(RECORD='.stokowski/publication.json',read=lambda *args:self.selected),logger=Mock())
@@ -67,6 +75,7 @@ class NativeSourceFreePublicationTest(IsolatedAsyncioTestCase):
         self.assertFalse(tuple(self.case.path.glob('.git/uif-original-effects/*.receiving')))
 
     async def test_git_review_still_uses_existing_sole_publisher(self):
+        self.case.item.pop('fresh_assessment')
         self.selected={'binding':{'kind':'git'}}
         self.assertTrue(await self.owner._resume_settlement(self.issue,self.attempt()))
         self.native.prepare_handoff.assert_called_once()
@@ -144,6 +153,7 @@ class NativeSourceFreePublicationTest(IsolatedAsyncioTestCase):
         self.assertEqual(sends,[])
 
     async def test_legacy_transient_read_retains_original_receiving_marker_before_read(self):
+        self.case.item.pop('fresh_assessment')
         from uif.stokowski_cloudflare.native_composition import NativeComposition
         self.selected={'binding':{'kind':'git'}}
         self.native.prepare_handoff=NativeComposition.prepare_handoff.__get__(self.native)
@@ -173,3 +183,22 @@ class NativeSourceFreePublicationTest(IsolatedAsyncioTestCase):
         self.native.prepare_handoff.assert_not_called()
         self.native.receive_publisher.assert_not_awaited()
         self.native.record_settled.assert_not_called()
+
+    async def test_protected_local_record_unavailable_never_creates_legacy_receiving_or_settled(self):
+        from uif.stokowski_cloudflare.native_composition import NativeComposition
+        self.module.publication_mod.read=Mock(side_effect=OSError('transient LOCAL record read'))
+        self.native.prepare_handoff=NativeComposition.prepare_handoff.__get__(self.native)
+        self.native.receive_publisher=NativeComposition.receive_publisher.__get__(self.native)
+        self.assertTrue(await self.owner._resume_settlement(self.issue,self.attempt()))
+        self.module.publication_mod.read.assert_not_called()
+        self.owner._accepted_publication.assert_awaited_once()
+        self.assertFalse(tuple(self.case.path.glob('.git/uif-original-effects/*.receiving')))
+        self.assertFalse(tuple(self.case.path.glob('.git/uif-original-effects/*.settled')))
+        self.native.record_settled.assert_not_called()
+
+    async def test_wrong_protected_review_edge_keeps_legacy_prepare_before_receive(self):
+        self.case.item['review_of'][self.reviewer]='other-author'
+        self.assertTrue(await self.owner._resume_settlement(self.issue,self.attempt()))
+        self.native.prepare_handoff.assert_called_once()
+        self.native.receive_publisher.assert_awaited_once()
+        self.owner._accepted_publication.assert_not_awaited()

@@ -2978,19 +2978,20 @@ def install_sinks(orchestration, composition):
                     destination = getattr(target, 'publication', None)
                     authority = native_owner._delivery_authority(destination) if destination else None
                     if authority and authority.get('role') == 'publish':
-                        # Local type selects the continuation path, never acceptance authority.
-                        # Legacy publisher work must retain its retry original before remote reads.
-                        try:
-                            local = orchestration.publication_mod.read(path, orchestration.publication_mod.RECORD)
-                        except (OSError, ValueError, KeyError, AttributeError):
-                            local = None
-                        binding = local.get('binding') if type(local) is dict else None
-                        review = local.get('accepted_review') if type(local) is dict else None
-                        routing = review.get('routing') if type(review) is dict else None
-                        overlays = composition.installation()['assignments'][issue.id].get('source_overlays')
-                        source_free = (type(binding) is dict and binding.get('kind') == 'source-free'
-                            and type(routing) is dict and not routing.get('source_candidate_sha256') and not overlays)
-                        if source_free:
+                        # Only the launcher's protected marked source-free reviewer route keeps
+                        # this claim for its publish agent. Mutable local RECORD is never a classifier.
+                        item = composition.installation()['assignments'][issue.id]
+                        mark = item.get('fresh_assessment')
+                        author = (mark['attempt_id'].removesuffix('-assess') + '-investigate'
+                                  if type(mark) is dict else None)
+                        review_stage = native_owner._states_for(issue).get('independent-review')
+                        source_free_route = (author is not None and original.attempt_id == author + '-auto-review'
+                            and item.get('review_of', {}).get(original.attempt_id) == author
+                            and author in grant.attempts and original.attempt_id in grant.attempts
+                            and not item.get('source_overlays') and review_stage is not None
+                            and type(review_stage.publication) is dict
+                            and review_stage.publication.get('role') == 'review')
+                        if source_free_route:
                             def retain_completed_bytes():
                                 task = native_owner._tasks.get(issue.id)
                                 require(issue.id not in native_owner.running and (task is None or task.done())
