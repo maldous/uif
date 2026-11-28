@@ -711,7 +711,8 @@ class NativeAssessmentReportPrerequisiteTest(IsolatedAsyncioTestCase):
                 setattr(native_cls, name, AsyncMock())
 
         def install(owner_type):
-            module = SimpleNamespace(Orchestrator=owner_type, LinearClient=lambda: self.reader, logger=Mock())
+            module = SimpleNamespace(Orchestrator=owner_type, LinearClient=lambda: self.reader,
+                                     publication_mod=self.publication, logger=Mock())
             install_sinks(module, composition)
             self.owner._ensure_linear_client = module.LinearClient
 

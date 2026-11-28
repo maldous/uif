@@ -119,6 +119,7 @@ class RecipientLauncherPrologueTest(IsolatedAsyncioTestCase):
         self.entries = []
         self.bindings = []
         # Restore class and module hooks after installing the exact production launcher.
+        self.enterContext(patch.object(publication, 'source_free_checkpoint', publication.source_free_checkpoint))
         for name in ('_dispatch', '_is_eligible', '_run_worker', '_entry_state_for',
                      '_resolve_current_state', '_resume_settlement', '_reconcile', *_COMMENT_SLOTS):
             self.enterContext(patch.object(orchestrator.Orchestrator, name, getattr(orchestrator.Orchestrator, name)))
