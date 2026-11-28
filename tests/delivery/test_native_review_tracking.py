@@ -50,6 +50,7 @@ class NativeReviewTrackingTest(fixture.SuccessorEntryTest):
         owner.__dict__.update(vars(self.owner))
         self.owner = owner
         owner.retry_attempts = {}
+        owner._announced_states = set()
         owner._settlement_path = lambda issue:self.case.path
         def finish(issue,attempt):
             effects.append('finish')
