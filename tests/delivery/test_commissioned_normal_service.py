@@ -349,7 +349,11 @@ class CommissionedServiceTest(unittest.TestCase):
                 return observed[1:3] == (wanted, state)
 
             ns['_guarded_startup_authorized'] = guard
-            idle.side_effect = lambda verify: self.assertIs(verify(), True)
+            def observe_only(verify, *, provider_discovery):
+                self.assertIs(verify(), True)
+                self.assertFalse(provider_discovery.adapters)
+                self.assertEqual(provider_discovery.roster()['metadata_candidates'][0]['reader_status'], 'reader-unmounted')
+            idle.side_effect = observe_only
             ns['guarded_staged_entry'](**args)
             selected.assert_called_once_with()
             idle.assert_called_once()
