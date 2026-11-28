@@ -179,12 +179,11 @@ For a verified source-free publisher awaiting terminal transition, native retain
 the exact settlement and same-owner checkpoint in its existing private journal.
 The existing reconciliation tick can then observe a later actual matching
 configured Linear terminal state on warm or cold recovery, including when the
-issue is absent from active candidates. That observation permits factual local
-tracker retirement; claim release still requires the independent exact
-same-fence control completion and the authority's unsettled-effect checks.
-Recovery reads the retained original without writing Linear state, calling a
-model or replaying publication. Missing or changed evidence keeps the original
-held; source-bearing publication retains its existing path and custodians.
+issue is absent from active candidates. The observation retires the local
+tracker attempt. Claim release requires independent control completion for the
+same fence and the authority's unsettled-effect checks. Recovery reads the
+retained publication and current Linear state. Missing or changed evidence
+keeps the original held.
 
 The [native composition](../../src/uif/stokowski_cloudflare/native_composition.py)
 and focused source-free publication fixtures cover this continuation and its
