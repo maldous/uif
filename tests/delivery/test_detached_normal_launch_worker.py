@@ -156,6 +156,10 @@ for (;;) {
     console.log(JSON.stringify(await call('control', 'attempt/attest', input.body)));
     continue;
   }
+  if (input.path === '@bind-review') {
+    console.log(JSON.stringify(await call('control', 'review/bind', input.body)));
+    continue;
+  }
   if (input.path === '@restart') {
     authority = startAuthority();
     console.log('{}');
@@ -483,11 +487,12 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.require_recipient_runtime()
         self.issue.state = 'Active'
         self.owner.pool.available_for = lambda project: 1
+        self.case.git('update-ref', 'refs/remotes/origin/develop', self.case.base)
         states = self.owner.workflow.config.states
         states['investigate'] = self.config.StateConfig(name='investigate', runner='cloudflare',
             permission_mode='plan', session='fresh', transitions={'complete':'independent-review'})
         states['independent-review'] = self.config.StateConfig(name='independent-review', runner='cloudflare',
-            permission_mode='plan', session='fresh')
+            permission_mode='plan', session='fresh', publication={'role':'review'})
         self.start_worker(recovered=False, marked=True, with_review=True)
         self.lose_investigation_report_reply = self.lose_review_tracking_reply = True
         self.wire_normal()
@@ -519,6 +524,27 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         operation = self.effects['/v1/linear/comment']
         self.assertEqual(self.exchange('/v1/linear/receipt', {'operation':operation})['body']['id'], tracking[0]['id'])
         self.assertEqual(self.exchange('@inspect-review'), {'bindings':0, 'attempt':self.successor_attempt})
+        self.assertEqual(self.exchange('@inspect')['out'], ['provider','linear','linear','provider','linear','linear'])
+
+        self.owner._last_issues[self.issue.id] = self.issue
+        await self.owner._reconcile()
+        journal = self.case.path / '.git/uif-original-effects'
+        requests = list(journal.glob('*.review-bind'))
+        self.assertEqual(len(requests), 1, self.calls)
+        original = requests[0].read_bytes()
+        request = decode(original)
+        checkpoint = (journal / (request['request_id'] + '.review-checkpoint')).read_bytes()
+        self.assertEqual(request['checkpoint_kind'], 'source-free-binding/1')
+        self.assertEqual(request['checkpoint_receipt_sha256'], sha256(checkpoint).hexdigest())
+        self.assertEqual(request['candidate']['review_attempt_id'], self.reviewer_attempt)
+        self.assertFalse((self.case.path / self.publication.BINDING).exists())
+        self.assertEqual(self.exchange('@inspect-review'), {'bindings':0, 'attempt':self.successor_attempt})
+        bound = self.exchange('@bind-review', request)
+        self.exchange('@restart')
+        await self.owner._reconcile()
+        self.assertEqual(requests[0].read_bytes(), original)
+        self.assertEqual(self.exchange('@bind-review', request), bound)
+        self.assertEqual(self.exchange('@inspect-review'), {'bindings':1, 'attempt':self.successor_attempt})
         self.assertEqual(self.exchange('@inspect')['out'], ['provider','linear','linear','provider','linear','linear'])
 
     async def test_unregistered_issue_cannot_reach_any_native_worker_effect(self):
