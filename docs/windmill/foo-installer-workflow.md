@@ -217,6 +217,39 @@ locate credentials or mount itself into the owner runtime. Verify that actual
 mount separately, and distinguish the activation acknowledgment from native
 startup and useful service readback.
 
+### Fix forward from an existing normal selection
+
+Keep first installation and normal-to-normal upgrade separate. The first
+selection receiver verifies the guarded predecessor; it is not an upgrade
+wrapper for an already selected normal release. The
+[normal upgrade transaction](../../tools/delivery/commit_commissioned_normal_upgrade.py)
+uses a canonical `UpgradeOriginal` (`uif.foo-normal-upgrade-original/1`) that
+pins the exact predecessor selection original, selector, drop-in and stopped
+manager observation, plus the accepted target stage and normal pair. Its
+[protected owner adapter](../../tools/delivery/install_commissioned_normal_upgrade.py)
+requires both exact release closures and their original provenance from the
+existing trusted owner resolver. These source interfaces do not establish a
+deployed callable; root transport alone cannot choose the original or inputs.
+
+Reuse an already staged target under its immutable stage approval and receipt,
+verifying the complete closure without restaging it. A target originally staged
+against a guarded anchor must already exist with that exact approval; do not
+rewrite it to describe the current normal predecessor. A new stage approved
+against the current normal pair can be materialized create-only. Preserve the
+predecessor's stage and `.normal-select` or `.normal-upgrade` original and
+receipt. The upgrade retains its separate `.normal-upgrade-intent.json` and
+`.normal-upgrade-committed.json` under the existing receipt directory.
+
+Under the existing selector lock, the transaction accepts only the exact old
+pair, its journal-bound new-selector/old-drop-in intermediate, or the exact new
+pair. It rechecks the stopped predecessor manager and immutable closures before
+replacement. Recover interruption under the same upgrade original through the
+retained intent, pair and receipt; a foreign pair or changed history remains
+held. A completed disk selection retains the same stopped-package status and
+separate manager readback described above. The adapter performs no manager
+reload, service start or control activation; continue those existing actions
+and their separate receipts after the verified upgrade handoff.
+
 ### Fix forward when a retained release cannot be reused
 
 A missing or mismatched artifact ends the **reuse** path, not the restoration
