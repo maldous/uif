@@ -3,12 +3,29 @@
 `exclusive-quota-verifier.mjs` wraps the [independent proof decoder](exclusive-quota-proof.md).
 It is candidate source, not deployment or permission to admit inference. It has
 one service-binding request: `POST https://quota.internal/v1/observation/read`.
-There is no provider client, authority write, evidence writer, or deploy manifest.
+There is no provider client, authority write or evidence writer.
 
 A separately reviewed installation must have **no routes or custom domains,
 workers.dev disabled, and previews disabled**. The fixed internal URL is a
 protocol check, not authentication for a public Worker. Grant only the
 authenticated shared authority its private HTTP binding to this service.
+
+## Private build configuration
+
+`wrangler.exclusive-quota-verifier.json` pins the entry point and compatibility
+date, with no public routes, preview URLs or workers.dev endpoint. It contains
+no environment bindings or evidence pins. In that form the verifier refuses
+observations before looking up any evidence. Use it as the source of the
+private verifier package. The existing authority configuration is separate.
+
+For commissioning, the release custodian supplies the exact private evidence
+service as the verifier's `QUOTA_EVIDENCE` binding and the two pins below.
+The authority custodian binds the reviewed verifier as `QUOTA_VERIFIER`
+and retains the matching `quota_verification_sha256` for the exact route.
+The real Workerd fixture exercises both service bindings with signed test
+bytes, missing-original refusal and zero outbound requests. It establishes
+package compatibility with the binding protocol. The real evidence service,
+account opening and sender still require their own receipts.
 
 The verifier's only configured dependencies are:
 

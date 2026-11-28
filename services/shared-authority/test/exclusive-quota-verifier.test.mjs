@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createPrivateKey, createPublicKey, sign } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Miniflare } from 'miniflare';
@@ -121,7 +122,7 @@ test('exact request joins independent original bytes to the private account curr
   assert.equal(result.checkpoint.unresolved_upper, 300);
 });
 
-test('workerd verifies the signed current checkpoint through the private evidence binding', async (t) => {
+test('Workerd verifies the private package through both service bindings', async (t) => {
   const now = Math.floor(Date.now() / 1000);
   if (now % 86400 < 31 || now % 86400 > 86339) {
     t.skip('requires an open UTC window for the real Worker clock');
@@ -130,18 +131,45 @@ test('workerd verifies the signed current checkpoint through the private evidenc
   const f = await fixture(undefined, undefined, undefined, now);
   const { QUOTA_EVIDENCE, ...bindings } = f.env;
   const root = new URL('../', import.meta.url);
+  const config = JSON.parse(await readFile(new URL('wrangler.exclusive-quota-verifier.json', root)));
+  assert.equal(config.workers_dev, false);
+  assert.equal(config.preview_urls, false);
+  assert.deepEqual(config.routes, []);
+  assert.equal(config.main, 'exclusive-quota-verifier.mjs');
+  assert.equal(config.services, undefined);
+  const originalURL = 'https://quota-evidence.internal/v1/original/' + f.lookup.source_receipt_sha256;
   let outboundRequests = 0;
+  const noOutbound = async () => {
+    outboundRequests++;
+    return new Response(null, { status: 500 });
+  };
   const instance = new Miniflare({
-    modules: true,
-    scriptPath: fileURLToPath(new URL('exclusive-quota-verifier.mjs', root)),
-    modulesRoot: fileURLToPath(root),
-    compatibilityDate: '2026-07-30',
-    bindings,
-    serviceBindings: { QUOTA_EVIDENCE: QUOTA_EVIDENCE.fetch },
-    outboundService: async () => {
-      outboundRequests++;
-      return new Response(null, { status: 500 });
-    },
+    workers: [
+      {
+        name: 'fixture-authority',
+        modules: true,
+        script: 'export default { fetch(request, env) { return env.QUOTA_VERIFIER.fetch(request); } };',
+        compatibilityDate: config.compatibility_date,
+        serviceBindings: { QUOTA_VERIFIER: config.name },
+        outboundService: noOutbound,
+      },
+      {
+        name: config.name,
+        modules: true,
+        scriptPath: fileURLToPath(new URL(config.main, root)),
+        modulesRoot: fileURLToPath(root),
+        compatibilityDate: config.compatibility_date,
+        bindings,
+        serviceBindings: {
+          QUOTA_EVIDENCE: (request) => {
+            if (request.url.startsWith('https://quota-evidence.internal/v1/original/') &&
+                request.url !== originalURL) return new Response(null, { status: 404 });
+            return QUOTA_EVIDENCE.fetch(request);
+          },
+        },
+        outboundService: noOutbound,
+      },
+    ],
   });
   try {
     const response = await instance.dispatchFetch(url, {
@@ -165,6 +193,14 @@ test('workerd verifies the signed current checkpoint through the private evidenc
       'https://quota-evidence.internal/v1/checkpoint/current/' + route.account_id,
     ]);
     assert.ok(f.calls.every((request) => !request.headers.has('authorization')));
+    const missing = await instance.dispatchFetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...f.lookup, source_receipt_sha256: h('0') }),
+    });
+    assert.equal(missing.status, 503);
+    assert.deepEqual(await missing.json(), { error: 'original_unavailable' });
+    assert.equal(f.calls.length, 2);
     assert.equal(outboundRequests, 0);
   } finally {
     await instance.dispose();
