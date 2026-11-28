@@ -2618,6 +2618,7 @@ def install_sinks(orchestration, composition):
         author = mark['attempt_id'].removesuffix('-assess') + '-investigate'
         reviewer = author + '-auto-review'
         item = composition.installation()['assignments'][issue.id]
+        item_sha = digest(item)
         grant = composition.assignment('OffMenu', issue.id, scope)
         require(composition._successor_settlement_qualified and composition._successor_native_worker_qualified
                 and grant is not None and author == attempt.session_id and reviewer in grant.attempts
@@ -2641,11 +2642,16 @@ def install_sinks(orchestration, composition):
                 'authority_review_continuation_current')
         path = native_owner._settlement_path(issue)
         selected_task = asyncio.current_task()
-        require(isinstance(selected_task, asyncio.Task) and not selected_task.done() and not selected_task.cancelling()
-                and native_owner.running.get(issue.id) is attempt and native_owner._tasks.get(issue.id) is selected_task
-                and issue.id in native_owner.claimed and issue.id not in native_owner.completed
-                and native_owner.pool is not None and not native_owner.pool.is_paused(native_owner.project_name),
-                'authority_review_continuation_owner')
+        def verify_selected_owner():
+            require(isinstance(selected_task, asyncio.Task) and asyncio.current_task() is selected_task
+                    and not selected_task.done() and not selected_task.cancelling()
+                    and native_owner.running.get(issue.id) is attempt and native_owner._tasks.get(issue.id) is selected_task
+                    and issue.id in native_owner.claimed and issue.id not in native_owner.completed
+                    and issue.id not in native_owner._pending_gates
+                    and issue.id not in getattr(native_owner, '_terminal_observed', {})
+                    and native_owner.pool is not None and not native_owner.pool.is_paused(native_owner.project_name),
+                    'authority_review_continuation_owner')
+        verify_selected_owner()
         info = path.lstat()
         binding = item['workspace_binding']
         require(path == Path(binding['path']) and path.resolve(strict=True) == path
@@ -2731,12 +2737,19 @@ def install_sinks(orchestration, composition):
                         'authority_review_continuation_preimage')
 
         def verify_local():
-            require(asyncio.current_task() is selected_task and native_owner.running.get(issue.id) is attempt
-                    and native_owner._tasks.get(issue.id) is selected_task
-                    and attempt.settlement_record is record and native_owner._issue_state_runs.get(issue.id, 1) == run
+            verify_selected_owner()
+            require(attempt.settlement_record is record and native_owner._issue_state_runs.get(issue.id, 1) == run
                     and native_owner._issue_current_state.get(issue.id) in ('investigate', 'independent-review')
-                    and composition.remote.clock().timestamp() < claim.lease.expires_at,
+                    and composition.remote.clock().timestamp() < claim.lease.expires_at
+                    and digest(composition.installation()['assignments'].get(issue.id)) == item_sha
+                    and composition.assignment('OffMenu', issue.id, scope) == grant,
                     'authority_review_continuation_owner')
+            current_info = path.lstat()
+            require(path.resolve(strict=True) == path and current_info.st_uid == os.geteuid()
+                    and stat.S_IMODE(current_info.st_mode) == 0o700
+                    and (current_info.st_dev, current_info.st_ino) == (binding['device'], binding['inode']),
+                    'authority_review_continuation_workspace')
+            _verify_source_checkout(path, grant.source, item['git_config_sha256'])
         await native_owner._publication_current_issue(issue)
         current_now = composition.remote.read_claim('OffMenu', author, True)
         require(current_now is not None and current_now.attempt_id == author
