@@ -395,6 +395,7 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(launcher, '_protected_json', return_value=policy))
         for module, names in ((self.orchestrator, ('LinearClient', 'run_turn', 'ensure_workspace')),
                               (self.runner, ('run_turn',)),
+                              (self.publication, ('source_free_checkpoint',)),
                               (self.orchestrator.MultiOrchestrator, ('start',)),
                               (self.orchestrator.Orchestrator, ('_dispatch', '_is_eligible', '_run_worker', '_reconcile',
                                 '_resume_settlement', '_publication_preflight', *fixture._COMMENT_SLOTS))):
@@ -556,7 +557,9 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.exchange('@restart')
         await self.owner._reconcile()
         self.assertEqual(requests[0].read_bytes(), original)
-        self.assertEqual(self.exchange('@bind-review', request), bound)
+        readback = self.exchange('/v1/review/read', {'current':request['current'],
+            'author_attempt_id':self.successor_attempt, 'review_attempt_id':self.reviewer_attempt})
+        self.assertEqual((readback['status'], readback['body']), (200, bound))
         self.assertEqual(self.exchange('@inspect-review'), {'bindings':1, 'attempt':self.successor_attempt})
         self.assertEqual(self.exchange('@inspect')['out'], ['provider','linear','linear','provider','linear','linear'])
         await self.dispatch()
