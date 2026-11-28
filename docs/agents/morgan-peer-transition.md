@@ -146,41 +146,38 @@ Native `full-accept` requires a supported acceptance verdict, every checkpoint
 binding field copied exactly with its original type, and routing qualifications
 `scope: full-original-issue`, `scope_complete: true`,
 `unresolved_findings: []` and `remaining_human_decision: false`.
-The accepted report and checkpoint are checked again by the existing native
-publication path. A bounded acceptance does not establish this disposition.
+The existing native publication path checks the accepted report and checkpoint
+again against the full original issue scope.
 
 For the admitted source-free path, a completed independent review targeting
 `publish` keeps the same issue claim available for the existing native publish
 attempt. Review completion preserves the private workspace postimage without
 recording a terminal settlement or releasing the claim. Publish-entry tracking
-has its own original, distinct from review-entry tracking; a clock-only retry
-recovers the first retained tracking bytes. Cold review recovery restores the
-already verified review announcement from its original receipt rather than
-posting it again.
+has its own original. A clock-only retry recovers the first retained tracking
+bytes. Cold review recovery restores the
+already verified review announcement from its original receipt.
 
 After an uncertain review report or publish-entry tracking response, native
 reconciliation reads the receipt for that exact original and verifies it before
-continuing. An absent or ambiguous receipt stays held; a retry does not mint a
-replacement operation or overwrite the earlier tracking original. The existing
+continuing. An absent or ambiguous receipt keeps the original held. The existing
 control role verifies the completed review settlement and original accepted
 report receipt, then supplies the existing same-fence review-to-publish attempt
 attestation. The normal native dispatch checks that authority and starts the
-admitted publisher. This is the existing control boundary, not an additional
-manual scheduling or approval step.
+admitted publisher.
 
 Publication then retains its source-free body and receipt through the native
 publication contract. Recover a lost response through the retained publication
 original and its receipt/readback before progressing to the configured Linear
-terminal transition. A verified published body is evidence of that publication;
-terminal Linear state, terminal settlement and claim release each require their
+terminal transition. A verified published body is evidence of that publication.
+Terminal Linear state, terminal settlement and claim release each require their
 own observed result. A missing or unauthorized terminal transition can safely
 leave the issue Active and its claim unreleased after the body is published.
 Preserve that outcome and continue only its unresolved original through the
-existing authority; do not repost the body or infer permission to close Linear.
+existing authority.
 
 The [native composition](../../src/uif/stokowski_cloudflare/native_composition.py)
 and focused source-free publication fixtures cover this continuation and its
-receipt recovery. They establish source behavior, not installed runtime proof.
+receipt recovery. Installed qualification requires the actual receiver readback.
 Git and source-overlay candidates retain their existing sole publisher and
 handoff requirements, with their current custodians.
 
