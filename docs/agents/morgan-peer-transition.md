@@ -75,8 +75,18 @@ the investigation report each have their own original operation.
 If the report reply is lost, use the retained report intent and read the
 receipt for that original. An unknown result keeps the operation held while
 readback continues. Keep the report and its receipt with the issue evidence
-for the assigned independent reviewer. Advance the workflow and refill only
-after their respective review and settlement receipts verify.
+for the assigned independent reviewer. Advance beyond review and refill after
+their respective review and settlement receipts verify.
+
+An approved investigation can enter `independent-review` when its original
+report is verified and its distinct reviewer was admitted in the current grant.
+The investigation owner records a separate review-entry tracking original.
+Recover an interrupted tracking response by reading that original. If the
+worker exited before attempting the tracking comment and no authorized task
+still holds its permit, keep the original held for owner reconciliation.
+Review dispatch uses the existing authenticated review binding on the completed
+author settlement and prepared reviewer input. The tracking comment alone does
+not advance the claim or start the reviewer.
 
 ## Locate and continue the normal Foo release
 

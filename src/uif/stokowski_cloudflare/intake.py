@@ -51,9 +51,10 @@ def intake_stages(profile, project, issue, scope, run):
             'When edits are available, keep them within the actual issue and verify the diff. '
             'A clean diff check is not a functional test. Preserve the exact candidate for '
             'independent review and report any validation that still has to run. '
-            'Return a JSON object with summary, verdict, claims and verification. Use "complete" '
-            'only when the original issue deliverable and its required evidence are actually '
-            'available. Use "blocked" with specific findings and next action for partial results '
+            'Return a JSON object with summary, verdict, claims and verification. Keep the summary '
+            'within 2048 UTF-8 bytes. Use "approve" only when the original issue deliverable and '
+            'its required evidence are available for independent review. Use "blocked" with '
+            'specific findings and next action for partial results '
             'or work that still needs source changes, tooling or an owner input.')),
         'publish': dict(common, attempt=f'cf-intake-{identity}-publish', read_paths=[],
                         prompt=instruction + (

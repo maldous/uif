@@ -71,8 +71,11 @@ let authority;
 const startAuthority = () => new Authority(storage, { ...scope.key, repository_id: scope.repository_id,
   peers, route, authority_id: 'realm', quota_authority_id: 'quota', quota_verification_sha256: h('d'),
   deployment_sha256: h('a'), policy_sha256: h('b'), lease_seconds: 300, upload_hosts: [],
+  ...(seed.reviewer_route ? {reviewer_route:seed.reviewer_route,
+    reviewer_opening_liability:{original_id:'review-opening',receipt_sha256:h('8'),millineurons:2489344}} : {}),
 }, {
   clock: () => now, providerToken: 'fixture-only', linearAuthorization: 'fixture-only',
+  reviewerProviderToken: seed.reviewer_route ? 'reviewer-fixture-only' : undefined,
   quotaVerifier: async () => ({ projection, binding_sha256: h('d'), source_receipt_sha256: h('5'),
     coverage: 'entire-account-all-routes-from-utc-midnight', gap_evidence_sha256: h('f'),
     checkpoint: { sha256: h('3'), opening_sha256: h('4'), unresolved_upper: 0, opening_upper: 0 } }),
@@ -80,8 +83,13 @@ const startAuthority = () => new Authority(storage, { ...scope.key, repository_i
     if (req.url === `https://api.cloudflare.com/client/v4/accounts/${route.account_id}/ai/v1/chat/completions`) {
       const body = await req.json();
       if (body.model !== route.model || body.stream !== false) throw Error('unbound fixture request');
-      const content = seed.marked && out.includes('provider')
-        ? JSON.stringify({summary:'Confirmed @review <input> with ``` and café evidence.',verdict:'blocked'}) : report;
+      const investigation = seed.marked && out.includes('provider');
+      if (investigation && seed.reviewer && !body.messages.some(m => typeof m.content === 'string'
+          && m.content.includes('Use "approve" only when the original issue deliverable')))
+        throw Error('investigation prompt did not request the supported positive verdict');
+      const content = investigation
+        ? JSON.stringify({summary:'Confirmed @review <input> with ``` and café evidence.',
+          verdict:seed.reviewer ? 'approve' : 'blocked'}) : report;
       out.push('provider');
       return Response.json({ model: route.model, choices: [{ message: { content } }],
         usage: { neurons: 0.001 } }, { headers: { 'cf-aig-log-id': 'fixture-only' } });
@@ -106,6 +114,10 @@ const grant = { scope, source, sessions: ['native-session', 'morgan-session'], a
     readers: ['native-session', 'morgan-session', 'control-session'], evidence_sha256: h('e') } };
 if (seed.marked) {
   grant.attempt_ids.push(seed.successor);
+  if (seed.reviewer) {
+    grant.attempt_ids.push(seed.reviewer);
+    grant.review_of[seed.reviewer] = seed.successor;
+  }
   grant.fresh_assessment = {attempt_id:attempt, first_intent_sha256:seed.marked,
     report_binding:{scope, issue_identifier:seed.identifier, run:1, scope_sha256:seed.scope_sha256}};
 }
@@ -133,6 +145,11 @@ for (;;) {
   const input = JSON.parse(next.value);
   if (input.path === '@inspect') {
     console.log(JSON.stringify({ out, effects: authority.row('SELECT COUNT(*) AS n FROM effects').n }));
+    continue;
+  }
+  if (input.path === '@inspect-review') {
+    console.log(JSON.stringify({ bindings: authority.row('SELECT COUNT(*) AS n FROM review_bindings').n,
+      attempt: authority.row('SELECT attempt FROM claims').attempt }));
     continue;
   }
   if (seed.marked && input.path === '@approve-marked-assessment') {
@@ -208,6 +225,8 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.calls, self.effects, self.lost = [], {}, False
         self.lose_investigation_report_reply = False
         self.investigation_report_reply_lost = False
+        self.lose_review_tracking_reply = False
+        self.review_tracking_reply_lost = False
         self._bridge_lock = Lock()
 
     def bridge_read(self):
@@ -223,14 +242,22 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
             self.bridge.stdin.flush()
             return self.bridge_read()
 
-    def start_worker(self, *, recovered, marked=False):
+    def start_worker(self, *, recovered, marked=False, with_review=False):
         self.recovered = recovered
         self.marked = marked
+        self.successor_attempt = self.reviewer_attempt = None
+        reviewer_route = (replace(fixture.ROUTE, account_id='a'*32, gateway_id='fixture-review')
+                          if with_review else None)
         if marked:
             from uif.stokowski_cloudflare.fresh_assessment_dispatch import _first_dispatch_intent
             previous = self.grant.attempts[0]
             successor = previous.removesuffix('assess') + 'investigate'
-            self.grant = replace(self.grant, attempts=(previous, successor))
+            self.successor_attempt = successor
+            attempts = (previous, successor)
+            if with_review:
+                self.reviewer_attempt = successor + '-auto-review'
+                attempts += (self.reviewer_attempt,)
+            self.grant = replace(self.grant, attempts=attempts)
             request = self.grant.claim(fixture.OWNER)
             self.case.item['workspace_binding']['original_claim_id'] = request.request_id
             first = digest(_first_dispatch_intent(self.grant, request, self.issue, 1, previous, successor, self.case.item))
@@ -255,7 +282,8 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
             'claim_id': self.grant.claim(fixture.OWNER).request_id,
             'now': int(self.now.timestamp()), 'route': asdict(fixture.ROUTE), 'recovered': recovered,
             'identifier': self.issue.identifier, 'scope_sha256':self.scope,
-            'marked': self.grant.first_intent_sha256, 'successor': self.grant.attempts[-1]}) + '\n')
+            'marked': self.grant.first_intent_sha256, 'successor': self.successor_attempt,
+            'reviewer': self.reviewer_attempt, 'reviewer_route': asdict(reviewer_route) if with_review else None}) + '\n')
         self.bridge.stdin.flush()
         original = self.bridge_read()
         self.expected_fence = original['original']['lease']['fence'] if original['original'] else None
@@ -284,11 +312,17 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
                     self.comments.append({'id':result['body']['id'], 'body':request['body'],
                                           'createdAt':self.now.isoformat(), 'updatedAt':self.now.isoformat()})
                     if (self.lose_investigation_report_reply and not self.investigation_report_reply_lost
-                            and request['attempt_id'] == self.grant.attempts[-1]
+                            and request['attempt_id'] == self.successor_attempt
                             and request['body'].startswith('<!-- stokowski:report -->')):
                         self.investigation_report_reply_lost = True
                         self.exchange('@restart')
                         raise OSError('fixture lost investigation report reply after SQLite commit')
+                    if (self.lose_review_tracking_reply and not self.review_tracking_reply_lost
+                            and request['attempt_id'] == self.successor_attempt
+                            and request['body'].startswith('<!-- stokowski:state {"state": "independent-review"')):
+                        self.review_tracking_reply_lost = True
+                        self.exchange('@restart')
+                        raise OSError('fixture lost review tracking reply after SQLite commit')
                 if self.lost and path == '/v1/recovery/enter':
                     raise OSError('fixture lost entry acknowledgement after SQLite commit')
                 connection.getresponse.return_value = Reply(result)
@@ -302,10 +336,12 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         remote = RemoteAuthority(transport, native=fixture.OWNER, quota_issuer=fixture.QUOTA,
             route=fixture.ROUTE, repository_id=self.grant.scope.repository_id,
             workspace_id=self.grant.scope.key.workspace_id, project_id=self.grant.scope.key.project_id,
-            clock=lambda: self.now)
+            reviewer_route=reviewer_route, clock=lambda: self.now)
         self.composition = NativeComposition(remote, '/unused-fixture')
         item = {**self.case.item, 'source': asdict(self.grant.source), 'scope_sha256': self.scope,
                 'reconstruction_sha256': self.grant.reconstruction_sha256, 'attempts': list(self.grant.attempts)}
+        if self.reviewer_attempt is not None:
+            item['review_of'] = {self.reviewer_attempt: self.successor_attempt}
         item['workspace_binding']['original_claim_id'] = self.grant.claim(fixture.OWNER).request_id
         if recovered:
             checked = observe_clean_assignment_workspace(self.case.path, self.grant.source, item['git_config_sha256'])
@@ -328,6 +364,10 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
                 'attempt': self.grant.attempts[0], 'read_paths': ['guide.md'], 'write_roots': [],
                 'source_head': self.grant.source.head, 'branch': self.grant.source.branch,
                 'prompt': 'Synthetic bounded assessment'}}}}
+        if self.reviewer_attempt is not None:
+            reviewer_route = auth.remote.routes['UIF']
+            policy['gateways'][reviewer_route.account_id] = reviewer_route.gateway_id
+            policy['workers_ai_strict_free_routes']['UIF'] = reviewer_route.credential_epoch_sha256
         if self.recovered or self.marked:
             policy['admissions'][self.issue.id]['assess'].update(read_paths=[],
                 project_intake={'origin': 'https://github.com/maldous/offmenu.git'})
@@ -362,19 +402,11 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(task, 5)
         return task
 
-    async def test_marked_assessment_advances_only_after_control_and_starts_one_investigation(self):
-        self.require_recipient_runtime()
-        self.issue.state = 'Active'
-        self.owner.pool.available_for = lambda project: 1
-        self.owner.workflow.config.states['investigate'] = self.config.StateConfig(
-            name='investigate', runner='cloudflare', permission_mode='plan', session='fresh')
-        self.start_worker(recovered=False, marked=True)
-        self.lose_investigation_report_reply = True
-        self.wire_normal()
+    async def approve_marked_assessment(self):
         self.assertTrue(self.composition._successor_settlement_qualified)
         self.assertTrue(self.composition._successor_native_worker_qualified)
         await self.dispatch()
-        previous, successor = self.grant.attempts
+        previous, successor = self.grant.attempts[:2]
         self.assertEqual(self.exchange('@inspect')['out'], ['provider','linear'], self.calls)
         self.assertNotIn(('/v1/claim/attempt', False), self.calls)
         original = self.owner.running[self.issue.id]
@@ -391,6 +423,19 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
                     'successor':successor,'terminal_receipt_sha256':digest(terminal)}
         self.assertEqual(self.exchange('@approve-marked-assessment', approval),
                          {'terminal_receipt_sha256':digest(terminal)})
+        return original
+
+    async def test_marked_assessment_advances_only_after_control_and_starts_one_investigation(self):
+        self.require_recipient_runtime()
+        self.issue.state = 'Active'
+        self.owner.pool.available_for = lambda project: 1
+        self.owner.workflow.config.states['investigate'] = self.config.StateConfig(
+            name='investigate', runner='cloudflare', permission_mode='plan', session='fresh')
+        self.start_worker(recovered=False, marked=True)
+        self.lose_investigation_report_reply = True
+        self.wire_normal()
+        original = await self.approve_marked_assessment()
+        successor = self.successor_attempt
         from uif.stokowski_cloudflare import fresh_assessment_terminal as continuation
         retain = continuation._retain_first_request
         def interrupt_after_marker(directory, name, body, before_publish):
@@ -433,6 +478,48 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls.count(('/v1/attempt/successor/enter',False)),1)
         self.assertEqual(self.calls.count(('/v1/send',True)),2)
         self.assertEqual(self.calls.count(('/v1/linear/comment',True)),3)
+
+    async def test_marked_investigation_reaches_review_after_lost_replies_without_review_dispatch(self):
+        self.require_recipient_runtime()
+        self.issue.state = 'Active'
+        self.owner.pool.available_for = lambda project: 1
+        states = self.owner.workflow.config.states
+        states['investigate'] = self.config.StateConfig(name='investigate', runner='cloudflare',
+            permission_mode='plan', session='fresh', transitions={'complete':'independent-review'})
+        states['independent-review'] = self.config.StateConfig(name='independent-review', runner='cloudflare',
+            permission_mode='plan', session='fresh')
+        self.start_worker(recovered=False, marked=True, with_review=True)
+        self.lose_investigation_report_reply = self.lose_review_tracking_reply = True
+        self.wire_normal()
+        assessment = await self.approve_marked_assessment()
+        self.assertTrue(await self.owner._resume_settlement(self.issue, assessment), assessment.error)
+
+        async with asyncio.timeout(5):
+            while not self.review_tracking_reply_lost:
+                await asyncio.sleep(0.05)
+        task = self.owner._tasks.get(self.issue.id)
+        if task is not None:
+            await asyncio.wait_for(asyncio.shield(task), 5)
+        self.assertTrue(self.investigation_report_reply_lost)
+        self.assertEqual(self.owner._issue_current_state[self.issue.id], 'independent-review')
+        settlement = (self.case.path / '.stokowski/settlement.json').read_bytes()
+        record = json.loads(settlement)
+        self.assertEqual((record['session_id'], record['phase'], record['report_posted'], record['target']),
+                         (self.successor_attempt, 'complete', True, 'independent-review'))
+        from uif.stokowski_cloudflare.review import prepare_review
+        author = {'source_head':self.grant.source.head, 'branch':self.grant.source.branch,
+                  'attempt':self.successor_attempt, 'read_paths':[], 'write_roots':[]}
+        candidate = prepare_review(self.case.path, self.issue, 1, author, 'UIF', self.publication)
+        self.assertEqual((candidate['attempt'], candidate['review_of']),
+                         (self.reviewer_attempt, self.successor_attempt))
+        self.assertIn(sha256(settlement).hexdigest(), candidate['prompt'])
+        tracking = [c for c in self.comments if c['body'].startswith(
+            '<!-- stokowski:state {"state": "independent-review"')]
+        self.assertEqual(len(tracking), 1)
+        operation = self.effects['/v1/linear/comment']
+        self.assertEqual(self.exchange('/v1/linear/receipt', {'operation':operation})['body']['id'], tracking[0]['id'])
+        self.assertEqual(self.exchange('@inspect-review'), {'bindings':0, 'attempt':self.successor_attempt})
+        self.assertEqual(self.exchange('@inspect')['out'], ['provider','linear','linear','provider','linear','linear'])
 
     async def test_unregistered_issue_cannot_reach_any_native_worker_effect(self):
         self.start_worker(recovered=False)
