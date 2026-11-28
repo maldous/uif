@@ -52,7 +52,7 @@ dispatch authority. Existing route admission governs live use.
 
 | Interface | Access and current evidence |
 | --- | --- |
-| **Native Codex App Server / Codex SDK** | Signed-in ChatGPT account; the UIF App Server observer reads `account/rateLimits/read` without inference. This is the included Codex entitlement, not an OpenAI API grant. Existing native access is not a current Stokowski route qualification. |
+| **Native Codex App Server / Codex SDK** | Signed-in ChatGPT account; UIF has an abstract reader for `account/rateLimits/read`, but the normal installer has no mounted `TrustedMetadataPort` and reports `reader-unmounted`. This is the included Codex entitlement, not an OpenAI API grant. The RPC can refresh managed authentication; an abstract reader or existing native access does not establish a passive observer or qualify a Stokowski route. |
 | **OpenAI Platform Responses / Agents API** | Separate API organization/project and scoped API credentials. The [ChatGPT API credits program](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) distinguishes linked API credits from Codex API-key usage. UIF has a disabled Responses admission/settlement seam ([#137](https://github.com/maldous/uif/pull/137)); no live grant proof or mounted [hosted Agents API](https://developers.openai.com/api/docs/guides/agents-api/overview) route established. |
 | **OpenAI-compatible Chat Completions** | OpenCode is a client, not an entitlement. Existing OpenRouter and Groq bindings returned 401. Public free-model/tool support does not qualify an exact provider endpoint or rule out automatic retries, alternate models, or auxiliary sends by the installed client. |
 | **Cloudflare Workers AI native API** | The Free plan readback and model catalogue are confirmed evidence of plan and discovery only. Neither proves the complete account-wide usage bound required by the existing route. |
@@ -98,6 +98,11 @@ may proactively refresh managed authentication during that RPC. Passive
 `account/rateLimits/updated` provides a rate snapshot with no account binding
 or current-status guarantee for an idle worker. [App Server account handler](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server/src/request_processors/account_processor.rs#L1205)
 
+For a no-inference version diagnostic, `codex app-server daemon version`
+checks the managed daemon separately from `codex --version`, which identifies
+the CLI. Do not infer either version from the other or treat a version readback
+as account, quota or dispatch evidence.
+
 With a qualified same-account, same-session port that prevents refresh and
 inference mounted, the same discovery loop
 publishes current windows and typed credit diagnostics from the exact metered
@@ -130,6 +135,31 @@ Use existing no-inference seams, not a new scheduler: pin sanitized client/model
 
 ## Supervised idle startup
 
+There are three distinct startup paths. The guarded-idle trial below uses
+`uif.stokowski-remote-idle/1` and authenticates stopped authority. A commissioned
+normal mount can instead use `uif.stokowski-remote-authority/1` with an explicit
+`route: null`. That branch authenticates the exact installed unit, stage,
+native identity and coordinator epoch through the mounted startup challenge,
+then serves commissioned no-route supervised idle. It constructs no provider
+reader or scheduler and performs no inference, issue admission or publication.
+It keeps the process alive and rechecks authority; it cannot discover a route
+or promote itself. Installing an exact route binding uses the existing
+controlled release process, without an additional gate.
+
+A runtime with an exact configured route starts its existing discovery
+lifecycle even when that route's evidence is unavailable. Readers keep
+observing on their existing reset/backoff schedule; fresh admissible evidence
+restores eligible dispatch in the same process. Stale evidence, pauses and
+uncertain originals retain their existing holds. Recovery of evidence for an
+installed route differs from installing a route into a no-route mount.
+[Startup selection](../../src/uif/stokowski_cloudflare/native_composition.py),
+[commissioned idle loop](../../src/uif/stokowski_cloudflare/launcher.py),
+[commissioned startup fixtures](../../tests/delivery/test_commissioned_normal_service.py)
+and [same-process discovery recovery fixture](../../tests/delivery/test_detached_normal_launch_worker.py)
+define and cover these paths; fixture coverage is not installed runtime proof.
+
+### Guarded-idle trial installation
+
 The existing Foo operator must authorize and install the exact reviewed
 launcher stage through the protected installation process for
 `stokowski-foo.service`. The unit's existing activation condition and the
@@ -145,9 +175,9 @@ The guarded process authenticates a fresh stopped status at that exact
 epoch and reports its hold in systemd status and the journal. It runs no
 scheduler, HTTP server, issue admission, provider calls or publication, and
 exits on the normal service stop signal. Idle cannot promote itself.
-Normal startup still requires its existing exact route and authenticated
-startup receipt. Authorize that mode separately through the existing
-installation process once the route and quota qualify.
+The commissioned paths above retain their authenticated startup receipt and
+existing installation controls. Configured route evidence can recover through
+the running discovery lifecycle without another installation or restart.
 
 ### Detached operator preflight
 
