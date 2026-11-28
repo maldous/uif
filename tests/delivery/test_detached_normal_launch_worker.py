@@ -1,6 +1,7 @@
 """Pinned Stokowski normal launch against disposable SQLite Worker authority."""
 
 import asyncio
+from contextlib import ExitStack
 from contextvars import copy_context
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
@@ -194,6 +195,10 @@ for (;;) {
     console.log(JSON.stringify(await call('control', 'attempt/attest', input.body)));
     continue;
   }
+  if (input.path === '@attest-completion') {
+    console.log(JSON.stringify(await call('control', 'attest', input.body)));
+    continue;
+  }
   if (input.path === '@restart') {
     authority = startAuthority();
     console.log('{}');
@@ -261,6 +266,8 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         original = 'cf-intake-' + intake_identity('OffMenu', self.issue.id, self.scope, 1) + '-assess'
         self.grant = replace(self.case.grant, attempts=(original,), scope_sha256=self.scope, expected_coordinator_epoch=2)
         self.calls, self.effects, self.lost = [], {}, False
+        self.comments = []
+        self.wiring = self.enterContext(ExitStack())
         self.lose_investigation_report_reply = False
         self.investigation_report_reply_lost = False
         self.lose_review_tracking_reply = False
@@ -403,6 +410,7 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
 
     def wire_normal(self):
         auth = self.composition
+        self.wiring.close()
         policy = {'provider_mode': 'cloudflare', 'projects': ['OffMenu'], 'credentials': '/unused-fixture',
             'accounts': {'OffMenu': fixture.ROUTE.account_id, 'UIF': 'a'*32, 'ANQR': 'b'*32, 'CIX': 'd'*32, 'CQ': 'e'*32},
             'gateways': {fixture.ROUTE.account_id: fixture.ROUTE.gateway_id}, 'model': fixture.ROUTE.model,
@@ -422,7 +430,7 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
             from uif.stokowski_cloudflare.intake import intake_stages
             policy['admissions'][self.issue.id] = intake_stages(
                 {'origin':'https://github.com/maldous/offmenu.git'}, 'OffMenu', self.issue, self.scope, 1)
-        self.enterContext(patch.object(launcher, '_protected_json', return_value=policy))
+        self.wiring.enter_context(patch.object(launcher, '_protected_json', return_value=policy))
         for module, names in ((self.orchestrator, ('LinearClient', 'run_turn', 'ensure_workspace')),
                               (self.runner, ('run_turn',)),
                               (self.publication, ('source_free_checkpoint',)),
@@ -430,17 +438,16 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
                               (self.orchestrator.Orchestrator, ('_dispatch', '_is_eligible', '_run_worker', '_reconcile',
                                 '_resume_settlement', '_publication_preflight', *fixture._COMMENT_SLOTS))):
             for name in set(names):
-                self.enterContext(patch.object(module, name, getattr(module, name)))
+                self.wiring.enter_context(patch.object(module, name, getattr(module, name)))
         install_sinks(self.orchestrator, auth)
-        self.comments = []
         comments = {'issue': {'comments': {'nodes': self.comments, 'pageInfo': {'hasNextPage': False}}}}
         self.owner._linear = fixture._LinearClient(SimpleNamespace(
             fetch_issue=AsyncMock(return_value=self.issue), fetch_comments=AsyncMock(return_value=self.comments),
             _graphql=AsyncMock(return_value=comments)), auth)
         launcher.configure(self.runner, self.orchestrator, self.publication, policy=Path('/unused-fixture'),
                            database=self.case.path.parent / 'budget.sqlite', **auth.options())
-        self.enterContext(patch('socket.socket.connect', side_effect=AssertionError('fixture network prohibited')))
-        self.enterContext(patch('asyncio.create_subprocess_exec', side_effect=AssertionError('fixture inference prohibited')))
+        self.wiring.enter_context(patch('socket.socket.connect', side_effect=AssertionError('fixture network prohibited')))
+        self.wiring.enter_context(patch('asyncio.create_subprocess_exec', side_effect=AssertionError('fixture inference prohibited')))
 
     async def dispatch(self):
         self.assertTrue(self.owner._claim_slot(self.issue.id))
@@ -527,8 +534,7 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls.count(('/v1/send',True)),2)
         self.assertEqual(self.calls.count(('/v1/linear/comment',True)),3)
 
-    async def test_marked_investigation_reuses_original_for_authenticated_review_dispatch(self):
-        self.require_recipient_runtime()
+    async def _source_free_publication_at_terminal_hold(self, *, named_workflow=False):
         self.issue.state = 'Active'
         self.owner.pool.available_for = lambda project: 1
         self.case.git('update-ref', 'refs/remotes/origin/develop', self.case.base)
@@ -541,6 +547,10 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         states['publish'] = self.config.StateConfig(name='publish', runner='cloudflare', permission_mode='plan',
             session='fresh', publication={'role':'publish'}, transitions={'complete':'done'})
         states['done'] = self.config.StateConfig(name='done', type='terminal', linear_state='done')
+        if named_workflow:
+            self.issue.labels = ['documentary']
+            self.owner.cfg.workflows['documentary'] = self.config.WorkflowSpec('documentary', states.copy())
+            self.owner.cfg.routing.rules = [self.config.RoutingRule('documentary', 'documentary')]
         self.start_worker(recovered=False, marked=True, with_review=True)
         self.lose_investigation_report_reply = self.lose_review_tracking_reply = True
         self.wire_normal()
@@ -642,9 +652,146 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         terminal = self.publication.read(self.case.path, Path('.stokowski/settlement.json'))
         self.assertEqual((terminal['state'], terminal['phase'], terminal['target']),
                          ('publish', 'transition', 'done'))
-        self.assertIn('Original terminal state update unresolved', terminal['error'])
+        self.assertIsNone(terminal.get('terminal_readback'))
         self.assertNotIn(('/v1/release', False), self.calls)
-        self.assertFalse((journal / (self.grant.claim(fixture.OWNER).request_id + '.released')).exists())
+        released = journal / (self.grant.claim(fixture.OWNER).request_id + '.released')
+        self.assertFalse(released.exists())
+        return publisher, released
+
+    async def test_marked_investigation_reuses_original_for_authenticated_review_dispatch(self):
+        self.require_recipient_runtime()
+        await self._source_free_publication_at_terminal_hold()
+
+    def _reopen_native_owner(self):
+        old = self.composition.remote
+        remote = RemoteAuthority(old.transport, native=old.identity, quota_issuer=old.quota_issuer,
+            route=old.routes['OffMenu'], reviewer_route=old.routes['UIF'],
+            repository_id=old.repository_id, workspace_id=old.workspace_id,
+            project_id=old.project_id, clock=old.clock)
+        self.composition = NativeComposition(remote, '/unused-fixture')
+        self.composition.installation = lambda: {'assignments':self.entries,
+            'workspace_root':str(self.case.path.parent), 'coordinator_epoch':2}
+        previous = self.owner
+        self.owner = self.orchestrator.Orchestrator(self.case.path.parent / 'workflow.yaml',
+            'OffMenu', pool=previous.pool)
+        self.owner.workflow = previous.workflow
+        self.wire_normal()
+        self.assertEqual((self.owner.running, self.owner._tasks, self.owner._last_issues), ({}, {}, {}))
+
+    def _attest_fixture_completion(self, publisher, accepted):
+        evidence = {'fence':asdict(publisher.lease.fence),
+                    'accepted':accepted, 'receipt_sha256':digest({'fixture':accepted})}
+        self.exchange('@attest-completion', {'request_id':'fixture-control-completion',
+                      'fact':{'kind':'completion','completion':evidence}})
+        return evidence
+
+    async def _tick_recovery(self):
+        for _ in range(3):
+            await self.owner._reconcile()
+            task = self.owner._tasks.get(self.issue.id)
+            if task is not None:
+                await asyncio.wait_for(asyncio.shield(task), 5)
+
+    async def _test_late_terminal_outcome(self, *, cold, accepted):
+        self.require_recipient_runtime()
+        publisher, released = await self._source_free_publication_at_terminal_hold(named_workflow=cold)
+        if cold:
+            self.exchange('@restart')
+            self._reopen_native_owner()
+        state = 'Done' if accepted else 'Cancelled'
+        self.assertIn(state.lower(), {s.lower() for s in self.owner.cfg.terminal_linear_states()})
+        current = replace(self.issue, state=state, labels=[])
+        self.owner._linear._reader.fetch_issue.return_value = current
+        self.owner._linear._reader.fetch_candidate_issues = AsyncMock(return_value=[])
+        self.owner._linear.update_issue_state = AsyncMock(side_effect=AssertionError('terminal recovery must be read only'))
+        if cold:
+            self.owner._linear._reader.fetch_issues_by_states = AsyncMock(
+                return_value=[current])
+            await self.owner._startup_cleanup()
+            self.owner._linear._reader.fetch_issues_by_states.assert_awaited_once()
+            self.assertTrue((self.case.path / '.stokowski/settlement.json').is_file())
+        else:
+            self.owner._last_issues[self.issue.id] = self.issue
+        outward = self.exchange('@inspect')
+        await self._tick_recovery()
+        self.assertFalse(released.exists())
+        self.assertNotIn(('/v1/release', False), self.calls)
+        evidence = self._attest_fixture_completion(publisher, accepted)
+        await self._tick_recovery()
+        observed = self.publication.read(self.case.path, Path('.stokowski/settlement.json'))
+        self.assertEqual(observed['session_id'], publisher.attempt_id)
+        self.assertEqual(observed.get('terminal_readback'), {'id':self.issue.id, 'state':state})
+        self.assertTrue(observed.get('terminal_retired'))
+        self.assertEqual(self.exchange('@inspect'), outward)
+        self.assertEqual(self.calls.count(('/v1/release', False)), 1)
+        self.owner._linear.update_issue_state.assert_not_awaited()
+        self.assertEqual(decode(released.read_bytes())['completion'], evidence)
+        self.assertNotIn(self.issue.id, self.owner.running)
+        self.assertNotIn(self.issue.id, self.owner.claimed)
+        self.assertNotIn(self.issue.id, self.owner._slot_held)
+
+    async def test_late_terminal_receipt_reconciles_warm_original(self):
+        await self._test_late_terminal_outcome(cold=False, accepted=True)
+
+    async def test_late_terminal_cancellation_reconciles_cold_original(self):
+        await self._test_late_terminal_outcome(cold=True, accepted=False)
+
+    async def test_late_terminal_scope_change_preserves_original(self):
+        self.require_recipient_runtime()
+        publisher, released = await self._source_free_publication_at_terminal_hold()
+        self.owner._last_issues[self.issue.id] = self.issue
+        self._attest_fixture_completion(publisher, True)
+        outward = self.exchange('@inspect')
+        await self._tick_recovery()
+        self.assertFalse(released.exists())  # A completion cannot supply the tracker observation.
+        self.owner._linear._reader.fetch_issue.return_value = replace(self.issue, state='Done', title='Changed scope')
+        await self._tick_recovery()
+        observed = self.publication.read(self.case.path, Path('.stokowski/settlement.json'))
+        self.assertEqual(observed['session_id'], publisher.attempt_id)
+        self.assertIsNone(observed.get('terminal_readback'))
+        self.assertFalse(released.exists())
+        self.assertNotIn(('/v1/release', False), self.calls)
+        self.assertEqual(self.exchange('@inspect'), outward)
+
+    async def test_late_terminal_does_not_accept_a_changed_local_publication(self):
+        self.require_recipient_runtime()
+        publisher, released = await self._source_free_publication_at_terminal_hold()
+        self.owner._last_issues[self.issue.id] = self.issue
+        self.owner._linear._reader.fetch_issue.return_value = replace(self.issue, state='Done')
+        self._attest_fixture_completion(publisher, True)
+        original = self.publication.read(self.case.path, self.publication.RECORD)
+        changed = {**original, 'source_free_report_body': 'Different report bytes'}
+        self.publication.save(self.case.path, self.publication.RECORD, changed)
+        outward = self.exchange('@inspect')
+        await self._tick_recovery()
+        self.assertEqual(self.publication.read(self.case.path, self.publication.RECORD), changed)
+        self.assertFalse(released.exists())
+        self.assertNotIn(('/v1/release', False), self.calls)
+        self.assertEqual(self.exchange('@inspect'), outward)
+
+    async def test_late_terminal_recovers_after_native_retirement_is_saved(self):
+        self.require_recipient_runtime()
+        publisher, released = await self._source_free_publication_at_terminal_hold()
+        self.owner._last_issues[self.issue.id] = self.issue
+        terminal = replace(self.issue, state='Done')
+        self.owner._linear._reader.fetch_issue.return_value = terminal
+        evidence = self._attest_fixture_completion(publisher, True)
+        outward = self.exchange('@inspect')
+        with patch.object(self.composition, 'record_settled', side_effect=OSError('fixture receipt write interrupted')) as blocked:
+            await self._tick_recovery()
+            self.assertTrue(blocked.called)
+        record_path = Path('.stokowski/settlement.json')
+        settled = self.publication.read(self.case.path, record_path)
+        self.assertTrue(settled['terminal_retired'])
+        self.assertFalse(released.exists())
+        self.exchange('@restart')
+        self._reopen_native_owner()
+        self.owner._linear._reader.fetch_issue.return_value = terminal
+        await self._tick_recovery()
+        self.assertEqual(self.publication.read(self.case.path, record_path), settled)
+        self.assertEqual(self.exchange('@inspect'), outward)
+        self.assertEqual(self.calls.count(('/v1/release', False)), 1)
+        self.assertEqual(decode(released.read_bytes())['completion'], evidence)
 
     async def test_unregistered_issue_cannot_reach_any_native_worker_effect(self):
         self.start_worker(recovered=False)

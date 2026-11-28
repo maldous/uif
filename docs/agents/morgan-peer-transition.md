@@ -175,6 +175,16 @@ leave the issue Active and its claim unreleased after the body is published.
 Preserve that outcome and continue only its unresolved original through the
 existing authority.
 
+For a verified source-free publisher awaiting terminal transition, native retains
+the exact settlement and same-owner checkpoint in its existing private journal.
+The existing reconciliation tick can then observe a later actual matching
+configured Linear terminal state on warm or cold recovery, including when the
+issue is absent from active candidates. The observation retires the local
+tracker attempt. Claim release requires independent control completion for the
+same fence and the authority's unsettled-effect checks. Recovery reads the
+retained publication and current Linear state. Missing or changed evidence
+keeps the original held.
+
 The [native composition](../../src/uif/stokowski_cloudflare/native_composition.py)
 and focused source-free publication fixtures cover this continuation and its
 receipt recovery. Installed qualification requires the actual receiver readback.
