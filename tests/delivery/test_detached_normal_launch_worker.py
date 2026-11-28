@@ -71,7 +71,8 @@ let authority;
 const startAuthority = () => new Authority(storage, { ...scope.key, repository_id: scope.repository_id,
   peers, route, authority_id: 'realm', quota_authority_id: 'quota', quota_verification_sha256: h('d'),
   deployment_sha256: h('a'), policy_sha256: h('b'), lease_seconds: 300, upload_hosts: [],
-  ...(seed.reviewer_route ? {reviewer_route:seed.reviewer_route} : {}),
+  ...(seed.reviewer_route ? {reviewer_route:seed.reviewer_route,
+    reviewer_opening_liability:{original_id:'review-opening',receipt_sha256:h('8'),millineurons:2489344}} : {}),
 }, {
   clock: () => now, providerToken: 'fixture-only', linearAuthorization: 'fixture-only',
   reviewerProviderToken: seed.reviewer_route ? 'reviewer-fixture-only' : undefined,
@@ -363,6 +364,10 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
                 'attempt': self.grant.attempts[0], 'read_paths': ['guide.md'], 'write_roots': [],
                 'source_head': self.grant.source.head, 'branch': self.grant.source.branch,
                 'prompt': 'Synthetic bounded assessment'}}}}
+        if self.reviewer_attempt is not None:
+            reviewer_route = auth.remote.routes['UIF']
+            policy['gateways'][reviewer_route.account_id] = reviewer_route.gateway_id
+            policy['workers_ai_strict_free_routes']['UIF'] = reviewer_route.credential_epoch_sha256
         if self.recovered or self.marked:
             policy['admissions'][self.issue.id]['assess'].update(read_paths=[],
                 project_intake={'origin': 'https://github.com/maldous/offmenu.git'})
@@ -497,9 +502,17 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(asyncio.shield(task), 5)
         self.assertTrue(self.investigation_report_reply_lost)
         self.assertEqual(self.owner._issue_current_state[self.issue.id], 'independent-review')
-        record = json.loads((self.case.path / '.stokowski/settlement.json').read_bytes())
+        settlement = (self.case.path / '.stokowski/settlement.json').read_bytes()
+        record = json.loads(settlement)
         self.assertEqual((record['session_id'], record['phase'], record['report_posted'], record['target']),
                          (self.successor_attempt, 'complete', True, 'independent-review'))
+        from uif.stokowski_cloudflare.review import prepare_review
+        author = {'source_head':self.grant.source.head, 'branch':self.grant.source.branch,
+                  'attempt':self.successor_attempt, 'read_paths':[], 'write_roots':[]}
+        candidate = prepare_review(self.case.path, self.issue, 1, author, 'UIF', self.publication)
+        self.assertEqual((candidate['attempt'], candidate['review_of']),
+                         (self.reviewer_attempt, self.successor_attempt))
+        self.assertIn(sha256(settlement).hexdigest(), candidate['prompt'])
         tracking = [c for c in self.comments if c['body'].startswith(
             '<!-- stokowski:state {"state": "independent-review"')]
         self.assertEqual(len(tracking), 1)
