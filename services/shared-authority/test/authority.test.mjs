@@ -111,7 +111,8 @@ function fixture() {
       source,
       sessions: [peers.native.session_id, peers.morgan.session_id],
       attempt_ids: [attempt, fresh_assessment?.report_binding ?
-        attempt.slice(0,-'assess'.length) + 'investigate' : attempt + '-next'],
+        attempt.slice(0,-'assess'.length) + 'investigate' : attempt + '-next',
+        ...(fresh_assessment ? Object.keys(review_of) : [])],
       reconstruction_sha256: hex('c'),
       valid_until: until,
       allow_comments: true,
@@ -2624,12 +2625,13 @@ test('fresh assessed provider seal is rechecked after reservation durability and
     'denied');
 });
 
-async function adjudicatedAssessment(f, verdict = 'blocked') {
+async function adjudicatedAssessment(f, verdict = 'blocked', withReview = false) {
   await f.resume();
   const report_binding = {scope, issue_identifier:'OFF-37', run:1, scope_sha256:hex('1')};
   const attempt = 'cf-intake-' + await digestBytes(Buffer.from(
     `["OffMenu", "${scope.key.issue_id}", "${report_binding.scope_sha256}", 1]`)) + '-assess';
-  const claim = await f.addGrant(scope, attempt, start + 800, {}, {
+  const author = attempt.slice(0,-'assess'.length) + 'investigate';
+  const claim = await f.addGrant(scope, attempt, start + 800, withReview ? {[author+'-auto-review']:author} : {}, {
     attempt_id:attempt, first_intent_sha256:hex('a'), report_binding,
   });
   const successor = attempt.slice(0,-'assess'.length) + 'investigate';
@@ -3101,8 +3103,8 @@ test('blocked or unknown report cannot produce an assess successor', async () =>
   }
 });
 
-async function investigatedReport(f, content = canonical({summary:'Résumé 😀 ` <b> @owner',verdict:'blocked'})) {
-  const a = await adjudicatedAssessment(f,'approve');
+async function investigatedReport(f, content = canonical({summary:'Résumé 😀 ` <b> @owner',verdict:'blocked'}), withReview = false) {
+  const a = await adjudicatedAssessment(f,'approve',withReview);
   const {original,advance} = await assessmentTransition(a,await postExactAssessment(f,a));
   await f.call('control','attempt/attest',original);
   await f.call('native','claim/attempt',advance);
@@ -3120,7 +3122,8 @@ async function investigatedReport(f, content = canonical({summary:'Résumé 😀
   const binding = JSON.stringify(witness,Object.keys(witness).sort()).replace(/[`<>@]/g,
     c => '\\u' + c.charCodeAt(0).toString(16).padStart(4,'0'));
   const body = '<!-- stokowski:report -->\n\n### Native routing evidence\n\n```json\n' + binding +
-    '\n```\n\n## investigate — OFF-37\n\nInvestigation report indicates blocked work.' +
+    '\n```\n\n## investigate — OFF-37\n\n' + (parsed.verdict === 'approve' ?
+      'Investigation report indicates proposed completion.' : 'Investigation report indicates blocked work.') +
     '\n\nIndependent review is required before a workflow transition.';
   const operation = {fence:a.current.fence,
     original_id:await digest({attempt,slot:'_publish_run_report',kind:'comment',issue:scope.key.issue_id}),
@@ -3209,5 +3212,98 @@ test('marked report rechecks exact retained evidence and owner after durable res
       /assessment_dispatch_report_evidence_changed|stopped_expired_or_superseded|owner|lease|claim|fence/);
     assert.equal(f.calls.length,before);
     assert.equal(f.a.row('SELECT state FROM effects WHERE id=?',input.operation.original_id).state,'denied');
+  }
+});
+
+async function reviewTracking(f, {verdict = 'approve', withReview = true, post = true} = {}) {
+  const result = await investigatedReport(f,canonical({summary:'done',verdict}),withReview);
+  f.respond = async req => {
+    const {variables:{input}} = await req.json();
+    return Response.json({data:{commentCreate:{success:true,comment:{id:input.id,body:input.body,issue:{id:input.issueId}}}}});
+  };
+  if (post) await f.call('native','linear/comment',result.input,result.permit);
+  const attempt = result.input.attempt_id, issue = scope.key.issue_id;
+  const body = '<!-- stokowski:state {"state": "independent-review", "run": 1, "timestamp": "2026-11-28T13:00:00+00:00", "workflow": "offmenu"} -->\n\n' +
+    '**[Stokowski]** Entering state: **independent-review** (run 1) · workflow `offmenu`';
+  const operation = {fence:result.input.operation.fence,
+    original_id:await digest({attempt,slot:'_announce_review_state',kind:'comment',issue}),
+    payload_sha256:await digest({kind:'uif.linear-comment/1',attempt_id:attempt,issue_id:issue,body})};
+  return {...result,review:{body,operation,attempt_id:attempt}};
+}
+
+test('one same-run independent-review announcement preserves author claim and downstream controls', async () => {
+  const f = fixture(), {permit,input,review} = await reviewTracking(f);
+  const before = f.calls.length;
+  const edges = f.a.row('SELECT COUNT(*) AS n FROM next_attempts').n;
+  const [one,two] = await Promise.allSettled([f.call('native','linear/comment',review,permit),
+    f.call('native','linear/comment',review,permit)]);
+  assert.equal([one,two].filter(x => x.status === 'fulfilled').length,1);
+  const posted = [one,two].find(x => x.status === 'fulfilled').value;
+  f.a = f.restart();
+  assert.deepEqual(await f.call('native','linear/receipt',{operation:review.operation}),posted);
+  await assert.rejects(f.call('native','linear/comment',review,permit),/original_already_recorded/);
+  assert.equal(f.calls.length,before+1);
+  assert.equal(f.a.row('SELECT attempt FROM claims').attempt,input.attempt_id);
+  assert.equal(f.a.row('SELECT COUNT(*) AS n FROM next_attempts').n,edges);
+  assert.equal(f.a.row('SELECT COUNT(*) AS n FROM review_bindings').n,0);
+});
+
+test('review announcement requires exact edge and complete verified report originals', async () => {
+  for (const mode of ['no-edge','wrong-edge','reviewer-absent','no-report','blocked','provider','report','destination','old-comment']) {
+    const f = fixture(), {permit,input,send,review} = await reviewTracking(f,{
+      verdict:mode === 'blocked' ? 'blocked' : 'approve',withReview:mode !== 'no-edge',post:mode !== 'no-report'});
+    if (mode === 'wrong-edge' || mode === 'reviewer-absent') {
+      const grant = JSON.parse(f.a.row('SELECT body FROM grants').body);
+      if (mode === 'wrong-edge') grant.review_of[input.attempt_id + '-auto-review'] = 'other-author';
+      else grant.attempt_ids = grant.attempt_ids.filter(id => id !== input.attempt_id + '-auto-review');
+      f.a.put('UPDATE grants SET body=?',canonical(grant));
+    }
+    if (mode === 'provider') f.a.put('UPDATE provider_results SET body_sha=? WHERE id=?',hex('b'),send.intent.operation.original_id);
+    if (mode === 'report') f.a.put("UPDATE effects SET state='denied' WHERE id=?",input.operation.original_id);
+    if (mode === 'destination') f.a.put('UPDATE destination_results SET result=? WHERE id=?','{}',input.operation.original_id);
+    if (mode === 'old-comment') {
+      const op = {...review.operation,original_id:hex('e')};
+      f.a.put("INSERT INTO effects VALUES (?,?,?,?,NULL,0,'verified',?,?)",op.original_id,
+        scope.key.workspace_id+':'+scope.key.issue_id,canonical(op),input.attempt_id,hex('d'),start);
+    }
+    const before = f.calls.length;
+    await assert.rejects(f.call('native','linear/comment',review,permit),
+      /investigation_review_|assessment_report_provider_receipt|investigation_effect_original_changed/);
+    assert.equal(f.calls.length,before);
+  }
+});
+
+test('review announcement rejects changed native state/run/body and missing permit', async () => {
+  const f = fixture(), {permit,review} = await reviewTracking(f);
+  for (const body of [review.body.replaceAll('independent-review','review'),review.body.replaceAll('run": 1','run": 2'),
+    review.body+'\n']) {
+    const input = {...review,body,operation:{...review.operation,payload_sha256:await digest({kind:'uif.linear-comment/1',
+      attempt_id:review.attempt_id,issue_id:scope.key.issue_id,body})}};
+    await assert.rejects(f.call('native','linear/comment',input,permit),/investigation_tracking_changed/);
+  }
+  await assert.rejects(f.call('native','linear/comment',review),/native_recovery_permit_required/);
+});
+
+test('review announcement fences post-reservation changes and preserves unknown original after loss', async () => {
+  for (const mode of ['report-receipt','provider-bytes','revoked','expired','lost']) {
+    const f = fixture(), {a,permit,input,send,review} = await reviewTracking(f);
+    const before = f.calls.length;
+    f.storage.sync = async () => {
+      if (mode === 'report-receipt') f.a.put('UPDATE effects SET receipt=? WHERE id=?',hex('c'),input.operation.original_id);
+      if (mode === 'provider-bytes') f.a.put('UPDATE provider_results SET response=? WHERE id=?',new TextEncoder().encode('{}'),send.intent.operation.original_id);
+      if (mode === 'revoked') await f.call('control','revoke',{request_id:'revoke-review',fence:a.current.fence});
+      if (mode === 'expired') f.setTime(a.current.expires_at);
+    };
+    if (mode === 'lost') f.respond = async () => {throw Error('lost review acknowledgement');};
+    await assert.rejects(f.call('native','linear/comment',review,permit),
+      /investigation_review_report_evidence_changed|assessment_dispatch_report_evidence_changed|owner_not_current|stopped_expired_or_superseded|original_external_effect_unknown/);
+    assert.equal(f.calls.length,before+(mode === 'lost' ? 1 : 0));
+    assert.equal(f.a.row('SELECT state FROM effects WHERE id=?',review.operation.original_id).state,
+      mode === 'lost' ? 'sending' : 'denied');
+    if (mode === 'lost') {
+      f.a = f.restart();
+      await assert.rejects(f.call('native','linear/comment',review,permit),/original_already_recorded/);
+      assert.equal(f.calls.length,before+1);
+    }
   }
 });
