@@ -63,7 +63,7 @@ class _RecipientPermit:
 
     def prepare_thread(self, family, target, require_thread):
         self.require_actor(owner_only=True)
-        require(family in ('turn', 'comment', 'report-comment', 'upload') and callable(target) and callable(require_thread),
+        require(family in ('turn', 'comment', 'report-comment', 'review-comment', 'upload') and callable(target) and callable(require_thread),
                 'authority_recovery_thread_scope')
         require(family not in self._prepared, 'authority_recovery_thread_already_prepared')
         self._prepared.add(family)
@@ -109,6 +109,12 @@ class _RecipientPermit:
                 and self.report is not None and type(body) is str and body == self.report.body,
                 'authority_successor_report_scope')
 
+    def verify_review_tracking(self, slot, issue_id, body):
+        require(self.stage == 'marked-investigation' and slot == '_announce_review_state'
+                and issue_id == self.claim.lease.fence.scope.key.issue_id
+                and type(body) is str and body == getattr(self, 'review_body', None),
+                'authority_successor_review_tracking_scope')
+
     def authorize(self, path, data, headers):
         if path in _READS:
             return
@@ -120,6 +126,9 @@ class _RecipientPermit:
                                 'kind': 'comment', 'issue': self.claim.lease.fence.scope.key.issue_id})
             if original == report_id:
                 family = 'report-comment'
+            elif original == digest({'attempt': self.claim.attempt_id, 'slot': '_announce_review_state',
+                    'kind': 'comment', 'issue': self.claim.lease.fence.scope.key.issue_id}):
+                family = 'review-comment'
         if self.stage in ('assess', 'marked-investigation'):
             require(path in ('/v1/send', '/v1/linear/comment'), 'authority_recovery_effect_not_bound')
             self.require_actor(family, delegate_only=True)
@@ -154,7 +163,9 @@ class _RecipientPermit:
                         'authority_recovery_provider_original')
             elif self.stage == 'marked-investigation':
                 issue_id = self.claim.lease.fence.scope.key.issue_id
-                if family == 'report-comment':
+                if family == 'review-comment':
+                    self.verify_review_tracking('_announce_review_state', issue_id, request.get('body'))
+                elif family == 'report-comment':
                     self.verify_report('_publish_run_report', issue_id, request.get('body'))
                 else:
                     self.verify_tracking('_announce_state', issue_id, request.get('body'))
