@@ -2978,15 +2978,44 @@ def install_sinks(orchestration, composition):
                     destination = getattr(target, 'publication', None)
                     authority = native_owner._delivery_authority(destination) if destination else None
                     if authority and authority.get('role') == 'publish':
-                        selected = await native_owner._accepted_publication(path, issue,
-                                attempt.settlement_record['run'], authority)
-                        if not composition.requires_publisher(issue.id, selected):
-                            require(selected['binding']['kind'] == 'source-free',
-                                    'authority_unrecognized_publication_kind')
-                            # The native publish agent still needs this claim. An accepted source-free
-                            # review is not a publisher handoff, terminal delivery or release receipt.
-                            composition._private_postimages[issue.id] = await asyncio.to_thread(workspace_recovery_digest, path)
-                            return result
+                        # Local type selects the continuation path, never acceptance authority.
+                        # Legacy publisher work must retain its retry original before remote reads.
+                        try:
+                            local = orchestration.publication_mod.read(path, orchestration.publication_mod.RECORD)
+                        except (OSError, ValueError, KeyError, AttributeError):
+                            local = None
+                        binding = local.get('binding') if type(local) is dict else None
+                        review = local.get('accepted_review') if type(local) is dict else None
+                        routing = review.get('routing') if type(review) is dict else None
+                        overlays = composition.installation()['assignments'][issue.id].get('source_overlays')
+                        source_free = (type(binding) is dict and binding.get('kind') == 'source-free'
+                            and type(routing) is dict and not routing.get('source_candidate_sha256') and not overlays)
+                        if source_free:
+                            def retain_completed_bytes():
+                                task = native_owner._tasks.get(issue.id)
+                                require(issue.id not in native_owner.running and (task is None or task.done())
+                                        and composition.verify_workspace(native_owner, issue, grant) == path,
+                                        'authority_source_free_completed_custody')
+                                current = composition.current(issue.id)
+                                require(current.attempt_id == original.attempt_id
+                                        and current.lease.fence == original.lease.fence,
+                                        'authority_source_free_completed_fence')
+                                composition._private_postimages[issue.id] = workspace_recovery_digest(path)
+                            # A completed native stage's byte snapshot is not publication permission.
+                            # The admitted publish attempt still runs its normal authenticated preflight.
+                            retain_completed_bytes()
+                            try:
+                                selected = await native_owner._accepted_publication(path, issue,
+                                        attempt.settlement_record['run'], authority)
+                            finally:
+                                # Never overwrite a newer attempt's checkpoint after this awaited read.
+                                task = native_owner._tasks.get(issue.id)
+                                if issue.id not in native_owner.running and (task is None or task.done()):
+                                    retain_completed_bytes()
+                            if not composition.requires_publisher(issue.id, selected):
+                                require(selected['binding']['kind'] == 'source-free',
+                                        'authority_unrecognized_publication_kind')
+                                return result
                         composition.prepare_handoff(path, grant, original, attempt.settlement_record, destination)
                         if not await composition.receive_publisher(native_owner, issue, grant, original, path):
                             return result
