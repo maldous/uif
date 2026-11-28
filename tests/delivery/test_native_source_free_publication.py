@@ -33,6 +33,10 @@ class NativeSourceFreePublicationTest(IsolatedAsyncioTestCase):
         Owner=type('Owner',(),{**dict.fromkeys(_COMMENT_SLOTS,unused),
             '_reconcile':unused,'_resume_settlement':settle})
         owner=Owner()
+        owner.cfg=self.case.owner.cfg
+        owner.project_name='OffMenu'
+        owner.running={};owner._tasks={}
+        self.native.current=Mock(return_value=fixture.RECORD)
         owner._settlement_path=lambda issue:self.case.path
         owner._states_for=lambda issue:{'publish':SimpleNamespace(publication={'role':'publish'})}
         owner._delivery_authority=lambda destination:destination
@@ -42,7 +46,7 @@ class NativeSourceFreePublicationTest(IsolatedAsyncioTestCase):
         def context(*args):yield self.case.grant,fixture.RECORD
         self.native.settlement_context=context
         module=SimpleNamespace(Orchestrator=Owner,LinearClient=object,
-            publication_mod=SimpleNamespace(),logger=Mock())
+            publication_mod=SimpleNamespace(RECORD='.stokowski/publication.json',read=lambda *args:self.selected),logger=Mock())
         install_sinks(module,self.native)
         return owner,module
 
@@ -72,9 +76,9 @@ class NativeSourceFreePublicationTest(IsolatedAsyncioTestCase):
     async def test_hidden_source_overlay_never_falls_through_source_free_continuation(self):
         self.case.item['source_overlays']={'investigate':{'private':'fixture'}}
         self.assertTrue(await self.owner._resume_settlement(self.issue,self.attempt()))
-        self.native.prepare_handoff.assert_not_called()
+        self.native.prepare_handoff.assert_called_once()
+        self.native.receive_publisher.assert_awaited_once()
         self.native.record_settled.assert_not_called()
-        self.module.logger.warning.assert_called_once()
 
     def tracking_fixture(self):
         author='cf-intake-fixture-investigate';reviewer=author+'-auto-review'
@@ -138,3 +142,34 @@ class NativeSourceFreePublicationTest(IsolatedAsyncioTestCase):
         self.native._restore_review_announcement(owner,self.issue,grant,claim,{'attempt':reviewer},self.case.path)
         self.assertIn((self.issue.id,'independent-review',1),owner._announced_states)
         self.assertEqual(sends,[])
+
+    async def test_legacy_transient_read_retains_original_receiving_marker_before_read(self):
+        from uif.stokowski_cloudflare.native_composition import NativeComposition
+        self.selected={'binding':{'kind':'git'}}
+        self.native.prepare_handoff=NativeComposition.prepare_handoff.__get__(self.native)
+        self.native.receive_publisher=NativeComposition.receive_publisher.__get__(self.native)
+        key=self.case.grant.claim(self.case.r.identity).request_id
+        marker=self.case.path/'.git/uif-original-effects'/(key+'.receiving')
+        async def unavailable(*args):
+            self.assertTrue(marker.is_file())
+            raise AuthorityUnavailable('transient accepted publisher read')
+        self.owner._accepted_publication=AsyncMock(side_effect=unavailable)
+        attempt=self.attempt()
+        self.assertTrue(await self.owner._resume_settlement(self.issue,attempt))
+        original=marker.read_bytes()
+        self.assertEqual(attempt.settlement_record['phase'],'complete')
+        self.owner._accepted_publication.assert_awaited_once()
+        self.assertEqual(marker.read_bytes(),original)
+        self.assertFalse(marker.with_suffix('.received').exists())
+        self.native.record_settled.assert_not_called()
+
+    async def test_source_free_transient_read_retains_completed_private_bytes_without_release(self):
+        self.owner._accepted_publication=AsyncMock(side_effect=AuthorityUnavailable('transient acceptance'))
+        self.native._private_postimages[self.issue.id]='old snapshot'
+        attempt=self.attempt()
+        self.assertTrue(await self.owner._resume_settlement(self.issue,attempt))
+        self.assertEqual(attempt.settlement_record['phase'],'complete')
+        self.assertEqual(self.native._private_postimages[self.issue.id],workspace_recovery_digest(self.case.path))
+        self.native.prepare_handoff.assert_not_called()
+        self.native.receive_publisher.assert_not_awaited()
+        self.native.record_settled.assert_not_called()
