@@ -143,8 +143,10 @@ def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_
 
     wait_for_normal_authority(_commissioned_verify)
     if commissioned_no_route:
-        from uif.stokowski_cloudflare.launcher import serve_commissioned_no_route_idle
-        return serve_commissioned_no_route_idle(_commissioned_verify)'''
+        from uif.stokowski_cloudflare.launcher import (
+            no_route_provider_discovery, serve_commissioned_no_route_idle)
+        return serve_commissioned_no_route_idle(_commissioned_verify,
+            provider_discovery=no_route_provider_discovery())'''
     src = src.replace(ORIGINAL_GUARD, guard)
     # Isolated mode (-I -S -B) remains mandatory even before importing the adapter.
     # The installed package tree and interpreter are independently pinned by the

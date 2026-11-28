@@ -134,21 +134,45 @@ def serve_supervised_idle(reason):
 _COMMISSIONED_IDLE_POLL_SECONDS = 5
 
 
-def serve_commissioned_no_route_idle(verify):
-    """Supervise an authenticated mount without an installed provider route."""
+def no_route_provider_discovery():
+    """Installed diagnostic descriptors only; never fabricate a sender/reader."""
+    from ..codex_metadata_bridge import describe_codex_metadata
+    from ..provider_discovery import MetadataAdapter
+    return NormalProviderDiscovery((), clock=time.time, interval=20, timeout=8,
+        diagnostics=(MetadataAdapter('codex-app-server', None, describe_codex_metadata),))
+
+
+def serve_commissioned_no_route_idle(verify, *, provider_discovery=None):
+    """Supervise the mounted authority and diagnostic roster without dispatch."""
+    discovery = no_route_provider_discovery() if provider_discovery is None else provider_discovery
+    if type(discovery) is not NormalProviderDiscovery or discovery.adapters:
+        raise ValueError('Expected installed diagnostic-only provider discovery')
     return _serve_idle('Stokowski commissioned idle: free_route_unavailable; '
-                       'verified mounted route required; admissions and effects closed', verify=verify)
+                       'verified mounted route required; admissions and effects closed', verify=verify,
+                       provider_discovery=discovery)
 
 
-def _serve_idle(status, *, verify=None):
+def _serve_idle(status, *, verify=None, provider_discovery=None):
     async def wait_for_stop():
         loop = asyncio.get_running_loop()
         stopped = asyncio.Event()
         signals = (signal.SIGTERM, signal.SIGINT)
         for sig in signals:
             loop.add_signal_handler(sig, stopped.set)
+        last_roster = None
+        def report_roster():
+            nonlocal last_roster
+            if provider_discovery is not None:
+                # Reader labels only: do not log account observations or treat
+                # a diagnostic projection as route admission.
+                roster = tuple((row['route_id'], row['reader_status'])
+                               for row in provider_discovery.roster()['metadata_candidates'])
+                if roster != last_roster:
+                    print(f'Stokowski provider roster: {roster}', flush=True)
+                    last_roster = roster
         try:
             print(status, flush=True)
+            report_roster()
             _idle_notify(f'READY=1\nSTATUS={status}')
             if verify is None:
                 await stopped.wait()
@@ -158,6 +182,7 @@ def _serve_idle(status, *, verify=None):
                     try:
                         await asyncio.wait_for(stopped.wait(), _COMMISSIONED_IDLE_POLL_SECONDS)
                     except TimeoutError:
+                        report_roster()
                         mounted = await asyncio.to_thread(verify)
                         current = (status if mounted is True else
                                    'Stokowski blocked: authority_unavailable; admissions and effects closed')
@@ -171,7 +196,11 @@ def _serve_idle(status, *, verify=None):
             for sig in signals:
                 loop.remove_signal_handler(sig)
 
-    asyncio.run(wait_for_stop())
+    async def supervise():
+        if provider_discovery is None:
+            return await wait_for_stop()
+        return await provider_discovery.run(wait_for_stop)
+    asyncio.run(supervise())
 
 
 def _protected_json(path: Path):
