@@ -66,21 +66,34 @@ specific runtime. Do not report this as a binding on a different existing task.
    A matching identity readback does not itself establish runtime replacement;
    the platform's new instance and applied profile receipt provide that evidence.
 
-## Renew through the credential owner
+## Refresh expiry or rotate a secret through the credential owner
 
-Use the existing issuer and protected vault owner to renew the same approved
-Morgan identity and update its existing reference. Reconcile the immutable
-issuer operation and vault update first if the result of a previous write is
-uncertain. When the platform confirms the replacement reached this instance,
-perform a new authenticated read. A same-instance renewal can pair reads with
-`begin_identity_readback(expected)`; a replacement uses the single-read
-function and the independently retained pre-replacement pins. An issuer
-receipt and applied vault/instance readback are needed to establish that the
-observed access used the renewed credential. None of these functions creates
-an approval, claims an issue, renews a secret, or runs during startup.
+**Routine expiry refresh.** Use the existing Cloudflare Access service token
+in the authorized issuer account. Cloudflare resets expiry to the refresh
+time plus the configured duration. The client ID and client secret stay the
+same, so an existing Network secrets binding needs no vault rewrite or runtime
+replacement. For automation, the existing issuer owner can use
+`POST /accounts/{account_id}/access/service_tokens/{service_token_id}/refresh`
+with an authorized management credential holding `Access: Service Tokens Write`.
+Use the pinned issuer account and token resource ID, keep the configured
+duration, and retain redacted issuer evidence for the same token and its new
+expiry. If the reply is lost, read back that token before deciding whether to
+retry. A deployed unattended caller for this token has yet to be verified.
+[Cloudflare renewal guide](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/#renew-service-tokens)
+· [Refresh API](https://developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/service_tokens/methods/refresh/)
 
-Unattended renewal requires a supported issuer operation and protected vault
-update/readback available to the existing owner, plus supported delivery to
-the managed runtime. Until those interfaces are identified, use the existing
-owner workflow. A successful GET with the previous credential does not prove
-renewal or automatic propagation.
+**Secret rotation.** When the issuer actually changes the client secret, the
+protected vault owner updates the existing reference. Reconcile the issuer
+operation and vault update before retrying an uncertain write. Verify that the
+managed instance has applied the new secret version and then perform the
+authenticated GET. If the old secret remains valid during a grace period, a
+successful GET alone cannot establish which version was used.
+[Cloudflare rotation guide](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/#rotate-service-token-secrets)
+
+**Runtime evidence.** The 26 November issuer recovery recorded an expiry
+extension for the existing Morgan token. The original UIF-1320 hostname
+approval, the applied vault binding, and authenticated `role: morgan` from
+the attached runtime require their own evidence. For an already bound runtime,
+`begin_identity_readback(expected)` can pair reads across an issuer change.
+A replacement uses the single-read function and independently retained
+pre-replacement pins. The probes are read-only and run on demand.
