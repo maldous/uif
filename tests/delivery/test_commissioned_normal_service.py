@@ -29,6 +29,7 @@ from uif.stokowski_cloudflare.shared_admission import AccountUsageReceipt
 SOURCE = Path(__file__).resolve().parents[2] / "tools/delivery"
 with patch.object(sys, "path", [str(SOURCE), *sys.path]):
     import commissioned_normal_service as normal
+    import compose_forward_normal_launch as forward
     import compose_remote_native_launch as comp
 
 STAGE = "/opt/uif-stokowski/uif1313-normal-0123"
@@ -75,6 +76,34 @@ class CommissionedServiceTest(unittest.TestCase):
     runner = orchestrator''')
         with patch.object(comp, "PREIMAGE", sha256(raw).hexdigest()):
             return comp.compose(raw, stage, *pins, commissioned_source=mode, **options)
+
+    def test_forward_renderer_matches_direct_commissioned_render(self):
+        prior = self.build((forward.PRIOR_HEAD, forward.PRIOR_TREE), stage=forward.PRIOR_STAGE,
+                           pins=[forward.PRIOR_ADAPTER, *PINS[1:]])
+        owner_pin = 'd' * 64
+        with patch.object(forward, 'PREIMAGE', sha256(prior).hexdigest()):
+            rendered = forward.compose(prior, STAGE, PINS, commissioned_source=(HEAD, TREE),
+                                       managed_codex_pin=owner_pin)
+            with self.assertRaisesRegex(ValueError, 'Unrecognized #216'):
+                forward.compose(prior + b'\n', STAGE, PINS, commissioned_source=(HEAD, TREE),
+                                managed_codex_pin=owner_pin)
+            with self.assertRaisesRegex(ValueError, 'new commissioned stage'):
+                forward.compose(prior, forward.PRIOR_STAGE, PINS, commissioned_source=(HEAD, TREE),
+                                managed_codex_pin=owner_pin)
+            with self.assertRaisesRegex(ValueError, 'owner member digests'):
+                forward.compose(prior, STAGE, PINS, commissioned_source=(HEAD, TREE),
+                                managed_codex_pin=None)
+        self.assertEqual(rendered, self.build((HEAD, TREE), managed_codex_pin=owner_pin))
+
+    @unittest.skipUnless(os.getenv('UIF_EXACT_216_LAUNCHER'),
+                         'set UIF_EXACT_216_LAUNCHER to the retained accepted #216 launcher')
+    def test_forward_renderer_with_exact_216_launcher(self):
+        prior = Path(os.environ['UIF_EXACT_216_LAUNCHER']).read_bytes()
+        rendered = forward.compose(prior, STAGE, PINS, commissioned_source=(HEAD, TREE),
+                                   managed_codex_pin='d' * 64)
+        self.assertNotIn(forward.PRIOR_STAGE.encode(), rendered)
+        self.assertIn(b'managed_codex_factory=_BuildManagedCodex', rendered)
+
     def test_reviewed_owner_factory_mounts_codex_without_a_workers_ai_route(self):
         factory = b"""from uif.openai_quota_admission import CodexRoute
 from .managed_codex import ManagedCodexBinding
