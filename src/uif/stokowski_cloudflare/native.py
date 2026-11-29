@@ -1,7 +1,7 @@
 """Bind Workers AI to native Stokowski's existing runner interface."""
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from functools import partial
 from inspect import iscoroutinefunction
@@ -13,6 +13,7 @@ from typing import Callable
 
 from .budget import BudgetRefused
 from .client import WorkersAIClient, WorkersAIRequestError
+from .managed_codex import managed_turn_timeout
 from .turn import Attempt, repository_tools, run_turn
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,7 @@ class NativeTurnBinding:
     finish_original: Callable | None = None
     one_shot_report: bool = False
     prepare_turn_thread: Callable[[Callable[[], str], Callable[[], None]], Callable[[], str]] | None = None
+    allow_managed_codex: bool = False
     openrouter_text_turn: Callable[[], str] | None = None
     openrouter_model: str | None = None
 
@@ -95,7 +97,7 @@ def _prepare_bound_turn(prepare, turn, stopped):
 
 
 def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient,
-                          authorize_turn, codex_available, active_projects):
+                          authorize_turn, codex_available, active_projects, managed_codex=None):
     """Install at native launch, after the owner has bound its adapters.
 
     authorize_turn resolves the existing issue, workspace, source, and stage
@@ -129,7 +131,39 @@ def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient
         if binding.attempt.project not in active_projects():
             raise BudgetRefused('Native project is paused')
         prepare = binding.prepare_turn_thread
-        if (binding.openrouter_text_turn is None and prepare is None
+        if (managed_codex is not None and binding.allow_managed_codex is True
+                and runner_type == 'codex' and read_only and not review
+                and prepare is None and not binding.structured_report
+                and not binding.write_roots and binding.finish_original is None
+                and binding.remote_tools is None and not binding.one_shot_report):
+            ready, dispatch, original_clear = managed_codex
+            timeout_ms, seconds = managed_turn_timeout(claude_cfg)
+            model = claude_cfg.model
+            if binding.openrouter_text_turn is None and ready(seconds, model=model):
+                selected_task = asyncio.current_task()
+                entered = False
+
+                async def run_native(*, environment, maximum_runtime_ms):
+                    nonlocal entered
+                    if (entered or asyncio.current_task() is not selected_task
+                            or binding.attempt.project not in active_projects()
+                            or type(environment) is not dict or not environment):
+                        raise BudgetRefused('Managed Codex native invocation is unavailable')
+                    entered = True
+                    bounded = replace(claude_cfg, model=model,
+                                      turn_timeout_ms=min(timeout_ms, maximum_runtime_ms))
+                    return await original(runner_type, bounded, hooks_cfg,
+                        binding.scoped_prompt or prompt, workspace_path, issue, attempt,
+                        on_event=on_event, on_pid=on_pid, env=environment.copy())
+
+                # After entering the fence, uncertainty holds the original.
+                return await dispatch(issue=issue, attempt=attempt, attempt_id=binding.attempt.id,
+                                      seconds=seconds, model=model,
+                                      run_native=run_native)
+            if not original_clear(issue.id, binding.attempt.id):
+                raise BudgetRefused('Managed Codex original requires reconciliation')
+
+        if (managed_codex is None and binding.openrouter_text_turn is None and prepare is None
                 and runner_type == 'codex' and mode == 'both' and not review
                 and codex_available(issue) is True):
             return await original(runner_type, claude_cfg, hooks_cfg, binding.scoped_prompt or prompt,

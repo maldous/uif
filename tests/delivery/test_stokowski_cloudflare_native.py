@@ -1,6 +1,7 @@
 import asyncio
 from contextvars import ContextVar
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, current_thread
@@ -8,7 +9,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
+from uif.openai_quota_admission import CodexEvidence, CodexRoute, CodexWindow
 from uif.stokowski_cloudflare.budget import BudgetRefused
+from uif.stokowski_cloudflare.managed_codex import ManagedCodexBinding, PassiveCodexEvidence
 from uif.stokowski_cloudflare.native import NativeTurnBinding, install_native_runner
 from uif.stokowski_cloudflare.turn import Attempt
 
@@ -30,11 +33,11 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.issue.id, self.workspace, Attempt('OffMenu', 'author'),
             ('fixture.txt',), ('fixture.txt',), 'Scoped synthetic prompt')
 
-    def install(self, mode):
+    def install(self, mode, *, managed_codex=None):
         install_native_runner(self.runner, self.orchestrator, mode=mode, client=Mock(),
                               authorize_turn=lambda *_: self.binding,
                               codex_available=self.available,
-                              active_projects=lambda: {'OffMenu'})
+                              active_projects=lambda: {'OffMenu'}, managed_codex=managed_codex)
 
     async def run_native(self):
         return await self.orchestrator.run_turn(
@@ -91,6 +94,97 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
         cloudflare.assert_not_called()
         self.assertEqual(self.original.call_args.args[3], 'Scoped synthetic prompt')
 
+    async def test_managed_codex_selects_only_exact_passive_binding_and_keeps_one_original(self):
+        now = datetime(2026, 11, 29, tzinfo=timezone.utc)
+        route = CodexRoute('included-account', 'a'*64, 'fixture-model', ('primary',))
+        window = CodexWindow('primary', 60, 100, 0, 5, now + timedelta(minutes=10))
+        quota = CodexEvidence(route, now, now + timedelta(seconds=80), True, True, (window,))
+        evidence = PassiveCodexEvidence('managed-cli-fixture-scope', quota)
+        approved_environment = {'CODEX_HOME': '/protected-fixture'}
+
+        async def native_sender(**kwargs):
+            with self.assertRaisesRegex(BudgetRefused, 'native invocation is unavailable'):
+                await kwargs['run_native'](environment=None)
+            value = await kwargs['run_native'](environment=approved_environment)
+            with self.assertRaisesRegex(BudgetRefused, 'native invocation is unavailable'):
+                await kwargs['run_native'](environment=approved_environment)
+            return value
+
+        port = SimpleNamespace(read_passive=Mock(return_value=None),
+            original_clear=Mock(return_value=True), dispatch_fenced=AsyncMock(side_effect=native_sender))
+        self.original.side_effect = None
+        self.original.return_value = 'native Codex'
+        managed = ManagedCodexBinding(evidence.auth_scope_id, route, port)
+        claim = SimpleNamespace(lease=SimpleNamespace(expires_at=now.timestamp() + 90))
+        self.binding = replace(self.binding, write_roots=(), allow_managed_codex=True)
+        @dataclass
+        class Config:
+            model: str = 'fixture-model'
+            permission_mode: str = 'plan'
+            turn_timeout_ms: int = 3_600_000
+
+        self.config = Config()
+        clock = Mock(return_value=now)
+
+        async def dispatch(*, attempt_id, seconds, **kwargs):
+            self.assertEqual(attempt_id, 'author')
+            return await managed.dispatch(clock=clock, seconds=seconds, claim=claim, **kwargs)
+
+        install_native_runner(self.runner, self.orchestrator, mode='cloudflare', client=Mock(),
+            authorize_turn=lambda *_: self.binding, codex_available=self.available,
+            active_projects=lambda: {'OffMenu'}, managed_codex=(
+                lambda seconds, *, model: managed.ready(now, seconds, model=model) is not None,
+                dispatch, managed.original_clear))
+        with patch('uif.stokowski_cloudflare.native.run_turn', return_value='Cloudflare') as alternate:
+            for unavailable in (None, replace(evidence, auth_scope_id='foreign-scope'),
+                replace(evidence, quota=replace(quota, route=replace(route, credential_epoch='b'*64))),
+                replace(evidence, quota=replace(quota, subscription_only=False)),
+                replace(evidence, quota=replace(quota, windows=(replace(window, remaining_lower=20),)))):
+                port.read_passive.return_value = unavailable
+                self.assertEqual((await self.run_native()).result_text, 'Cloudflare')
+            port.read_passive.return_value = evidence
+            for wrong_model in ('other-model', None):
+                self.config.model = wrong_model
+                self.assertEqual((await self.run_native()).result_text, 'Cloudflare')
+            self.config.model = route.model
+            self.assertEqual(alternate.call_count, 7)
+            port.dispatch_fenced.assert_not_awaited()
+
+            port.original_clear.return_value = False
+            port.read_passive.return_value = None
+            with self.assertRaisesRegex(BudgetRefused, 'original requires reconciliation'):
+                await self.run_native()
+            self.assertEqual(alternate.call_count, 7)
+            port.read_passive.return_value = evidence
+            self.assertEqual(await self.orchestrator.run_turn('codex', self.config, None, 'Fix fixture',
+                self.workspace, self.issue, self.attempt, env={'CODEX_HOME': '/ambient-fixture'}), 'native Codex')
+            port.dispatch_fenced.assert_awaited_once()
+            kwargs = port.dispatch_fenced.await_args.kwargs
+            self.assertEqual((kwargs['claim'], kwargs['auth_scope_id'], kwargs['route']),
+                (claim, evidence.auth_scope_id, route))
+            self.assertEqual(kwargs['deadline'], now + timedelta(seconds=60))
+            self.assertEqual(self.original.await_args.args[1].model, route.model)
+            self.assertEqual(self.original.await_args.args[1].turn_timeout_ms, 60_000)
+            self.assertEqual(self.config.turn_timeout_ms, 3_600_000)
+            self.assertEqual(self.original.await_args.kwargs['env'], approved_environment)
+            self.assertIsNot(self.original.await_args.kwargs['env'], approved_environment)
+            self.assertEqual(self.original.await_args.args[3], 'Scoped synthetic prompt')
+
+            async def expired_sender(**kwargs):
+                clock.return_value = kwargs['deadline']
+                return await kwargs['run_native'](environment=approved_environment)
+
+            port.dispatch_fenced.side_effect = expired_sender
+            with self.assertRaisesRegex(BudgetRefused, 'Managed Codex admission unavailable'):
+                await self.run_native()
+            clock.return_value = now
+
+            port.dispatch_fenced.side_effect = TimeoutError('unknown fixture turn')
+            with self.assertRaisesRegex(TimeoutError, 'unknown fixture turn'):
+                await self.run_native()
+            self.assertEqual(alternate.call_count, 7)
+        self.original.assert_awaited_once()
+
     async def test_openrouter_selected_turn_reuses_native_entry_without_alternate(self):
         call = Mock(return_value='Selected OpenRouter result')
         self.binding = replace(self.binding, tracked_paths=(), write_roots=(),
@@ -105,6 +199,30 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
             call.side_effect = BudgetRefused('Original held')
             result = await self.run_native()
             self.assertEqual((result.status, result.error), ('failed', 'Original held'))
+        alternate.assert_not_called()
+        self.original.assert_not_awaited()
+
+    async def test_selected_openrouter_does_not_switch_to_ready_codex_or_skip_pending_original(self):
+        openrouter = Mock(return_value='Selected OpenRouter result')
+        self.binding = replace(self.binding, tracked_paths=(), write_roots=(),
+            allow_managed_codex=True, openrouter_text_turn=openrouter,
+            openrouter_model='baidu/ernie-5.5-flash-preview:free')
+        self.config.permission_mode = 'plan'
+        self.config.model = 'fixture-codex'
+        ready = Mock(return_value=True)
+        dispatch = AsyncMock()
+        original_clear = Mock(return_value=True)
+        self.install('both', managed_codex=(ready, dispatch, original_clear))
+        with patch('uif.stokowski_cloudflare.native.run_turn') as alternate:
+            result = await self.run_native()
+            self.assertEqual((result.status, result.result_text),
+                             ('succeeded', 'Selected OpenRouter result'))
+            original_clear.return_value = False
+            with self.assertRaisesRegex(BudgetRefused, 'original requires reconciliation'):
+                await self.run_native()
+        openrouter.assert_called_once_with()
+        ready.assert_not_called()
+        dispatch.assert_not_awaited()
         alternate.assert_not_called()
         self.original.assert_not_awaited()
 
