@@ -12,6 +12,36 @@ The configuration keys are `authority_id`, `quota_authority_id`, `deployment_sha
 
 Quota installation requires an independently qualified whole-account reader. Its fixed private `QUOTA_VERIFIER` service binding receives `POST /v1/observation/read` with `{source_receipt_sha256, route}` and returns `{binding_sha256, source_receipt_sha256, projection, coverage, gap_evidence_sha256}` for the exact original. `coverage` must be `entire-account-all-routes-from-utc-midnight`. The implementation identified by `quota_verification_sha256` must authenticate account identity, Free plan, fixed model/Gateway, absence of paid fallback, a conservative unsampled bound through `covered_through`, and a separate bound for unrelated account spend through `valid_until`. Configure that binding only after verifying its sources. A submitted number or a recent analytics sample cannot establish those bounds. Missing verifier, original receipt, bound or credential holds the affected route. This package does not install an account telemetry reader or mint a quota observation.
 
+For the fixed OpenRouter route, the authority calls `OPENROUTER_VERIFIER` at
+`/v1/quote/read` and `/v1/settlement/read`. The private Worker profile
+`wrangler.openrouter-verifier.json` exposes no public ingress. Bind
+`OPENROUTER_EVIDENCE_CONFIG` with the exact `route` and two independently
+qualified raw Ed25519 public keys in base64 as `quotaPublicKey` and
+`settlementPublicKey`. Its only upstream is the private `OPENROUTER_EVIDENCE`
+service binding. It resolves immutable bytes at
+`POST https://openrouter-evidence.internal/v1/original/{quote|settlement}/{statementHash}`
+with the exact canonical subject. This lets the independent producer resolve
+the current lease-bound quote or response-bound settlement by subject. The
+lookup grants no provider dispatch authority and forwards no caller headers.
+
+The lookup hash is the canonical digest of the authority's exact subject. The
+store returns `application/octet-stream` with `{statement,signature}`. The
+signature covers the canonical statement `{schema,statementHash,sourceReceiptSha256,proof}`.
+Use schema `uif.openrouter-free-quote-evidence/1` for a quota proof, and
+`uif.openrouter-free-settlement-evidence/1` for a proof of one consumed request
+and zero charge including BYOK. The source receipt hash identifies the
+independently retained account or settlement evidence. The authority still
+rechecks the key, quota windows and liabilities before physical egress, then
+verifies official generation metadata before releasing a result.
+
+The account custodian must qualify the quota and settlement producers and the
+private store before commissioning. A $0 key or the daily key counter alone
+cannot supply whole-account coverage and unsettled liability. The producer must
+resolve current quota before dispatch and settle the exact original response
+within the verifier's deadline. Missing evidence, an invalid signature or a
+changed route holds the affected original. The resolver never retries a physical
+send when settlement is unavailable.
+
 `LINEAR_TOKEN` is the exact protected Linear Authorization header value for the installed issue-scoped sender. `upload_hosts` specifies the individually verified storage hostnames returned by the authenticated Linear API. The uploader accepts private Linear asset URLs under the configured workspace UUID. Unknown upload destinations or unqualified access/cache headers hold the original. The Git integration writer remains with the existing OffMenu owner. Native issue state updates require a destination-side compare-and-set primitive that protects concurrent human updates. Both unsupported mutation routes refuse before egress. [Linear GraphQL authentication](https://linear.app/developers/graphql) · [Linear file uploads](https://linear.app/developers/how-to-upload-a-file-to-linear)
 
 ## Wire contract
