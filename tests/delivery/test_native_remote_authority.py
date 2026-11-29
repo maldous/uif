@@ -1,6 +1,6 @@
 """Changed contracts of the native Cloudflare authority composition, offline."""
 import asyncio
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -25,12 +25,14 @@ from uif.openai_quota_admission import CodexEvidence, CodexRoute, CodexWindow
 from uif.quota_handoff import LinearKey
 from uif.stokowski_cloudflare.account_admission import FreeRoute
 from uif.stokowski_cloudflare.client import GLM_MODEL
+from uif.stokowski_cloudflare.budget import BudgetRefused
 from uif.stokowski_cloudflare.managed_codex import ManagedCodexBinding, PassiveCodexEvidence
 from uif.stokowski_cloudflare.native_composition import (NativeComposition, _COMMENT_SLOTS, _LinearClient,
                                                        install_sinks, load_guarded_startup,
                                                        workspace_recovery_digest)
 from uif.stokowski_cloudflare.remote_authority import AccessTransport, NativeAssignment, RemoteAuthority, _origin
 from uif.stokowski_cloudflare.shared_admission import NativeClaim
+from uif.stokowski_cloudflare.stock_codex import StockCodexBinding, StockCodexRoute
 
 OWNER = AuthorityIdentity('realm', 'a'*64, 'b'*64, 'native-session')
 QUOTA = AuthorityIdentity('quota', 'a'*64, 'b'*64, 'quota-session')
@@ -155,6 +157,205 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
         return await native.dispatch_managed_codex(issue=self.issue, attempt=object(),
             attempt_id=self.claim.attempt_id, seconds=30, model=self.binding.route.model,
             prompt_sha256='b' * 64, run_native=invoke)
+
+    @asynccontextmanager
+    async def stock_fixture(self, outcome, *, accounts=('chatgpt', 'chatgpt')):
+        try:
+            from websockets.asyncio.server import unix_serve
+        except ImportError:
+            self.skipTest('stock Codex optional WebSocket dependency is unavailable')
+        socket_path = self.workspace / 'app.sock'
+        route = StockCodexRoute('fixture-model', 'fixture-user', 'pro')
+        with self.assertRaises(ValueError):
+            StockCodexBinding(auth_scope_id='fixture', route=route, socket_path=socket_path,
+                              included_only=False)
+        binding = StockCodexBinding(auth_scope_id='fixture', route=route,
+                                   socket_path=socket_path, included_only=True)
+        native = self.composition(binding)
+        directory, original = native._managed_codex_original(ISSUE, self.claim.attempt_id)
+        intent = directory / (original + '.codex-intent')
+        receipt = directory / (original + '.codex-result')
+        methods = []
+        thread = '00000000-0000-4000-8000-000000000004'
+        observed_accounts = iter(accounts)
+
+        async def server(socket):
+            self.assertEqual(socket.request.path, '/rpc')
+            async for raw in socket:
+                row = json.loads(raw)
+                method = row['method']
+                methods.append(method)
+                params = row.get('params', {})
+                if method == 'initialized':
+                    continue
+                if method == 'initialize':
+                    self.assertFalse(params['capabilities']['experimentalApi'])
+                    result = {}
+                elif method == 'account/read':
+                    self.assertEqual(params, {'refreshToken': False})
+                    result = {'account': {'type': next(observed_accounts), 'planType': 'pro'},
+                              'userId': 'fixture-user'}
+                elif method == 'thread/start':
+                    self.assertEqual((params['model'], params['modelProvider'], params['sandbox']),
+                                     ('fixture-model', 'openai', 'read-only'))
+                    self.assertIsNone(params['serviceTier'])
+                    self.assertFalse(intent.exists())
+                    model = 'different-model' if outcome == 'wrong-model' else 'fixture-model'
+                    provider = 'gateway' if outcome == 'wrong-provider' else 'openai'
+                    result = {'thread': {'id': thread, 'ephemeral': True, 'modelProvider': provider}, 'model': model,
+                              'modelProvider': 'openai', 'serviceTier': None, 'approvalPolicy': 'never',
+                              'cwd': str(self.workspace), 'sandbox': {'type': 'readOnly', 'networkAccess': False}}
+                else:
+                    self.assertEqual(method, 'turn/start')
+                    self.assertEqual(params['threadId'], thread)
+                    self.assertEqual(params['model'], 'fixture-model')
+                    self.assertEqual(params['serviceTierForTurn'], 'default')
+                    self.assertEqual(params['input'][0]['text'], 'fixture prompt')
+                    self.assertTrue(intent.exists())
+                    retained = json.loads(intent.read_bytes())['route']
+                    self.assertEqual((retained['kind'], retained['thread_id']), ('stock-codex', thread))
+                    self.assertNotIn('user_id', retained)
+                    self.assertFalse(receipt.exists())
+                    if outcome == 'lost':
+                        await socket.close()
+                        return
+                    if outcome == 'rpc-error':
+                        await socket.send(json.dumps({'id': row['id'], 'error': {'code': -32600}}))
+                        continue
+                    changed = {
+                        'rerouted': ('model/rerouted', {'fromModel': 'fixture-model', 'toModel': 'another-model',
+                                                      'reason': 'highRiskCyberActivity'}),
+                        'auth-recovery': ('modelProvider/authRecoveryStarted',
+                                          {'provider': 'openai', 'message': 'Refreshing authentication'}),
+                    }.get(outcome)
+                    if changed:
+                        event, fields = changed
+                        await socket.send(json.dumps({'method': event, 'params': {
+                            'threadId': thread, 'turnId': 'fixture-turn', **fields,
+                        }}))
+                    if outcome == 'account-changed':
+                        await socket.send(json.dumps({'method': 'account/updated', 'params': {
+                            'authMode': 'apikey', 'planType': None, 'reason': None,
+                        }}))
+                    result = {'turn': {'id': 'fixture-turn'}}
+                await socket.send(json.dumps({'id': row['id'], 'result': result}))
+                if method == 'turn/start':
+                    if outcome == 'success':
+                        await socket.send(json.dumps({'method': 'account/updated', 'params': {
+                            'authMode': 'chatgpt', 'planType': 'pro', 'reason': 'workspaceRoutingReady',
+                        }}))
+                        await socket.send(json.dumps({'method': 'modelProvider/authRecoveryStarted', 'params': {
+                            'threadId': thread, 'turnId': 'other-turn', 'provider': 'openai',
+                            'message': 'Refreshing authentication',
+                        }}))
+                        await socket.send(json.dumps({'method': 'item/completed', 'params': {
+                            'threadId': thread, 'turnId': 'fixture-turn', 'item': {
+                                'type': 'agentMessage', 'phase': 'commentary', 'text': 'interim fixture text',
+                            },
+                        }}))
+                    if outcome == 'rerouted-late':
+                        await socket.send(json.dumps({'method': 'model/rerouted', 'params': {
+                            'threadId': thread, 'turnId': 'fixture-turn', 'fromModel': 'fixture-model',
+                            'toModel': 'another-model', 'reason': 'highRiskCyberActivity',
+                        }}))
+                    terminal = {'id': 'fixture-turn', 'status': 'completed', 'error': None, 'itemsView': 'summary',
+                                'items': [{'id': 'final-message', 'type': 'agentMessage', 'phase': None,
+                                           'text': 'exact fixture result'}]}
+                    if outcome == 'exhausted':
+                        terminal.update(status='failed', itemsView='notLoaded', items=[],
+                                        error={'message': 'Usage limit exceeded',
+                                               'codexErrorInfo': 'usageLimitExceeded'})
+                    if outcome == 'untyped-failure':
+                        terminal.update(status='failed', itemsView='notLoaded', items=[],
+                                        error={'message': 'rate limit', 'codexErrorInfo': None})
+                    if outcome == 'missing-summary':
+                        terminal.update(itemsView='notLoaded', items=[])
+                        await socket.send(json.dumps({'method': 'item/completed', 'params': {
+                            'threadId': thread, 'turnId': 'fixture-turn', 'item': {
+                                'id': 'final-message', 'type': 'agentMessage', 'phase': 'final_answer',
+                                'text': 'unconfirmed fixture result',
+                            },
+                        }}))
+                    await socket.send(json.dumps({'method': 'turn/completed',
+                        'params': {'threadId': thread, 'turn': terminal}}))
+
+        unused = AsyncMock(side_effect=AssertionError('alternate CLI runner called'))
+
+        async def dispatch(native=native):
+            return await native.dispatch_managed_codex(issue=self.issue,
+                attempt=SimpleNamespace(turn_count=0), attempt_id=self.claim.attempt_id, seconds=30,
+                model=route.model, prompt_sha256=sha256(b'fixture prompt').hexdigest(),
+                run_native=unused, prompt='fixture prompt', workspace=self.workspace,
+                project_active=lambda: True)
+
+        async with unix_serve(server, path=socket_path):
+            yield binding, native, dispatch, methods, intent, receipt
+        unused.assert_not_awaited()
+
+    async def test_stock_codex_rejects_api_key_even_after_thread_preflight(self):
+        async with self.stock_fixture('success', accounts=('chatgpt', 'apiKey')) as (_, _, dispatch, methods, intent, _):
+            with self.assertRaisesRegex(BudgetRefused, 'before turn submission'):
+                await dispatch()
+            self.assertEqual(methods, ['initialize', 'initialized', 'account/read', 'thread/start', 'account/read'])
+            self.assertFalse(intent.exists())
+
+    async def test_stock_codex_rejects_different_effective_profile_before_send(self):
+        for outcome in ('wrong-model', 'wrong-provider'):
+            with self.subTest(outcome=outcome):
+                async with self.stock_fixture(outcome) as (_, _, dispatch, methods, intent, _):
+                    with self.assertRaisesRegex(BudgetRefused, 'before turn submission'):
+                        await dispatch()
+                    self.assertNotIn('turn/start', methods)
+                    self.assertFalse(intent.exists())
+
+    async def test_stock_codex_retains_exact_result(self):
+        async with self.stock_fixture('success') as (binding, native, dispatch, methods, _, receipt):
+            module = 'uif.stokowski_cloudflare.native_composition'
+            unit, stage = 'stokowski-foo.service', 'stock-fixture'
+            path = '/protected/remote-authority.json'
+            selector = dict(schema='uif.stokowski-remote-authority/1', unit=unit,
+                            stage=stage, coordinator_epoch=1, route=None)
+            factory = Mock(return_value=binding)
+            with (
+                patch(module + '.protected_record', return_value=selector),
+                patch(module + '.load_composition', return_value=native) as load,
+                patch.object(native, 'startup_arguments', return_value={'fixture': True}),
+            ):
+                mounted, args = load_guarded_startup(path, unit, stage, managed_codex_factory=factory)
+            factory.assert_called_once_with(path, unit, stage)
+            load.assert_called_once_with(path, managed_codex=binding)
+            self.assertIs(mounted.managed_codex, binding)
+            self.assertEqual(args, {'fixture': True})
+            result = await dispatch()
+            self.assertEqual(result.result_text, 'exact fixture result')
+            self.assertEqual(json.loads(receipt.read_bytes())['result_text'], result.result_text)
+            self.assertEqual(methods.count('turn/start'), 1)
+
+    async def test_stock_codex_exhaustion_cools_only_new_turns_and_keeps_original(self):
+        async with self.stock_fixture('exhausted') as (binding, native, dispatch, methods, _, receipt):
+            self.assertEqual((await dispatch()).status, 'failed')
+            self.assertEqual(json.loads(receipt.read_bytes())['status'], 'failed')
+            self.assertIsNone(binding.ready(NOW, 30, model='fixture-model'))
+            self.assertIsNotNone(binding.ready(NOW + timedelta(minutes=5), 30, model='fixture-model'))
+            self.assertFalse(native.managed_codex_original_clear(ISSUE, self.claim.attempt_id))
+            self.assertEqual(methods.count('turn/start'), 1)
+
+    async def test_stock_codex_unknown_turn_start_keeps_original_and_refuses_replay(self):
+        for outcome in ('lost', 'rpc-error', 'untyped-failure', 'rerouted', 'rerouted-late', 'auth-recovery',
+                        'account-changed', 'missing-summary'):
+            with self.subTest(outcome=outcome):
+                async with self.stock_fixture(outcome) as (binding, _, dispatch, methods, intent, receipt):
+                    with self.assertRaisesRegex(Hold, 'original_unresolved'):
+                        await dispatch()
+                    self.assertTrue(intent.exists())
+                    self.assertFalse(receipt.exists())
+                    restarted = StockCodexBinding(auth_scope_id=binding.auth_scope_id, route=binding.route,
+                                                  socket_path=binding.socket_path, included_only=True)
+                    _, self.remote = make()
+                    with self.assertRaisesRegex(Hold, 'requires_reconciliation'):
+                        await dispatch(self.composition(restarted))
+                    self.assertEqual(methods.count('turn/start'), 1)
+                intent.unlink()
 
     async def test_intent_precedes_spawn_and_terminal_receipt_precedes_return(self):
         native = self.composition(self.binding)

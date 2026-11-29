@@ -145,10 +145,13 @@ def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient
                 entered = False
                 scoped_prompt = binding.scoped_prompt or prompt
 
+                def project_active():
+                    return (asyncio.current_task() is selected_task
+                            and binding.attempt.project in active_projects())
+
                 async def run_native(*, environment, maximum_runtime_ms):
                     nonlocal entered
-                    if (entered or asyncio.current_task() is not selected_task
-                            or binding.attempt.project not in active_projects()
+                    if (entered or not project_active()
                             or type(environment) is not dict or not environment):
                         raise BudgetRefused('Managed Codex native invocation is unavailable')
                     entered = True
@@ -161,7 +164,8 @@ def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient
                 # After entering the fence, uncertainty holds the original.
                 return await dispatch(issue=issue, attempt=attempt, attempt_id=binding.attempt.id,
                                       seconds=seconds, model=model, prompt_sha256=sha256(scoped_prompt.encode()).hexdigest(),
-                                      run_native=run_native)
+                                      run_native=run_native, prompt=scoped_prompt, workspace=binding.workspace,
+                                      project_active=project_active)
             if not original_clear(issue.id, binding.attempt.id):
                 raise BudgetRefused('Managed Codex original requires reconciliation')
 

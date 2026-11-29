@@ -9,6 +9,9 @@ requires-python = ">=3.12"
 dependencies = []
 description = "Source-qualified UIF quota handoff and white-room recovery controls"
 
+[project.optional-dependencies]
+stock-codex = ["websockets==16.0"]
+
 [project.scripts]
 uif-quota-handoff = "uif.quota_cli:main"
 uif-morgan-launcher = "uif.morgan_launcher:main"

@@ -406,7 +406,8 @@ async def _read_provider_thread(read):
 class NativeComposition:
     def __init__(self, remote, path, *, codex_metadata=None, managed_codex=None, openrouter_text=None):
         from .managed_codex import ManagedCodexBinding
-        require(managed_codex is None or type(managed_codex) is ManagedCodexBinding,
+        from .stock_codex import StockCodexBinding
+        require(managed_codex is None or type(managed_codex) in (ManagedCodexBinding, StockCodexBinding),
                 'authority_managed_codex_binding')
         self.managed_codex = managed_codex
         require(codex_metadata is None or type(codex_metadata) is CodexMetadataBinding,
@@ -2172,20 +2173,30 @@ class NativeComposition:
                 'authority_managed_codex_claim_changed')
         directory, original_id = self._managed_codex_original(issue.id, attempt_id)
         require(directory is not None, 'authority_managed_codex_workspace_unavailable')
+        from .stock_codex import StockCodexBinding
         run_native = turn.pop('run_native')
+        prompt = turn.pop('prompt', None)
+        workspace = turn.pop('workspace', None)
+        project_active = turn.pop('project_active', None)
         prompt_sha256 = pinned_sha(turn.pop('prompt_sha256'))
         deadline = int(self.remote.clock().timestamp()) + seconds
-        intent = wire({'schema': 'uif.native-codex-intent/1', 'fence': asdict(claim.lease.fence),
-                       'attempt_id': attempt_id, 'original_id': original_id, 'model': model,
-                       'auth_scope_sha256': digest(self.managed_codex.auth_scope_id),
-                       'prompt_sha256': prompt_sha256, 'route': asdict(self.managed_codex.route),
-                       'request_not_after': deadline})
+        intent = {'schema': 'uif.native-codex-intent/1', 'fence': asdict(claim.lease.fence),
+                  'attempt_id': attempt_id, 'original_id': original_id, 'model': model,
+                  'auth_scope_sha256': digest(self.managed_codex.auth_scope_id),
+                  'prompt_sha256': prompt_sha256, 'route': asdict(self.managed_codex.route),
+                  'request_not_after': deadline}
         recorded = None
         persisted_outcome = None
 
-        async def journaled_invocation(*, environment, maximum_runtime_ms):
+        async def journaled_invocation(invoke, *, stock_thread_id=None):
             nonlocal recorded, persisted_outcome
-            retained = _retain_handoff_original(directory, original_id + '.codex-intent', intent, 8192)
+            entry = intent
+            if stock_thread_id is not None:
+                route = self.managed_codex.route
+                entry = dict(intent, route={'kind': 'stock-codex', 'model': route.model,
+                                             'account_sha256': digest(route.user_id),
+                                             'plan_type': route.plan_type, 'thread_id': stock_thread_id})
+            retained = _retain_handoff_original(directory, original_id + '.codex-intent', wire(entry), 8192)
             require(retained.created, 'authority_managed_codex_original_requires_reconciliation')
             current = self.current(issue.id)
             require(current.lease.fence == claim.lease.fence and current.attempt_id == attempt_id
@@ -2193,8 +2204,7 @@ class NativeComposition:
                     'authority_managed_codex_claim_changed')
             remaining = int((deadline - self.remote.clock().timestamp()) * 1000)
             require(remaining > 0, 'authority_managed_codex_original_deadline')
-            result = await run_native(environment=environment,
-                                      maximum_runtime_ms=min(remaining, maximum_runtime_ms))
+            result = await invoke(remaining)
             status, result_text = result.status, result.result_text
             require(type(status) is str and status in {'succeeded', 'failed', 'stalled', 'timed_out', 'cancelled', 'canceled'}
                     and type(result_text) is str,
@@ -2210,8 +2220,31 @@ class NativeComposition:
 
         require(not self.managed_codex_original_retained(issue.id, attempt_id),
                 'authority_managed_codex_original_requires_reconciliation')
-        result = await self.managed_codex.dispatch(clock=self.remote.clock, seconds=seconds, model=model,
-            claim=claim, issue=issue, attempt=attempt, run_native=journaled_invocation, **turn)
+        if type(self.managed_codex) is StockCodexBinding:
+            require(type(prompt) is str and sha256(prompt.encode()).hexdigest() == prompt_sha256
+                    and workspace == directory.parent.parent and callable(project_active),
+                    'authority_stock_codex_turn_scope')
+
+            async def stock_journal(*, invoke, stock_thread_id):
+                async def bounded(remaining):
+                    async with asyncio.timeout(remaining / 1000):
+                        return await invoke()
+
+                return await journaled_invocation(bounded, stock_thread_id=stock_thread_id)
+
+            result = await self.managed_codex.dispatch(clock=self.remote.clock, seconds=seconds, model=model,
+                claim=claim, journal=stock_journal, attempt=attempt, attempt_id=attempt_id,
+                prompt=prompt, workspace=workspace, project_active=project_active)
+        else:
+            async def legacy_journal(*, environment, maximum_runtime_ms):
+                async def bounded(remaining):
+                    return await run_native(environment=environment,
+                                            maximum_runtime_ms=min(remaining, maximum_runtime_ms))
+
+                return await journaled_invocation(bounded)
+
+            result = await self.managed_codex.dispatch(clock=self.remote.clock, seconds=seconds, model=model,
+                claim=claim, issue=issue, attempt=attempt, run_native=legacy_journal, **turn)
         require(recorded is not None and result is recorded, 'authority_managed_codex_result_not_retained')
         # The port returns the same mutable native attempt. Its identity says
         # nothing about changes made after the journal committed the result.
@@ -2657,11 +2690,12 @@ def load_guarded_startup(path, unit, stage, *, managed_codex=None, managed_codex
     data = protected_record(path)
     if managed_codex_factory is not None:
         from .managed_codex import ManagedCodexBinding
+        from .stock_codex import StockCodexBinding
         require(managed_codex is None and data.get('schema') == 'uif.stokowski-remote-authority/1'
                 and (data.get('unit'), data.get('stage')) == (unit, stage)
                 and callable(managed_codex_factory), 'authority_managed_codex_installation')
         managed_codex = managed_codex_factory(path, unit, stage)
-        require(type(managed_codex) is ManagedCodexBinding and protected_record(path) == data,
+        require(type(managed_codex) in (ManagedCodexBinding, StockCodexBinding) and protected_record(path) == data,
                 'authority_managed_codex_installation')
     if data.get('schema') == 'uif.stokowski-remote-authority/1' and 'route' in data and data['route'] is None:
         require((data.get('unit'), data.get('stage')) == (unit, stage)

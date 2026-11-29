@@ -1,0 +1,203 @@
+"""One ordinary turn on the installed stock Codex App Server."""
+
+import asyncio
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+import uuid
+
+from ..handoff_store import Hold, decode, require, wire
+from .budget import BudgetRefused
+
+_REPLY_LIMIT = 256 * 1024
+_COOLDOWN = timedelta(minutes=5)
+_TURN_PROFILE_EVENTS = frozenset({
+    'model/rerouted', 'modelProvider/authRecoveryStarted', 'modelProvider/authRecoveryCompleted',
+})
+
+
+@dataclass(frozen=True)
+class StockCodexRoute:
+    model: str
+    user_id: str
+    plan_type: str
+
+
+class StockCodexBinding:
+    """The existing protected factory supplies the socket and verified subscription profile."""
+
+    def __init__(self, *, auth_scope_id, route, socket_path, included_only):
+        if (type(auth_scope_id) is not str or not auth_scope_id
+                or type(route) is not StockCodexRoute
+                or any(type(value) is not str or not value for value in
+                       (route.model, route.user_id, route.plan_type))
+                or route.plan_type in {'free', 'unknown'}
+                or not Path(socket_path).is_absolute() or included_only is not True):
+            raise ValueError('Expected the verified stock ChatGPT subscription profile')
+        from websockets.asyncio.client import unix_connect
+        from websockets.exceptions import WebSocketException
+
+        self.auth_scope_id = auth_scope_id
+        self.route = route
+        self.socket_path = str(socket_path)
+        self._cooldown_until = None
+        self._busy = False
+        self._connect = unix_connect
+        self._connection_error = WebSocketException
+
+    def ready(self, now, seconds, *, model):
+        if (self._busy or model != self.route.model or type(seconds) is not int
+                or not 0 < seconds <= 60
+                or self._cooldown_until is not None and now < self._cooldown_until):
+            return None
+        return now + timedelta(seconds=seconds)
+
+    def original_clear(self, issue_id, attempt_id):
+        # The native composition owns the durable intent, result and hold.
+        return True
+
+    async def dispatch(self, *, clock, seconds, model, claim, journal, attempt, attempt_id,
+                       prompt, workspace, project_active):
+        deadline = self.ready(clock(), seconds, model=model)
+        if deadline is None or deadline.timestamp() > claim.lease.expires_at:
+            raise BudgetRefused('Stock Codex admission unavailable')
+        self._busy = True
+        entered = False
+        preflight_done = False
+        try:
+            async with asyncio.timeout(seconds):
+                async with self._connect(self.socket_path, uri='ws://localhost/rpc', proxy=None,
+                                         max_size=_REPLY_LIMIT, close_timeout=1) as socket:
+                    rpc = _StockRPC(socket, self.route.plan_type)
+                    await rpc.request('initialize', {
+                        'clientInfo': {'name': 'uif', 'version': '1'},
+                        'capabilities': {'experimentalApi': False},
+                    })
+                    await socket.send(wire({'method': 'initialized'}).decode())
+                    account = await rpc.request('account/read', {'refreshToken': False})
+                    self._verify_account(account)
+                    thread = await rpc.request('thread/start', {
+                        'model': model, 'modelProvider': 'openai', 'cwd': str(workspace),
+                        'approvalPolicy': 'never', 'sandbox': 'read-only', 'ephemeral': True,
+                        'serviceTier': None,
+                    })
+                    require(thread.get('modelProvider') == 'openai' and thread.get('model') == model
+                            and thread.get('serviceTier') in (None, 'default')
+                            and thread.get('approvalPolicy') == 'never'
+                            and thread.get('cwd') == str(workspace)
+                            and thread.get('thread', {}).get('ephemeral') is True
+                            and thread.get('thread', {}).get('modelProvider') == 'openai'
+                            and thread.get('sandbox', {}).get('type') == 'readOnly'
+                            and thread.get('sandbox', {}).get('networkAccess') is False,
+                            'authority_stock_codex_effective_profile')
+                    thread_id = str(uuid.UUID(thread['thread']['id']))
+                    self._verify_account(await rpc.request('account/read', {'refreshToken': False}))
+
+                    async def invoke():
+                        nonlocal entered
+                        require(project_active(), 'authority_stock_codex_project_paused')
+                        entered = True
+                        result, exhausted = await rpc.turn(thread_id, model, prompt)
+                        if exhausted:
+                            self._cooldown_until = clock() + _COOLDOWN
+                        attempt.session_id = attempt_id
+                        attempt.turn_count += 1
+                        attempt.model = model
+                        attempt.status = 'failed' if exhausted else 'succeeded'
+                        attempt.result_text = result
+                        attempt.completed_at = clock()
+                        if exhausted:
+                            attempt.error = 'Codex subscription exhausted'
+                        return attempt
+
+                    if not project_active():
+                        raise BudgetRefused('Native project is paused')
+                    preflight_done = True
+                    return await journal(invoke=invoke, stock_thread_id=thread_id)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, self._connection_error):
+            if entered:
+                raise Hold('authority_stock_codex_original_unresolved') from None
+            if preflight_done:
+                raise
+            raise BudgetRefused('Stock Codex refused before turn submission') from None
+        finally:
+            self._busy = False
+
+    def _verify_account(self, response):
+        account = response.get('account')
+        require(type(account) is dict and account.get('type') == 'chatgpt'
+                and account.get('planType') == self.route.plan_type
+                and response.get('userId') == self.route.user_id,
+                'authority_stock_codex_subscription')
+
+
+class _StockRPC:
+    def __init__(self, socket, plan_type):
+        self.socket = socket
+        self.plan_type = plan_type
+        self.next_id = 0
+        self.early_events = []
+
+    async def receive(self):
+        raw = await self.socket.recv()
+        require(type(raw) is str, 'authority_stock_codex_wire')
+        message = decode(raw.encode(), limit=_REPLY_LIMIT)
+        if message.get('method') == 'account/updated':
+            params = message.get('params')
+            require(type(params) is dict and params.get('reason') == 'workspaceRoutingReady'
+                    and params.get('authMode') == 'chatgpt' and params.get('planType') == self.plan_type,
+                    'authority_stock_codex_account_changed')
+        return message
+
+    async def request(self, method, params):
+        self.next_id += 1
+        await self.socket.send(wire({'method': method, 'id': self.next_id, 'params': params}).decode())
+        while True:
+            message = await self.receive()
+            if 'id' in message:
+                require(type(message['id']) is int and message['id'] == self.next_id
+                        and type(message.get('result')) is dict and 'method' not in message,
+                        'authority_stock_codex_reply')
+                return message['result']
+            if method == 'turn/start' and (message.get('method') in _TURN_PROFILE_EVENTS
+                    or message.get('method') == 'turn/completed'):
+                require(len(self.early_events) < 32, 'authority_stock_codex_early_events')
+                self.early_events.append(message)
+
+    async def turn(self, thread_id, model, prompt):
+        start = await self.request('turn/start', {
+            'threadId': thread_id, 'input': [{'type': 'text', 'text': prompt, 'textElements': []}],
+            'approvalPolicy': 'never', 'model': model, 'serviceTierForTurn': 'default',
+        })
+        turn_id = start['turn']['id']
+        require(type(turn_id) is str and bool(turn_id), 'authority_stock_codex_turn_identity')
+        while True:
+            message = self.early_events.pop(0) if self.early_events else await self.receive()
+            require('id' not in message, 'authority_stock_codex_unexpected_server_request')
+            method = message.get('method')
+            params = message.get('params')
+            if type(params) is not dict or params.get('threadId') != thread_id:
+                continue
+            if method in _TURN_PROFILE_EVENTS:
+                require(type(params.get('turnId')) is str and params['turnId'] != turn_id,
+                        'authority_stock_codex_turn_profile_changed')
+            if method != 'turn/completed':
+                continue
+            turn = params.get('turn', {})
+            if turn.get('id') != turn_id:
+                continue
+            if (turn.get('status') == 'failed' and turn.get('itemsView') == 'notLoaded'
+                    and turn.get('items') == []
+                    and (turn.get('error') or {}).get('codexErrorInfo') == 'usageLimitExceeded'):
+                return '', True
+            require(turn.get('status') == 'completed' and turn.get('error') is None,
+                    'authority_stock_codex_terminal_unverified')
+            items = turn.get('items')
+            require(turn.get('itemsView') == 'summary' and type(items) is list and len(items) == 1
+                    and type(items[0]) is dict
+                    and items[0].get('type') == 'agentMessage'
+                    and items[0].get('phase') in (None, 'final_answer'),
+                    'authority_stock_codex_terminal_result')
+            final = items[0].get('text')
+            require(type(final) is str and bool(final.strip()), 'authority_stock_codex_terminal_result')
+            return final, False
