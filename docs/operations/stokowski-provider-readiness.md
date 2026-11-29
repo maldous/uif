@@ -29,7 +29,7 @@ third-party funding or possible future credits are not current authority to run.
 | Route | Verified or supported | What must pass before any live use |
 | --- | --- | --- |
 | **Cloudflare Workers AI, OffMenu Free** | Optional zero-added-cost candidate; the observed guarded-idle service does not qualify live inference. The bound model is `@cf/zai-org/glm-4.7-flash`; previous readback on the named Gateway was Standard, not Unified Billing. [Free allocation](https://developers.cloudflare.com/workers-ai/platform/pricing/) is 10,000 neurons per UTC day; UIF's stricter limit is **projected below 7,500**, not a provider setting. [Adaptive GraphQL](https://developers.cloudflare.com/analytics/graphql-api/sampling/) is not an account-wide hard bound. | Read the approved account, exact gateway/model/no-fallback, cutoff window and receipt completeness without inference. Establish authenticated unsampled account-wide upper bound, or exclusively fenced and reconciled all-producer accounting. Include gaps, unresolved reservations and worst-case physical call. No personal Paid substitution or unapproved activation. |
-| **Codex, included signed-in plan** | Distinct from API-key billing or a generic Chat endpoint. UIF-1313 specifies stop new issues at **15% remaining**, stop all calls at **10%**. No current quota or worker authorization is inferred from historical readiness. | Verify active client/config/model in a no-inference readback and fresh account limits across all applicable windows. Prove the sender reserves for every physical request; refuse unresolved refresh, retry or concurrent ownership. Keep API-key and alternative provider fallback excluded. |
+| **Codex, included signed-in plan** | UIF-1321 allows one stock ChatGPT subscription account for ordinary turns. An explicit subscription exhaustion closes this route temporarily. | Verify the protected App Server uses the configured ChatGPT account and excludes API-key and paid-credit fallback. |
 | **OpenAI Responses, existing promotional account** | Approved separate qualification path, not Codex API-key mode. Existing no-inference model-list readback and offline wire checks do not prove Responses grant eligibility or billable-path exclusion. [OpenAI spend limits](https://developers.openai.com/api/docs/guides/spend-limits) are a backstop, not an exact grant meter. | Read actual grant balance and expiry from the approved account, prove model/project eligibility and no purchased credits or auto-recharge fallback. Apply the 15%/10% grant rules on trusted fresh balances and bounded next attempts. |
 | **OpenCode → Groq Free** | Separate client/provider binding. OpenCode v2.3.2 was seen on Foo, not proof of active auth, included quota, configured model or safe dispatch. [Groq limits](https://console.groq.com/docs/rate-limits), [OpenCode CLI](https://opencode.ai/docs/cli/commands). | Confirm Free org/project and exact installed client/provider/model supports the required tool protocol. Prove org-level counters/reset, no paid route, no unmetered subagents and no internal retry outside the sender fence. |
 | **OpenCode → OpenRouter `:free`** | Another independent binding; a free suffix is not proof the client sends the intended model and routing header/body. [Limits](https://openrouter.ai/docs/api_reference/limits), [provider routing](https://openrouter.ai/docs/guides/routing/provider-selection). | Verify exact free model and permitted endpoint, disable alternate model/provider and paid balance draw; read back account quota and keep body/routing controls pinned. Fail closed if the route stops being Free or cannot be pinned. |
@@ -146,7 +146,29 @@ snapshot describes account state. Credit-backed dispatch requires its own
 bounded and authorized spending controls. Included-allowance dispatch still
 requires exact verified entitlement, capability, quota and sender fences.
 
-### Managed Codex turn adapter
+### Stock Codex subscription turn
+
+For ordinary read-only turns, the protected `build_binding(*, path, unit, stage)`
+factory can return a `StockCodexBinding` instead of the passive-observation
+adapter. Install the UIF `stock-codex` extra for this binding. Supply the
+existing auth scope, configured model, ChatGPT user ID and plan type, and the
+absolute Unix socket path of the owner-controlled stock Codex App Server
+0.171.0, configured with `forced_login_method = "chatgpt"`. The owner supplies
+`included_only=True` for the confirmed account. Matt confirmed that his Pro
+account stops at the included allowance and has paid credit fallback disabled.
+Foo's prior bounded diagnostic verified ChatGPT sign-in. The rollout owner
+still needs to confirm that the protected socket serves the configured account.
+
+UIF checks the account on the connection used to send the turn and retains the
+intent under the existing shared claim. A preflight refusal leaves no original.
+An uncertain send leaves an original held for reconciliation. A stock terminal
+`usageLimitExceeded` result is retained and pauses new Codex turns for five
+minutes in the running service. The stock route uses the server's own rate
+enforcement. Workers AI and OpenRouter retain their existing budget checks.
+Marked assessments, independent review and publishing retain their existing
+authority paths.
+
+### Passive-observation Codex adapter
 
 The regular native launcher can use an installed `ManagedCodexBinding` for an
 owner-approved, read-only, ordinary Codex stage. It reads a passive observation
@@ -184,7 +206,7 @@ authority challenge and shared claim. It admits ordinary managed read-only
 Codex turns and holds stages that need other sender contracts. The Codex-only
 mode cannot enter the Workers AI or unbound CLI path.
 
-Installation still needs the owner member backed by current rate availability
+Installation of the passive adapter needs the owner member backed by current rate availability
 attributed to the exact signed-in CLI scope and epoch, with an atomic
 `dispatch_fenced` implementation for that same scope. Foo's retained CLI
 0.171.0 probe confirms ChatGPT sign-in and a successful bounded turn.
