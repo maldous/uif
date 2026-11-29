@@ -1,4 +1,4 @@
-import { digest, json, need, readBytes, uint } from './protocol.mjs';
+import { canonical, digest, json, need, readBytes, uint } from './protocol.mjs';
 
 const api = 'https://openrouter.ai/api/v1/';
 const generationId = /^gen-[0-9A-Za-z-]{1,124}$/;
@@ -57,4 +57,37 @@ export function openRouterQuoteWindows(quote, now) {
       quote.minuteLimit < 1 || quote.minuteLimit > 20 || now < midnight + 60 ||
       !(first.resetsAt <= midnight + 86400)) return null;
   return [{ ...first, kind: 'minute', limit: quote.minuteLimit }, first];
+}
+
+export function openRouterCooldownKeys(route) {
+  return {
+    account: 'openrouter-cooldown:account:' + route.account,
+    route: 'openrouter-cooldown:route:' + canonical([route.account, route.model, route.upstream]),
+  };
+}
+
+// Retry scheduling only. The original physical reservation and independently
+// verified quote remain authoritative for send and settlement.
+export async function openRouterCooldown(response, now) {
+  if (response.status !== 429 || response.redirected ||
+      !/^application\/json(?:\s*;|$)/i.test(response.headers.get('Content-Type') ?? '')) {
+    await response.body?.cancel();
+    return null;
+  }
+  try {
+    const metadata = json(await readBytes(response.body, 8192))?.error?.metadata;
+    const scope = metadata?.limit_source === 'openrouter_free_tier_per_minute' ? 'account' :
+      metadata?.limit_source === 'upstream_provider_shared_pool' ? 'route' : null;
+    if (!scope) return null;
+    const retry = response.headers.get('Retry-After');
+    const retryAt = /^[0-9]{1,10}$/.test(retry ?? '') ? now + Number(retry) :
+      Math.ceil(Date.parse(retry ?? '') / 1000);
+    const header = response.headers.get('X-RateLimit-Reset') ?? metadata.headers?.['X-RateLimit-Reset'];
+    const reset = typeof header === 'string' && /^[0-9]{13}$/.test(header) ?
+      Math.ceil(Number(header) / 1000) : NaN;
+    const valid = [retryAt, reset].filter((value) => uint(value) && value > now);
+    return { scope, until: valid.length ? Math.max(...valid) : now + (scope === 'account' ? 60 : 30) };
+  } catch {
+    return null;
+  }
 }

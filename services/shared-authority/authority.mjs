@@ -27,7 +27,8 @@ import {
 } from './chat-tool-envelope.mjs';
 
 import * as sourceOverlay from './source-overlay.mjs';
-import { readOpenRouterKey, readOpenRouterGeneration, openRouterQuoteWindows } from './openrouter-metadata.mjs';
+import { readOpenRouterKey, readOpenRouterGeneration, openRouterQuoteWindows,
+  openRouterCooldown, openRouterCooldownKeys } from './openrouter-metadata.mjs';
 
 const tables = [
   ...sourceOverlay.sourceTables,
@@ -2800,6 +2801,7 @@ export class Authority {
     const keyReadFinished = this.clock();
     need(key.remaining > 0, 'openrouter_daily_quota_exhausted');
     const account = 'openrouter-free:' + route.account;
+    const cooldownKeys = openRouterCooldownKeys(route);
     const slot = 'openrouter-free-leg:' + attempt + ':' + leg;
     const expected = canonical(operation);
     const qualify = (reserved) => {
@@ -2814,6 +2816,11 @@ export class Authority {
         t < deadline && deadline <= t + 60, 'openrouter_attempt_not_current', 403);
       const prior = this.row('SELECT body FROM facts WHERE id=?', slot);
       need(reserved ? prior?.body === expected : !prior, 'openrouter_leg_already_bound');
+      for (const key of Object.values(cooldownKeys)) {
+        const until = this.row('SELECT body FROM facts WHERE id=?', key)?.body;
+        need(until === undefined || (uint(Number(until)) && Number(until) <= t),
+          'openrouter_route_cooling_down', 429);
+      }
       const q = readQuote(structuredClone(operation), prepared.payloadSHA256);
       const windows = openRouterQuoteWindows(q, t);
       need(q?.payloadSHA256 === prepared.payloadSHA256 && q.route && equal(q.route, route) &&
@@ -2848,7 +2855,10 @@ export class Authority {
     });
     const response = await this.physical(operation, attempt, account, 1, qualify, outgoing);
     if (response.status !== 200 || response.redirected) {
-      await response.body?.cancel();
+      const hold = await openRouterCooldown(response, this.clock());
+      if (hold) this.put(`INSERT INTO facts VALUES (?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body
+        WHERE CAST(facts.body AS INTEGER) < CAST(excluded.body AS INTEGER)`,
+      cooldownKeys[hold.scope], String(hold.until));
       throw new Refusal('openrouter_original_requires_verified_settlement', 502);
     }
     const bytes = await readBytes(response.body, retention.max_response_bytes);
