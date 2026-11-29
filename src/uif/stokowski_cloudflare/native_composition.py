@@ -402,7 +402,11 @@ async def _read_provider_thread(read):
 
 
 class NativeComposition:
-    def __init__(self, remote, path, *, codex_metadata=None):
+    def __init__(self, remote, path, *, codex_metadata=None, managed_codex=None):
+        from .managed_codex import ManagedCodexBinding
+        require(managed_codex is None or type(managed_codex) is ManagedCodexBinding,
+                'authority_managed_codex_binding')
+        self.managed_codex = managed_codex
         require(codex_metadata is None or type(codex_metadata) is CodexMetadataBinding,
                 'authority_codex_metadata_binding')
         self.remote, self.path = remote, Path(path)
@@ -1991,6 +1995,23 @@ class NativeComposition:
         name = self.attempt_account(pair[0], call.attempt_id)
         return self.remote.account_ports[name].open_fenced_connection(call)
 
+
+    def managed_codex_ready(self, seconds):
+        return self.managed_codex is not None and self.managed_codex.ready(
+            self.remote.clock(), seconds) is not None
+
+    async def dispatch_managed_codex(self, *, issue, attempt, seconds, **turn):
+        pair = self._running.get()
+        require(self.managed_codex is not None and pair is not None
+                and self._recipient_execution.get() is None, 'authority_managed_codex_context')
+        grant, original = pair
+        claim = self.current(issue.id)
+        require(claim.lease.fence == original.lease.fence and claim.attempt_id == original.attempt_id
+                and grant.source.repository == 'maldous/offmenu'
+                and self.attempt_account(grant, claim.attempt_id) == 'OffMenu',
+                'authority_managed_codex_claim_changed')
+        return await self.managed_codex.dispatch(now=self.remote.clock(), seconds=seconds,
+            claim=claim, issue=issue, attempt=attempt, **turn)
 
     def options(self):
         return dict(self.remote.ports.launcher_options(), read_account_usage=self.usage,

@@ -1,6 +1,7 @@
 import asyncio
 from contextvars import ContextVar
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, current_thread
@@ -8,7 +9,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
+from uif.openai_quota_admission import CodexEvidence, CodexRoute, CodexWindow
 from uif.stokowski_cloudflare.budget import BudgetRefused
+from uif.stokowski_cloudflare.managed_codex import ManagedCodexBinding, PassiveCodexEvidence
 from uif.stokowski_cloudflare.native import NativeTurnBinding, install_native_runner
 from uif.stokowski_cloudflare.turn import Attempt
 
@@ -90,6 +93,53 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.run_native(), 'Codex result')
         cloudflare.assert_not_called()
         self.assertEqual(self.original.call_args.args[3], 'Scoped synthetic prompt')
+
+    async def test_managed_codex_selects_only_exact_passive_binding_and_keeps_one_original(self):
+        now = datetime(2026, 11, 29, tzinfo=timezone.utc)
+        route = CodexRoute('included-account', 'a'*64, 'fixture-model', ('primary',))
+        window = CodexWindow('primary', 60, 100, 0, 5, now + timedelta(minutes=10))
+        quota = CodexEvidence(route, now, now + timedelta(seconds=80), True, True, (window,))
+        evidence = PassiveCodexEvidence('managed-fixture-session', quota)
+        port = SimpleNamespace(read_passive=Mock(return_value=None),
+            original_clear=Mock(return_value=True), dispatch_fenced=AsyncMock(return_value='native Codex'))
+        managed = ManagedCodexBinding(evidence.session_id, route, port)
+        claim = SimpleNamespace(lease=SimpleNamespace(expires_at=now.timestamp() + 90))
+        self.binding = replace(self.binding, write_roots=(), allow_managed_codex=True)
+        self.config.permission_mode = 'plan'
+
+        async def dispatch(*, seconds, **kwargs):
+            return await managed.dispatch(now=now, seconds=seconds, claim=claim, **kwargs)
+
+        install_native_runner(self.runner, self.orchestrator, mode='cloudflare', client=Mock(),
+            authorize_turn=lambda *_: self.binding, codex_available=self.available,
+            active_projects=lambda: {'OffMenu'}, managed_codex=(
+                lambda seconds: managed.ready(now, seconds) is not None, dispatch, managed.original_clear))
+        with patch('uif.stokowski_cloudflare.native.run_turn', return_value='Cloudflare') as alternate:
+            for unavailable in (None, replace(evidence, session_id='foreign-session'),
+                replace(evidence, quota=replace(quota, route=replace(route, credential_epoch='b'*64))),
+                replace(evidence, quota=replace(quota, subscription_only=False)),
+                replace(evidence, quota=replace(quota, windows=(replace(window, remaining_lower=20),)))):
+                port.read_passive.return_value = unavailable
+                self.assertEqual((await self.run_native()).result_text, 'Cloudflare')
+            self.assertEqual(alternate.call_count, 5)
+            port.dispatch_fenced.assert_not_awaited()
+
+            port.original_clear.return_value = False
+            with self.assertRaisesRegex(BudgetRefused, 'original requires reconciliation'):
+                await self.run_native()
+            self.assertEqual(alternate.call_count, 5)
+            port.read_passive.return_value = evidence
+            self.assertEqual(await self.run_native(), 'native Codex')
+            port.dispatch_fenced.assert_awaited_once()
+            kwargs = port.dispatch_fenced.await_args.kwargs
+            self.assertEqual((kwargs['claim'], kwargs['session_id'], kwargs['route'], kwargs['prompt']),
+                (claim, evidence.session_id, route, 'Scoped synthetic prompt'))
+
+            port.dispatch_fenced.side_effect = TimeoutError('unknown fixture turn')
+            with self.assertRaisesRegex(TimeoutError, 'unknown fixture turn'):
+                await self.run_native()
+            self.assertEqual(alternate.call_count, 5)
+        self.original.assert_not_awaited()
 
     async def test_bare_cloudflare_report_keeps_its_fields_in_the_native_report_envelope(self):
         self.install('cloudflare')
