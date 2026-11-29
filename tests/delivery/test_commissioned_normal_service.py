@@ -1,5 +1,5 @@
 import asyncio
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import io
@@ -17,14 +17,17 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 from uif.effect_authority import AuthorityIdentity
 from uif.handoff_store import Hold
-from uif.provider_pool import PoolRequest
+from uif.provider_discovery import Adapter, NormalProviderDiscovery
+from uif.provider_pool import PoolRequest, RouteAvailability
 from uif.quota_handoff import LinearKey
 from uif.stokowski_cloudflare import launcher
 from uif.stokowski_cloudflare import native_composition
-from uif.stokowski_cloudflare.account_admission import AccountUsageEvidence, FreeRoute
+from uif.stokowski_cloudflare.account_admission import (
+    LIMIT_MILLINEURONS, AccountUsageEvidence, FreeRoute,
+)
 from uif.stokowski_cloudflare.budget import BudgetRefused
-from uif.stokowski_cloudflare.client import GLM_MODEL
-from uif.stokowski_cloudflare.shared_admission import AccountUsageReceipt
+from uif.stokowski_cloudflare.client import GLM_MODEL, MODEL_RESERVATIONS
+from uif.stokowski_cloudflare.shared_admission import AccountReservationSnapshot, AccountUsageReceipt
 SOURCE = Path(__file__).resolve().parents[2] / "tools/delivery"
 with patch.object(sys, "path", [str(SOURCE), *sys.path]):
     import commissioned_normal_service as normal
@@ -444,7 +447,7 @@ launcher.serve_commissioned_no_route_idle(lambda: next(answers, True))
 
 
 class CommissionedSchedulerTest(unittest.IsolatedAsyncioTestCase):
-    async def test_configured_scheduler_selects_newly_verified_route_without_restart(self):
+    async def test_configured_scheduler_switches_and_recovers_routes_without_restart(self):
         key = LinearKey(*(f'00000000-0000-0000-0000-00000000000{i}' for i in (1, 2, 3)))
         now = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
         accounts = dict(zip(('UIF', 'OffMenu', 'ANQR', 'CIX', 'CQ'), (n*32 for n in 'abcde')))
@@ -454,27 +457,58 @@ class CommissionedSchedulerTest(unittest.IsolatedAsyncioTestCase):
         receipt = AccountUsageReceipt(object(), 'd'*64, evidence)
         port = SimpleNamespace(read_account_usage=Mock(), launcher_options=lambda: {})
         authenticated = False
+        current = receipt
+        alternate_available = False
         remote = SimpleNamespace(routes={'OffMenu': exact}, clock=lambda: now,
                                  workspace_id=key.workspace_id, project_id=key.project_id,
-                                 read_usage=Mock(return_value=receipt), quota_issuer=receipt.issuer,
+                                 read_usage=Mock(side_effect=lambda _: current), quota_issuer=receipt.issuer,
                                  verify_usage=Mock(side_effect=lambda *_: authenticated),
                                  ports=port, account_ports={'OffMenu': port})
-        options = native_composition.NativeComposition(remote, '/fixture').options()
-        discovery = options['provider_discovery']
-        discovery.interval, discovery.timeout = .01, .01
-        route = discovery.adapters[0].route
+        composition = native_composition.NativeComposition(remote, '/fixture')
+        installed = composition._installed_provider_discovery()
+        route = installed.adapters[0].route
+        alternate = replace(route, route_id='fixture-openrouter', provider='openrouter',
+                            client='opencode', model='baidu/ernie-5.5-flash-preview:free',
+                            account_sha256='e'*64)
+
+        async def observe_alternate():
+            return alternate_available or None
+
+        def project_alternate(_, asked):
+            return RouteAvailability(alternate, asked, 'available', now.timestamp(),
+                                     (now + timedelta(seconds=60)).timestamp(), 'f'*64,
+                                     True, True, True)
+
+        discovery = NormalProviderDiscovery(
+            (*installed.adapters, Adapter(alternate, observe_alternate, project_alternate)),
+            clock=installed.clock, interval=.01, timeout=.01, diagnostics=installed.diagnostics,
+        )
+        composition._provider_discovery = discovery
+        options = composition.options()
         request = PoolRequest(key, 'maldous/offmenu', 'a'*64, 'b'*64, 'fresh-operation',
-                              'ordinary-software', 'author', 'new', (route.route_id,))
+                              'ordinary-software', 'author', 'new',
+                              (route.route_id, alternate.route_id))
+        continuation = replace(request, intent='continuation', route_ids=(route.route_id,),
+                               original_route=route)
+        exhausted = AccountReservationSnapshot(
+            receipt.receipt_sha256, int(now.timestamp()),
+            LIMIT_MILLINEURONS - MODEL_RESERVATIONS[GLM_MODEL], False,
+        )
         starts = []
 
         async def normal_start(owner):
-            nonlocal authenticated
+            nonlocal authenticated, current, alternate_available
             starts.append(owner)
             self.assertTrue(discovery.active)
 
-            def select(**state):
-                return owner.uif_select_provider(request, **(
+            def select(asked=request, **state):
+                return owner.uif_select_provider(asked, **(
                     dict(owner_paused=False, pending_original=False) | state))
+
+            async def refreshed():
+                while (discovery.observed(route.route_id) is not current
+                        or discovery.observed(alternate.route_id) is not (alternate_available or None)):
+                    await asyncio.sleep(.001)
 
             self.assertIsNone(select().route)
             with self.assertRaises(BudgetRefused):
@@ -490,10 +524,36 @@ class CommissionedSchedulerTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(select(owner_paused=True).route)
             self.assertIsNone(select(pending_original=True).route)
             self.assertEqual(options['read_account_usage'](10).usage_snapshots, {'OffMenu': evidence})
+
+            current = replace(receipt, reservation_snapshot=exhausted)
+            alternate_available = True
+            await refreshed()
+            self.assertEqual(select().route, alternate)
+            self.assertIsNone(select(continuation).route)
+            self.assertIsNone(select(pending_original=True).route)
+            with self.assertRaises(BudgetRefused):
+                options['read_account_usage'](10)
+
+            alternate_available = False
+            for snapshot in (replace(exhausted, debt_millineurons=0, ceiling_breached=True),
+                             replace(exhausted, receipt_sha256='a'*64, debt_millineurons=0)):
+                current = replace(receipt, reservation_snapshot=snapshot)
+                await refreshed()
+                self.assertIsNone(select().route)
+                with self.assertRaises(BudgetRefused):
+                    options['read_account_usage'](10)
+
+            current = replace(receipt, reservation_snapshot=replace(exhausted, debt_millineurons=0))
+            await refreshed()
+            self.assertEqual(select().route, route)
+            self.assertEqual(select(continuation).route, route)
+            self.assertEqual(options['read_account_usage'](10).usage_snapshots, {'OffMenu': evidence})
             return 'finished'
 
+        dispatch = Mock()
+
         class IssueOwner:
-            _dispatch, _run_worker, _release_slot, _is_eligible = Mock(), AsyncMock(), Mock(), Mock()
+            _dispatch, _run_worker, _release_slot, _is_eligible = dispatch, AsyncMock(), Mock(), Mock()
 
         scheduler = type('Multi', (), {'start': normal_start})
         run_turn = Mock()
@@ -513,4 +573,5 @@ class CommissionedSchedulerTest(unittest.IsolatedAsyncioTestCase):
         read_policy.assert_called_once_with(Path('/etc/owner-fixture.json'))
         port.read_account_usage.assert_not_called()
         run_turn.assert_not_called()
+        dispatch.assert_not_called()
         self.assertFalse(discovery.active)
