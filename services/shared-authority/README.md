@@ -44,45 +44,6 @@ send when settlement is unavailable. If the evidence service returns `404` for
 a settlement lookup, the verifier waits briefly and checks that exact original
 once more within the same deadline. The private lookup must be idempotent.
 
-### OpenRouter provider-enforced admission
-
-OpenRouter can also be commissioned with the authority's existing request
-journal and the provider's account limits. Configure
-`AUTHORITY_CONFIG.openrouter_provider_admission` as `{workspace_id, route}` with
-the OpenRouter workspace UUID and exact existing `OPENROUTER_ROUTE` descriptor.
-Keep `route.account` stable across key rotations for the same provider account
-so earlier liabilities remain charged. Mount the existing $0 sending credential
-as `OPENROUTER_TOKEN` and a separate read-scoped OpenRouter management credential
-as `OPENROUTER_BILLING_READ_TOKEN` for key and BYOK inventory reads. This mode
-uses no `OPENROUTER_VERIFIER` or separately deployed evidence service.
-
-The authority hashes the sending key locally and checks the issuer's exact key
-record for its workspace and $0 cap. Before each send it reads the workspace's
-complete BYOK result for the pinned upstream and requires it to be empty. It
-also checks the sending key's current free daily allowance. The private control
-peer opts an ordinary text-only issue into this route with the grant field
-`openrouter_public_data: true`, after verifying the input may be sent to this
-provider. The route keeps its existing public-data and result retention scope.
-
-`POST /v1/provider/openrouter/status` with `{}` returns the current daily
-counter, unresolved journal count, conservative minute and day debt, headroom,
-cooldown and pause state to the authenticated native or control peer. Each send reserves
-one request atomically in that journal and checks the same bounds again at
-egress. OpenRouter enforces the account's limits for concurrent use elsewhere.
-The journal does not estimate or report outstanding traffic from other clients.
-An exact provider 429 is a terminal refusal for that original and remains
-counted in the applicable windows. The route observes the recorded cooldown
-across restarts. An ambiguous send stays outstanding.
-
-After a successful response the authority reads the exact OpenRouter generation
-record, checks the pinned model and provider, explicitly verifies non-BYOK and
-zero total and upstream charge, and records the result and receipt against the
-same request. If the issuer generation record is initially unavailable with a
-404, the authority retries the metadata read once. A mismatched or unverified
-generation leaves the original outstanding and withholds the result. Neither
-status nor receipt readback sends inference. The configuration change uses
-the existing commissioning and exact release custody process.
-
 `LINEAR_TOKEN` is the exact protected Linear Authorization header value for the installed issue-scoped sender. `upload_hosts` specifies the individually verified storage hostnames returned by the authenticated Linear API. The uploader accepts private Linear asset URLs under the configured workspace UUID. Unknown upload destinations or unqualified access/cache headers hold the original. The Git integration writer remains with the existing OffMenu owner. Native issue state updates require a destination-side compare-and-set primitive that protects concurrent human updates. Both unsupported mutation routes refuse before egress. [Linear GraphQL authentication](https://linear.app/developers/graphql) · [Linear file uploads](https://linear.app/developers/how-to-upload-a-file-to-linear)
 
 ## Wire contract
