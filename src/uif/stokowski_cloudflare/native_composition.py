@@ -38,7 +38,7 @@ from ..provider_pool import PoolRequest, ProviderRoute, RouteAvailability
 from .account_admission import (LIMIT_MILLINEURONS, MAX_EVIDENCE_AGE, FreeRoute,
                                 allows_request, current_usage_evidence)
 from .budget import BudgetRefused
-from .client import FreeAdmissionWindow, GLM_MODEL
+from .client import FreeAdmissionWindow
 from .client import MODEL_RESERVATIONS
 from . import client as workers_ai_client
 from .assessment_readiness import parse_assessment_report
@@ -455,8 +455,9 @@ class NativeComposition:
                 and record['origin'].rstrip('/') == 'https://' + self.remote.transport.host
                 and Path(record['access_credential']) == self.remote.transport._credential_file
                 and record['native_identity'] == asdict(self.remote.identity)
-                and record['quota_issuer'] == asdict(self.remote.quota_issuer)
-                and record['route'] == asdict(self.remote.route)
+                and record.get('quota_issuer') == (asdict(self.remote.quota_issuer)
+                                                   if self.remote.quota_issuer is not None else None)
+                and record['route'] == (asdict(self.remote.route) if self.remote.route is not None else None)
                 and record.get('reviewer_route') == (asdict(self.remote.routes['UIF']) if 'UIF' in self.remote.routes else None)
                 and record['workspace_id'] == self.remote.workspace_id
                 and record['project_id'] == self.remote.project_id
@@ -2220,9 +2221,11 @@ class NativeComposition:
         return result
 
     def options(self):
-        return dict(self.remote.ports.launcher_options(), read_account_usage=self.usage,
-                    open_fenced_connection=self.open_fenced, authority_lifecycle=self,
-                    provider_discovery=self._installed_provider_discovery())
+        options = dict(authority_lifecycle=self, provider_discovery=self._installed_provider_discovery())
+        if self.remote.ports is not None:
+            options.update(self.remote.ports.launcher_options(), read_account_usage=self.usage,
+                           open_fenced_connection=self.open_fenced)
+        return options
 
     def _waiting_gate_body(self, claim, issue_id, original_id, body):
         """Reuse only the clock field of a byte-identical native gate comment."""
@@ -2649,14 +2652,25 @@ def _mounted_startup_arguments(config, identity, clock, observe):
     return dict(startup_binding=binding, startup_verifier=verifier)
 
 
-def load_guarded_startup(path, unit, stage, *, managed_codex=None):
+def load_guarded_startup(path, unit, stage, *, managed_codex=None, managed_codex_factory=None):
     """Select routed, commissioned no-route or explicitly stopped startup."""
     data = protected_record(path)
+    if managed_codex_factory is not None:
+        from .managed_codex import ManagedCodexBinding
+        require(managed_codex is None and data.get('schema') == 'uif.stokowski-remote-authority/1'
+                and (data.get('unit'), data.get('stage')) == (unit, stage)
+                and callable(managed_codex_factory), 'authority_managed_codex_installation')
+        managed_codex = managed_codex_factory(path, unit, stage)
+        require(type(managed_codex) is ManagedCodexBinding and protected_record(path) == data,
+                'authority_managed_codex_installation')
     if data.get('schema') == 'uif.stokowski-remote-authority/1' and 'route' in data and data['route'] is None:
         require((data.get('unit'), data.get('stage')) == (unit, stage)
                 and type(data.get('coordinator_epoch')) is int and data['coordinator_epoch'] > 0
                 and data.get('reviewer_route') is None and 'hold_reason' not in data,
                 'authority_no_route_installation')
+        if managed_codex is not None:
+            composition = load_composition(path, managed_codex=managed_codex)
+            return composition, composition.startup_arguments()
         identity = AuthorityIdentity(**data['native_identity'])
         transport = AccessTransport(data['origin'], data['access_credential'])
 
@@ -2707,13 +2721,16 @@ def load_guarded_startup(path, unit, stage, *, managed_codex=None):
 def load_composition(path, *, managed_codex=None):
     data = protected_record(path)
     identity = AuthorityIdentity(**data['native_identity'])
-    issuer = AuthorityIdentity(**data['quota_issuer'])
+    route = data['route']
+    require(route is not None or managed_codex is not None, 'authority_no_native_sender')
+    issuer_data = data['quota_issuer'] if route is not None else data.get('quota_issuer')
+    issuer = AuthorityIdentity(**issuer_data) if issuer_data is not None else None
     remote = RemoteAuthority(AccessTransport(data['origin'], data['access_credential']),
-                             native=identity, quota_issuer=issuer, route=FreeRoute(**data['route']),
+                             native=identity, quota_issuer=issuer,
+                             route=FreeRoute(**route) if route is not None else None,
                              repository_id=data['repository_id'], workspace_id=data['workspace_id'],
                              project_id=data['project_id'],
                              reviewer_route=FreeRoute(**data['reviewer_route']) if data.get('reviewer_route') else None)
-    require(remote.route.model == GLM_MODEL, 'authority_free_model')
     value = NativeComposition(remote, path, managed_codex=managed_codex)
     value.installation()
     return value

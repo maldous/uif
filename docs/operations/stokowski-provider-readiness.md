@@ -166,15 +166,25 @@ original journal before invoking the CLI, and retains its terminal result
 before returning to the scheduler. An interrupted or already retained
 original holds the attempt for reconciliation, even if the port was unmounted.
 
-The routed loader accepts an owner-bound `ManagedCodexBinding`. The guarded
-installer does not yet supply the port. A running managed daemon,
-a CLI on PATH, and an App Server rate-limit notification do not establish an
-account-bound passive observer or an included-only sender. This adapter does
-not promote diagnostic metadata, invoke usage RPC, refresh login, or broker
-application credentials. Marked assessments, independent review, recovery,
-and publication keep their existing sender contracts. The current route-null
-profile still starts supervised idle. A Codex-only commissioned runtime needs
-a supported managed port and a loader profile that supplies it.
+The commissioned renderer accepts `--managed-codex-pin` for the SHA-256 of
+the owner-reviewed `uif/stokowski_cloudflare/managed_codex_owner.py` archive
+member. Its `build_binding(*, path, unit, stage)` returns the existing
+`ManagedCodexBinding` for the protected selector record and installed service
+identity. The member is optional. A route-null profile without it keeps the
+supervised idle behavior.
+
+A Codex-only stage uses `route: null` in the protected authority record and
+`provider_mode: codex` in the existing native policy. Carry forward the owner
+assignments, workspace, and attempt ledger. The stage uses the existing mounted
+authority challenge and shared claim. It admits ordinary managed read-only
+Codex turns and holds stages that need other sender contracts. The Codex-only
+mode cannot enter the Workers AI or unbound CLI path.
+
+Installation still needs the owner member backed by current rate availability
+attributed to the exact signed-in CLI scope and epoch, with an atomic
+`dispatch_fenced` implementation for that same scope. The CLI sign-in
+diagnostic confirms the authenticated route ran once. Passive availability and
+the invocation binding need their own production evidence.
 
 ### Reusable offline protocol fixtures from ANQR
 

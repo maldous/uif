@@ -94,6 +94,32 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
         cloudflare.assert_not_called()
         self.assertEqual(self.original.call_args.args[3], 'Scoped synthetic prompt')
 
+    async def test_codex_only_requires_managed_evidence_and_has_no_provider_fallback(self):
+        @dataclass
+        class Config:
+            model: str = 'fixture-model'
+            permission_mode: str = 'plan'
+            turn_timeout_ms: int = 5000
+
+        self.config = Config()
+        self.binding = replace(self.binding, write_roots=(), allow_managed_codex=True)
+        ready, original_clear = Mock(return_value=False), Mock(return_value=True)
+        dispatch = AsyncMock(return_value='managed result')
+        self.install('codex', managed_codex=(ready, dispatch, original_clear))
+
+        with patch('uif.stokowski_cloudflare.native.run_turn') as workers_ai:
+            with self.assertRaisesRegex(BudgetRefused, 'Managed Codex admission unavailable'):
+                await self.run_native()
+            dispatch.assert_not_awaited()
+            ready.return_value = True
+            self.assertEqual(await self.run_native(), 'managed result')
+            dispatch.assert_awaited_once()
+            self.binding = replace(self.binding, allow_managed_codex=False)
+            with self.assertRaisesRegex(BudgetRefused, 'Managed Codex admission unavailable'):
+                await self.run_native()
+            workers_ai.assert_not_called()
+            self.original.assert_not_awaited()
+
     async def test_managed_codex_selects_only_exact_passive_binding_and_keeps_one_original(self):
         now = datetime(2026, 11, 29, tzinfo=timezone.utc)
         route = CodexRoute('included-account', 'a'*64, 'fixture-model', ('primary',))
