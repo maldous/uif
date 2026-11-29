@@ -229,8 +229,8 @@ prove this coverage.
 A classified OpenRouter 429 records a temporary cooldown using the provider
 hint when available. The account free-tier minute error cools all free models
 on that account. An upstream shared-pool error cools the selected serving route.
-A missing reset on either recognized error uses bounded local backoff. The
-original still needs settlement. Error metadata and analytics rollups do not
+Provider retry hints set at most five minutes of cooldown. A missing reset on
+either recognized error uses local backoff. The original still needs settlement. Error metadata and analytics rollups do not
 supply current reservation evidence or authorize a resend.
 
 After the physical response, the Worker separately reads

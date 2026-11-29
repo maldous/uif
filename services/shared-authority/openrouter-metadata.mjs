@@ -59,6 +59,8 @@ export function openRouterQuoteWindows(quote, now) {
   return [{ ...first, kind: 'minute', limit: quote.minuteLimit }, first];
 }
 
+const MAX_COOLDOWN_SECONDS = 300;
+
 export function openRouterCooldownKeys(route) {
   return {
     account: 'openrouter-cooldown:account:' + route.account,
@@ -86,7 +88,8 @@ export async function openRouterCooldown(response, now) {
     const reset = typeof header === 'string' && /^[0-9]{13}$/.test(header) ?
       Math.ceil(Number(header) / 1000) : NaN;
     const valid = [retryAt, reset].filter((value) => uint(value) && value > now);
-    return { scope, until: valid.length ? Math.max(...valid) : now + (scope === 'account' ? 60 : 30) };
+    const until = valid.length ? Math.max(...valid) : now + (scope === 'account' ? 60 : 30);
+    return { scope, until: Math.min(until, now + MAX_COOLDOWN_SECONDS) };
   } catch {
     return null;
   }

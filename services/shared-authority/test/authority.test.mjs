@@ -1613,6 +1613,22 @@ test('OpenRouter cooldown scopes match exact account and serving route only', as
   assert.equal(await openRouterCooldown(Response.json({}), start), null);
 });
 
+test('OpenRouter caps excessive retry hints for either cooldown scope', async () => {
+  for (const [limit_source, headers, scope] of [
+    ['openrouter_free_tier_per_minute', { 'Retry-After': '9999999999' }, 'account'],
+    ['upstream_provider_shared_pool', {
+      'Retry-After': new Date((start + 86400) * 1000).toUTCString(),
+    }, 'route'],
+    ['openrouter_free_tier_per_minute', {
+      'X-RateLimit-Reset': String((start + 86400) * 1000),
+    }, 'account'],
+  ]) {
+    const response = Response.json({ error: { code: 429, metadata: { limit_source } } },
+      { status: 429, headers });
+    assert.deepEqual(await openRouterCooldown(response, start), { scope, until: start + 300 });
+  }
+});
+
 test('OpenRouter account 429 holds another claim across restart without settling the first original', async () => {
   const { x, route, input, operation, send } = await openRouterFixture();
   x.respond = () => Response.json({ error: { code: 429, metadata: {
