@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -69,6 +71,30 @@ class PersistenceTests(unittest.TestCase):
     def save(self, obs=None):
         obs = obs or observation()
         return self.store.save(obs, lambda seq: make_event(obs, seq, binding()))
+
+    def test_abrupt_writer_exit_preserves_outbox_and_allows_restart(self):
+        original = self.save()
+        self.store.close()
+        subprocess.run(
+            [sys.executable, "-c", """
+import os
+import sys
+from tools.morgan_monitor.store import Store
+
+store = Store(sys.argv[1])
+store.db.execute("PRAGMA cache_size=5")
+store.db.execute("BEGIN IMMEDIATE")
+store.db.execute("DELETE FROM outbox")
+store.db.execute("CREATE TABLE interrupted_write (payload BLOB)")
+store.db.executemany("INSERT INTO interrupted_write VALUES (zeroblob(4096))", [()] * 256)
+os._exit(0)
+""", str(self.path)],
+            check=True,
+            timeout=10,
+        )
+        self.store = Store(self.path)
+        self.assertEqual(self.store.status()["pending"], 1)
+        self.assertEqual(self.save(observation(NOW + 1))["sequence"], original["sequence"] + 1)
 
     def test_allowlist_strips_private_identity_and_state_never_live(self):
         event = self.save()

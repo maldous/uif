@@ -41,6 +41,12 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA busy_timeout=3000")
         self.db.execute("PRAGMA foreign_keys=ON")
+        # Enable WAL only for a new or verified collector-owned database.
+        # A hot rollback journal would otherwise block the next read-only
+        # ownership check after an interrupted write.
+        if self.db.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
+            self.db.close()
+            raise StoreError("state_journal_unavailable")
         self.db.executescript("""
             BEGIN IMMEDIATE;
             CREATE TABLE IF NOT EXISTS monitor_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
