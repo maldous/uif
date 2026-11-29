@@ -423,6 +423,10 @@ Record the first missing input or failed check separately from a provider
 hold. Offline interface checks and receipt tests help diagnose recovery but
 do not replace the live process and original-effect readbacks above.
 
+Use the [general delivery continuation guide](../agents/delivery-continuation.md)
+to resume from the latest receipt. Use this runbook only for the exact
+installer, control and startup actions that apply to the target.
+
 ## Forward the protected application release
 
 1. Keep one accountable, authenticated release owner on the existing
