@@ -244,7 +244,13 @@ def _availability_hold(observation, route, request, now):
     if observation.classification != "available":
         return (observation.classification
                 if observation.classification in _HELD else "evidence-invalid")
-    if observation.included_only is not True or observation.fallback_disabled is not True:
+    # The provider adapter, not a shared cost flag, establishes availability
+    # for signed-in Codex and Groq. Keep the existing Cloudflare ceiling and
+    # the separately scoped OpenRouter free-key and Responses API policies.
+    if observation.fallback_disabled is not True or (
+        route.provider in {"cloudflare", "openrouter", "openai-responses"}
+        and observation.included_only is not True
+    ):
         return "included-only-routing-unproved"
     if observation.can_reserve is not True:
         return "capacity-unproved"

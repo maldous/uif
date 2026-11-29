@@ -115,12 +115,32 @@ class CommonPoolTests(unittest.TestCase):
         for route in bad_routes:
             with self.subTest(route=route):
                 self.assertIsNone(advise(routes=(route,), rows=(evidence(route),)).route)
-        for fields in (dict(included_only=False), dict(included_only=1),
-                       dict(fallback_disabled=False), dict(fallback_disabled=1),
+        for fields in (dict(fallback_disabled=False), dict(fallback_disabled=1),
                        dict(classification="unknown"), dict(classification="auth-failure"),
                        dict(can_reserve=False), dict(can_reserve=True, receipt_sha256="not-a-pin")):
             with self.subTest(fields=fields):
                 self.assertIsNone(advise(rows=(evidence(**fields),)).route)
+
+    def test_signed_in_codex_and_groq_do_not_depend_on_cloudflare_cost_evidence(self):
+        for route in (ROUTE_A, ROUTE_B):
+            request = replace(REQUEST, route_ids=(route.route_id,))
+            with self.subTest(provider=route.provider):
+                row = evidence(route, request, included_only=False)
+                self.assertEqual(advise(request, routes=(route,), rows=(row,)).route, route)
+                self.assertIsNone(advise(request, routes=(route,), rows=(
+                    replace(row, can_reserve=False),)).route)
+
+    def test_cloudflare_and_openrouter_keep_their_existing_cost_binding(self):
+        for provider, client, model in (
+            ("cloudflare", "workers-ai", "@cf/vendor/model"),
+            ("openrouter", "opencode", "vendor/model:free"),
+        ):
+            route = replace(ROUTE_A, provider=provider, client=client, model=model)
+            for flag in (False, 1):
+                with self.subTest(provider=provider, flag=flag):
+                    self.assertEqual(advise(routes=(route,), rows=(
+                        evidence(route, included_only=flag),)).rejected,
+                        ((route.route_id, "included-only-routing-unproved"),))
 
     def test_openrouter_requires_explicit_terminal_free_model_even_with_available_receipt(self):
         route = replace(ROUTE_A, provider="openrouter", client="opencode", model="vendor/model:free")

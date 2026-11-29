@@ -56,7 +56,14 @@ original route before another model can handle the work.
 | Antigravity and other families | Provider-specific account, client, capability, and funding qualification | Requires a qualified adapter |
 
 Read the installed authority and current sender bindings to assess live
-availability. Keep metered and prepaid routes outside the included-only pool.
+availability. For new work, prefer the existing signed-in Codex or authorized
+OpenAI subscription route, then an existing free provider such as OpenRouter
+or Groq. Availability and reservation are provider-specific; do not carry the
+Cloudflare account-wide spend ceiling over to signed-in Codex or Groq. Keep
+the existing explicit OpenRouter free-key cap and exact free model. An OpenAI
+Platform Responses API key is not a ChatGPT subscription; it continues to use
+its separate grant path. Do not add a purchase, a pay-as-you-go fallback, or
+new credentials. Keep original operations pinned to their original route.
 - Normalize only already authenticated evidence from the applicable
   provider-specific adapter into `RouteAvailability`. Merely resolving an
   executable, key reference, model name or plan label does not establish
