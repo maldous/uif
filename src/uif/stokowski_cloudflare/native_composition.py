@@ -2180,9 +2180,10 @@ class NativeComposition:
                        'prompt_sha256': prompt_sha256, 'route': asdict(self.managed_codex.route),
                        'request_not_after': deadline})
         recorded = None
+        persisted_outcome = None
 
         async def journaled_invocation(*, environment, maximum_runtime_ms):
-            nonlocal recorded
+            nonlocal recorded, persisted_outcome
             retained = _retain_handoff_original(directory, original_id + '.codex-intent', intent, 8192)
             require(retained.created, 'authority_managed_codex_original_requires_reconciliation')
             current = self.current(issue.id)
@@ -2193,16 +2194,17 @@ class NativeComposition:
             require(remaining > 0, 'authority_managed_codex_original_deadline')
             result = await run_native(environment=environment,
                                       maximum_runtime_ms=min(remaining, maximum_runtime_ms))
-            status = result.status
-            require(status in {'succeeded', 'failed', 'stalled', 'timed_out', 'cancelled', 'canceled'}
-                    and (status != 'succeeded' or type(result.result_text) is str),
+            status, result_text = result.status, result.result_text
+            require(type(status) is str and status in {'succeeded', 'failed', 'stalled', 'timed_out', 'cancelled', 'canceled'}
+                    and type(result_text) is str,
                     'authority_managed_codex_outcome_unverified')
             # A local terminal status is useful recovery evidence. Only a
             # successful turn supplies a result. Never retain raw CLI errors.
             receipt = wire({'schema': 'uif.native-codex-result/1', 'intent_sha256': retained.producer_sha256,
-                            'status': status, 'result_text': result.result_text if status == 'succeeded' else None})
+                            'status': status, 'result_text': result_text if status == 'succeeded' else None})
             _retain_handoff_original(directory, original_id + '.codex-result', receipt, 256 * 1024)
             recorded = result
+            persisted_outcome = (status, result_text)
             return result
 
         require(not self.managed_codex_original_retained(issue.id, attempt_id),
@@ -2210,6 +2212,11 @@ class NativeComposition:
         result = await self.managed_codex.dispatch(clock=self.remote.clock, seconds=seconds, model=model,
             claim=claim, issue=issue, attempt=attempt, run_native=journaled_invocation, **turn)
         require(recorded is not None and result is recorded, 'authority_managed_codex_result_not_retained')
+        # The port returns the same mutable native attempt. Its identity says
+        # nothing about changes made after the journal committed the result.
+        status, result_text = getattr(result, 'status', None), getattr(result, 'result_text', None)
+        require(type(status) is str and type(result_text) is str and (status, result_text) == persisted_outcome,
+                'authority_managed_codex_result_changed_after_retention')
         return result
 
     def options(self):

@@ -187,6 +187,40 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
         invoke.assert_awaited_once()
         self.port.dispatch_fenced.assert_awaited_once()
 
+    async def _assert_mutated_result_held(self, field, changed_value):
+        native = self.composition(self.binding)
+        directory, original_id = native._managed_codex_original(ISSUE, self.claim.attempt_id)
+        terminal = directory / (original_id + '.codex-result')
+        result = SimpleNamespace(status='succeeded', result_text='Original fixture result')
+        invoke = AsyncMock(return_value=result)
+
+        async def mutate_after_return(**kwargs):
+            outcome = await self.send(**kwargs)
+            self.assertIs(outcome, result)
+            self.assertEqual(json.loads(terminal.read_bytes())['result_text'], 'Original fixture result')
+            setattr(outcome, field, changed_value)
+            return outcome
+
+        self.port.dispatch_fenced.side_effect = mutate_after_return
+        with self.assertRaisesRegex(Hold, 'result_changed_after_retention'):
+            await self.dispatch(native, invoke)
+        durable = terminal.read_bytes()
+        self.assertEqual(json.loads(durable)['status'], 'succeeded')
+        self.assertEqual(json.loads(durable)['result_text'], 'Original fixture result')
+        resumed = self.composition(self.binding)
+        self.assertFalse(resumed.managed_codex_original_clear(ISSUE, self.claim.attempt_id))
+        with self.assertRaisesRegex(Hold, 'original_requires_reconciliation'):
+            await self.dispatch(resumed, invoke)
+        self.assertEqual(terminal.read_bytes(), durable)
+        invoke.assert_awaited_once()
+        self.port.dispatch_fenced.assert_awaited_once()
+
+    async def test_same_object_with_changed_status_is_held(self):
+        await self._assert_mutated_result_held('status', 'failed')
+
+    async def test_same_object_with_changed_result_text_is_held(self):
+        await self._assert_mutated_result_held('result_text', 'Unretained fixture result')
+
 
 class NativeRemoteTest(unittest.TestCase):
     def test_optional_identity_pair_reuses_bound_native_status_only(self):
