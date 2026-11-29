@@ -1468,13 +1468,14 @@ test('existing atomic journal reserves a synthetic vendor original before fake e
   assert.equal(x.calls.length, 1);
 });
 
-async function openRouterFixture() {
+async function openRouterFixture(offset = 0) {
   const x = fixture();
+  x.setTime(start + offset);
   await x.resume();
   const { lease } = await x.call('native', 'claim', await x.addGrant());
   const route = { provider: 'openrouter', model: 'baidu/ernie-5.5-flash-preview:free',
     upstream: 'baidu', account: 'fixture-account', credentialEpoch: hex('e') };
-  const input = { route, attempt: 'attempt', deadline: start + 25, originalId: hex('6'),
+  const input = { route, attempt: 'attempt', deadline: start + offset + 25, originalId: hex('6'),
     maxOutputTokens: 256, messages: [{ role: 'user', content: 'Synthetic fixture question' }],
     tools: [{ name: 'lookup', description: 'Look up a synthetic fixture.' }] };
   const sealed = await prepareChatToolCall(input);
@@ -1483,10 +1484,10 @@ async function openRouterFixture() {
   const quote = (op, payloadSHA256) => {
     assert.equal(op.payload_sha256, payloadSHA256);
     return { route, payloadSHA256, keyCapZeroIncludingBYOK: true, exactEndpointZeroCost: true,
-      publicDataOnly: true, coverageComplete: true, observedAt: start, validUntil: start + 50,
-      windows: [{ kind: 'minute', coveredThrough: start, resetsAt: start + 60,
+      publicDataOnly: true, coverageComplete: true, observedAt: start + offset, validUntil: start + offset + 50,
+      windows: [{ kind: 'minute', coveredThrough: start + offset, resetsAt: start + offset + 60,
         usedUpper: 0, outsideUnsettled: 0, limit: 20 },
-      { kind: 'day', coveredThrough: start, resetsAt: start + 86400,
+      { kind: 'day', coveredThrough: start + offset, resetsAt: start + 86400,
         usedUpper: 0, outsideUnsettled: 0, limit: 1000 }] };
   };
   const verifySettlement = async (subject) => ({ statementHash: await digest(subject),
@@ -1592,6 +1593,27 @@ test('disabled OpenRouter tool continuation uses its verified retained first leg
     'https://openrouter.ai/api/v1/generation?id=gen-first',
     'https://openrouter.ai/api/v1/generation?id=gen-second',
   ]);
+});
+
+test('OpenRouter complete day bound conservatively covers the first rolling-minute request', async () => {
+  const withDay = ({ quote }, usedUpper, outsideUnsettled, coverageComplete = true) => (...args) => {
+    const q = quote(...args);
+    return { ...q, coverageComplete, minuteBound: 'whole-utc-day', minuteLimit: 20,
+      windows: [{ ...q.windows[1], usedUpper, outsideUnsettled }] };
+  };
+  const midnight = await openRouterFixture(59);
+  await assert.rejects(midnight.send({ readQuote: withDay(midnight, 0, 0) }), /owner_quote_unavailable/);
+  assert.equal(midnight.x.calls.length, 0);
+
+  const ready = await openRouterFixture(60);
+  await assert.rejects(ready.send({ readQuote: withDay(ready, 0, 0, false) }), /owner_quote_unavailable/);
+  await assert.rejects(ready.send({ readQuote: withDay(ready, 19, 1) }), /quota_exhausted/);
+  assert.equal(ready.x.calls.length, 0);
+  ready.x.respond = () => Response.json({ id: 'gen-day-bound', model: ready.route.model,
+    choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Fixture' } }] });
+  const result = await ready.send({ readQuote: withDay(ready, 18, 1) });
+  assert.equal((await result.json()).choices[0].message.content, 'Fixture');
+  assert.equal(ready.x.calls.length, 1);
 });
 
 test('OpenRouter daily key evidence can veto an otherwise valid independent quote', async () => {

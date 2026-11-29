@@ -72,7 +72,8 @@ export function prepareChatToolCall(input) {
     checked(['system', 'user', 'assistant'].includes(m.role) && string(m.content, 4096));
     return { role: m.role, content: m.content };
   });
-  body.tools = catalog(input.tools);
+  if (input.route.provider !== 'openrouter' || !Array.isArray(input.tools) || input.tools.length)
+    body.tools = catalog(input.tools);
   return seal(input, 'call', url, body);
 }
 
