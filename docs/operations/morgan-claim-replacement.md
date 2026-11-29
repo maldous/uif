@@ -27,39 +27,42 @@ verified. The published Cloud environment and its credential bindings establish
 the route and identity. A replacement task has a separate workspace from the
 original.
 
-## Production binding options
+## Authority-backed launcher
 
-Prefer an existing approved private off-Foo journal if one can be verified.
-The existing intake/dispatch owner should bind a stable operation namespace
-scoped to this authority installation and enrolled Morgan session. The
-namespace must persist across independent task provisioning and support exact
-read plus exclusive durable publication. The existing admitted dispatch record
-must retain the original ID for the replacement. A replacement reads that
-record and uses observe-only recovery. This option needs no authority route,
-queue, or claim policy change. A storage mount or grant would require approval
-if it is absent from the existing profile.
+The existing control grant can include
+`morgan_dispatch: {dispatch_id, session_id}` next to its normal grant fields.
+Use an immutable, lowercase SHA-256 dispatch ID from the existing admission
+owner. Preserve that ID in the hosted scheduler's admitted dispatch payload.
+Do not regenerate it from the current issue title, current epoch, or current
+branch. The authority derives the exact claim input from the same grant's scope,
+source, reconstruction and first author attempt, and snapshots the current
+epoch in the grant transaction. Conflicting reuse is refused and rolls back
+the grant. Grants without this optional metadata are unchanged.
 
-If no approved binding exists, the narrow authority alternative is a proposed
-`POST /v1/claim/original/reserve` and
-`POST /v1/claim/original/read` on the same hostname. Reserve uses the existing
-Morgan Access identity and validates the same installed realm, current epoch,
-scope, source, reconstruction and granted attempt as the claim. Its atomic
-record binds the existing immutable issue scope and granted attempt to the
-exact original ID and canonical bytes. The namespace also binds installation
-and Morgan session. It returns first-writer status only on initial durable
-creation. An identical repeat is observe-only, including after a lost reserve
-reply. Read returns the retained original to the same enrolled peer by the
-stable issue scope and attempt from the existing dispatcher, without issuing
-submission authority. An absent original under replacement is an unresolved
-handoff. Claim observation remains on the existing route.
+The intended Morgan session can read that original using
+`POST /v1/morgan/dispatch/read` with just the stable dispatch ID. The existing
+installation and authenticated session namespace it; the native and control
+roles cannot use this read. The record is not permission to effect work. The
+claim and exact observation still go through the unchanged shared authority.
+No separate reservation request, credential, hostname, or native path is used.
 
-This alternative adds two application operations and durable record storage to
-the current authority. It uses the same origin and credentials. If the
-existing binding has method or path restrictions, those scopes would also
-need explicit extension. The Morgan adapter would gain a prerequisite for
-its first POST, successful exclusive reservation. It would not change the
-current server-side claim admission or the native path. Neither operation nor
-the prerequisite is currently deployed.
+Install the normal UIF wheel. Use the typed `launch_managed_claim(dispatch_id)`
+from the launcher, or `uif-morgan-launcher DISPATCH_ID` for a redacted result.
+Only the dispatch owner may pass `first=True` (CLI `--first-submission`) to
+the single original launch, never to a retry, duplicate delivery, or replacement.
+A replacement is observe-only by default, including when there is no receipt.
+The scheduler must retain which start was authorized; an empty workspace,
+missing claim receipt, or missing local event cannot confer original-start
+custody. If an original launch is uncertain before a claim commits, preserve
+the ID and reconcile without manufacturing a new attempt. After recovering a
+receipt, verify the live fence through the existing owner path before effects.
+
+On rollback, pause new journal-backed Morgan starts, retain the authority
+database and dispatch IDs, and reconcile in-flight originals on the existing
+claim read and observe paths. Do not drop dispatch records or replay an
+ambiguous launch. A candidate does not install or verify the hosted scheduler
+binding. Actual acceptance requires its stable admitted payload, original
+launch receipt, a replacement Codex task and exact outcome readback.
 
 ## Offline acceptance
 
@@ -78,3 +81,12 @@ the journal and observes the exact original without resubmitting. The
 receipt must bind the enrolled owner, epoch and generation. This exercises
 the composition across process and workspace loss. Production storage
 survivability, intake activation and live claim transport remain unverified.
+
+
+The authority integration test additionally uses actual authority code,
+SQLite, and independent Python processes with discarded workspaces. Run:
+
+```sh
+cd services/shared-authority
+node --test --test-name-pattern='Morgan launch reloads' test/authority.test.mjs
+```

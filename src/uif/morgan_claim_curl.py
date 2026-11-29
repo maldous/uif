@@ -8,11 +8,12 @@ from urllib import request
 from urllib.parse import urlsplit
 
 from .handoff_store import Hold, decode
-from .morgan_claim import reconcile_claim
+from .morgan_claim import launch_journaled_claim, reconcile_claim
 
 _AUTHORITY = "uif-shared-authority.uif-black-brook-8df3.workers.dev"
 _CLAIM = "/v1/claim"
 _OBSERVE = "/v1/claim/observe"
+_DISPATCH = "/v1/morgan/dispatch/read"
 _KEYS = ("UIF_MORGAN_ACCESS_CLIENT_ID", "UIF_MORGAN_ACCESS_CLIENT_SECRET")
 _LIMIT = 16384
 _TIMEOUT = 4
@@ -27,6 +28,16 @@ def reconcile_managed_claim(claim, attempt_id, *, reserve_original):
     reservation contract. This function never selects an issue or opens a
     journal. The result is an original receipt, subject to current fencing.
     """
+    return reconcile_claim(claim, attempt_id, reserve_original=reserve_original,
+                           exchange=_managed_exchange())
+
+
+def launch_managed_claim(dispatch_id, *, first=False):
+    """Use the fixed Morgan Access route and the authority's retained dispatch."""
+    return launch_journaled_claim(dispatch_id, first=first, exchange=_managed_exchange())
+
+
+def _managed_exchange():
     placeholders = tuple(os.environ.get(key, "") for key in _KEYS)
     if not all(re.fullmatch(r"[!-~]{1,1024}", value) for value in placeholders):
         raise Hold("morgan_claim_bindings_unavailable")
@@ -49,7 +60,7 @@ def reconcile_managed_claim(claim, attempt_id, *, reserve_original):
         env.pop(key, None)
 
     def exchange(path, body):
-        if path not in (_CLAIM, _OBSERVE) or len(body) > _LIMIT:
+        if path not in (_CLAIM, _OBSERVE, _DISPATCH) or len(body) > _LIMIT:
             raise Hold("morgan_claim_wire_scope")
         # curl's quoted config escapes match this ASCII subset. Keep the
         # credentials and canonical request bytes on stdin, outside argv.
@@ -88,4 +99,4 @@ def reconcile_managed_claim(claim, attempt_id, *, reserve_original):
             pass
         raise OSError("morgan_claim_exchange_unverified") from None
 
-    return reconcile_claim(claim, attempt_id, reserve_original=reserve_original, exchange=exchange)
+    return exchange

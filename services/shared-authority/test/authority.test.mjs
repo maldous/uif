@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { Authority } from '../authority.mjs';
 import { canonical, digest, digestBytes, models, wire, day, identity } from '../protocol.mjs';
 
@@ -111,7 +117,7 @@ function fixture() {
       stopped: false,
     });
   ctx.addGrant = async (s = scope, attempt = 'attempt', until = time + 800, review_of = {},
-                        fresh_assessment) => {
+                        fresh_assessment, morgan_dispatch) => {
     const grant = {
       scope: s,
       source,
@@ -133,7 +139,8 @@ function fixture() {
       },
     };
     if (fresh_assessment !== undefined) grant.fresh_assessment = fresh_assessment;
-    await ctx.call('control', 'grant', { request_id: 'g-' + attempt, grant, previous_sha256: null });
+    await ctx.call('control', 'grant', { request_id: 'g-' + attempt, grant, previous_sha256: null,
+      ...(morgan_dispatch && {morgan_dispatch}) });
     return {
       scope: s,
       source,
@@ -3651,4 +3658,78 @@ test('marked review continuation rechecks owner and causal records inside the cl
     assert.equal(f.a.row('SELECT attempt FROM claims').attempt,advance.expected_attempt_id);
     assert.equal(f.a.row('SELECT 1 FROM attempts WHERE id=?',advance.attempt_id),undefined);
   }
+});
+
+test('Morgan launch reloads the same admitted dispatch after loss of task and claim reply', {timeout:15000}, async () => {
+  const f = fixture();
+  const dispatch_id = hex('a'), key = {dispatch_id};
+  await f.resume();
+  await assert.rejects(f.call('morgan','morgan/dispatch/read',key), /morgan_dispatch_absent/);
+  await assert.rejects(f.addGrant(scope,'wrong',start+800,{},undefined,
+    {dispatch_id,session_id:f.peers.native.session_id}), /invalid_morgan_dispatch/);
+  await f.addGrant(scope,'morgan-author',start+800,{},undefined,
+    {dispatch_id,session_id:f.peers.morgan.session_id});
+  const record = await f.call('morgan','morgan/dispatch/read',key);
+  assert.equal(record.claim.request_id, 'morgan-claim:' + dispatch_id);
+  await assert.rejects(f.call('native','morgan/dispatch/read',key), /peer_role_not_granted/);
+  await assert.rejects(f.addGrant({...scope,key:{...scope.key,issue_id:crypto.randomUUID()}},
+    'another',start+800,{},undefined,{dispatch_id,session_id:f.peers.morgan.session_id}),
+    /morgan_dispatch_original_changed/);
+  assert.deepEqual(await f.call('morgan','morgan/dispatch/read',key),record);
+
+  const roots = [];
+  const requests = [];
+  const launcherFixture = fileURLToPath(new URL('./morgan-launch-fixture.py',import.meta.url));
+  const src = fileURLToPath(new URL('../../../src/',import.meta.url));
+  async function run(first, lose) {
+    const directory = await mkdtemp(join(tmpdir(),'uif-morgan-launch-'));
+    roots.push(directory);
+    const child = spawn('python3',['-B',launcherFixture,dispatch_id,...(first?['first']:[])], {
+      cwd:directory, env:{...process.env,PYTHONPATH:src},stdio:['pipe','pipe','pipe'],
+    });
+    const done = new Promise((resolve,reject) => {
+      child.on('error',reject);
+      child.on('close',resolve);
+    });
+    let outcome, errors = '';
+    child.stderr.on('data', data => { errors += data; });
+    try {
+      for await (const line of createInterface({input:child.stdout})) {
+        const item = JSON.parse(line);
+        if (!item.path) { outcome = item; continue; }
+        requests.push(item.path);
+        let result;
+        try {
+          const reply = await f.call('morgan',item.path.slice(4),item.body);
+          result = lose && item.path !== '/v1/morgan/dispatch/read' ? {lost:true} : {reply};
+        } catch (error) {
+          if (error.code !== 'original_claim_not_found' &&
+              !error.message.includes('original_claim_not_found')) throw error;
+          result = {reply:null};
+        }
+        child.stdin.write(JSON.stringify(result)+'\n');
+      }
+      assert.equal(await done,0,errors);
+      return outcome;
+    } finally {
+      child.kill();
+      await rm(directory,{recursive:true,force:true});
+    }
+  }
+  assert.deepEqual(await run(false,false),{held:'morgan_claim_outcome_unknown'});
+  assert.deepEqual(await run(true,true),{held:'morgan_claim_outcome_unknown'});
+  f.a = f.restart();
+  const replacement = await run(false,false);
+  assert.equal(new Set(roots).size,3);
+  assert.equal(replacement.receipt.request_id,record.claim.request_id);
+  assert.equal(replacement.receipt.lease.fence.owner_session,f.peers.morgan.session_id);
+  assert.equal(replacement.receipt.lease.fence.generation,1);
+  assert.equal(requests.filter(path=>path==='/v1/claim').length,1);
+  assert.deepEqual(replacement.receipt,await f.call('morgan','claim/observe',record.claim));
+  await assert.rejects(f.call('morgan','claim/observe',{...record.claim,attempt_id:'changed'}),
+    /original_request_changed/);
+  f.setTime(f.clock()+301);
+  assert.deepEqual((await run(false,false)).receipt,replacement.receipt);
+  await assert.rejects(f.call('morgan','claim/read',{project:'OffMenu',identifier:'morgan-author',by_attempt:true}),
+    /stopped_expired_or_superseded/);
 });

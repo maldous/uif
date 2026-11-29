@@ -88,6 +88,40 @@ class MorganManagedClaimTests(unittest.TestCase):
         return SimpleNamespace(stdout=wire(asdict(self.receipt)) + managed._METADATA
                                + b"200\napplication/json; charset=utf-8\n0")
 
+    def test_managed_replacement_loads_only_the_fixed_original_then_observes(self):
+        dispatch = "a" * 64
+        self.claim = replace(self.claim, request_id="morgan-claim:" + dispatch)
+        self.receipt = replace(self.receipt, request_id=self.claim.request_id,
+                               request_sha256=transition_request_sha256(self.claim))
+        body = asdict(self.claim)
+        authority = body.pop("authority")
+        body["attempt_id"] = self.attempt
+        record = {"dispatch_id": dispatch, "installation_sha256": "b" * 64,
+                  "authority": authority, "claim": body}
+
+        def transport(argv, *, input, **kwargs):
+            path = argv[-1].removeprefix("https://" + managed._AUTHORITY)
+            self.calls.append(path)
+            sent = json.loads(json.loads(input.decode().splitlines()[-1].partition(" = ")[2]))
+            if path == "/v1/morgan/dispatch/read":
+                self.assertEqual(sent, {"dispatch_id": dispatch})
+                reply = record
+            else:
+                self.assertEqual(path, "/v1/claim/observe")
+                self.assertEqual(sent, body)
+                reply = asdict(self.receipt)
+            return SimpleNamespace(stdout=wire(reply) + managed._METADATA
+                                   + b"200\napplication/json\n0")
+
+        self.curl.side_effect = transport
+        self.assertEqual(managed.launch_managed_claim(dispatch), self.receipt)
+        self.assertEqual(self.calls, ["/v1/morgan/dispatch/read", "/v1/claim/observe"])
+        self.calls.clear()
+        record["dispatch_id"] = "c" * 64
+        with self.assertRaisesRegex(Hold, "morgan_dispatch_unverified"):
+            managed.launch_managed_claim(dispatch, first=True)
+        self.assertEqual(self.calls, ["/v1/morgan/dispatch/read"])
+
     def test_second_invocation_recovers_exact_original_from_reopened_journal(self):
         with self.assertRaisesRegex(Hold, "^morgan_claim_outcome_unknown$"):
             managed.reconcile_managed_claim(self.claim, self.attempt, reserve_original=self.journal_handle())

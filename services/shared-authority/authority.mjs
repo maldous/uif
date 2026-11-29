@@ -37,6 +37,7 @@ const tables = [
   'INSERT OR IGNORE INTO control VALUES (1,1,1)',
   'CREATE TABLE IF NOT EXISTS startup (unit TEXT NOT NULL, stage TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(unit,stage))',
   'CREATE TABLE IF NOT EXISTS grants (issue TEXT PRIMARY KEY, body TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS morgan_dispatch (peer TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(peer,id))',
   'CREATE TABLE IF NOT EXISTS claims (issue TEXT PRIMARY KEY, attempt TEXT UNIQUE NOT NULL, lease TEXT NOT NULL, state TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS receipts (peer TEXT NOT NULL, id TEXT NOT NULL, fingerprint TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(peer,id))',
   'CREATE TABLE IF NOT EXISTS completions (fence TEXT PRIMARY KEY, completion TEXT NOT NULL)',
@@ -1020,9 +1021,19 @@ export class Authority {
           startup: { ...body.startup, unit: NATIVE_UNIT } } : result;
       });
     }
+    if (path === '/v1/morgan/dispatch/read') {
+      only(peer, 'morgan');
+      fields(body, 'dispatch_id');
+      need(sha(body.dispatch_id), 'invalid_morgan_dispatch_id', 400);
+      const record = this.row('SELECT body FROM morgan_dispatch WHERE peer=? AND id=?',
+        this.peerKey(peer), body.dispatch_id);
+      need(record, 'morgan_dispatch_absent', 404);
+      return JSON.parse(record.body);
+    }
     if (path === '/v1/grant') {
       only(peer, 'control');
-      fields(body, 'request_id', 'grant', 'previous_sha256');
+      fields(body, 'request_id', 'grant', 'previous_sha256',
+        ...(Object.hasOwn(body, 'morgan_dispatch') ? ['morgan_dispatch'] : []));
       const g = body.grant;
       fields(
         g,
@@ -1107,6 +1118,16 @@ export class Authority {
           reportBindingSHA = await digest(b);
         }
       }
+      const dispatch = body.morgan_dispatch;
+      let morgan;
+      if (Object.hasOwn(body, 'morgan_dispatch')) {
+        fields(dispatch, 'dispatch_id', 'session_id');
+        morgan = Object.values(c.peers).find(p => p.role === 'morgan' &&
+          p.session_id === dispatch.session_id && g.sessions.includes(p.session_id));
+        need(sha(dispatch.dispatch_id) && morgan && !fresh &&
+          token(g.attempt_ids[0]) && !Object.hasOwn(g.review_of, g.attempt_ids[0]),
+          'invalid_morgan_dispatch', 400);
+      }
       const id = issueKey(g.scope),
         blob = canonical(g),
         grantSHA = await digest(g);
@@ -1147,6 +1168,25 @@ export class Authority {
           blob,
         );
         this.stamp('grant', id);
+        if (morgan) {
+          const original = canonical({
+            dispatch_id: dispatch.dispatch_id,
+            installation_sha256: this.realm,
+            authority: identity(c, morgan),
+            claim: {
+              request_id: 'morgan-claim:' + dispatch.dispatch_id,
+              expected_coordinator_epoch: this.control().epoch,
+              scope: g.scope, source: g.source,
+              reconstruction_sha256: g.reconstruction_sha256, attempt_id: g.attempt_ids[0],
+            },
+          });
+          const namespace = this.peerKey(morgan);
+          const kept = this.row('SELECT body FROM morgan_dispatch WHERE peer=? AND id=?',
+            namespace, dispatch.dispatch_id);
+          need(!kept || kept.body === original, 'morgan_dispatch_original_changed');
+          if (!kept) this.put('INSERT INTO morgan_dispatch VALUES (?,?,?)',
+            namespace, dispatch.dispatch_id, original);
+        }
         return { grant_sha256: grantSHA };
       });
     }
