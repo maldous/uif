@@ -27,7 +27,7 @@ import {
 } from './chat-tool-envelope.mjs';
 
 import * as sourceOverlay from './source-overlay.mjs';
-import { readOpenRouterKey, readOpenRouterGeneration } from './openrouter-metadata.mjs';
+import { readOpenRouterKey, readOpenRouterGeneration, openRouterQuoteWindows } from './openrouter-metadata.mjs';
 
 const tables = [
   ...sourceOverlay.sourceTables,
@@ -2815,20 +2815,20 @@ export class Authority {
       const prior = this.row('SELECT body FROM facts WHERE id=?', slot);
       need(reserved ? prior?.body === expected : !prior, 'openrouter_leg_already_bound');
       const q = readQuote(structuredClone(operation), prepared.payloadSHA256);
+      const windows = openRouterQuoteWindows(q, t);
       need(q?.payloadSHA256 === prepared.payloadSHA256 && q.route && equal(q.route, route) &&
         q.publicDataOnly === true && q.coverageComplete === true &&
         q.keyCapZeroIncludingBYOK === true && q.exactEndpointZeroCost === true &&
         uint(q.observedAt) && t - 90 <= q.observedAt && q.observedAt <= t &&
         uint(q.validUntil) && deadline <= q.validUntil && day(t) === day(deadline) &&
-        Array.isArray(q.windows) && q.windows.length === 2 &&
-        q.windows[0]?.kind === 'minute' && q.windows[1]?.kind === 'day',
+        windows !== null,
       'openrouter_owner_quote_unavailable', 503);
-      const daily = q.windows[1];
+      const daily = windows[1];
       need(day(keyReadStarted) === day(t) && day(keyReadFinished) === day(t) &&
         keyReadStarted <= keyReadFinished && keyReadFinished <= t && t - keyReadStarted <= 90 &&
         daily.usedUpper >= key.used && daily.limit <= key.limit,
       'openrouter_daily_quote_disagrees_with_key', 503);
-      for (const w of q.windows) {
+      for (const w of windows) {
         need([w.coveredThrough, w.resetsAt, w.usedUpper, w.outsideUnsettled, w.limit].every(uint) &&
           t - 90 <= w.coveredThrough && w.coveredThrough <= q.observedAt &&
           deadline < w.resetsAt && w.limit > 0 && day(w.coveredThrough) === day(t),

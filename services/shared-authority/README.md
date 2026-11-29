@@ -183,6 +183,17 @@ consistent daily counter are required. The independent quote must cover at least
 that observed usage and stay within its ceiling. The key endpoint does not
 report current minute usage or complete exposure outside the journal.
 
+For a first send well below the minute ceiling, the protected verifier can
+return one `day` window with `minuteBound: "whole-utc-day"` and a verified
+`minuteLimit` at or below 20. The Worker applies the complete day upper bound,
+all outside unsettled use and the journal debt to both ceilings. This works
+only once a full minute is contained in the current UTC day, and the quote and
+send must expire within that day. The verifier still needs an authenticated
+opening and complete coverage of all callers and liabilities and must account
+for outside sends through the quote's lifetime. A key's daily counter, a
+single active key, or routing only selected jobs through the Worker does not
+prove this coverage.
+
 After the physical response, the Worker separately reads
 [generation metadata](https://openrouter.ai/docs/api/api-reference/generations/get-request-%26-usage-metadata-for-a-generation)
 by its exact generation ID with the same credential. A matching model and

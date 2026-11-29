@@ -43,3 +43,18 @@ export async function readOpenRouterGeneration(transport, credential, subject) {
   return digest({ subject, id: data.id, model: data.model, provider: data.provider_name,
     totalCost: data.total_cost, upstreamCost: data.upstream_inference_cost, byok: data.is_byok });
 }
+
+// The verified all-day count also bounds any rolling minute contained in
+// that day. This is deliberately conservative and cannot infer missing use.
+export function openRouterQuoteWindows(quote, now) {
+  if (!Array.isArray(quote?.windows)) return null;
+  const [first, second] = quote.windows;
+  if (quote.windows.length === 2 && first?.kind === 'minute' && second?.kind === 'day')
+    return quote.windows;
+  const midnight = Math.floor(now / 86400) * 86400;
+  if (quote.windows.length !== 1 || first?.kind !== 'day' ||
+      quote.minuteBound !== 'whole-utc-day' || !uint(quote.minuteLimit) ||
+      quote.minuteLimit < 1 || quote.minuteLimit > 20 || now < midnight + 60 ||
+      !(first.resetsAt <= midnight + 86400)) return null;
+  return [{ ...first, kind: 'minute', limit: quote.minuteLimit }, first];
+}
