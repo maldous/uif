@@ -76,6 +76,14 @@ test('private OpenRouter verifier accepts only signed evidence for the exact ori
     statementHash: await digest(settlementSubject), receiptSha256: await digestBytes(original), ...settlement,
   });
   const settlementURL = evidenceEndpoint + 'settlement/' + await digest(settlementSubject);
+  const signedSettlement = records.get(settlementURL);
+  let settlementReads = 0;
+  records.set(settlementURL, () => ++settlementReads === 1
+    ? new Response(null, { status: 404 })
+    : signedSettlement());
+  assert.equal((await read('settlement', settlementSubject)).status, 200);
+  assert.equal(settlementReads, 2);
+  assert.deepEqual(lookups.slice(-2), [settlementURL, settlementURL]);
   records.set(settlementURL, () => new Response(' ' + new TextDecoder().decode(original), {
     headers: { 'content-type': 'application/octet-stream' },
   }));

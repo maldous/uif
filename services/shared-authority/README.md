@@ -40,7 +40,9 @@ cannot supply whole-account coverage and unsettled liability. The producer must
 resolve current quota before dispatch and settle the exact original response
 within the verifier's deadline. Missing evidence, an invalid signature or a
 changed route holds the affected original. The resolver never retries a physical
-send when settlement is unavailable.
+send when settlement is unavailable. If the evidence service returns `404` for
+a settlement lookup, the verifier waits briefly and checks that exact original
+once more within the same deadline. The private lookup must be idempotent.
 
 `LINEAR_TOKEN` is the exact protected Linear Authorization header value for the installed issue-scoped sender. `upload_hosts` specifies the individually verified storage hostnames returned by the authenticated Linear API. The uploader accepts private Linear asset URLs under the configured workspace UUID. Unknown upload destinations or unqualified access/cache headers hold the original. The Git integration writer remains with the existing OffMenu owner. Native issue state updates require a destination-side compare-and-set primitive that protects concurrent human updates. Both unsupported mutation routes refuse before egress. [Linear GraphQL authentication](https://linear.app/developers/graphql) · [Linear file uploads](https://linear.app/developers/how-to-upload-a-file-to-linear)
 

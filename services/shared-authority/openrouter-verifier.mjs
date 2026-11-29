@@ -11,6 +11,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const maximumDeadlineMs = 2500;
 const readEvidence = boundedEvidenceReader(maximumDeadlineMs);
+const settlementReadPauseMs = 150;
 
 function routeShape(route) {
   fields(route, 'provider', 'model', 'upstream', 'account', 'credentialEpoch');
@@ -63,14 +64,25 @@ async function resolveBounded(request, env, clock, isQuote, signal, cleanups) {
 
   const kind = isQuote ? 'quote' : 'settlement';
   const statementHash = await digest(subject);
-  signal.throwIfAborted();
-  const response = await env.OPENROUTER_EVIDENCE.fetch(new Request(store + kind + '/' + statementHash, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: canonical(subject),
-    redirect: 'manual',
-    signal,
-  }));
+  const subjectBody = canonical(subject);
+  function lookup() {
+    signal.throwIfAborted();
+    return env.OPENROUTER_EVIDENCE.fetch(new Request(store + kind + '/' + statementHash, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: subjectBody,
+      redirect: 'manual',
+      signal,
+    }));
+  }
+  let response = await lookup();
+  if (!isQuote && !signal.aborted && response.status === 404 && !response.redirected) {
+    // A just-completed provider response can reach the verifier before its
+    // independent settlement. Retry only the exact evidence lookup.
+    if (response.body) trackCancel(() => response.body.cancel(), cleanups);
+    await new Promise((resolve) => setTimeout(resolve, settlementReadPauseMs));
+    response = await lookup();
+  }
   if (signal.aborted || response.status !== 200 || response.redirected ||
       response.headers.get('content-type') !== 'application/octet-stream') {
     if (response.body) trackCancel(() => response.body.cancel(), cleanups);
