@@ -219,8 +219,8 @@ startup and useful service readback.
 
 ### Fix forward from an existing normal selection
 
-The first selection receiver verifies the guarded predecessor. A change to
-an already selected normal release uses the
+The first selection receiver verifies the guarded predecessor. To change
+an already selected normal release, the
 [normal upgrade transaction](../../tools/delivery/commit_commissioned_normal_upgrade.py)
 uses a canonical `UpgradeOriginal` (`uif.foo-normal-upgrade-original/1`) that
 pins the exact predecessor selection original, selector, drop-in and stopped
@@ -254,6 +254,68 @@ held. A completed disk selection retains the same stopped-package status and
 separate manager readback described above. The adapter performs no manager
 reload, service start or control activation; continue those existing actions
 and their separate receipts after the verified upgrade handoff.
+
+### Verify archive pins and recovery evidence
+
+The release owner provides an installer-readable custody locator and
+independently retained digest for each approved archive. Put both in the
+handoff. A digest without a locator, a path on another agent's machine, or an
+archive generated from observed live files is not a retrievable approved
+release. Compare bytes to the retained pins; never calculate a new expected
+digest from the bytes being verified.
+
+For the normal upgrade receiver, distinguish the two sets of protected files:
+
+| Set | Files under `normal-upgrades-v1/<operation_id>` |
+| --- | --- |
+| Target | `upgrade-original.json`, `bundle.tar`, `selection.json`, `90-uif-commissioned-normal.conf` |
+| Predecessor | `prior-selection-original.json`, `prior-bundle.tar`, `prior-selection.json`, `prior-90-uif-commissioned-normal.conf` |
+
+Use the independently retained upgrade-original pin and the reviewed Python
+siblings already required by the renderer. The owner resolves the currently
+selected predecessor, its matching original receipt and effective manager
+observation; a source checkout or example in this runbook does not supply
+those production inputs.
+
+An agent can exercise the archive format, pin checks, and interrupted forward
+upgrade using synthetic fixtures in a disposable, current checkout:
+
+```sh
+(
+  umask 022
+  for test in test_render_detached_normal_stage.py \
+              test_stage_commissioned_normal_runtime.py \
+              test_render_normal_upgrade_receiver.py \
+              test_normal_upgrade.py; do
+    PYTHONPATH=src python -m unittest discover -s tests/delivery -p "$test" -q || exit
+  done
+)
+```
+
+The fixtures check custody modes. A group-writable developer umask such as
+`0002` makes some otherwise-valid fixtures fail as unprotected. Use the
+subshell above for the fixture run; do not change permissions on Foo to make
+a test pass.
+
+Report which of the following was actually observed:
+
+- **Pins inspected:** matching bytes and retained locator were verified for
+  the named package or predecessor; no selector was changed.
+- **Offline fixture exercised:** record the exact source revision, test
+  result and the operation tested. Same-original recovery finishes the
+  forward transaction; it does not reverse a committed selection.
+- **Rollback exercised:** only report this after the existing installation
+  owner verifies an authorized reselection of the prior accepted release.
+  Record that operation's terminal disk receipt and independent effective
+  manager readback of the expected prior selector, drop-in and stage. If
+  the prior service is also started, record the separate activation and
+  authenticated startup receipts. Do not replay the forward install or
+  overwrite either release in place. If an authorized callable or result
+  is unavailable, say **rollback not exercised** and name what is missing.
+
+These are evidence labels for a test or actual recovery, not additional
+rollout or startup conditions. Do not induce a production failure merely to
+obtain a rollback receipt.
 
 ### Fix forward when a retained release cannot be reused
 
