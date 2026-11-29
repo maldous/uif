@@ -6,7 +6,9 @@ from threading import Barrier
 import unittest
 
 from uif.handoff_store import Hold, wire
-from uif.morgan_owner_start import MorganStartOriginal, reconcile_hosted_start
+from uif.morgan_owner_start import (
+    MorganHostedAcknowledgement, MorganStartOriginal, reconcile_hosted_start,
+)
 
 
 class MorganOwnerStartTests(unittest.TestCase):
@@ -21,9 +23,13 @@ class MorganOwnerStartTests(unittest.TestCase):
                                       observe_original=observe, admitted_original=admitted,
                                       submit_original=submit)
 
+    def acknowledgement(self, state):
+        return MorganHostedAcknowledgement(
+            self.original, self.original.start_id, "fixture-platform-run", state)
+
     def test_single_writer_submits_and_returns_the_ports_receipt(self):
-        started = object()
-        observed = object()
+        started = self.acknowledgement("accepted")
+        observed = self.acknowledgement("queued")
         submitted = []
         readiness = Barrier(2)
 
@@ -60,7 +66,7 @@ class MorganOwnerStartTests(unittest.TestCase):
 
         with self.assertRaisesRegex(Hold, "^morgan_hosted_start_unknown$"):
             self.run_start(missing, admitted=self.original, submit=submit)
-        verified = object()
+        verified = self.acknowledgement("completed")
 
         def observe(original):
             events.append(("observe", original.start_id))
@@ -93,3 +99,56 @@ class MorganOwnerStartTests(unittest.TestCase):
         with self.assertRaisesRegex(Hold, "^morgan_hosted_original_unavailable$"):
             self.run_start(forbidden)
         self.assertEqual(list(self.directory.iterdir()), [])
+
+    def test_submit_and_observe_reject_unbound_or_malformed_acknowledgements(self):
+        completed = self.acknowledgement("completed")
+        changed_originals = (
+            replace(self.original, dispatch_id="d" * 64),
+            replace(self.original, morgan_session_id="other-session"),
+            replace(self.original, target_task_id="other-target"),
+            replace(self.original, grant_request_id="other-grant"),
+            replace(self.original, grant_sha256="e" * 64),
+            replace(self.original, installation_sha256="f" * 64),
+        )
+        unverified = [
+            object(), asdict(completed),
+            replace(completed, start_id="0" * 64),
+            replace(completed, platform_run_id=""),
+            replace(completed, platform_run_id=None),
+            replace(completed, state="unknown"),
+            *(replace(completed, original=original) for original in changed_originals),
+        ]
+
+        def forbidden(original):
+            self.fail("invalid evidence must not cause another submission")
+
+        for receipt in unverified:
+            with self.subTest(receipt=type(receipt).__name__), TemporaryDirectory() as directory:
+                journal = Path(directory)
+                options = dict(original_directory=journal, admitted_original=self.original)
+                with self.assertRaisesRegex(Hold, "^morgan_hosted_receipt_unverified$"):
+                    reconcile_hosted_start(self.admitted_id, **options,
+                                           submit_original=lambda _: receipt,
+                                           observe_original=forbidden)
+                with self.assertRaisesRegex(Hold, "^morgan_hosted_receipt_unverified$"):
+                    reconcile_hosted_start(self.admitted_id, **options,
+                                           submit_original=forbidden,
+                                           observe_original=lambda _: receipt)
+                recovered = reconcile_hosted_start(self.admitted_id, original_directory=journal,
+                                                   observe_original=lambda _: completed)
+                self.assertIs(recovered, completed)
+
+    def test_recovery_preserves_platform_run_identity_while_state_advances(self):
+        accepted = self.acknowledgement("accepted")
+        self.assertIs(self.run_start(lambda _: None, admitted=self.original,
+                                     submit=lambda _: accepted), accepted)
+        completed = replace(accepted, state="completed")
+        self.assertIs(self.run_start(lambda _: completed), completed)
+
+        def forbidden(original):
+            self.fail("another platform run must not reopen submission")
+
+        changed = replace(completed, platform_run_id="other-platform-run")
+        with self.assertRaisesRegex(Hold, "^morgan_hosted_receipt_unverified$"):
+            self.run_start(lambda _: changed, admitted=self.original, submit=forbidden)
+        self.assertIs(self.run_start(lambda _: completed), completed)

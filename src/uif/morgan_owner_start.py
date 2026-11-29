@@ -1,12 +1,13 @@
 """Control-owner custody seam for a single admitted Morgan hosted start."""
 
 from dataclasses import asdict, dataclass
+from typing import Literal
 
 from .effect_authority import pinned_sha
 from .handoff_store import Hold, decode, digest, require, wire
 from .quota_handoff import token
 from .stokowski_cloudflare.native_composition import (
-    _handoff_directory, _publish_private_original, _retained_handoff_bytes,
+    _handoff_directory, _publish_private_original, _retain_handoff_original, _retained_handoff_bytes,
 )
 
 _LIMIT = 4096
@@ -32,6 +33,36 @@ class MorganStartOriginal:
         return digest({"kind": "morgan-hosted-start", "original": asdict(self)})
 
 
+@dataclass(frozen=True)
+class MorganHostedAcknowledgement:
+    """Platform-backed evidence reported by an authenticated hosted port."""
+
+    original: MorganStartOriginal
+    start_id: str
+    platform_run_id: str
+    state: Literal["accepted", "queued", "completed"]
+
+
+def _verified_acknowledgement(receipt, original, directory):
+    require(type(receipt) is MorganHostedAcknowledgement
+            and type(receipt.original) is MorganStartOriginal
+            and receipt.original == original
+            and type(receipt.start_id) is str and receipt.start_id == original.start_id
+            and type(receipt.state) is str
+            and receipt.state in ("accepted", "queued", "completed"),
+            "morgan_hosted_receipt_unverified")
+    try:
+        require(type(receipt.platform_run_id) is str, "morgan_hosted_receipt_unverified")
+        token(receipt.platform_run_id)
+        # Pin the first authenticated run identity while allowing its state to advance.
+        _retain_handoff_original(directory, original.dispatch_id + ".morgan-hosted-run",
+                                 wire({"start_id": original.start_id, "platform_run_id": receipt.platform_run_id}),
+                                 _LIMIT)
+    except (OSError, ValueError):
+        raise Hold("morgan_hosted_receipt_unverified") from None
+    return receipt
+
+
 def reconcile_hosted_start(dispatch_id, *, original_directory, observe_original,
                            admitted_original=None, submit_original=None):
     """Use an existing protected owner's journal and verified hosted ports.
@@ -44,9 +75,10 @@ def reconcile_hosted_start(dispatch_id, *, original_directory, observe_original,
 
     The lifetime of the start permission is one call by the durable writer.
     Ports take the retained original, including its stable start_id. They
-    return only independently verified matching hosted receipts, or None if
-    unresolved. The observe port may observe this original but must not wake,
-    resubmit, or infer permission from absence. No receipt is synthesized here.
+    return a MorganHostedAcknowledgement with a platform-issued run ID, or
+    None if unresolved. The ports authenticate the platform evidence. This
+    seam verifies the acknowledgment's exact binding and preserves its state.
+    The observe port must not wake, resubmit, or infer permission from absence.
     """
     pinned_sha(dispatch_id)
     require(callable(observe_original), "morgan_hosted_observer_unavailable")
@@ -84,11 +116,11 @@ def reconcile_hosted_start(dispatch_id, *, original_directory, observe_original,
         except OSError:
             receipt = None
         if receipt is not None:
-            return receipt
+            return _verified_acknowledgement(receipt, original, original_directory)
 
     try:
         receipt = observe_original(original)
     except OSError:
         raise Hold("morgan_hosted_start_unknown") from None
     require(receipt is not None, "morgan_hosted_start_unknown")
-    return receipt
+    return _verified_acknowledgement(receipt, original, original_directory)
