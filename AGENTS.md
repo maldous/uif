@@ -4,6 +4,11 @@ UIF owns shared infrastructure and cross-project operating controls. Linear is
 canonical for current work, scope, ownership, dependencies and acceptance.
 Historical README scopes are provenance, never another intake queue.
 
+For any requirement, change, release or recovery, follow the
+[general delivery continuation guide](docs/agents/delivery-continuation.md).
+Resume from verified evidence rather than repeating discovery or completed
+effects. Apply project-specific operating contracts only where relevant.
+
 Follow the owner's [current creation rule](docs/agents/startup-template.md#collaborative-subtask-creation)
 for the task's actual executor. Reserve GPT-6.2 Astra with ultra reasoning for
 Morgan Cloud Codex collaborators. Choose a token-conservative model and effort
