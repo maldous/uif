@@ -972,13 +972,20 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         selected_openrouter = None
         if stage and stage.type == 'agent':
             try:
+                if authority_lifecycle is not None and authority_lifecycle.managed_codex_original_retained(
+                        issue.id, record['attempt']):
+                    _idle_notify('STATUS=Stokowski blocked: original_reconciliation_pending; no new agent claim')
+                    owner._release_slot(issue.id)
+                    return None
                 started = router.has_started(record['attempt'])
-                if (not started and authority_lifecycle is not None and selected_recipient is None
-                        and ordinary_text_stage(state, stage, record)):
-                    selected_openrouter = authority_lifecycle.select_openrouter_text(issue.id, record)
-                has_capacity = (started or selected_openrouter is not None
-                                or (managed_codex is None and mode != 'cloudflare'))
-                if not started and codex_stage(state, stage, record, selected_recipient):
+                codex_eligible = not started and codex_stage(state, stage, record, selected_recipient)
+                openrouter_eligible = (not started and authority_lifecycle is not None and selected_recipient is None
+                                       and ordinary_text_stage(state, stage, record))
+                if openrouter_eligible:
+                    selected_openrouter = authority_lifecycle.select_openrouter_text(
+                        issue.id, record, retained_only=codex_eligible)
+                has_capacity = started or selected_openrouter is not None or (managed_codex is None and mode != 'cloudflare')
+                if codex_eligible:
                     ready, _, original_clear = managed_codex
                     if selected_openrouter is None:
                         turn_config, _ = orchestration.merge_state_config(stage, owner.cfg.claude, owner.cfg.hooks)
@@ -989,6 +996,9 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                         _idle_notify('STATUS=Stokowski blocked: original_reconciliation_pending; no new agent claim')
                         owner._release_slot(issue.id)
                         return None
+                    if not has_capacity and openrouter_eligible:
+                        selected_openrouter = authority_lifecycle.select_openrouter_text(issue.id, record)
+                        has_capacity = selected_openrouter is not None
                 if not has_capacity:
                     options = client.reservation_options(90 if authority_lifecycle is not None else 600)
                     if authority_lifecycle is not None:
@@ -1294,7 +1304,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     managed_codex = None
     if authority_lifecycle is not None and authority_lifecycle.managed_codex is not None:
         managed_codex = (authority_lifecycle.managed_codex_ready, authority_lifecycle.dispatch_managed_codex,
-                         authority_lifecycle.managed_codex.original_clear)
+                         authority_lifecycle.managed_codex_original_clear)
     install_native_runner(runner, orchestration, mode=mode, client=client,
                           authorize_turn=authorize, codex_available=codex_available,
                           active_projects=active_projects, managed_codex=managed_codex)

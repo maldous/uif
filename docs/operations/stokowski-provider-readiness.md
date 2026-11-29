@@ -158,12 +158,16 @@ atomically enforce the same binding, included-only execution, and
 original-receipt lookup for that managed session. Its verification covers the
 effective CLI configuration in the admitted workspace, including any route
 overrides, internal retries and cancellation behavior.
-An absent observation can allow the existing eligible alternate only if the
-native original is clear. The already-selected OpenRouter path remains pinned through
-turn entry and requires the managed Codex original to be clear before sending.
-A selected send with an unknown result holds the original.
+For a new ordinary turn, the managed subscription route precedes a fresh
+OpenRouter alternate. A retained OpenRouter original remains on its route.
+Switching to an alternate requires the managed Codex original to be clear.
+The native composition persists a bounded intent in the existing private
+original journal before invoking the CLI, and retains its terminal result
+before returning to the scheduler. An interrupted or already retained
+original holds the attempt for reconciliation, even if the port was unmounted.
 
-The guarded installer does not supply this port. A running managed daemon,
+The routed loader accepts an owner-bound `ManagedCodexBinding`. The guarded
+installer does not yet supply the port. A running managed daemon,
 a CLI on PATH, and an App Server rate-limit notification do not establish an
 account-bound passive observer or an included-only sender. This adapter does
 not promote diagnostic metadata, invoke usage RPC, refresh login, or broker

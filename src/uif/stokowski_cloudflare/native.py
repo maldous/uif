@@ -4,6 +4,7 @@ import asyncio
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from functools import partial
+from hashlib import sha256
 from inspect import iscoroutinefunction
 import json
 import logging
@@ -142,6 +143,7 @@ def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient
             if binding.openrouter_text_turn is None and ready(seconds, model=model):
                 selected_task = asyncio.current_task()
                 entered = False
+                scoped_prompt = binding.scoped_prompt or prompt
 
                 async def run_native(*, environment, maximum_runtime_ms):
                     nonlocal entered
@@ -153,12 +155,12 @@ def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient
                     bounded = replace(claude_cfg, model=model,
                                       turn_timeout_ms=min(timeout_ms, maximum_runtime_ms))
                     return await original(runner_type, bounded, hooks_cfg,
-                        binding.scoped_prompt or prompt, workspace_path, issue, attempt,
+                        scoped_prompt, workspace_path, issue, attempt,
                         on_event=on_event, on_pid=on_pid, env=environment.copy())
 
                 # After entering the fence, uncertainty holds the original.
                 return await dispatch(issue=issue, attempt=attempt, attempt_id=binding.attempt.id,
-                                      seconds=seconds, model=model,
+                                      seconds=seconds, model=model, prompt_sha256=sha256(scoped_prompt.encode()).hexdigest(),
                                       run_native=run_native)
             if not original_clear(issue.id, binding.attempt.id):
                 raise BudgetRefused('Managed Codex original requires reconciliation')
