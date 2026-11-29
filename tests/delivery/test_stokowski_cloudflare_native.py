@@ -1,6 +1,6 @@
 import asyncio
 from contextvars import ContextVar
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -100,11 +100,14 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
         window = CodexWindow('primary', 60, 100, 0, 5, now + timedelta(minutes=10))
         quota = CodexEvidence(route, now, now + timedelta(seconds=80), True, True, (window,))
         evidence = PassiveCodexEvidence('managed-cli-fixture-scope', quota)
+        approved_environment = {'CODEX_HOME': '/protected-fixture'}
 
         async def native_sender(**kwargs):
-            value = await kwargs['run_native']()
             with self.assertRaisesRegex(BudgetRefused, 'native invocation is unavailable'):
-                await kwargs['run_native']()
+                await kwargs['run_native'](environment=None)
+            value = await kwargs['run_native'](environment=approved_environment)
+            with self.assertRaisesRegex(BudgetRefused, 'native invocation is unavailable'):
+                await kwargs['run_native'](environment=approved_environment)
             return value
 
         port = SimpleNamespace(read_passive=Mock(return_value=None),
@@ -114,15 +117,24 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
         managed = ManagedCodexBinding(evidence.auth_scope_id, route, port)
         claim = SimpleNamespace(lease=SimpleNamespace(expires_at=now.timestamp() + 90))
         self.binding = replace(self.binding, write_roots=(), allow_managed_codex=True)
-        self.config.permission_mode = 'plan'
+        @dataclass
+        class Config:
+            model: str = 'fixture-model'
+            permission_mode: str = 'plan'
+            turn_timeout_ms: int = 3_600_000
 
-        async def dispatch(*, seconds, **kwargs):
-            return await managed.dispatch(now=now, seconds=seconds, claim=claim, **kwargs)
+        self.config = Config()
+        clock = Mock(return_value=now)
+
+        async def dispatch(*, attempt_id, seconds, **kwargs):
+            self.assertEqual(attempt_id, 'author')
+            return await managed.dispatch(clock=clock, seconds=seconds, claim=claim, **kwargs)
 
         install_native_runner(self.runner, self.orchestrator, mode='cloudflare', client=Mock(),
             authorize_turn=lambda *_: self.binding, codex_available=self.available,
             active_projects=lambda: {'OffMenu'}, managed_codex=(
-                lambda seconds: managed.ready(now, seconds) is not None, dispatch, managed.original_clear))
+                lambda seconds, *, model: managed.ready(now, seconds, model=model) is not None,
+                dispatch, managed.original_clear))
         with patch('uif.stokowski_cloudflare.native.run_turn', return_value='Cloudflare') as alternate:
             for unavailable in (None, replace(evidence, auth_scope_id='foreign-scope'),
                 replace(evidence, quota=replace(quota, route=replace(route, credential_epoch='b'*64))),
@@ -130,25 +142,47 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
                 replace(evidence, quota=replace(quota, windows=(replace(window, remaining_lower=20),)))):
                 port.read_passive.return_value = unavailable
                 self.assertEqual((await self.run_native()).result_text, 'Cloudflare')
-            self.assertEqual(alternate.call_count, 5)
+            port.read_passive.return_value = evidence
+            for wrong_model in ('other-model', None):
+                self.config.model = wrong_model
+                self.assertEqual((await self.run_native()).result_text, 'Cloudflare')
+            self.config.model = route.model
+            self.assertEqual(alternate.call_count, 7)
             port.dispatch_fenced.assert_not_awaited()
 
             port.original_clear.return_value = False
+            port.read_passive.return_value = None
             with self.assertRaisesRegex(BudgetRefused, 'original requires reconciliation'):
                 await self.run_native()
-            self.assertEqual(alternate.call_count, 5)
+            self.assertEqual(alternate.call_count, 7)
             port.read_passive.return_value = evidence
-            self.assertEqual(await self.run_native(), 'native Codex')
+            self.assertEqual(await self.orchestrator.run_turn('codex', self.config, None, 'Fix fixture',
+                self.workspace, self.issue, self.attempt, env={'CODEX_HOME': '/ambient-fixture'}), 'native Codex')
             port.dispatch_fenced.assert_awaited_once()
             kwargs = port.dispatch_fenced.await_args.kwargs
             self.assertEqual((kwargs['claim'], kwargs['auth_scope_id'], kwargs['route']),
                 (claim, evidence.auth_scope_id, route))
+            self.assertEqual(kwargs['deadline'], now + timedelta(seconds=60))
+            self.assertEqual(self.original.await_args.args[1].model, route.model)
+            self.assertEqual(self.original.await_args.args[1].turn_timeout_ms, 60_000)
+            self.assertEqual(self.config.turn_timeout_ms, 3_600_000)
+            self.assertEqual(self.original.await_args.kwargs['env'], approved_environment)
+            self.assertIsNot(self.original.await_args.kwargs['env'], approved_environment)
             self.assertEqual(self.original.await_args.args[3], 'Scoped synthetic prompt')
+
+            async def expired_sender(**kwargs):
+                clock.return_value = kwargs['deadline']
+                return await kwargs['run_native'](environment=approved_environment)
+
+            port.dispatch_fenced.side_effect = expired_sender
+            with self.assertRaisesRegex(BudgetRefused, 'Managed Codex admission unavailable'):
+                await self.run_native()
+            clock.return_value = now
 
             port.dispatch_fenced.side_effect = TimeoutError('unknown fixture turn')
             with self.assertRaisesRegex(TimeoutError, 'unknown fixture turn'):
                 await self.run_native()
-            self.assertEqual(alternate.call_count, 5)
+            self.assertEqual(alternate.call_count, 7)
         self.original.assert_awaited_once()
 
     async def test_bare_cloudflare_report_keeps_its_fields_in_the_native_report_envelope(self):

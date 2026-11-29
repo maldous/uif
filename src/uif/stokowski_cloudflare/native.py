@@ -1,7 +1,7 @@
 """Bind Workers AI to native Stokowski's existing runner interface."""
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from functools import partial
 from inspect import iscoroutinefunction
@@ -13,6 +13,7 @@ from typing import Callable
 
 from .budget import BudgetRefused
 from .client import WorkersAIClient, WorkersAIRequestError
+from .managed_codex import managed_turn_timeout
 from .turn import Attempt, repository_tools, run_turn
 
 logger = logging.getLogger(__name__)
@@ -134,23 +135,28 @@ def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient
                 and not binding.write_roots and binding.finish_original is None
                 and binding.remote_tools is None and not binding.one_shot_report):
             ready, dispatch, original_clear = managed_codex
-            seconds = min(60, claude_cfg.turn_timeout_ms // 1000)
-            if ready(seconds):
+            timeout_ms, seconds = managed_turn_timeout(claude_cfg)
+            model = claude_cfg.model
+            if ready(seconds, model=model):
                 selected_task = asyncio.current_task()
                 entered = False
 
-                async def run_native():
+                async def run_native(*, environment, maximum_runtime_ms):
                     nonlocal entered
                     if (entered or asyncio.current_task() is not selected_task
-                            or binding.attempt.project not in active_projects()):
+                            or binding.attempt.project not in active_projects()
+                            or type(environment) is not dict or not environment):
                         raise BudgetRefused('Managed Codex native invocation is unavailable')
                     entered = True
-                    return await original(runner_type, claude_cfg, hooks_cfg,
+                    bounded = replace(claude_cfg, model=model,
+                                      turn_timeout_ms=min(timeout_ms, maximum_runtime_ms))
+                    return await original(runner_type, bounded, hooks_cfg,
                         binding.scoped_prompt or prompt, workspace_path, issue, attempt,
-                        on_event=on_event, on_pid=on_pid, env=env)
+                        on_event=on_event, on_pid=on_pid, env=environment.copy())
 
                 # After entering the fence, uncertainty holds the original.
-                return await dispatch(issue=issue, attempt=attempt, seconds=seconds,
+                return await dispatch(issue=issue, attempt=attempt, attempt_id=binding.attempt.id,
+                                      seconds=seconds, model=model,
                                       run_native=run_native)
             if not original_clear(issue.id, binding.attempt.id):
                 raise BudgetRefused('Managed Codex original requires reconciliation')

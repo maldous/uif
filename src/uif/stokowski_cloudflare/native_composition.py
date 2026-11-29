@@ -1996,21 +1996,22 @@ class NativeComposition:
         return self.remote.account_ports[name].open_fenced_connection(call)
 
 
-    def managed_codex_ready(self, seconds):
+    def managed_codex_ready(self, seconds, *, model):
         return self.managed_codex is not None and self.managed_codex.ready(
-            self.remote.clock(), seconds) is not None
+            self.remote.clock(), seconds, model=model) is not None
 
-    async def dispatch_managed_codex(self, *, issue, attempt, seconds, **turn):
+    async def dispatch_managed_codex(self, *, issue, attempt, attempt_id, seconds, model, **turn):
         pair = self._running.get()
         require(self.managed_codex is not None and pair is not None
                 and self._recipient_execution.get() is None, 'authority_managed_codex_context')
         grant, original = pair
         claim = self.current(issue.id)
-        require(claim.lease.fence == original.lease.fence and claim.attempt_id == original.attempt_id
+        require(claim.lease.fence == original.lease.fence
+                and claim.attempt_id == original.attempt_id == attempt_id
                 and grant.source.repository == 'maldous/offmenu'
                 and self.attempt_account(grant, claim.attempt_id) == 'OffMenu',
                 'authority_managed_codex_claim_changed')
-        return await self.managed_codex.dispatch(now=self.remote.clock(), seconds=seconds,
+        return await self.managed_codex.dispatch(clock=self.remote.clock, seconds=seconds, model=model,
             claim=claim, issue=issue, attempt=attempt, **turn)
 
     def options(self):
