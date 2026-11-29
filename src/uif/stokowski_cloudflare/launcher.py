@@ -1255,6 +1255,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             'uif_select_provider': staticmethod(provider_discovery.select),
             'uif_provider_roster': staticmethod(provider_discovery.roster),
         }
+        if authority_lifecycle is not None:
+            hooks['uif_send_openrouter_original'] = staticmethod(authority_lifecycle.send_openrouter)
         if any(name in vars(runtime) for name in hooks):
             raise RuntimeError('Provider discovery launcher already installed')
         for name, hook in hooks.items():

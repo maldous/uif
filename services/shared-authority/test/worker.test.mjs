@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Miniflare } from 'miniflare';
 import { canonical, digest, digestBytes, wire, models, day, identity } from '../protocol.mjs';
+import { prepareChatToolCall } from '../chat-tool-envelope.mjs';
 
 // Real local workerd + SQLite DO. JWKS, quota and physical provider routing use isolated fixtures. All
 // network egress is intercepted; no provider, Access or production calls occur.
@@ -52,7 +53,10 @@ for (const fresh of [false, true]) test(fresh
     free_standard_no_fallback: true,
     completeness_verified: true,
   };
-  let physical = 0;
+  let physical = 0, openRouterSends = 0, quoteBound = false;
+  const openRouterRoute = { provider: 'openrouter', model: 'baidu/ernie-5.5-flash-preview:free',
+    upstream: 'baidu', account: 'fixture-openrouter', credentialEpoch: '7'.repeat(64) };
+
   const newPath = 'docs/public-fixture.md',
     contents = 'bounded public fixture\n',
     toolId = 'fixture-create';
@@ -87,8 +91,30 @@ for (const fresh of [false, true]) test(fresh
         ACCESS_ISSUER: issuer,
         ACCESS_AUD: aud,
         WORKERS_AI_TOKEN: 'worker-test',
+        OPENROUTER_ROUTE: JSON.stringify(openRouterRoute),
+        OPENROUTER_TOKEN: 'openrouter-fixture',
       },
       serviceBindings: {
+        OPENROUTER_VERIFIER: async (req) => {
+          assert.equal(req.headers.get('Authorization'), null);
+          const subject = await req.json();
+          const statementHash = quoteBound ? await digest(subject) : '0'.repeat(64);
+          if (req.url === 'https://openrouter-verifier.internal/v1/quote/read') {
+            assert.deepEqual(Object.keys(subject).sort(), ['operation', 'route']);
+            const window = (kind, limit, resetsAt) => ({
+              kind, limit, resetsAt, coveredThrough: t, usedUpper: 0, outsideUnsettled: 0,
+            });
+            return Response.json({ statementHash, quote: { route: subject.route,
+              payloadSHA256: subject.operation.payload_sha256, observedAt: t, validUntil: t + 60,
+              keyCapZeroIncludingBYOK: true, exactEndpointZeroCost: true,
+              publicDataOnly: true, coverageComplete: true,
+              windows: [window('minute', 20, t + 60), window('day', 1000, t + 60)] } });
+          }
+          assert.equal(req.url, 'https://openrouter-verifier.internal/v1/settlement/read');
+          assert.equal(subject.responseId, 'gen-workerd-fixture');
+          return Response.json({ statementHash, receiptSha256: '6'.repeat(64),
+            consumedRequests: 1, zeroChargeIncludingBYOK: true });
+        },
         QUOTA_VERIFIER: async (req) => {
           assert.equal(req.url, 'https://quota.internal/v1/observation/read');
           const { source_receipt_sha256 } = await req.json();
@@ -119,6 +145,26 @@ for (const fresh of [false, true]) test(fresh
             },
             { headers: { 'cf-aig-log-id': 'local-workerd-fixture' } },
           );
+        }
+        if (new URL(req.url).origin === 'https://openrouter.ai') {
+          assert.equal(req.headers.get('Authorization'), 'Bearer openrouter-fixture');
+          assert.equal(req.headers.get('CF-Access-Jwt-Assertion'), null);
+          if (req.url.endsWith('/key')) return Response.json({ data: { limit: 0, limit_remaining: 0,
+            include_byok_in_limit: true, free_model_daily_requests: { used: 0, limit: 1000, remaining: 1000 } } });
+          const id = 'gen-workerd-fixture', model = openRouterRoute.model;
+          if (req.url.endsWith('/chat/completions')) {
+            openRouterSends++;
+            assert.equal(req.method, 'POST');
+            const request = await req.json();
+            assert.equal(request.model, model);
+            assert.equal(request.provider.allow_fallbacks, false);
+            return Response.json({ id, model, choices: [{ finish_reason: 'stop',
+              message: { role: 'assistant', content: 'Bounded fixture result' } }] });
+          }
+          assert.equal(req.url, 'https://openrouter.ai/api/v1/generation?id=' + id);
+          return Response.json({ data: { id, model, provider_name: 'Baidu',
+            cancelled: false, streamed: false, is_byok: false, total_cost: 0, usage: 0,
+            upstream_inference_cost: null } });
         }
         assert.equal(req.url, issuer + '/cdn-cgi/access/certs');
         return Response.json({ keys: [jwk] });
@@ -321,6 +367,41 @@ for (const fresh of [false, true]) test(fresh
     const i = race.findIndex((x) => x.status === 200),
       jwt = tokens[['native', 'morgan'][i]],
       original = await race[i].json();
+    if (!fresh) {
+      const routerScope = { ...scope, key: { ...scope.key, issue_id: crypto.randomUUID() } };
+      const routerAttempt = 'openrouter-one';
+      const routerGrant = { ...grant, scope: routerScope, sessions: ['native-s'], attempt_ids: [routerAttempt] };
+      assert.equal((await call(tokens.control, 'grant', { request_id: 'router-grant',
+        previous_sha256: null, grant: routerGrant })).status, 200);
+      const claimed = await call(tokens.native, 'claim', { ...claim, request_id: 'router-claim',
+        scope: routerScope, attempt_id: routerAttempt });
+      assert.equal(claimed.status, 200);
+      const { lease } = await claimed.json();
+      const input = { route: openRouterRoute, attempt: routerAttempt, originalId: '4'.repeat(64),
+        deadline: t + 45, maxOutputTokens: 256, messages: [{ role: 'user', content: 'Fixture' }],
+        tools: [{ name: 'lookup', description: 'Fixture lookup' }] };
+      const sealed = await prepareChatToolCall(input);
+      const op = { fence: lease.fence, original_id: sealed.originalId, payload_sha256: sealed.payloadSHA256 };
+      const body = { operation: op, input };
+      assert.equal((await call(tokens.morgan, 'provider/openrouter', body)).status, 403);
+      assert.equal((await call(tokens.native, 'provider/openrouter', { ...body, credential: 'injected' })).status, 400);
+      const unbound = await call(tokens.native, 'provider/openrouter', body);
+      assert.deepEqual(await unbound.json(), { error: 'openrouter_quote_original_unbound' });
+      assert.equal(openRouterSends, 0);
+      quoteBound = true;
+      const sent = await call(tokens.native, 'provider/openrouter', body);
+      const result = await sent.text();
+      assert.equal(sent.status, 200, result);
+      const hash = sent.headers.get('uif-receipt-sha256');
+      assert.match(hash, /^[a-f0-9]{64}$/);
+      await instance.dispose();
+      instance = make();
+      const retained = await call(tokens.native, 'provider/receipt', { operation: op });
+      assert.equal(retained.headers.get('uif-receipt-sha256'), hash);
+      assert.equal(await retained.text(), result);
+      assert.equal((await call(tokens.native, 'provider/openrouter', body)).status, 409);
+      assert.equal(openRouterSends, 1);
+    }
     const usage = await call(tokens.quota, 'usage/write', {
       request_id: 'telemetry',
       source_receipt_sha256: '1'.repeat(64),

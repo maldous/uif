@@ -166,8 +166,8 @@ shared physical reservation journal. It counts one request in each applicable
 window for each leg, preserves unresolved sends, and pairs one optional tool
 result leg with the exact retained first response. It never invokes tools.
 The existing marked assessment, review and recovery stages retain their
-existing permit and dispatch contracts. There is no new HTTP path or
-installed native sender.
+existing permit and dispatch contracts. The protected Worker and native
+adapter below cover ordinary author turns.
 
 A trusted commissioning adapter must supply a fresh quote bound to the
 exact payload, account, credential epoch and endpoint. It must verify a
@@ -198,12 +198,27 @@ verifier. The existing owner route must bind those inputs and authorize the
 native sender before considering a live call.
 
 For the first OffMenu commissioning, integrate the exact reviewed authority
-and native changes against refreshed `develop`. Verify the protected same-key
-runtime reference, exact model/endpoint, full current quota input, and existing
-verifier for the original response, request count and no charge. The authority's
-public Worker ingress and Foo native bridge still need a reviewed binding to
-this prepared method before it is executable by the scheduler. Reuse the
-existing OffMenu shared authority and the existing commissioned Foo service.
-Keep route admission closed until the installed runtime reports the exact
-qualified route and verify one original through the normal claim, reservation
-and receipt path.
+and native changes against refreshed `develop`. The protected Worker
+`POST /v1/provider/openrouter` uses the existing Access assertion and author
+claim. It accepts only the sealed operation, exact input and optional bound
+continuation. Provision the existing private credential under `OPENROUTER_TOKEN`
+and pin its account/epoch/model in `OPENROUTER_ROUTE`. Only a protected
+`OPENROUTER_VERIFIER` service binding can provide the independent evidence.
+The Worker sends operation and route to `/v1/quote/read` and requires
+`{statementHash, quote}`, bound to their canonical digest. The verifier
+also implements `/v1/settlement/read` for the existing exact response,
+request-count and zero-charge proof. Neither request contains the provider key
+or full prompt. A partial mount leaves this route unavailable.
+
+On Foo, the launcher exposes the current-context `uif_send_openrouter_original`
+adapter. It retains the operation through the existing native journal and
+recovers published bytes through the existing receipt endpoint after a lost
+response. An exact repeat is receipt-only. The normal scheduler still needs
+to select this provider and prepare the correct native phase. Marked
+assessment, independent review and recovered recipient turns remain closed to
+this ordinary author adapter. An account whose every applicable sender is
+fenced can use complete reconciled rolling request accounting as a conservative
+bound. The public requests-per-minute ceiling and a single daily counter
+cannot establish sole custody or outside unsettled liability. Keep the current
+Foo service and route admission unchanged until these bindings and proofs are
+verified on the existing OffMenu authority.

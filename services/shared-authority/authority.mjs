@@ -160,6 +160,7 @@ export class Authority {
       reviewerProviderToken,
       linearAuthorization,
       quotaVerifier,
+      openRouter,
       trust = null,
     } = {},
   ) {
@@ -177,6 +178,7 @@ export class Authority {
     });
     this.clock = clock;
     this.provider = provider;
+    this.openRouter = openRouter;
     this.providerToken = providerToken;
     this.reviewerProviderToken = reviewerProviderToken;
     this.linearAuthorization = linearAuthorization;
@@ -1675,6 +1677,23 @@ export class Authority {
         receipt_sha256: receipt.receipt_sha256, observed_at, debt_millineurons, ceiling_breached,
       } };
     }
+    if (path === '/v1/provider/openrouter') {
+      only(peer, 'native');
+      fields(body, 'operation', 'input', ...(Object.hasOwn(body, 'continuation') ? ['continuation'] : []));
+      const mounted = this.openRouter;
+      need(mounted && equal(body.input?.route, mounted.route), 'openrouter_route_unavailable', 503);
+      const { operation } = body;
+      operationShape(c, operation);
+      const id = operation.original_id;
+      need(!this.inflight.has(id), 'original_in_flight');
+      this.inflight.add(id);
+      try {
+        return await this.dispatchOpenRouterPrepared({ ...body, credential: mounted.credential,
+          loadQuote: mounted.loadQuote, verifySettlement: mounted.verifySettlement }, peer);
+      } finally {
+        this.inflight.delete(id);
+      }
+    }
     if (path === '/v1/linear/state') throw new Refusal('linear_atomic_state_cas_unavailable');
     if (path === '/v1/publication') throw new Refusal('offmenu_sole_git_publisher_required');
     if (['/v1/send', '/v1/linear/comment', '/v1/linear/upload'].includes(path)) {
@@ -2728,7 +2747,7 @@ export class Authority {
   // Source-only entry for a trusted installed caller. No HTTP registration or
   // runtime default. The existing marked native stages keep their own permit
   // and provider contracts until they explicitly support this exchange.
-  async dispatchOpenRouterPrepared({ operation, input, continuation, credential, readQuote,
+  async dispatchOpenRouterPrepared({ operation, input, continuation, credential, readQuote, loadQuote,
     verifySettlement }, peer) {
     ({ operation, input, continuation } = structuredClone({ operation, input, continuation }));
     await this.realmReady;
@@ -2739,7 +2758,8 @@ export class Authority {
     need(repository === 'maldous/offmenu' && peer.role === 'native' &&
       route?.provider === 'openrouter' && route.model === 'baidu/ernie-5.5-flash-preview:free' &&
       route.upstream === 'baidu' && typeof credential === 'string' && /^[!-~]+$/.test(credential) &&
-      typeof readQuote === 'function' && typeof verifySettlement === 'function',
+      ((typeof readQuote === 'function') !== (typeof loadQuote === 'function')) &&
+      typeof verifySettlement === 'function',
     'openrouter_preparation_unbound', 403);
 
     const issue = issueKey(operation.fence.scope);
@@ -2771,6 +2791,10 @@ export class Authority {
     // Key metadata is an additional veto. The synchronous quote still
     // supplies complete window and unsettled-liability evidence.
     this.owner(peer, operation.fence);
+    if (loadQuote) {
+      const quote = await loadQuote({ operation: structuredClone(operation), route: structuredClone(route) });
+      readQuote = () => quote;
+    }
     const keyReadStarted = this.clock();
     const key = await readOpenRouterKey(this.provider, credential);
     const keyReadFinished = this.clock();
@@ -2783,7 +2807,8 @@ export class Authority {
       const g = this.grant(operation.fence.scope, operation.fence.source, peer);
       const t = this.clock();
       need(g.allow_provider && row.attempt === attempt && g.attempt_ids.includes(attempt) &&
-        !Object.hasOwn(g.review_of, attempt) && !this.recoveryEntry(operation.fence, attempt) &&
+        !g.fresh_assessment && !Object.hasOwn(g.review_of, attempt) &&
+        !this.recoveryEntry(operation.fence, attempt) &&
         !this.row('SELECT 1 FROM assessment_dispatch WHERE attempt=?', attempt) &&
         equal(g.result_retention, retention) && hasSpace() && deadline <= lease.expires_at &&
         t < deadline && deadline <= t + 60, 'openrouter_attempt_not_current', 403);

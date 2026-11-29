@@ -145,6 +145,7 @@ HANDOFF_BUNDLE_LIMIT = 8 * 1024 * 1024
 class _RetainedHandoffOriginal:
     path: Path
     producer_sha256: str
+    created: bool = True
 
 
 @dataclass(frozen=True)
@@ -200,12 +201,13 @@ def _retain_handoff_original(directory, name, raw, limit):
     with _handoff_directory(directory) as fd:
         try:
             _publish_private_original(fd, name, raw, prefix='.owner-handoff-')
+            created = True
         except FileExistsError:
-            pass  # Reconcile only exact bounded existing bytes.
+            created = False  # Reconcile only exact bounded existing bytes.
         require(_retained_handoff_sha(fd, name, limit) == pin,
                 'authority_original_handoff_bytes_changed')
         os.fsync(fd)
-    return _RetainedHandoffOriginal(directory / name, pin)
+    return _RetainedHandoffOriginal(directory / name, pin, created)
 
 
 def _verify_producer_handoff(original, directory, candidate):
@@ -1467,6 +1469,38 @@ class NativeComposition:
         directory = Path(item['workspace_binding']['path']) / '.git/uif-original-effects'
         return _retain_handoff_original(directory, intent.operation.original_id + '.json',
                                         wire(asdict(intent)), 8192).path
+
+    def send_openrouter(self, operation, prepared, continuation=None):
+        """Submit a prepared ordinary OffMenu turn inside its current native context."""
+        require(self._recipient_execution.get() is None and type(operation) is Operation
+                and type(prepared) is dict, 'authority_openrouter_native_context')
+        # Copy through canonical wire format before crossing the owner read.
+        data = {'prepared': prepared, 'continuation': continuation}
+        copied = decode(wire(data), limit=128_000)
+        prepared, continuation = copied['prepared'], copied['continuation']
+        fence = operation.fence
+        issue_id = fence.scope.key.issue_id
+        claim = self.current(issue_id)
+        item = self.installation()['assignments'][issue_id]
+        route = prepared.get('route')
+        deadline = prepared.get('deadline')
+        require(fence == claim.lease.fence and fence.source.repository == 'maldous/offmenu'
+                and prepared.get('attempt') == claim.attempt_id
+                and prepared.get('originalId') == operation.original_id
+                and type(route) is dict and route.get('provider') == 'openrouter'
+                and route.get('model') == 'baidu/ernie-5.5-flash-preview:free'
+                and route.get('upstream') == 'baidu'
+                and type(deadline) is int and self.remote.clock().timestamp() < deadline <= claim.lease.expires_at
+                and not item.get('fresh_assessment') and claim.attempt_id not in item.get('review_of', {}),
+                'authority_openrouter_original_context')
+        pinned_sha(operation.original_id)
+        directory = Path(item['workspace_binding']['path']) / '.git/uif-original-effects'
+        original = {'operation': asdict(operation), 'attempt_id': claim.attempt_id, 'route': route,
+                    'request_not_after': deadline, 'prepared_sha256': digest(copied)}
+        retained = _retain_handoff_original(directory, operation.original_id + '.json', wire(original), 8192)
+        if not retained.created:
+            return self.remote.provider_result(operation)
+        return self.remote.send_openrouter(operation, prepared, continuation)
 
     def publisher_handoff(self, path, issue, record):
         """Export exactly one already accepted candidate for its existing sole publisher."""

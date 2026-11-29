@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { Authority } from './authority.mjs';
 import { accessVerifier } from './access.mjs';
-import { config, json, readBytes, need, Refusal } from './protocol.mjs';
+import { config, json, readBytes, need, Refusal, digest, sha, token } from './protocol.mjs';
 
 const verify = accessVerifier();
 const SINGLETON = 'uif.shared-effect-authority/1';
@@ -48,6 +48,43 @@ export default {
   },
 };
 
+function openRouterMount(env) {
+  if (!env.OPENROUTER_ROUTE || !env.OPENROUTER_TOKEN ||
+      typeof env.OPENROUTER_VERIFIER?.fetch !== 'function') return undefined;
+  let route;
+  try {
+    route = JSON.parse(env.OPENROUTER_ROUTE);
+  } catch {
+    return undefined;
+  }
+  if (!route || Object.keys(route).length !== 5 || route.provider !== 'openrouter' ||
+      route.model !== 'baidu/ernie-5.5-flash-preview:free' || route.upstream !== 'baidu' ||
+      !token(route.account) || !sha(route.credentialEpoch)) return undefined;
+
+  async function read(path, subject) {
+    const result = await env.OPENROUTER_VERIFIER.fetch('https://openrouter-verifier.internal' + path, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(subject),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (result.status !== 200 || result.redirected ||
+        !/^application\/json(?:\s*;|$)/i.test(result.headers.get('Content-Type') ?? '')) {
+      await result.body?.cancel();
+      throw new Refusal('openrouter_independent_evidence_unavailable', 503);
+    }
+    return json(await readBytes(result.body, 32768));
+  }
+  return { route, credential: env.OPENROUTER_TOKEN,
+    loadQuote: async (subject) => {
+      const proof = await read('/v1/quote/read', subject);
+      need(proof?.statementHash === await digest(subject), 'openrouter_quote_original_unbound', 503);
+      return proof.quote;
+    },
+    verifySettlement: (subject) => read('/v1/settlement/read', subject) };
+}
+
 export class SharedAuthority extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -72,6 +109,7 @@ export class SharedAuthority extends DurableObject {
       reviewerProviderToken: env.REVIEW_WORKERS_AI_TOKEN,
       linearAuthorization: env.LINEAR_TOKEN,
       quotaVerifier,
+      openRouter: openRouterMount(env),
       trust: { issuer: env.ACCESS_ISSUER, audience: env.ACCESS_AUD },
     });
   }
