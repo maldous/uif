@@ -168,7 +168,7 @@ def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_
             _StartupSys.modules[_OwnerName] = module
             exec(compile(raw, str(_OwnerPath), "exec"), module.__dict__)
             return module.build_binding(path=path, unit=unit, stage=stage)
-        except Exception:
+        except (Exception, SystemExit):
             print("Stokowski commissioned managed Codex binding is not verified.", file=_StartupSys.stderr)
             raise SystemExit(78) from None
 '''

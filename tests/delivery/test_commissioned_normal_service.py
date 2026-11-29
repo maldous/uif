@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import redirect_stderr
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -96,11 +97,14 @@ def build_binding(*, path, unit, stage):
         pin = sha256(factory).hexdigest()
         with self.assertRaisesRegex(ValueError, 'commissioned release'):
             self.build(managed_codex_pin=pin)
-        generated = self.build((HEAD, TREE), managed_codex_pin=pin).decode()
-        compile(generated, 'commissioned-codex-launcher', 'exec')
-        start = generated.index('    from uif.stokowski_cloudflare.native_composition import load_guarded_startup')
-        end = generated.index('    guarded_staged_entry(**_StartupArgs)', start)
-        entry = compile('if True:\n' + generated[start:end], 'commissioned-codex-entry', 'exec')
+        def render_entry(member):
+            generated = self.build((HEAD, TREE), managed_codex_pin=sha256(member).hexdigest()).decode()
+            compile(generated, 'commissioned-codex-launcher', 'exec')
+            start = generated.index('    from uif.stokowski_cloudflare.native_composition import load_guarded_startup')
+            end = generated.index('    guarded_staged_entry(**_StartupArgs)', start)
+            return compile('if True:\n' + generated[start:end], 'commissioned-codex-entry', 'exec')
+
+        entry = render_entry(factory)
         stage, unit = Path(STAGE), normal.UNIT
         identity = AuthorityIdentity('authority', 'a'*64, 'b'*64, 'installed-service')
         data = dict(schema='uif.stokowski-remote-authority/1', unit=unit, stage=stage.name,
@@ -145,10 +149,15 @@ def build_binding(*, path, unit, stage):
             workers_ai.assert_not_called()
             upstream.assert_not_awaited()
 
-            raw.return_value = b'raise AssertionError("unapproved source executed")'
-            with self.assertRaises(SystemExit) as stopped:
-                exec(entry, scope)
-            self.assertEqual(stopped.exception.code, 78)
+            unapproved = b'raise AssertionError("unapproved source executed")'
+            private_exit = b'def build_binding(**kwargs): raise SystemExit("private fixture profile detail")'
+            for member, code in ((unapproved, entry), (private_exit, render_entry(private_exit))):
+                raw.return_value = member
+                stderr = io.StringIO()
+                with redirect_stderr(stderr), self.assertRaises(SystemExit) as stopped:
+                    exec(code, scope)
+                self.assertEqual(stopped.exception.code, 78)
+                self.assertEqual(stderr.getvalue(), 'Stokowski commissioned managed Codex binding is not verified.\n')
 
             raw.reset_mock()
             record.return_value = data | {'stage': 'another-stage'}
