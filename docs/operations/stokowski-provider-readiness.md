@@ -147,12 +147,17 @@ requires exact verified entitlement, capability, quota and sender fences.
 The regular native launcher can use an installed `ManagedCodexBinding` for an
 owner-approved, read-only, ordinary Codex stage. It reads a passive observation
 attributed to the exact account, CLI auth scope, authentication epoch and
-model. The protected port invokes the existing native `run_turn` once, which
-uses the installed one-shot `codex exec`. An App Server notification may only
-serve as evidence when the owner can bind it to that CLI scope. The existing 15% new-turn floor applies to every required window,
-including outstanding use and the next bounded turn. The installed sender must
-hold the current native claim and atomically enforce the same binding,
-included-only execution, and original-receipt lookup for that managed session.
+model. The protected port supplies the verified subprocess environment and
+invokes the existing native `run_turn` once. The effective workflow model must
+match the evidence, and the native CLI timeout is limited to the duration
+reserved for that turn. An App Server notification may only serve as evidence
+when the owner can bind it to that CLI scope. The existing 15% new-turn floor
+applies to every required window, including outstanding use and the next
+bounded turn. The installed sender must hold the current native claim and
+atomically enforce the same binding, included-only execution, and
+original-receipt lookup for that managed session. Its verification covers the
+effective CLI configuration in the admitted workspace, including any route
+overrides, internal retries and cancellation behavior.
 An absent observation can allow the existing eligible alternate only if the
 native original is clear. A selected send with an unknown result holds the
 original.

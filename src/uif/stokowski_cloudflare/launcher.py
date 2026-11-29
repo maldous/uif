@@ -24,6 +24,7 @@ from .account_admission import FreeRoute
 from .budget import BudgetRefused, PAID_ACCOUNT, PROJECTS, ProjectAccountRouter
 from .client import MODEL, WorkersAIClient
 from .intake import READY_STATES, intake_profile, intake_stages
+from .managed_codex import managed_turn_timeout
 from .native import NativeTurnBinding, install_native_runner
 from .review import prepare_review
 from .review_preparation import prepare_review_binding
@@ -964,7 +965,9 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 has_capacity = started or mode != 'cloudflare'
                 if not started and codex_stage(state, stage, record, selected_recipient):
                     ready, _, original_clear = managed_codex
-                    has_capacity = ready(60)
+                    turn_config, _ = orchestration.merge_state_config(stage, owner.cfg.claude, owner.cfg.hooks)
+                    _, seconds = managed_turn_timeout(turn_config)
+                    has_capacity = ready(seconds, model=turn_config.model)
                     if not has_capacity and not original_clear(issue.id, record['attempt']):
                         _idle_notify('STATUS=Stokowski blocked: original_reconciliation_pending; no new agent claim')
                         owner._release_slot(issue.id)
