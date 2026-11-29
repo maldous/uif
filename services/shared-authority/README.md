@@ -177,8 +177,33 @@ activity outside the authority journal. After sending, it must independently
 verify the exact original response, one consumed request and zero charge
 including BYOK before the journal releases the result for recovery.
 
+The prepared Worker now reads [current key metadata](https://openrouter.ai/docs/api_reference/limits)
+on the same credential before reservation. A zero cap including BYOK and a
+consistent daily counter are required. The independent quote must cover at least
+that observed usage and stay within its ceiling. The key endpoint does not
+report current minute usage or complete exposure outside the journal.
+
+After the physical response, the Worker separately reads
+[generation metadata](https://openrouter.ai/docs/api/api-reference/generations/get-request-%26-usage-metadata-for-a-generation)
+by its exact generation ID with the same credential. A matching model and
+upstream, explicit non-BYOK, and zero cost are required alongside the independent
+settlement proof. The retained receipt binds this observation to the exact
+operation and response digest. A missing or contradictory generation leaves the
+original pending; it does not permit another send.
+
 The 29 November Foo and Windmill metadata receipts verified authentication,
 a zero cap and 1,000 remaining free requests. They did not establish minute
 coverage, whole-account liabilities, actual tool behavior, or a settlement
 verifier. The existing owner route must bind those inputs and authorize the
 native sender before considering a live call.
+
+For the first OffMenu commissioning, integrate the exact reviewed authority
+and native changes against refreshed `develop`. Verify the protected same-key
+runtime reference, exact model/endpoint, full current quota input, and existing
+verifier for the original response, request count and no charge. The authority's
+public Worker ingress and Foo native bridge still need a reviewed binding to
+this prepared method before it is executable by the scheduler. Reuse the
+existing OffMenu shared authority and the existing commissioned Foo service.
+Keep route admission closed until the installed runtime reports the exact
+qualified route and verify one original through the normal claim, reservation
+and receipt path.

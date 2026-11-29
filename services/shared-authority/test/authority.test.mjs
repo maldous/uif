@@ -89,6 +89,10 @@ function fixture() {
   const options = {
     clock: () => time,
     provider: async (req) => {
+      if (ctx.openRouterMetadata && req.method === 'GET' &&
+          new URL(req.url).origin === 'https://openrouter.ai') {
+        return ctx.openRouterMetadata(req);
+      }
       calls.push(req);
       return ctx.respond(req);
     },
@@ -1487,9 +1491,24 @@ async function openRouterFixture() {
   };
   const verifySettlement = async (subject) => ({ statementHash: await digest(subject),
     receiptSha256: hex('f'), consumedRequests: 1, zeroChargeIncludingBYOK: true });
+  const metadata = [];
+  const keyData = { limit: 0, limit_remaining: 0, include_byok_in_limit: true,
+    free_model_daily_requests: { used: 0, limit: 1000, remaining: 1000 } };
+  const generationData = (id) => ({ id, model: route.model, provider_name: 'Baidu',
+    cancelled: false, streamed: false, is_byok: false, total_cost: 0, usage: 0,
+    upstream_inference_cost: null });
+  x.openRouterMetadata = async (req) => {
+    assert.equal(req.redirect, 'manual');
+    assert.equal(req.headers.get('Authorization'), 'Bearer fixture');
+    const url = new URL(req.url);
+    metadata.push(url.href);
+    if (url.pathname === '/api/v1/key') return Response.json({ data: keyData });
+    assert.equal(url.pathname, '/api/v1/generation');
+    return Response.json({ data: generationData(url.searchParams.get('id')) });
+  };
   const params = { input, operation, credential: 'fixture', readQuote: quote, verifySettlement };
   const send = (overrides = {}) => x.a.dispatchOpenRouterPrepared({ ...params, ...overrides }, x.peers.native);
-  return { x, route, input, operation, quote, send };
+  return { x, route, input, operation, quote, send, metadata, keyData };
 }
 
 test('disabled OpenRouter sender denies incomplete admission and preserves one unknown request across restart', async () => {
@@ -1533,9 +1552,9 @@ test('disabled OpenRouter sender rechecks quota after saving the reservation', a
 });
 
 test('disabled OpenRouter tool continuation uses its verified retained first leg and one result original', async () => {
-  const { x, route, input, operation, send } = await openRouterFixture();
+  const { x, route, input, operation, send, metadata } = await openRouterFixture();
   const call = { id: 'tool_call', type: 'function', function: { name: 'lookup', arguments: '{"input":"fixture"}' } };
-  const firstReply = { id: 'first', model: route.model, choices: [{ finish_reason: 'tool_calls',
+  const firstReply = { id: 'gen-first', model: route.model, choices: [{ finish_reason: 'tool_calls',
     message: { role: 'assistant', content: null, tool_calls: [call] } }] };
   const toolInput = { route, attempt: input.attempt, deadline: input.deadline,
     maxOutputTokens: 128, originalId: hex('7') };
@@ -1558,7 +1577,7 @@ test('disabled OpenRouter tool continuation uses its verified retained first leg
     assert.equal(body.tools, undefined);
     assert.deepEqual(body.messages.at(-1),
       { role: 'tool', tool_call_id: call.id, content: results[0].content });
-    return Response.json({ id: 'second', model: route.model, choices: [{ finish_reason: 'stop',
+    return Response.json({ id: 'gen-second', model: route.model, choices: [{ finish_reason: 'stop',
       message: { role: 'assistant', content: 'Synthetic answer' } }] });
   };
   const verified = await send(second);
@@ -1569,6 +1588,52 @@ test('disabled OpenRouter tool continuation uses its verified retained first leg
   assert.equal((await recovered.json()).choices[0].message.content, 'Synthetic answer');
   await assert.rejects(send(second), /openrouter_leg_already_bound/);
   assert.equal(x.calls.length, 2);
+  assert.deepEqual(metadata.filter((url) => url.includes('/generation?')), [
+    'https://openrouter.ai/api/v1/generation?id=gen-first',
+    'https://openrouter.ai/api/v1/generation?id=gen-second',
+  ]);
+});
+
+test('OpenRouter daily key evidence can veto an otherwise valid independent quote', async () => {
+  const { x, operation, send, keyData, metadata } = await openRouterFixture();
+  keyData.include_byok_in_limit = false;
+  await assert.rejects(send(), /openrouter_key_zero_cap_or_daily_counter_unavailable/);
+  keyData.include_byok_in_limit = true;
+  keyData.free_model_daily_requests = { used: 1, limit: 1000, remaining: 999 };
+  await assert.rejects(send(), /openrouter_daily_quote_disagrees_with_key/);
+  keyData.free_model_daily_requests = { used: 1000, limit: 1000, remaining: 0 };
+  await assert.rejects(send(), /openrouter_daily_quota_exhausted/);
+  const actual = x.openRouterMetadata;
+  x.openRouterMetadata = (req) => req.url.endsWith('/key')
+    ? Response.redirect('https://fixture.invalid/key', 302) : actual(req);
+  await assert.rejects(send(), /openrouter_metadata_unavailable/);
+  assert.equal(x.calls.length, 0);
+  assert.deepEqual(metadata, Array(3).fill('https://openrouter.ai/api/v1/key'));
+  assert.equal(x.a.row('SELECT state FROM effects WHERE id=?', operation.original_id), undefined);
+});
+
+test('OpenRouter nonzero or unavailable generation metadata leaves the original charged to the journal', async () => {
+  for (const override of [
+    () => new Response(null, { status: 404 }),
+    (response) => response.json().then(({ data }) => Response.json({ data: { ...data, total_cost: 1 } })),
+    (response) => response.json().then(({ data }) => Response.json({ data: { ...data, id: 'gen-foreign' } })),
+    (response) => response.json().then(({ data }) => Response.json({ data: { ...data, is_byok: true } })),
+  ]) {
+    const { x, route, operation, send } = await openRouterFixture();
+    const actual = x.openRouterMetadata;
+    x.openRouterMetadata = async (req) => {
+      const response = await actual(req);
+      return new URL(req.url).pathname === '/api/v1/generation' ? override(response) : response;
+    };
+    x.respond = () => Response.json({ id: 'gen-original', model: route.model,
+      choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Fixture' } }] });
+    await assert.rejects(send(), /openrouter_(metadata_unavailable|generation_unbound_or_nonzero)/);
+    x.a = x.restart();
+    assert.equal(x.a.accountReservationDebt('openrouter-free:' + route.account, start + 86400), 1);
+    await assert.rejects(x.call('native', 'provider/receipt', { operation }), /original_provider_result_unresolved/);
+    await assert.rejects(send(), /openrouter_leg_already_bound/);
+    assert.equal(x.calls.length, 1);
+  }
 });
 
 test('disabled Gemma preparation reserves one exact original before fake upstream', async () => {
