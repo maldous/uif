@@ -1,5 +1,6 @@
 from dataclasses import asdict, replace
 import json
+import multiprocessing
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -102,6 +103,86 @@ class MorganManagedClaimTests(unittest.TestCase):
         with self.assertRaisesRegex(Hold, "^shared_claim_owner$"):
             managed.reconcile_managed_claim(self.claim, self.attempt, reserve_original=self.journal_handle())
         self.assertEqual(self.calls[-1][0], "/v1/claim/observe")
+
+    def test_separate_processes_share_one_original_and_restart_observes_only(self):
+        context = multiprocessing.get_context("fork")
+        start = context.Event()
+        ready = context.Event()
+        ledger = self.directory / "authority-calls"
+
+        def authority(argv, *, input, **kwargs):
+            path = argv[-1].removeprefix("https://" + managed._AUTHORITY)
+            body = json.loads(input.decode("ascii").splitlines()[-1].partition(" = ")[2])
+            call = wire({"path": path, "body": body, "pid": os.getpid()}) + b"\n"
+            fd = os.open(ledger, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            try:
+                os.write(fd, call)
+            finally:
+                os.close(fd)
+            with _handoff_directory(self.directory) as fd:
+                if path == "/v1/claim":
+                    _publish_private_original(fd, "authority-original", body.encode("ascii"),
+                                              prefix=".authority-")
+                    raise managed.subprocess.TimeoutExpired(["curl"], 4)
+                if not ready.is_set():
+                    raise managed.subprocess.TimeoutExpired(["curl"], 4)
+                self.assertEqual(
+                    _retained_handoff_bytes(fd, "authority-original", 16384), body.encode("ascii"))
+            return SimpleNamespace(stdout=wire(asdict(self.receipt)) + managed._METADATA
+                                   + b"200\napplication/json\n0")
+
+        def launch(result):
+            try:
+                if not start.wait(5):
+                    raise TimeoutError()
+                with patch.object(managed.subprocess, "run", side_effect=authority):
+                    receipt = managed.reconcile_managed_claim(
+                        self.claim, self.attempt, reserve_original=self.journal_handle())
+                result.send(("receipt", asdict(receipt)))
+            except Hold as exc:
+                result.send(("hold", str(exc)))
+            finally:
+                result.close()
+
+        def spawned():
+            reader, writer = context.Pipe(duplex=False)
+            child = context.Process(target=launch, args=(writer,))
+            child.start()
+            writer.close()
+            self.addCleanup(reader.close)
+
+            def cleanup():
+                if child.is_alive():
+                    child.terminate()
+                child.join(timeout=5)
+                child.close()
+
+            self.addCleanup(cleanup)
+            return child, reader
+
+        def outcome(worker):
+            child, reader = worker
+            self.assertTrue(reader.poll(8), "child produced no result")
+            response = reader.recv()
+            child.join(timeout=5)
+            self.assertEqual(child.exitcode, 0)
+            return response
+
+        workers = [spawned(), spawned()]
+        start.set()
+        for worker in workers:
+            self.assertEqual(outcome(worker), ("hold", "morgan_claim_outcome_unknown"))
+
+        ready.set()
+        self.assertEqual(outcome(spawned()), ("receipt", asdict(self.receipt)))
+        calls = [json.loads(line) for line in ledger.read_bytes().splitlines()]
+        self.assertEqual(len({call["pid"] for call in calls}), 3)
+        self.assertEqual(sum(call["path"] == "/v1/claim" for call in calls), 1)
+        self.assertEqual([call["path"] for call in calls[-1:]], ["/v1/claim/observe"])
+        admitted = dict(asdict(self.claim), attempt_id=self.attempt)
+        self.assertEqual((self.directory / self.claim.request_id).read_bytes(), wire(admitted))
+        del admitted["authority"]
+        self.assertTrue(all(call["body"].encode("ascii") == wire(admitted) for call in calls))
 
     def test_missing_binding_or_bypassed_proxy_does_not_reserve(self):
         del self.env[managed._KEYS[0]]
