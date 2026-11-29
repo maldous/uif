@@ -24,6 +24,7 @@ from .account_admission import FreeRoute
 from .budget import BudgetRefused, PAID_ACCOUNT, PROJECTS, ProjectAccountRouter
 from .client import MODEL, WorkersAIClient
 from .intake import READY_STATES, intake_profile, intake_stages
+from .managed_codex import managed_turn_timeout
 from .native import NativeTurnBinding, install_native_runner
 from .review import prepare_review
 from .review_preparation import prepare_review_binding
@@ -872,6 +873,14 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                                and record['scope_sha256'] == publication.scope(issue)
                                for record in stages.values())
 
+    def codex_stage(state, stage, record, selected_recipient):
+        return (managed_codex is not None and selected_recipient is None
+                and state not in {'assess', 'independent-review'} and stage.runner == 'codex'
+                and stage.permission_mode == 'plan' and not stage.publication
+                and not any(key in record for key in ('project_intake', 'automatic_author',
+                                                      'source_candidate_sha256', 'review_of'))
+                and not record['write_roots'])
+
     def ordinary_text_stage(state, stage, record):
         return (stage is not None and stage.type == 'agent' and stage.permission_mode == 'plan'
                 and stage.session == 'fresh' and not stage.publication
@@ -967,7 +976,19 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 if (not started and authority_lifecycle is not None and selected_recipient is None
                         and ordinary_text_stage(state, stage, record)):
                     selected_openrouter = authority_lifecycle.select_openrouter_text(issue.id, record)
-                has_capacity = started or mode != 'cloudflare' or selected_openrouter is not None
+                has_capacity = (started or selected_openrouter is not None
+                                or (managed_codex is None and mode != 'cloudflare'))
+                if not started and codex_stage(state, stage, record, selected_recipient):
+                    ready, _, original_clear = managed_codex
+                    if selected_openrouter is None:
+                        turn_config, _ = orchestration.merge_state_config(stage, owner.cfg.claude, owner.cfg.hooks)
+                        _, seconds = managed_turn_timeout(turn_config)
+                        has_capacity = ready(seconds, model=turn_config.model)
+                    if (selected_openrouter is not None or not has_capacity) and not original_clear(
+                            issue.id, record['attempt']):
+                        _idle_notify('STATUS=Stokowski blocked: original_reconciliation_pending; no new agent claim')
+                        owner._release_slot(issue.id)
+                        return None
                 if not has_capacity:
                     options = client.reservation_options(90 if authority_lifecycle is not None else 600)
                     if authority_lifecycle is not None:
@@ -1260,16 +1281,23 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     issue.id, route=route, prompt=prompt),
                 openrouter_model=route['model'],
             )
+        turn_stage = owner._states_for(issue).get(attempt.state_name) if managed_codex is not None else None
         return NativeTurnBinding(issue.id, workspace,
             Attempt(owner.project_name, record['attempt'], record.get('review_of'),
                     record.get('reviewer_project')), paths, roots, prompt,
             structured_report='project_intake' in record or 'automatic_author' in record,
             remote_tools=remote_tools, finish_original=finish_original,
-            one_shot_report=selected_recipient is not None or fresh_finisher is not None, **thread_binding)
+            one_shot_report=selected_recipient is not None or fresh_finisher is not None,
+            allow_managed_codex=bool(turn_stage and codex_stage(
+                attempt.state_name, turn_stage, record, selected_recipient)), **thread_binding)
 
+    managed_codex = None
+    if authority_lifecycle is not None and authority_lifecycle.managed_codex is not None:
+        managed_codex = (authority_lifecycle.managed_codex_ready, authority_lifecycle.dispatch_managed_codex,
+                         authority_lifecycle.managed_codex.original_clear)
     install_native_runner(runner, orchestration, mode=mode, client=client,
                           authorize_turn=authorize, codex_available=codex_available,
-                          active_projects=active_projects)
+                          active_projects=active_projects, managed_codex=managed_codex)
     orchestration.Orchestrator._dispatch = dispatch
     orchestration.Orchestrator._is_eligible = eligible
     orchestration.Orchestrator._run_worker = worker

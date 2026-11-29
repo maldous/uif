@@ -142,6 +142,36 @@ snapshot describes account state. Credit-backed dispatch requires its own
 bounded and authorized spending controls. Included-allowance dispatch still
 requires exact verified entitlement, capability, quota and sender fences.
 
+### Managed Codex turn adapter
+
+The regular native launcher can use an installed `ManagedCodexBinding` for an
+owner-approved, read-only, ordinary Codex stage. It reads a passive observation
+attributed to the exact account, CLI auth scope, authentication epoch and
+model. The protected port supplies the verified subprocess environment and
+invokes the existing native `run_turn` once. The effective workflow model must
+match the evidence, and the native CLI timeout is limited to the duration
+reserved for that turn. An App Server notification may only serve as evidence
+when the owner can bind it to that CLI scope. The existing 15% new-turn floor
+applies to every required window, including outstanding use and the next
+bounded turn. The installed sender must hold the current native claim and
+atomically enforce the same binding, included-only execution, and
+original-receipt lookup for that managed session. Its verification covers the
+effective CLI configuration in the admitted workspace, including any route
+overrides, internal retries and cancellation behavior.
+An absent observation can allow the existing eligible alternate only if the
+native original is clear. The already-selected OpenRouter path remains pinned through
+turn entry and requires the managed Codex original to be clear before sending.
+A selected send with an unknown result holds the original.
+
+The guarded installer does not supply this port. A running managed daemon,
+a CLI on PATH, and an App Server rate-limit notification do not establish an
+account-bound passive observer or an included-only sender. This adapter does
+not promote diagnostic metadata, invoke usage RPC, refresh login, or broker
+application credentials. Marked assessments, independent review, recovery,
+and publication keep their existing sender contracts. The current route-null
+profile still starts supervised idle. A Codex-only commissioned runtime needs
+a supported managed port and a loader profile that supplies it.
+
 ### Reusable offline protocol fixtures from ANQR
 
 [ANQR #217](https://github.com/maldous/anqr/issues/217) records the archived
