@@ -22,6 +22,20 @@ EXACT_LEGACY_MARKER = '''    if not _GuardedMarker.is_file():
         raise SystemExit("Stokowski activation is held; installed binding is parked.")'''
 ORIGINAL_GUARD = '''    if not _guarded_startup_authorized(startup_binding, startup_verifier):
         raise SystemExit("Stokowski normal startup is held; owner-scoped shared authority is unavailable.")'''
+MAIN_HEADER = 'if __name__ == "__main__":\n'
+NORMAL_NATIVE_SOURCE_CHECK = '''    try:
+        for _Source in ("__init__", "__main__", "config", "runner", "orchestrator", "publication"):
+            _CRaw(_Site / "stokowski" / (_Source + ".py"), 4*1024*1024)
+    except (OSError, ValueError):
+        print("Stokowski commissioned native source is unavailable.", file=_StartupSys.stderr)
+        raise SystemExit(78) from None
+'''
+NORMAL_ADAPTER_CHECK = '''        try:
+            if _StartupHash.sha256(_CRaw(_Member, 4*1024*1024)).hexdigest() != _Pin:
+                raise ValueError("installed adapter pin")
+        except (OSError, ValueError):
+            print("Stokowski commissioned normal adapter is not verified.", file=_StartupSys.stderr)
+            raise SystemExit(78) from None'''
 
 
 def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_pin, native_pin, turn_pin,
@@ -84,25 +98,14 @@ def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_
             if src.count(legacy_path) != 1:
                 raise ValueError('Unrecognized native shelf imports in parked launcher')
             src = src.replace(legacy_path, '')
-        native_source_check = '''    try:
-        for _Source in ("__init__", "__main__", "config", "runner", "orchestrator", "publication"):
-            _CRaw(_Site / "stokowski" / (_Source + ".py"), 4*1024*1024)
-    except (OSError, ValueError):
-        print("Stokowski commissioned native source is unavailable.", file=_StartupSys.stderr)
-        raise SystemExit(78) from None
-'''
+        native_source_check = NORMAL_NATIVE_SOURCE_CHECK
         if src.count(EXACT_LEGACY_MARKER) != 2:
             raise ValueError('Unrecognized guarded legacy marker sites')
         src = src.replace(EXACT_LEGACY_MARKER, '    _VerifyCommissionedSelection()')
         src = src.replace('# The final marker metadata read can itself block past the deadline.',
                           '# The final commissioned selection read can itself block past the deadline.')
         stage_argument = repr(Path(stage).name)
-        adapter_check = '''        try:
-            if _StartupHash.sha256(_CRaw(_Member, 4*1024*1024)).hexdigest() != _Pin:
-                raise ValueError("installed adapter pin")
-        except (OSError, ValueError):
-            print("Stokowski commissioned normal adapter is not verified.", file=_StartupSys.stderr)
-            raise SystemExit(78) from None'''
+        adapter_check = NORMAL_ADAPTER_CHECK
         guard = '''    if (type(commissioned_no_route) is not bool or idle_reason is not None
             or (_RemoteComposition is None) != commissioned_no_route):
         raise SystemExit(78)
@@ -151,6 +154,13 @@ def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_
         return serve_commissioned_no_route_idle(_commissioned_verify,
             provider_discovery=no_route_provider_discovery())'''
     src = src.replace(ORIGINAL_GUARD, guard)
+    startup = render_startup(stage, (launcher_pin, composition_pin, transport_pin, source_pin, native_pin, turn_pin),
+                             entry_pins, native_source_check, adapter_check, stage_argument, managed_codex_pin)
+    return src.replace(ORIGINAL_MAIN, startup).encode()
+
+
+def render_startup(stage, pins, entry_pins, native_source_check, adapter_check, stage_argument, managed_codex_pin):
+    launcher_pin, composition_pin, transport_pin, source_pin, native_pin, turn_pin = pins
     owner_setup = ''
     owner_arg = ''
     if managed_codex_pin is not None:
@@ -176,8 +186,7 @@ def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_
     # Isolated mode (-I -S -B) remains mandatory even before importing the adapter.
     # The installed package tree and interpreter are independently pinned by the
     # service installer; verify new trusted adapter members prior to import.
-    return src.replace(ORIGINAL_MAIN, f'''if __name__ == "__main__":
-{entry_pins}    if not (_GuardedFlags.isolated and _GuardedFlags.no_site and _GuardedFlags.dont_write_bytecode):
+    return f'''{MAIN_HEADER}{entry_pins}    if not (_GuardedFlags.isolated and _GuardedFlags.no_site and _GuardedFlags.dont_write_bytecode):
         raise SystemExit("Native authority requires the isolated installed interpreter")
     import hashlib as _StartupHash, sys as _StartupSys
     _Site = _GuardedPath({stage!r}) / "venv/lib/python3.12/site-packages"
@@ -192,7 +201,7 @@ def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_
         _GuardedPath({stage!r}) / "selector-v1/remote-authority.json",
         _GuardedStartUnit, {stage_argument},{owner_arg}
     )
-    guarded_staged_entry(**_StartupArgs)''').encode()
+    guarded_staged_entry(**_StartupArgs)'''
 
 
 def main():

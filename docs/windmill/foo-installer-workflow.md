@@ -351,6 +351,17 @@ coordination, not a new approval or activation condition.
 
 ### Prepare normal stage bytes without repeating a failed transfer
 
+For the stock Codex migration from #216, the
+[forward launcher renderer](../../tools/delivery/compose_forward_normal_launch.py)
+accepts the retained #216 `launch.py` at SHA-256
+`d7fb5ac21f94c2bfec6ce5b6d9c57f5353c43149183a8fcfc5f8c077f9084af8`.
+Use the authenticated predecessor original to locate its pinned archive and
+the exact launcher member. Pass the new stage, the existing six UIF adapter
+pins in renderer order, `--commissioned-source HEAD TREE`, and the exact
+`--managed-codex-pin` of the owner module. The fixture suite can exercise the
+actual retained member offline using `UIF_EXACT_216_LAUNCHER`. The historical
+parked launcher renderer retains its original preimage and CLI.
+
 An accepted launcher, wheel, or web dependency candidate is only a component.
 The runtime package also needs the compatible native source, interpreter,
 standard library and native extensions, dependencies, and protected
