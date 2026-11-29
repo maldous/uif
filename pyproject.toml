@@ -11,6 +11,7 @@ description = "Source-qualified UIF quota handoff and white-room recovery contro
 
 [project.scripts]
 uif-quota-handoff = "uif.quota_cli:main"
+uif-morgan-launcher = "uif.morgan_launcher:main"
 
 [tool.setuptools]
 packages = ["uif", "uif.stokowski_cloudflare", "uif.white_room"]
