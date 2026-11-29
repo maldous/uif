@@ -34,7 +34,7 @@ from ..quota_handoff import LinearKey
 from ..codex_metadata_bridge import CodexMetadataBinding, describe_codex_metadata
 from ..provider_discovery import Adapter, MetadataAdapter, NormalProviderDiscovery
 from ..provider_candidates import join_candidate_diagnostics
-from ..provider_pool import ProviderRoute, RouteAvailability
+from ..provider_pool import PoolRequest, ProviderRoute, RouteAvailability
 from .account_admission import (LIMIT_MILLINEURONS, MAX_EVIDENCE_AGE, FreeRoute,
                                 allows_request, current_usage_evidence)
 from .budget import BudgetRefused
@@ -404,10 +404,27 @@ async def _read_provider_thread(read):
 
 
 class NativeComposition:
-    def __init__(self, remote, path, *, codex_metadata=None):
+    def __init__(self, remote, path, *, codex_metadata=None, openrouter_text=None):
         require(codex_metadata is None or type(codex_metadata) is CodexMetadataBinding,
                 'authority_codex_metadata_binding')
         self.remote, self.path = remote, Path(path)
+        # An installed owner provides the exact wire pin and its existing
+        # same-account discovery adapter together. Diagnostics supply neither.
+        self._openrouter_text = None
+        if openrouter_text is not None:
+            route, adapter = openrouter_text
+            require(type(route) is dict and type(adapter) is Adapter
+                    and route.get('provider') == 'openrouter'
+                    and route.get('model') == 'baidu/ernie-5.5-flash-preview:free'
+                    and route.get('upstream') == 'baidu'
+                    and adapter.route.provider == 'openrouter' and adapter.route.client == 'opencode'
+                    and adapter.route.model == route['model']
+                    and adapter.route.credential_epoch_sha256 == route.get('credentialEpoch')
+                    and adapter.route.account_sha256 == digest({'provider': 'openrouter',
+                                                               'account': route.get('account')})
+                    and adapter.route.adapter_route_sha256 == digest(route),
+                    'authority_openrouter_scheduler_binding')
+            self._openrouter_text = (decode(wire(route)), adapter)
         self._codex_metadata = codex_metadata
         self._running = ContextVar('shared_native_effect_assignment', default=None)
         self._review_checkpoint_context = ContextVar('native_review_checkpoint_owner', default=None)
@@ -1470,6 +1487,42 @@ class NativeComposition:
         return _retain_handoff_original(directory, intent.operation.original_id + '.json',
                                         wire(asdict(intent)), 8192).path
 
+    def select_openrouter_text(self, issue_id, record):
+        """Select the ordinary author route from installed evidence or its own journal."""
+        grant = self.assignment('OffMenu', issue_id, record['scope_sha256'])
+        if grant is None or grant.source.repository != 'maldous/offmenu':
+            return None
+        item = self.installation()['assignments'][issue_id]
+        attempt_id = record['attempt']
+        if (item.get('fresh_assessment') or item.get('write_roots')
+                or attempt_id not in grant.attempts or attempt_id in item.get('review_of', {})):
+            return None
+        original_id = self._openrouter_text_id(issue_id, attempt_id)
+        directory = Path(item['workspace_binding']['path']) / '.git/uif-original-effects'
+        try:
+            with _handoff_directory(directory) as fd:
+                _retained_handoff_bytes(fd, original_id + '.json', 8192)
+        except FileNotFoundError:
+            pass
+        else:
+            # A lost mount cannot make an existing original safe to switch.
+            require(self._openrouter_text is not None, 'authority_openrouter_original_route_unmounted')
+            return self._openrouter_text[0].copy()
+        if self._openrouter_text is None:
+            return None
+        route, adapter = self._openrouter_text
+        discovery = self._installed_provider_discovery()
+        request = PoolRequest(grant.scope.key, grant.source.repository, digest(asdict(grant.source)),
+            grant.scope_sha256, original_id, 'ordinary-software', 'author', 'new',
+            (adapter.route.route_id,))
+        selected = discovery.select(request, owner_paused=False, pending_original=False)
+        return route.copy() if selected.route == adapter.route else None
+
+    @staticmethod
+    def _openrouter_text_id(issue_id, attempt_id):
+        return digest({'kind': 'uif.native-openrouter-text/1', 'issue_id': issue_id,
+                       'attempt_id': attempt_id})
+
     def openrouter_text_turn(self, issue_id, *, route, prompt):
         """Prepare one no-tool ordinary author turn under the current claim."""
         from .openrouter import prepare_openrouter_call
@@ -1482,8 +1535,7 @@ class NativeComposition:
                 and not item.get('fresh_assessment') and not item.get('write_roots')
                 and claim.attempt_id not in item.get('review_of', {}),
                 'authority_openrouter_text_scope')
-        original_id = digest({'kind': 'uif.native-openrouter-text/1', 'issue_id': issue_id,
-                              'attempt_id': claim.attempt_id})
+        original_id = self._openrouter_text_id(issue_id, claim.attempt_id)
         directory = Path(item['workspace_binding']['path']) / '.git/uif-original-effects'
         try:
             with _handoff_directory(directory) as fd:
@@ -1501,6 +1553,20 @@ class NativeComposition:
                 'authority_openrouter_text_original_changed')
             return self.remote.provider_result(operation)
         return self.send_openrouter(operation, payload)
+
+    def openrouter_result_text(self, issue_id, *, route, prompt):
+        reply = self.openrouter_text_turn(issue_id, route=route, prompt=prompt)
+        pinned_sha(reply.receipt_sha256)
+        raw = decode(reply.read(256 * 1024 + 1), limit=256 * 1024)
+        require(type(raw) is dict, 'authority_openrouter_text_result_unbound')
+        choices = raw.get('choices')
+        choice = choices[0] if type(choices) is list and len(choices) == 1 else None
+        message = choice.get('message') if type(choice) is dict else None
+        require(raw.get('model') == route['model'] and type(message) is dict
+                and choice.get('finish_reason') == 'stop' and message.get('role') == 'assistant'
+                and not message.get('tool_calls') and type(message.get('content')) is str
+                and bool(message['content']), 'authority_openrouter_text_result_unbound')
+        return message['content']
 
     def send_openrouter(self, operation, prepared, continuation=None):
         """Submit a prepared ordinary OffMenu turn inside its current native context."""
@@ -1980,6 +2046,9 @@ class NativeComposition:
                 return snapshot, hold, None, None
 
             adapters.append(Adapter(route, observe, project, describe=describe))
+        if self._openrouter_text is not None:
+            adapters.append(self._openrouter_text[1])
+
         async def observe_codex():
             return await _read_provider_thread(lambda: self._codex_metadata.read(
                 lambda: int(self.remote.clock().timestamp())))

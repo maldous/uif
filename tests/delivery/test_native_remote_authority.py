@@ -1157,6 +1157,9 @@ console.log(prepared.payloadSHA256);"""
 
     def test_openrouter_text_turn_is_read_only_and_reuses_its_retained_deadline(self):
         from uif.effect_authority import Operation
+        from uif.provider_discovery import Adapter
+        from uif.provider_pool import ProviderRoute
+        from uif.handoff_store import digest
         from uif.stokowski_cloudflare.remote_authority import ProviderReply
 
         self.c._running.set((self.grant, RECORD))
@@ -1164,6 +1167,20 @@ console.log(prepared.payloadSHA256);"""
         route = {'provider': 'openrouter', 'model': 'baidu/ernie-5.5-flash-preview:free',
                  'upstream': 'baidu', 'account': 'fixture', 'credentialEpoch': '3'*64}
         sent = []
+        pin = ProviderRoute('fixture-openrouter', 'openrouter', 'opencode', route['model'],
+            '1'*64, digest({'provider': 'openrouter', 'account': route['account']}),
+            route['credentialEpoch'], digest(route), self.grant.scope.key.workspace_id,
+            self.grant.scope.key.project_id, 'maldous/offmenu', frozenset({'author'}))
+        adapter = Adapter(pin, Mock(), Mock())
+        self.c._openrouter_text = (route, adapter)
+        self.c.assignment = Mock(return_value=self.grant)
+        self.c._provider_discovery = Mock()
+        self.c._provider_discovery.select.return_value = SimpleNamespace(route=None)
+        record = {'attempt': RECORD.attempt_id, 'scope_sha256': self.grant.scope_sha256}
+        self.assertIsNone(self.c.select_openrouter_text(ISSUE, record))
+        self.c._provider_discovery.select.return_value = SimpleNamespace(route=pin)
+        self.assertEqual(self.c.select_openrouter_text(ISSUE, record), route)
+        self.assertEqual(self.c._provider_discovery.select.call_args.args[0].key, self.grant.scope.key)
 
         def initial(operation, payload, continuation):
             self.assertEqual(payload['tools'], [])
@@ -1176,6 +1193,8 @@ console.log(prepared.payloadSHA256);"""
         with patch.object(self.r, 'provider_result', return_value=ProviderReply(b'fixture', None, 'f'*64)) as read:
             turn = self.c.openrouter_text_turn
             self.assertEqual(turn(ISSUE, route=route, prompt='Exact source-free prompt').read(), b'fixture')
+            self.c._provider_discovery.select.return_value = SimpleNamespace(route=None)
+            self.assertEqual(self.c.select_openrouter_text(ISSUE, record), route)
             self.r.clock = lambda: NOW + timedelta(seconds=50)
             self.assertEqual(turn(ISSUE, route=route, prompt='Exact source-free prompt').read(), b'fixture')
             self.assertEqual(len(sent), 1)
@@ -1183,6 +1202,9 @@ console.log(prepared.payloadSHA256);"""
             read.assert_called_once_with(sent[0])
             with self.assertRaisesRegex(Hold, 'authority_openrouter_text_original_changed'):
                 turn(ISSUE, route=route, prompt='Changed source-free prompt')
+            self.c._openrouter_text = None
+            with self.assertRaisesRegex(Hold, 'authority_openrouter_original_route_unmounted'):
+                self.c.select_openrouter_text(ISSUE, record)
             self.item['write_roots'] = ['docs']
             with self.assertRaisesRegex(Hold, 'authority_openrouter_text_scope'):
                 turn(ISSUE, route=route, prompt='Exact source-free prompt')

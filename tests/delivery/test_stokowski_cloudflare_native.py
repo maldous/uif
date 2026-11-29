@@ -91,6 +91,23 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
         cloudflare.assert_not_called()
         self.assertEqual(self.original.call_args.args[3], 'Scoped synthetic prompt')
 
+    async def test_openrouter_selected_turn_reuses_native_entry_without_alternate(self):
+        call = Mock(return_value='Selected OpenRouter result')
+        self.binding = replace(self.binding, tracked_paths=(), write_roots=(),
+            openrouter_text_turn=call, openrouter_model='baidu/ernie-5.5-flash-preview:free')
+        self.config.permission_mode = 'plan'
+        self.available.return_value = True
+        self.install('both')
+        with patch('uif.stokowski_cloudflare.native.run_turn') as alternate:
+            result = await self.run_native()
+            self.assertEqual((result.status, result.model, result.result_text),
+                ('succeeded', self.binding.openrouter_model, 'Selected OpenRouter result'))
+            call.side_effect = BudgetRefused('Original held')
+            result = await self.run_native()
+            self.assertEqual((result.status, result.error), ('failed', 'Original held'))
+        alternate.assert_not_called()
+        self.original.assert_not_awaited()
+
     async def test_bare_cloudflare_report_keeps_its_fields_in_the_native_report_envelope(self):
         self.install('cloudflare')
         bare = '{"summary":"No source receipt","verdict":"blocked"}'

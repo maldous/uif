@@ -217,8 +217,13 @@ response. An exact repeat is receipt-only. The launcher's
 `uif_openrouter_text_turn` hook prepares a bounded, no-tool author request from
 the current claim and the exact scoped prompt. Its original ID is stable across
 retry, and receipt recovery uses the deadline retained by the first invocation.
-The normal scheduler still needs an independently qualified route selection
-before invoking this hook. Marked
+Normal native dispatch can select this hook for an ordinary source-free,
+read-only author stage when a protected exact route and its qualified
+`NormalProviderDiscovery` adapter are installed. The same selection is
+carried into the claimed native turn. Existing originals stay on this route
+for receipt lookup when capacity changes. Missing mounts with retained
+originals hold. The guarded loader currently supplies no OpenRouter quote
+reader or route binding. Marked
 assessment, independent review and recovered recipient turns remain closed to
 this ordinary author adapter. An account whose every applicable sender is
 fenced can use complete reconciled rolling request accounting as a conservative
