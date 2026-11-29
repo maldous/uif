@@ -423,6 +423,34 @@ Record the first missing input or failed check separately from a provider
 hold. Offline interface checks and receipt tests help diagnose recovery but
 do not replace the live process and original-effect readbacks above.
 
+## Resume a normal release from a Linear handoff
+
+Start from the latest verified receipt in the issue, not from the latest
+comment's claim. Record the target, sole writer, exact source head/tree,
+archive digest **and** installer-readable custody locator, and the current
+predecessor locator and pins. Link the actual protected action and original
+for each effect as it becomes available. Record the next authorized action
+or the precise missing input and its owner. Do not include credential values.
+
+Use this continuation map instead of rediscovering the workflow on each turn:
+
+| Last evidence | Continue with |
+| --- | --- |
+| Reviewed source or isolated wheel only | Build the complete target using the exact retained preimage and locked dependencies; mount any owner-bound inputs through the existing protected release closure. Supply the accepted archive digest, custody locator and independent qualification. |
+| Historical preimage or dependency cannot be read | Reconcile the original's custody locator once. If its exact bytes cannot be recovered, follow [fix-forward qualification](#fix-forward-when-a-retained-release-cannot-be-reused) from retained accepted source, keeping the historical pin unchanged. Continue preparing the other inputs. Do not poll a missing file indefinitely. |
+| `normal_stage_materialized_not_selected` | Verify the original staging receipt and unchanged predecessor. The existing installation owner advances the fixed selection or upgrade action for that accepted archive. |
+| `normal_pair_committed_on_disk` with `disk_matches_manager_reload_needed` | Keep the disk receipt. Reconcile the same original, then use the existing manager reload/readback action for the exact pair. Do not reinstall to obtain a different receipt. |
+| `effective_normal_stopped_same_original_observation` or the corresponding upgrade observation | Hand the matching installation and effective-manager receipts to the existing control owner. Continue activation and startup under their separate originals. |
+| Activation acknowledged or service active | Verify the matching authenticated native startup for the intended installation and epoch. Verify only the commissioned provider scope first; an ordinary read-only turn is not proof of the full delivery lifecycle. |
+| Native startup and route verified | Run the [applicable BAU acceptance](../operations/business-as-usual.md) on eligible work: retain claim, result, review and publication receipts, then verify unattended pickup of the next eligible item. Do not reuse held issues or reopen uncertain originals for the test. |
+| Submission or result uncertain | Inspect the same original in its original workspace or authority; keep the current selection and continue disjoint authorized work. If the actual callable or artifact is absent, record the exact dependency and current owner. |
+
+The handoff remains open until the requested production outcome is observed.
+Rollback readiness and an exercised rollback are separate, as described in
+[archive evidence](#verify-archive-pins-and-recovery-evidence). This map
+records existing transitions; it does not require a new approval, live
+rollback test or additional rollout condition.
+
 ## Forward the protected application release
 
 1. Keep one accountable, authenticated release owner on the existing
