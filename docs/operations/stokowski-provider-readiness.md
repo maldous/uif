@@ -161,9 +161,11 @@ still needs to confirm that the protected socket serves the configured account.
 
 UIF checks the account on the connection used to send the turn and retains the
 intent under the existing shared claim. A preflight refusal leaves no original.
-An uncertain send leaves an original held for reconciliation. A stock terminal
-`usageLimitExceeded` result is retained and pauses new Codex turns for five
-minutes in the running service. The stock route uses the server's own rate
+An uncertain send leaves an original held for reconciliation, including after
+restart. UIF uses the assistant summary in `turn/completed` as the terminal
+result. A model reroute or provider auth recovery on that turn holds its
+original. A stock terminal `usageLimitExceeded` result is retained and pauses
+new Codex turns for five minutes in the running service. The stock route uses the server's own rate
 enforcement. Workers AI and OpenRouter retain their existing budget checks.
 Marked assessments, independent review and publishing retain their existing
 authority paths.

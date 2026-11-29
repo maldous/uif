@@ -189,6 +189,7 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
                 if method == 'initialized':
                     continue
                 if method == 'initialize':
+                    self.assertFalse(params['capabilities']['experimentalApi'])
                     result = {}
                 elif method == 'account/read':
                     self.assertEqual(params, {'refreshToken': False})
@@ -199,12 +200,15 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
                                      ('fixture-model', 'openai', 'read-only'))
                     self.assertIsNone(params['serviceTier'])
                     self.assertFalse(intent.exists())
-                    result = {'thread': {'id': thread, 'ephemeral': True}, 'model': 'fixture-model',
+                    model = 'different-model' if outcome == 'wrong-model' else 'fixture-model'
+                    provider = 'gateway' if outcome == 'wrong-provider' else 'openai'
+                    result = {'thread': {'id': thread, 'ephemeral': True, 'modelProvider': provider}, 'model': model,
                               'modelProvider': 'openai', 'serviceTier': None, 'approvalPolicy': 'never',
                               'cwd': str(self.workspace), 'sandbox': {'type': 'readOnly', 'networkAccess': False}}
                 else:
                     self.assertEqual(method, 'turn/start')
                     self.assertEqual(params['threadId'], thread)
+                    self.assertEqual(params['model'], 'fixture-model')
                     self.assertEqual(params['serviceTierForTurn'], 'default')
                     self.assertEqual(params['input'][0]['text'], 'fixture prompt')
                     self.assertTrue(intent.exists())
@@ -218,29 +222,66 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
                     if outcome == 'rpc-error':
                         await socket.send(json.dumps({'id': row['id'], 'error': {'code': -32600}}))
                         continue
+                    changed = {
+                        'rerouted': ('model/rerouted', {'fromModel': 'fixture-model', 'toModel': 'another-model',
+                                                      'reason': 'highRiskCyberActivity'}),
+                        'auth-recovery': ('modelProvider/authRecoveryStarted',
+                                          {'provider': 'openai', 'message': 'Refreshing authentication'}),
+                    }.get(outcome)
+                    if changed:
+                        event, fields = changed
+                        await socket.send(json.dumps({'method': event, 'params': {
+                            'threadId': thread, 'turnId': 'fixture-turn', **fields,
+                        }}))
+                    if outcome == 'account-changed':
+                        await socket.send(json.dumps({'method': 'account/updated', 'params': {
+                            'authMode': 'apikey', 'planType': None, 'reason': None,
+                        }}))
                     result = {'turn': {'id': 'fixture-turn'}}
                 await socket.send(json.dumps({'id': row['id'], 'result': result}))
                 if method == 'turn/start':
                     if outcome == 'success':
+                        await socket.send(json.dumps({'method': 'account/updated', 'params': {
+                            'authMode': 'chatgpt', 'planType': 'pro', 'reason': 'workspaceRoutingReady',
+                        }}))
+                        await socket.send(json.dumps({'method': 'modelProvider/authRecoveryStarted', 'params': {
+                            'threadId': thread, 'turnId': 'other-turn', 'provider': 'openai',
+                            'message': 'Refreshing authentication',
+                        }}))
                         await socket.send(json.dumps({'method': 'item/completed', 'params': {
                             'threadId': thread, 'turnId': 'fixture-turn', 'item': {
                                 'type': 'agentMessage', 'phase': 'commentary', 'text': 'interim fixture text',
                             },
                         }}))
-                    terminal = {'id': 'fixture-turn', 'status': 'completed', 'error': None,
-                                'items': [{'type': 'agentMessage', 'phase': None,
+                    if outcome == 'rerouted-late':
+                        await socket.send(json.dumps({'method': 'model/rerouted', 'params': {
+                            'threadId': thread, 'turnId': 'fixture-turn', 'fromModel': 'fixture-model',
+                            'toModel': 'another-model', 'reason': 'highRiskCyberActivity',
+                        }}))
+                    terminal = {'id': 'fixture-turn', 'status': 'completed', 'error': None, 'itemsView': 'summary',
+                                'items': [{'id': 'final-message', 'type': 'agentMessage', 'phase': None,
                                            'text': 'exact fixture result'}]}
                     if outcome == 'exhausted':
-                        terminal.update(status='failed', items=[],
-                                        error={'codexErrorInfo': 'usageLimitExceeded'})
+                        terminal.update(status='failed', itemsView='notLoaded', items=[],
+                                        error={'message': 'Usage limit exceeded',
+                                               'codexErrorInfo': 'usageLimitExceeded'})
                     if outcome == 'untyped-failure':
-                        terminal.update(status='failed', items=[], error={'message': 'rate limit'})
+                        terminal.update(status='failed', itemsView='notLoaded', items=[],
+                                        error={'message': 'rate limit', 'codexErrorInfo': None})
+                    if outcome == 'missing-summary':
+                        terminal.update(itemsView='notLoaded', items=[])
+                        await socket.send(json.dumps({'method': 'item/completed', 'params': {
+                            'threadId': thread, 'turnId': 'fixture-turn', 'item': {
+                                'id': 'final-message', 'type': 'agentMessage', 'phase': 'final_answer',
+                                'text': 'unconfirmed fixture result',
+                            },
+                        }}))
                     await socket.send(json.dumps({'method': 'turn/completed',
                         'params': {'threadId': thread, 'turn': terminal}}))
 
         unused = AsyncMock(side_effect=AssertionError('alternate CLI runner called'))
 
-        async def dispatch():
+        async def dispatch(native=native):
             return await native.dispatch_managed_codex(issue=self.issue,
                 attempt=SimpleNamespace(turn_count=0), attempt_id=self.claim.attempt_id, seconds=30,
                 model=route.model, prompt_sha256=sha256(b'fixture prompt').hexdigest(),
@@ -257,6 +298,15 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
                 await dispatch()
             self.assertEqual(methods, ['initialize', 'initialized', 'account/read', 'thread/start', 'account/read'])
             self.assertFalse(intent.exists())
+
+    async def test_stock_codex_rejects_different_effective_profile_before_send(self):
+        for outcome in ('wrong-model', 'wrong-provider'):
+            with self.subTest(outcome=outcome):
+                async with self.stock_fixture(outcome) as (_, _, dispatch, methods, intent, _):
+                    with self.assertRaisesRegex(BudgetRefused, 'before turn submission'):
+                        await dispatch()
+                    self.assertNotIn('turn/start', methods)
+                    self.assertFalse(intent.exists())
 
     async def test_stock_codex_retains_exact_result(self):
         async with self.stock_fixture('success') as (binding, native, dispatch, methods, _, receipt):
@@ -291,15 +341,19 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(methods.count('turn/start'), 1)
 
     async def test_stock_codex_unknown_turn_start_keeps_original_and_refuses_replay(self):
-        for outcome in ('lost', 'rpc-error', 'untyped-failure'):
+        for outcome in ('lost', 'rpc-error', 'untyped-failure', 'rerouted', 'rerouted-late', 'auth-recovery',
+                        'account-changed', 'missing-summary'):
             with self.subTest(outcome=outcome):
-                async with self.stock_fixture(outcome) as (_, _, dispatch, methods, intent, receipt):
+                async with self.stock_fixture(outcome) as (binding, _, dispatch, methods, intent, receipt):
                     with self.assertRaisesRegex(Hold, 'original_unresolved'):
                         await dispatch()
                     self.assertTrue(intent.exists())
                     self.assertFalse(receipt.exists())
+                    restarted = StockCodexBinding(auth_scope_id=binding.auth_scope_id, route=binding.route,
+                                                  socket_path=binding.socket_path, included_only=True)
+                    _, self.remote = make()
                     with self.assertRaisesRegex(Hold, 'requires_reconciliation'):
-                        await dispatch()
+                        await dispatch(self.composition(restarted))
                     self.assertEqual(methods.count('turn/start'), 1)
                 intent.unlink()
 

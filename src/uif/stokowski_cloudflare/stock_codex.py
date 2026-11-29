@@ -11,6 +11,9 @@ from .budget import BudgetRefused
 
 _REPLY_LIMIT = 256 * 1024
 _COOLDOWN = timedelta(minutes=5)
+_TURN_PROFILE_EVENTS = frozenset({
+    'model/rerouted', 'modelProvider/authRecoveryStarted', 'modelProvider/authRecoveryCompleted',
+})
 
 
 @dataclass(frozen=True)
@@ -65,7 +68,7 @@ class StockCodexBinding:
             async with asyncio.timeout(seconds):
                 async with self._connect(self.socket_path, uri='ws://localhost/rpc', proxy=None,
                                          max_size=_REPLY_LIMIT, close_timeout=1) as socket:
-                    rpc = _StockRPC(socket)
+                    rpc = _StockRPC(socket, self.route.plan_type)
                     await rpc.request('initialize', {
                         'clientInfo': {'name': 'uif', 'version': '1'},
                         'capabilities': {'experimentalApi': False},
@@ -83,6 +86,7 @@ class StockCodexBinding:
                             and thread.get('approvalPolicy') == 'never'
                             and thread.get('cwd') == str(workspace)
                             and thread.get('thread', {}).get('ephemeral') is True
+                            and thread.get('thread', {}).get('modelProvider') == 'openai'
                             and thread.get('sandbox', {}).get('type') == 'readOnly'
                             and thread.get('sandbox', {}).get('networkAccess') is False,
                             'authority_stock_codex_effective_profile')
@@ -93,7 +97,7 @@ class StockCodexBinding:
                         nonlocal entered
                         require(project_active(), 'authority_stock_codex_project_paused')
                         entered = True
-                        result, exhausted = await rpc.turn(thread_id, prompt)
+                        result, exhausted = await rpc.turn(thread_id, model, prompt)
                         if exhausted:
                             self._cooldown_until = clock() + _COOLDOWN
                         attempt.session_id = attempt_id
@@ -128,15 +132,22 @@ class StockCodexBinding:
 
 
 class _StockRPC:
-    def __init__(self, socket):
+    def __init__(self, socket, plan_type):
         self.socket = socket
+        self.plan_type = plan_type
         self.next_id = 0
         self.early_events = []
 
     async def receive(self):
         raw = await self.socket.recv()
         require(type(raw) is str, 'authority_stock_codex_wire')
-        return decode(raw.encode(), limit=_REPLY_LIMIT)
+        message = decode(raw.encode(), limit=_REPLY_LIMIT)
+        if message.get('method') == 'account/updated':
+            params = message.get('params')
+            require(type(params) is dict and params.get('reason') == 'workspaceRoutingReady'
+                    and params.get('authMode') == 'chatgpt' and params.get('planType') == self.plan_type,
+                    'authority_stock_codex_account_changed')
+        return message
 
     async def request(self, method, params):
         self.next_id += 1
@@ -148,35 +159,42 @@ class _StockRPC:
                         and type(message.get('result')) is dict and 'method' not in message,
                         'authority_stock_codex_reply')
                 return message['result']
-            if method == 'turn/start' and message.get('method') == 'turn/completed':
+            if method == 'turn/start' and (message.get('method') in _TURN_PROFILE_EVENTS
+                    or message.get('method') == 'turn/completed'):
                 require(len(self.early_events) < 32, 'authority_stock_codex_early_events')
                 self.early_events.append(message)
 
-    async def turn(self, thread_id, prompt):
+    async def turn(self, thread_id, model, prompt):
         start = await self.request('turn/start', {
             'threadId': thread_id, 'input': [{'type': 'text', 'text': prompt, 'textElements': []}],
-            'approvalPolicy': 'never', 'serviceTierForTurn': 'default',
+            'approvalPolicy': 'never', 'model': model, 'serviceTierForTurn': 'default',
         })
         turn_id = start['turn']['id']
         require(type(turn_id) is str and bool(turn_id), 'authority_stock_codex_turn_identity')
         while True:
             message = self.early_events.pop(0) if self.early_events else await self.receive()
             require('id' not in message, 'authority_stock_codex_unexpected_server_request')
+            method = message.get('method')
             params = message.get('params')
             if type(params) is not dict or params.get('threadId') != thread_id:
                 continue
-            if message.get('method') != 'turn/completed':
+            if method in _TURN_PROFILE_EVENTS:
+                require(type(params.get('turnId')) is str and params['turnId'] != turn_id,
+                        'authority_stock_codex_turn_profile_changed')
+            if method != 'turn/completed':
                 continue
             turn = params.get('turn', {})
             if turn.get('id') != turn_id:
                 continue
-            if (turn.get('status') == 'failed' and
-                    (turn.get('error') or {}).get('codexErrorInfo') == 'usageLimitExceeded'):
+            if (turn.get('status') == 'failed' and turn.get('itemsView') == 'notLoaded'
+                    and turn.get('items') == []
+                    and (turn.get('error') or {}).get('codexErrorInfo') == 'usageLimitExceeded'):
                 return '', True
             require(turn.get('status') == 'completed' and turn.get('error') is None,
                     'authority_stock_codex_terminal_unverified')
             items = turn.get('items')
-            require(type(items) is list and len(items) == 1 and type(items[0]) is dict
+            require(turn.get('itemsView') == 'summary' and type(items) is list and len(items) == 1
+                    and type(items[0]) is dict
                     and items[0].get('type') == 'agentMessage'
                     and items[0].get('phase') in (None, 'final_answer'),
                     'authority_stock_codex_terminal_result')
