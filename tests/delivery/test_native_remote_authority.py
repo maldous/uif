@@ -2,7 +2,7 @@
 import asyncio
 from contextlib import contextmanager
 from dataclasses import asdict, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -21,9 +21,11 @@ from uif.effect_authority import (AuthorityIdentity, ClaimFence, Completion, Lea
                                   ReleaseReceipt, ReleaseRequest, RenewRequest, Scope, SourcePin,
                                   TerminalEffect, transition_request_sha256)
 from uif.handoff_store import Hold, digest
+from uif.openai_quota_admission import CodexEvidence, CodexRoute, CodexWindow
 from uif.quota_handoff import LinearKey
 from uif.stokowski_cloudflare.account_admission import FreeRoute
 from uif.stokowski_cloudflare.client import GLM_MODEL
+from uif.stokowski_cloudflare.managed_codex import ManagedCodexBinding, PassiveCodexEvidence
 from uif.stokowski_cloudflare.native_composition import (NativeComposition, _COMMENT_SLOTS, _LinearClient,
                                                        install_sinks, load_guarded_startup,
                                                        workspace_recovery_digest)
@@ -120,6 +122,70 @@ def make():
             repository_id=SCOPE.repository_id,workspace_id=SCOPE.key.workspace_id,
             project_id=SCOPE.key.project_id,clock=lambda:NOW)
     return worker, remote
+
+
+class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.workspace = Path(workspace.name).resolve()
+        (self.workspace / '.git').mkdir()
+        _, self.remote = make()
+        self.claim = replace(RECORD, attempt_id='investigate')
+        route = CodexRoute('included-fixture', 'a' * 64, 'fixture-model', ('primary',))
+        window = CodexWindow('primary', 90, 100, 0, 1, NOW + timedelta(minutes=5))
+        proof = CodexEvidence(route, NOW, NOW + timedelta(seconds=90), True, True, (window,))
+        evidence = PassiveCodexEvidence('fixture-signed-in-cli', proof)
+        self.port = SimpleNamespace(read_passive=Mock(return_value=evidence), original_clear=Mock(return_value=True))
+        self.port.dispatch_fenced = AsyncMock(side_effect=self.send)
+        self.binding = ManagedCodexBinding(evidence.auth_scope_id, route, self.port)
+        self.issue = SimpleNamespace(id=ISSUE)
+
+    async def send(self, *, run_native, **_):
+        return await run_native(environment={'CODEX_HOME': '/protected-fixture'})
+
+    def composition(self, binding=None):
+        native = NativeComposition(self.remote, '/unused', managed_codex=binding)
+        native.installation = lambda: {'assignments': {ISSUE: {'workspace_binding': {'path': str(self.workspace)}}}}
+        native._running.set((GRANT, self.claim))
+        native.current = Mock(return_value=self.claim)
+        return native
+
+    async def dispatch(self, native, invoke):
+        return await native.dispatch_managed_codex(issue=self.issue, attempt=object(),
+            attempt_id=self.claim.attempt_id, seconds=30, model=self.binding.route.model,
+            prompt_sha256='b' * 64, run_native=invoke)
+
+    async def test_intent_precedes_spawn_and_terminal_receipt_precedes_return(self):
+        native = self.composition(self.binding)
+        directory, original_id = native._managed_codex_original(ISSUE, self.claim.attempt_id)
+        original = directory / (original_id + '.codex-intent')
+        terminal = directory / (original_id + '.codex-result')
+        result = SimpleNamespace(status='succeeded', result_text='Bound fixture result')
+
+        async def invoke(**kwargs):
+            self.assertEqual(kwargs['maximum_runtime_ms'], 30_000)
+            self.assertEqual(json.loads(original.read_bytes())['prompt_sha256'], 'b' * 64)
+            self.assertFalse(terminal.exists())
+            return result
+
+        self.assertIs(await self.dispatch(native, invoke), result)
+        self.assertEqual(json.loads(terminal.read_bytes()), {'schema': 'uif.native-codex-result/1',
+            'intent_sha256': sha256(original.read_bytes()).hexdigest(),
+            'status': 'succeeded', 'result_text': 'Bound fixture result'})
+        self.assertFalse(self.composition().managed_codex_original_clear(ISSUE, self.claim.attempt_id))
+
+    async def test_lost_original_blocks_after_reconstruction(self):
+        native = self.composition(self.binding)
+        invoke = AsyncMock(side_effect=OSError('fixture interrupted'))
+        with self.assertRaises(OSError):
+            await self.dispatch(native, invoke)
+        resumed = self.composition(self.binding)
+        self.assertFalse(resumed.managed_codex_original_clear(ISSUE, self.claim.attempt_id))
+        with self.assertRaisesRegex(Hold, 'original_requires_reconciliation'):
+            await self.dispatch(resumed, invoke)
+        invoke.assert_awaited_once()
+        self.port.dispatch_fenced.assert_awaited_once()
 
 
 class NativeRemoteTest(unittest.TestCase):
@@ -239,7 +305,7 @@ class NativeRemoteTest(unittest.TestCase):
                 load_guarded_startup(target, unit, 'wrong-stage')
             local.return_value = {'schema': 'uif.stokowski-remote-authority/1'}
             composition, args = load_guarded_startup(target, unit, stage)
-            normal.assert_called_once_with(target)
+            normal.assert_called_once_with(target, managed_codex=None)
             self.assertIs(composition, normal.return_value)
             self.assertIs(args, composition.startup_arguments.return_value)
 

@@ -1491,7 +1491,7 @@ class NativeComposition:
         return _retain_handoff_original(directory, intent.operation.original_id + '.json',
                                         wire(asdict(intent)), 8192).path
 
-    def select_openrouter_text(self, issue_id, record):
+    def select_openrouter_text(self, issue_id, record, *, retained_only=False):
         """Select the ordinary author route from installed evidence or its own journal."""
         grant = self.assignment('OffMenu', issue_id, record['scope_sha256'])
         if grant is None or grant.source.repository != 'maldous/offmenu':
@@ -1512,7 +1512,7 @@ class NativeComposition:
             # A lost mount cannot make an existing original safe to switch.
             require(self._openrouter_text is not None, 'authority_openrouter_original_route_unmounted')
             return self._openrouter_text[0].copy()
-        if self._openrouter_text is None:
+        if retained_only or self._openrouter_text is None:
             return None
         route, adapter = self._openrouter_text
         discovery = self._installed_provider_discovery()
@@ -2135,6 +2135,29 @@ class NativeComposition:
         return self.managed_codex is not None and self.managed_codex.ready(
             self.remote.clock(), seconds, model=model) is not None
 
+    def _managed_codex_original(self, issue_id, attempt_id):
+        item = self.installation()['assignments'].get(issue_id)
+        if item is None:
+            return None, None
+        workspace = Path(item['workspace_binding']['path'])
+        original = digest({'kind': 'uif.native-codex-turn/1', 'issue_id': issue_id, 'attempt_id': attempt_id})
+        return workspace / '.git/uif-original-effects', original
+
+    def managed_codex_original_retained(self, issue_id, attempt_id):
+        directory, original = self._managed_codex_original(issue_id, attempt_id)
+        if directory is None:
+            return False
+        try:
+            with _handoff_directory(directory) as fd:
+                _retained_handoff_bytes(fd, original + '.codex-intent', 8192)
+        except FileNotFoundError:
+            return False
+        return True
+
+    def managed_codex_original_clear(self, issue_id, attempt_id):
+        return (not self.managed_codex_original_retained(issue_id, attempt_id)
+                and (self.managed_codex is None or self.managed_codex.original_clear(issue_id, attempt_id)))
+
     async def dispatch_managed_codex(self, *, issue, attempt, attempt_id, seconds, model, **turn):
         pair = self._running.get()
         require(self.managed_codex is not None and pair is not None
@@ -2146,8 +2169,48 @@ class NativeComposition:
                 and grant.source.repository == 'maldous/offmenu'
                 and self.attempt_account(grant, claim.attempt_id) == 'OffMenu',
                 'authority_managed_codex_claim_changed')
-        return await self.managed_codex.dispatch(clock=self.remote.clock, seconds=seconds, model=model,
-            claim=claim, issue=issue, attempt=attempt, **turn)
+        directory, original_id = self._managed_codex_original(issue.id, attempt_id)
+        require(directory is not None, 'authority_managed_codex_workspace_unavailable')
+        run_native = turn.pop('run_native')
+        prompt_sha256 = pinned_sha(turn.pop('prompt_sha256'))
+        deadline = int(self.remote.clock().timestamp()) + seconds
+        intent = wire({'schema': 'uif.native-codex-intent/1', 'fence': asdict(claim.lease.fence),
+                       'attempt_id': attempt_id, 'original_id': original_id, 'model': model,
+                       'auth_scope_sha256': digest(self.managed_codex.auth_scope_id),
+                       'prompt_sha256': prompt_sha256, 'route': asdict(self.managed_codex.route),
+                       'request_not_after': deadline})
+        recorded = None
+
+        async def journaled_invocation(*, environment, maximum_runtime_ms):
+            nonlocal recorded
+            retained = _retain_handoff_original(directory, original_id + '.codex-intent', intent, 8192)
+            require(retained.created, 'authority_managed_codex_original_requires_reconciliation')
+            current = self.current(issue.id)
+            require(current.lease.fence == claim.lease.fence and current.attempt_id == attempt_id
+                    and self._managed_codex_original(issue.id, attempt_id) == (directory, original_id),
+                    'authority_managed_codex_claim_changed')
+            remaining = int((deadline - self.remote.clock().timestamp()) * 1000)
+            require(remaining > 0, 'authority_managed_codex_original_deadline')
+            result = await run_native(environment=environment,
+                                      maximum_runtime_ms=min(remaining, maximum_runtime_ms))
+            status = result.status
+            require(status in {'succeeded', 'failed', 'stalled', 'timed_out', 'cancelled', 'canceled'}
+                    and (status != 'succeeded' or type(result.result_text) is str),
+                    'authority_managed_codex_outcome_unverified')
+            # A local terminal status is useful recovery evidence. Only a
+            # successful turn supplies a result. Never retain raw CLI errors.
+            receipt = wire({'schema': 'uif.native-codex-result/1', 'intent_sha256': retained.producer_sha256,
+                            'status': status, 'result_text': result.result_text if status == 'succeeded' else None})
+            _retain_handoff_original(directory, original_id + '.codex-result', receipt, 256 * 1024)
+            recorded = result
+            return result
+
+        require(not self.managed_codex_original_retained(issue.id, attempt_id),
+                'authority_managed_codex_original_requires_reconciliation')
+        result = await self.managed_codex.dispatch(clock=self.remote.clock, seconds=seconds, model=model,
+            claim=claim, issue=issue, attempt=attempt, run_native=journaled_invocation, **turn)
+        require(recorded is not None and result is recorded, 'authority_managed_codex_result_not_retained')
+        return result
 
     def options(self):
         return dict(self.remote.ports.launcher_options(), read_account_usage=self.usage,
@@ -2579,7 +2642,7 @@ def _mounted_startup_arguments(config, identity, clock, observe):
     return dict(startup_binding=binding, startup_verifier=verifier)
 
 
-def load_guarded_startup(path, unit, stage):
+def load_guarded_startup(path, unit, stage, *, managed_codex=None):
     """Select routed, commissioned no-route or explicitly stopped startup."""
     data = protected_record(path)
     if data.get('schema') == 'uif.stokowski-remote-authority/1' and 'route' in data and data['route'] is None:
@@ -2602,7 +2665,7 @@ def load_guarded_startup(path, unit, stage):
         arguments = _mounted_startup_arguments(data, identity, clock, observe)
         return None, dict(arguments, commissioned_no_route=True)
     if data.get('schema') != 'uif.stokowski-remote-idle/1':
-        composition = load_composition(path)
+        composition = load_composition(path, managed_codex=managed_codex)
         return composition, composition.startup_arguments()
 
     require(data.keys() == {'schema', 'unit', 'stage', 'origin', 'access_credential',
@@ -2634,7 +2697,7 @@ def load_guarded_startup(path, unit, stage):
                       idle_reason=data['hold_reason'])
 
 
-def load_composition(path):
+def load_composition(path, *, managed_codex=None):
     data = protected_record(path)
     identity = AuthorityIdentity(**data['native_identity'])
     issuer = AuthorityIdentity(**data['quota_issuer'])
@@ -2644,7 +2707,7 @@ def load_composition(path):
                              project_id=data['project_id'],
                              reviewer_route=FreeRoute(**data['reviewer_route']) if data.get('reviewer_route') else None)
     require(remote.route.model == GLM_MODEL, 'authority_free_model')
-    value = NativeComposition(remote, path)
+    value = NativeComposition(remote, path, managed_codex=managed_codex)
     value.installation()
     return value
 
