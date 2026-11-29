@@ -12,6 +12,38 @@ The configuration keys are `authority_id`, `quota_authority_id`, `deployment_sha
 
 Quota installation requires an independently qualified whole-account reader. Its fixed private `QUOTA_VERIFIER` service binding receives `POST /v1/observation/read` with `{source_receipt_sha256, route}` and returns `{binding_sha256, source_receipt_sha256, projection, coverage, gap_evidence_sha256}` for the exact original. `coverage` must be `entire-account-all-routes-from-utc-midnight`. The implementation identified by `quota_verification_sha256` must authenticate account identity, Free plan, fixed model/Gateway, absence of paid fallback, a conservative unsampled bound through `covered_through`, and a separate bound for unrelated account spend through `valid_until`. Configure that binding only after verifying its sources. A submitted number or a recent analytics sample cannot establish those bounds. Missing verifier, original receipt, bound or credential holds the affected route. This package does not install an account telemetry reader or mint a quota observation.
 
+For the fixed OpenRouter route, the authority calls `OPENROUTER_VERIFIER` at
+`/v1/quote/read` and `/v1/settlement/read`. The private Worker profile
+`wrangler.openrouter-verifier.json` exposes no public ingress. Bind
+`OPENROUTER_EVIDENCE_CONFIG` with the exact `route` and two independently
+qualified raw Ed25519 public keys in base64 as `quotaPublicKey` and
+`settlementPublicKey`. Its only upstream is the private `OPENROUTER_EVIDENCE`
+service binding. It resolves immutable bytes at
+`POST https://openrouter-evidence.internal/v1/original/{quote|settlement}/{statementHash}`
+with the exact canonical subject. This lets the independent producer resolve
+the current lease-bound quote or response-bound settlement by subject. The
+lookup grants no provider dispatch authority and forwards no caller headers.
+
+The lookup hash is the canonical digest of the authority's exact subject. The
+store returns `application/octet-stream` with `{statement,signature}`. The
+signature covers the canonical statement `{schema,statementHash,sourceReceiptSha256,proof}`.
+Use schema `uif.openrouter-free-quote-evidence/1` for a quota proof, and
+`uif.openrouter-free-settlement-evidence/1` for a proof of one consumed request
+and zero charge including BYOK. The source receipt hash identifies the
+independently retained account or settlement evidence. The authority still
+rechecks the key, quota windows and liabilities before physical egress, then
+verifies official generation metadata before releasing a result.
+
+The account custodian must qualify the quota and settlement producers and the
+private store before commissioning. A $0 key or the daily key counter alone
+cannot supply whole-account coverage and unsettled liability. The producer must
+resolve current quota before dispatch and settle the exact original response
+within the verifier's deadline. Missing evidence, an invalid signature or a
+changed route holds the affected original. The resolver never retries a physical
+send when settlement is unavailable. If the evidence service returns `404` for
+a settlement lookup, the verifier waits briefly and checks that exact original
+once more within the same deadline. The private lookup must be idempotent.
+
 `LINEAR_TOKEN` is the exact protected Linear Authorization header value for the installed issue-scoped sender. `upload_hosts` specifies the individually verified storage hostnames returned by the authenticated Linear API. The uploader accepts private Linear asset URLs under the configured workspace UUID. Unknown upload destinations or unqualified access/cache headers hold the original. The Git integration writer remains with the existing OffMenu owner. Native issue state updates require a destination-side compare-and-set primitive that protects concurrent human updates. Both unsupported mutation routes refuse before egress. [Linear GraphQL authentication](https://linear.app/developers/graphql) · [Linear file uploads](https://linear.app/developers/how-to-upload-a-file-to-linear)
 
 ## Wire contract
@@ -150,3 +182,95 @@ Existing Linear comment and upload mutations for that enrolled attempt remain he
 separately scoped, exact canonical report effect binding is available. A provider permit is
 not that binding. Linear receipt observations, later attempts, unflagged grants, other projects
 and startup are unchanged.
+
+### OpenRouter source preparation
+
+The exact candidate is `baidu/ernie-5.5-flash-preview:free` on the single
+`baidu` endpoint reported by the [public endpoint metadata](https://openrouter.ai/api/v1/models/baidu/ernie-5.5-flash-preview%3Afree/endpoints).
+It advertises text input and output, output limits, and client tool calls.
+The prepared request fixes the chat URL, uses `max_tokens`, disables
+fallback and requires supported parameters. Prompt, completion and request
+price ceilings are zero. Caller-selected providers, plugins and hosted
+tools are outside the envelope.
+
+The prepared dispatcher reuses the native grant, lease, result custody and
+shared physical reservation journal. It counts one request in each applicable
+window for each leg, preserves unresolved sends, and pairs one optional tool
+result leg with the exact retained first response. It never invokes tools.
+The existing marked assessment, review and recovery stages retain their
+existing permit and dispatch contracts. The protected Worker and native
+adapter below cover ordinary author turns.
+
+A trusted commissioning adapter must supply a fresh quote bound to the
+exact payload, account, credential epoch and endpoint. It must verify a
+zero credit cap including BYOK, covered public or synthetic input, and
+complete applicable minute and UTC-day usage bounds, including unsettled
+activity outside the authority journal. After sending, it must independently
+verify the exact original response, one consumed request and zero charge
+including BYOK before the journal releases the result for recovery.
+
+The prepared Worker now reads [current key metadata](https://openrouter.ai/docs/api_reference/limits)
+on the same credential before reservation. A zero cap including BYOK and a
+consistent daily counter are required. The independent quote must cover at least
+that observed usage and stay within its ceiling. The key endpoint does not
+report current minute usage or complete exposure outside the journal.
+
+For a first send well below the minute ceiling, the protected verifier can
+return one `day` window with `minuteBound: "whole-utc-day"` and a verified
+`minuteLimit` at or below 20. The Worker applies the complete day upper bound,
+all outside unsettled use and the journal debt to both ceilings. This works
+only once a full minute is contained in the current UTC day, and the quote and
+send must expire within that day. The verifier still needs an authenticated
+opening and complete coverage of all callers and liabilities and must account
+for outside sends through the quote's lifetime. A key's daily counter, a
+single active key, or routing only selected jobs through the Worker does not
+prove this coverage.
+
+After the physical response, the Worker separately reads
+[generation metadata](https://openrouter.ai/docs/api/api-reference/generations/get-request-%26-usage-metadata-for-a-generation)
+by its exact generation ID with the same credential. A matching model and
+upstream, explicit non-BYOK, and zero cost are required alongside the independent
+settlement proof. The retained receipt binds this observation to the exact
+operation and response digest. A missing or contradictory generation leaves the
+original pending; it does not permit another send.
+
+The 29 November Foo and Windmill metadata receipts verified authentication,
+a zero cap and 1,000 remaining free requests. They did not establish minute
+coverage, whole-account liabilities, actual tool behavior, or a settlement
+verifier. The existing owner route must bind those inputs and authorize the
+native sender before considering a live call.
+
+For the first OffMenu commissioning, integrate the exact reviewed authority
+and native changes against refreshed `develop`. The protected Worker
+`POST /v1/provider/openrouter` uses the existing Access assertion and author
+claim. It accepts only the sealed operation, exact input and optional bound
+continuation. Provision the existing private credential under `OPENROUTER_TOKEN`
+and pin its account/epoch/model in `OPENROUTER_ROUTE`. Only a protected
+`OPENROUTER_VERIFIER` service binding can provide the independent evidence.
+The Worker sends operation and route to `/v1/quote/read` and requires
+`{statementHash, quote}`, bound to their canonical digest. The verifier
+also implements `/v1/settlement/read` for the existing exact response,
+request-count and zero-charge proof. Neither request contains the provider key
+or full prompt. A partial mount leaves this route unavailable.
+
+On Foo, the launcher exposes the current-context `uif_send_openrouter_original`
+adapter. It retains the operation through the existing native journal and
+recovers published bytes through the existing receipt endpoint after a lost
+response. An exact repeat is receipt-only. The launcher's
+`uif_openrouter_text_turn` hook prepares a bounded, no-tool author request from
+the current claim and the exact scoped prompt. Its original ID is stable across
+retry, and receipt recovery uses the deadline retained by the first invocation.
+Normal native dispatch can select this hook for an ordinary source-free,
+read-only author stage when a protected exact route and its qualified
+`NormalProviderDiscovery` adapter are installed. The same selection is
+carried into the claimed native turn. Existing originals stay on this route
+for receipt lookup when capacity changes. Missing mounts with retained
+originals hold. The guarded loader currently supplies no OpenRouter quote
+reader or route binding. Marked
+assessment, independent review and recovered recipient turns remain closed to
+this ordinary author adapter. An account whose every applicable sender is
+fenced can use complete reconciled rolling request accounting as a conservative
+bound. The public requests-per-minute ceiling and a single daily counter
+cannot establish sole custody or outside unsettled liability. Keep the current
+Foo service and route admission unchanged until these bindings and proofs are
+verified on the existing OffMenu authority.

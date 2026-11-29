@@ -45,7 +45,8 @@ function base({ route, attempt, originalId, deadline, maxOutputTokens }) {
   const url = pinRoute(route);
   checked(token(attempt) && sha(originalId) && Number.isSafeInteger(deadline) && deadline > 0 &&
     Number.isSafeInteger(maxOutputTokens) && maxOutputTokens > 0 && maxOutputTokens <= 4096);
-  const body = { model: route.model, stream: false, max_completion_tokens: maxOutputTokens };
+  const ceiling = route.provider === 'openrouter' ? 'max_tokens' : 'max_completion_tokens';
+  const body = { model: route.model, stream: false, [ceiling]: maxOutputTokens };
   if (route.provider === 'openrouter') {
     body.provider = { only: [route.upstream], allow_fallbacks: false, require_parameters: true,
       max_price: { prompt: 0, completion: 0, request: 0 } };
@@ -71,7 +72,8 @@ export function prepareChatToolCall(input) {
     checked(['system', 'user', 'assistant'].includes(m.role) && string(m.content, 4096));
     return { role: m.role, content: m.content };
   });
-  body.tools = catalog(input.tools);
+  if (input.route.provider !== 'openrouter' || !Array.isArray(input.tools) || input.tools.length)
+    body.tools = catalog(input.tools);
   return seal(input, 'call', url, body);
 }
 

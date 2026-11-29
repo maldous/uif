@@ -22,7 +22,12 @@ import {
   json,
 } from './protocol.mjs';
 
+import {
+  prepareChatToolCall, prepareChatToolResult, matchChatPhysicalOperation, normalizeChatToolCalls,
+} from './chat-tool-envelope.mjs';
+
 import * as sourceOverlay from './source-overlay.mjs';
+import { readOpenRouterKey, readOpenRouterGeneration, openRouterQuoteWindows } from './openrouter-metadata.mjs';
 
 const tables = [
   ...sourceOverlay.sourceTables,
@@ -155,6 +160,7 @@ export class Authority {
       reviewerProviderToken,
       linearAuthorization,
       quotaVerifier,
+      openRouter,
       trust = null,
     } = {},
   ) {
@@ -172,6 +178,7 @@ export class Authority {
     });
     this.clock = clock;
     this.provider = provider;
+    this.openRouter = openRouter;
     this.providerToken = providerToken;
     this.reviewerProviderToken = reviewerProviderToken;
     this.linearAuthorization = linearAuthorization;
@@ -1670,6 +1677,23 @@ export class Authority {
         receipt_sha256: receipt.receipt_sha256, observed_at, debt_millineurons, ceiling_breached,
       } };
     }
+    if (path === '/v1/provider/openrouter') {
+      only(peer, 'native');
+      fields(body, 'operation', 'input', ...(Object.hasOwn(body, 'continuation') ? ['continuation'] : []));
+      const mounted = this.openRouter;
+      need(mounted && equal(body.input?.route, mounted.route), 'openrouter_route_unavailable', 503);
+      const { operation } = body;
+      operationShape(c, operation);
+      const id = operation.original_id;
+      need(!this.inflight.has(id), 'original_in_flight');
+      this.inflight.add(id);
+      try {
+        return await this.dispatchOpenRouterPrepared({ ...body, credential: mounted.credential,
+          loadQuote: mounted.loadQuote, verifySettlement: mounted.verifySettlement }, peer);
+      } finally {
+        this.inflight.delete(id);
+      }
+    }
     if (path === '/v1/linear/state') throw new Refusal('linear_atomic_state_cas_unavailable');
     if (path === '/v1/publication') throw new Refusal('offmenu_sole_git_publisher_required');
     if (['/v1/send', '/v1/linear/comment', '/v1/linear/upload'].includes(path)) {
@@ -1788,6 +1812,13 @@ export class Authority {
         need(fact && fact.schema === 'uif.gemma-settlement/1' &&
           equal(fact.operation, op) && fact.body_sha256 === bodySHA &&
           fact.status === 'verified' && fact.consumed_requests === 1 && r.amount === 1 &&
+          sha(fact.provider_receipt) && prior.gateway === null, 'original_provider_result_changed');
+        expected = await digest(fact);
+      } else if (r.account?.startsWith('openrouter-free:')) {
+        const stored = this.row('SELECT body FROM facts WHERE id=?', 'openrouter-settlement:' + r.receipt);
+        const fact = stored && JSON.parse(stored.body);
+        need(fact?.schema === 'uif.openrouter-free-settlement/1' && equal(fact.operation, op) &&
+          fact.bodySHA === bodySHA && fact.requests === 1 && r.amount === 1 &&
           sha(fact.provider_receipt) && prior.gateway === null, 'original_provider_result_changed');
         expected = await digest(fact);
       } else {
@@ -2711,6 +2742,157 @@ export class Authority {
     } finally {
       this.inflight.delete(id);
     }
+  }
+
+  // Source-only entry for a trusted installed caller. No HTTP registration or
+  // runtime default. The existing marked native stages keep their own permit
+  // and provider contracts until they explicitly support this exchange.
+  async dispatchOpenRouterPrepared({ operation, input, continuation, credential, readQuote, loadQuote,
+    verifySettlement }, peer) {
+    ({ operation, input, continuation } = structuredClone({ operation, input, continuation }));
+    await this.realmReady;
+    operationShape(this.c, operation);
+    const { route, attempt, deadline } = input;
+    const leg = continuation === undefined ? 'call' : 'result';
+    const repository = operation.fence.source.repository;
+    need(repository === 'maldous/offmenu' && peer.role === 'native' &&
+      route?.provider === 'openrouter' && route.model === 'baidu/ernie-5.5-flash-preview:free' &&
+      route.upstream === 'baidu' && typeof credential === 'string' && /^[!-~]+$/.test(credential) &&
+      ((typeof readQuote === 'function') !== (typeof loadQuote === 'function')) &&
+      typeof verifySettlement === 'function',
+    'openrouter_preparation_unbound', 403);
+
+    const issue = issueKey(operation.fence.scope);
+    const retention = this.grant(operation.fence.scope, operation.fence.source, peer).result_retention;
+    const hasSpace = () =>
+      this.row('SELECT COUNT(*) AS n FROM provider_results WHERE issue=?', issue).n <
+        retention.max_retained_results;
+    need(retention?.readers.includes(peer.session_id), 'private_original_retention_unbound', 403);
+    let prepared;
+    if (leg === 'call') {
+      prepared = await prepareChatToolCall(input);
+    } else {
+      const { firstOperation, firstInput, results } = continuation;
+      operationShape(this.c, firstOperation);
+      need(equal(firstOperation.fence, operation.fence), 'openrouter_first_fence_changed', 403);
+      matchChatPhysicalOperation(firstOperation, await prepareChatToolCall(firstInput));
+      const effect = this.row('SELECT state,op,attempt,account FROM effects WHERE id=?', firstOperation.original_id);
+      const first = this.row('SELECT * FROM provider_results WHERE id=?', firstOperation.original_id);
+      need(effect?.state === 'verified' && effect.op === canonical(firstOperation) &&
+        effect.attempt === attempt && effect.account === 'openrouter-free:' + route.account &&
+        first?.issue === issue && first.policy === canonical(retention),
+      'openrouter_first_original_unverified');
+      this.bodyReader(peer, firstOperation, retention);
+      const bytes = new Uint8Array(first.response);
+      need(await digestBytes(bytes) === first.body_sha, 'openrouter_first_original_changed');
+      prepared = await prepareChatToolResult(input, firstInput, json(bytes), results);
+    }
+    matchChatPhysicalOperation(operation, prepared);
+    // Key metadata is an additional veto. The synchronous quote still
+    // supplies complete window and unsettled-liability evidence.
+    this.owner(peer, operation.fence);
+    if (loadQuote) {
+      const quote = await loadQuote({ operation: structuredClone(operation), route: structuredClone(route) });
+      readQuote = () => quote;
+    }
+    const keyReadStarted = this.clock();
+    const key = await readOpenRouterKey(this.provider, credential);
+    const keyReadFinished = this.clock();
+    need(key.remaining > 0, 'openrouter_daily_quota_exhausted');
+    const account = 'openrouter-free:' + route.account;
+    const slot = 'openrouter-free-leg:' + attempt + ':' + leg;
+    const expected = canonical(operation);
+    const qualify = (reserved) => {
+      const { row, lease } = this.owner(peer, operation.fence);
+      const g = this.grant(operation.fence.scope, operation.fence.source, peer);
+      const t = this.clock();
+      need(g.allow_provider && row.attempt === attempt && g.attempt_ids.includes(attempt) &&
+        !g.fresh_assessment && !Object.hasOwn(g.review_of, attempt) &&
+        !this.recoveryEntry(operation.fence, attempt) &&
+        !this.row('SELECT 1 FROM assessment_dispatch WHERE attempt=?', attempt) &&
+        equal(g.result_retention, retention) && hasSpace() && deadline <= lease.expires_at &&
+        t < deadline && deadline <= t + 60, 'openrouter_attempt_not_current', 403);
+      const prior = this.row('SELECT body FROM facts WHERE id=?', slot);
+      need(reserved ? prior?.body === expected : !prior, 'openrouter_leg_already_bound');
+      const q = readQuote(structuredClone(operation), prepared.payloadSHA256);
+      const windows = openRouterQuoteWindows(q, t);
+      need(q?.payloadSHA256 === prepared.payloadSHA256 && q.route && equal(q.route, route) &&
+        q.publicDataOnly === true && q.coverageComplete === true &&
+        q.keyCapZeroIncludingBYOK === true && q.exactEndpointZeroCost === true &&
+        uint(q.observedAt) && t - 90 <= q.observedAt && q.observedAt <= t &&
+        uint(q.validUntil) && deadline <= q.validUntil && day(t) === day(deadline) &&
+        windows !== null,
+      'openrouter_owner_quote_unavailable', 503);
+      const daily = windows[1];
+      need(day(keyReadStarted) === day(t) && day(keyReadFinished) === day(t) &&
+        keyReadStarted <= keyReadFinished && keyReadFinished <= t && t - keyReadStarted <= 90 &&
+        daily.usedUpper >= key.used && daily.limit <= key.limit,
+      'openrouter_daily_quote_disagrees_with_key', 503);
+      for (const w of windows) {
+        need([w.coveredThrough, w.resetsAt, w.usedUpper, w.outsideUnsettled, w.limit].every(uint) &&
+          t - 90 <= w.coveredThrough && w.coveredThrough <= q.observedAt &&
+          deadline < w.resetsAt && w.limit > 0 && day(w.coveredThrough) === day(t),
+        'openrouter_quota_window_unavailable', 503);
+        const debt = this.accountReservationDebt(account, w.coveredThrough,
+          reserved ? operation.original_id : '');
+        need(uint(debt) && BigInt(w.usedUpper) + BigInt(w.outsideUnsettled) + BigInt(debt) + 1n <=
+          BigInt(w.limit), 'openrouter_quota_exhausted');
+      }
+      // physical() includes this slot pin and its reservation in one transaction.
+      if (!reserved) this.put('INSERT INTO facts VALUES (?,?)', slot, expected);
+    };
+    const outgoing = new Request(prepared.url, {
+      method: 'POST', redirect: 'manual', body: prepared.payload,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + credential },
+      signal: AbortSignal.timeout(Math.min(60000, Math.max(1, (deadline - this.clock()) * 1000))),
+    });
+    const response = await this.physical(operation, attempt, account, 1, qualify, outgoing);
+    if (response.status !== 200 || response.redirected) {
+      await response.body?.cancel();
+      throw new Refusal('openrouter_original_requires_verified_settlement', 502);
+    }
+    const bytes = await readBytes(response.body, retention.max_response_bytes);
+    const result = json(bytes);
+    const choice = result?.choices?.[0];
+    need(token(result?.id) && result.model === route.model && Array.isArray(result.choices) &&
+      result.choices.length === 1 &&
+      choice?.message?.role === 'assistant', 'openrouter_result_unbound', 502);
+    if (leg === 'call' && choice.finish_reason === 'tool_calls')
+      normalizeChatToolCalls(result, route.model, input.tools.map((t) => t.name));
+    else need(choice.finish_reason === 'stop' && typeof choice.message.content === 'string' &&
+      choice.message.content.length > 0 && !choice.message.tool_calls, 'openrouter_result_unbound', 502);
+    const bodySHA = await digestBytes(bytes);
+    const subject = { operation, route, responseId: result.id, bodySHA };
+    const statementHash = await digest(subject);
+    const proof = await verifySettlement(structuredClone(subject));
+    need(proof?.statementHash === statementHash && sha(proof.receiptSha256) &&
+      proof.consumedRequests === 1 && proof.zeroChargeIncludingBYOK === true,
+    'openrouter_original_requires_verified_settlement', 502);
+    const generationMetadata = await readOpenRouterGeneration(this.provider, credential, subject);
+    const fact = { schema: 'uif.openrouter-free-settlement/1', ...subject,
+      provider_receipt: proof.receiptSha256, generation_metadata_sha256: generationMetadata, requests: 1 };
+    const receipt = await digest(fact);
+    const match = this.row('SELECT body FROM grants WHERE issue=?', issue);
+    const current = match && JSON.parse(match.body);
+    const consent = this.commissioned() && this.authorized('grant', issue) &&
+      current && equal(current.source, operation.fence.source) && current.valid_until > this.clock() &&
+      current.result_retention && equal(current.result_retention, retention);
+    const disposition = !consent ? 'private_result_grant_changed' :
+      !hasSpace() ? 'private_result_storage_bound' : null;
+    this.store.transactionSync(() => {
+      const stored = this.row('SELECT state,op,amount,account FROM effects WHERE id=?', operation.original_id);
+      need(stored?.state === 'sending' && stored.op === expected &&
+        stored.amount === 1 && stored.account === account, 'openrouter_original_record_changed');
+      this.put("UPDATE effects SET state='verified',settled_at=?,receipt=? WHERE id=?",
+        this.clock(), receipt, operation.original_id);
+      this.put('INSERT INTO facts VALUES (?,?)', 'openrouter-settlement:' + receipt, canonical(fact));
+      if (!disposition)
+        this.put('INSERT INTO provider_results VALUES (?,?,?,?,?,?,NULL)', operation.original_id,
+          bytes.buffer, null, issue, canonical(retention), bodySHA);
+    });
+    need(!disposition, disposition, 403);
+    this.bodyReader(peer, operation, retention);
+    return this.providerResponse(bytes, null, receipt);
   }
 
   // Source preparation only: no HTTP route, runtime default or Codex fallback.

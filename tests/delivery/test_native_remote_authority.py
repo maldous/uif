@@ -1102,6 +1102,113 @@ class RealCheckoutTest(unittest.TestCase):
         self.assertEqual(calls,['/v1/send','/v1/provider/receipt','/v1/original'])
         self.assertTrue((self.path/'.git/uif-original-effects'/(op.original_id+'.json')).is_file())
 
+    def test_openrouter_original_is_retained_before_submit_and_replay_only_reads(self):
+        import shutil
+        import subprocess
+        from uif.handoff_store import wire
+        from uif.stokowski_cloudflare.openrouter import prepare_openrouter_call
+        from uif.stokowski_cloudflare.remote_authority import AuthorityUnavailable, ProviderReply
+
+        route = {'provider': 'openrouter', 'model': 'baidu/ernie-5.5-flash-preview:free',
+                 'upstream': 'baidu', 'account': 'fixture', 'credentialEpoch': '3'*64}
+        op, prepared = prepare_openrouter_call(RECORD, route=route, original_id='d'*64,
+            deadline=int(NOW.timestamp()) + 40, max_output_tokens=128,
+            messages=[{'role': 'user', 'content': 'Fixture 🧪'}],
+            tools=[{'name': 'lookup', 'description': 'Fixture lookup'}])
+        node = shutil.which('node')
+        if node:
+            authority = Path(__file__).resolve().parents[2] / 'services/shared-authority'
+            program = """import fs from 'node:fs';
+import {prepareChatToolCall} from './chat-tool-envelope.mjs';
+const prepared = await prepareChatToolCall(JSON.parse(fs.readFileSync(0, 'utf8')));
+console.log(prepared.payloadSHA256);"""
+            actual = subprocess.check_output([node, '--input-type=module', '-e', program],
+                cwd=authority, input=wire(prepared), timeout=10).decode().strip()
+            self.assertEqual(actual, op.payload_sha256)
+        self.c._running.set((self.grant, RECORD))
+        self.c.current = lambda issue_id: RECORD
+        original = self.path/'.git/uif-original-effects'/(op.original_id + '.json')
+        calls = []
+
+        def receiver(path, data, **kwargs):
+            calls.append(path)
+            if path == '/v1/provider/openrouter':
+                self.assertEqual(data, {'operation': asdict(op), 'input': prepared})
+                self.assertTrue(original.is_file())
+                self.assertNotIn(b'Fixture lookup', original.read_bytes())
+                raise AuthorityUnavailable('lost_ack')
+            if path == '/v1/provider/receipt':
+                return ProviderReply(b'fixture', None, 'f'*64)
+            if path == '/v1/original':
+                return asdict(OriginalEffect(op, 'terminal', TerminalEffect(op, 'verified', 'f'*64)))
+            raise AssertionError(path)
+
+        self.r.transport.request = receiver
+        self.assertEqual(self.c.send_openrouter(op, prepared).read(), b'fixture')
+        self.assertEqual(self.c.send_openrouter(op, prepared).read(), b'fixture')
+        self.assertEqual(calls, ['/v1/provider/openrouter', '/v1/provider/receipt', '/v1/original',
+                                 '/v1/provider/receipt', '/v1/original'])
+        with self.assertRaisesRegex(Hold, 'authority_original_handoff_bytes_changed'):
+            self.c.send_openrouter(op, {**prepared, 'maxOutputTokens': 129})
+        self.item['fresh_assessment'] = {'attempt_id': RECORD.attempt_id}
+        with self.assertRaisesRegex(Hold, 'authority_openrouter_original_context'):
+            self.c.send_openrouter(op, prepared)
+        self.assertEqual(calls.count('/v1/provider/openrouter'), 1)
+
+    def test_openrouter_text_turn_is_read_only_and_reuses_its_retained_deadline(self):
+        from uif.effect_authority import Operation
+        from uif.provider_discovery import Adapter
+        from uif.provider_pool import ProviderRoute
+        from uif.handoff_store import digest
+        from uif.stokowski_cloudflare.remote_authority import ProviderReply
+
+        self.c._running.set((self.grant, RECORD))
+        self.c.current = lambda issue_id: RECORD
+        route = {'provider': 'openrouter', 'model': 'baidu/ernie-5.5-flash-preview:free',
+                 'upstream': 'baidu', 'account': 'fixture', 'credentialEpoch': '3'*64}
+        sent = []
+        pin = ProviderRoute('fixture-openrouter', 'openrouter', 'opencode', route['model'],
+            '1'*64, digest({'provider': 'openrouter', 'account': route['account']}),
+            route['credentialEpoch'], digest(route), self.grant.scope.key.workspace_id,
+            self.grant.scope.key.project_id, 'maldous/offmenu', frozenset({'author'}))
+        adapter = Adapter(pin, Mock(), Mock())
+        self.c._openrouter_text = (route, adapter)
+        self.c.assignment = Mock(return_value=self.grant)
+        self.c._provider_discovery = Mock()
+        self.c._provider_discovery.select.return_value = SimpleNamespace(route=None)
+        record = {'attempt': RECORD.attempt_id, 'scope_sha256': self.grant.scope_sha256}
+        self.assertIsNone(self.c.select_openrouter_text(ISSUE, record))
+        self.c._provider_discovery.select.return_value = SimpleNamespace(route=pin)
+        self.assertEqual(self.c.select_openrouter_text(ISSUE, record), route)
+        self.assertEqual(self.c._provider_discovery.select.call_args.args[0].key, self.grant.scope.key)
+
+        def initial(operation, payload, continuation):
+            self.assertEqual(payload['tools'], [])
+            self.assertEqual(payload['messages'], [{'role': 'user', 'content': 'Exact source-free prompt'}])
+            self.assertIsNone(continuation)
+            sent.append(operation)
+            return ProviderReply(b'fixture', None, 'f'*64)
+
+        self.r.send_openrouter = initial
+        with patch.object(self.r, 'provider_result', return_value=ProviderReply(b'fixture', None, 'f'*64)) as read:
+            turn = self.c.openrouter_text_turn
+            self.assertEqual(turn(ISSUE, route=route, prompt='Exact source-free prompt').read(), b'fixture')
+            self.c._provider_discovery.select.return_value = SimpleNamespace(route=None)
+            self.assertEqual(self.c.select_openrouter_text(ISSUE, record), route)
+            self.r.clock = lambda: NOW + timedelta(seconds=50)
+            self.assertEqual(turn(ISSUE, route=route, prompt='Exact source-free prompt').read(), b'fixture')
+            self.assertEqual(len(sent), 1)
+            self.assertIsInstance(sent[0], Operation)
+            read.assert_called_once_with(sent[0])
+            with self.assertRaisesRegex(Hold, 'authority_openrouter_text_original_changed'):
+                turn(ISSUE, route=route, prompt='Changed source-free prompt')
+            self.c._openrouter_text = None
+            with self.assertRaisesRegex(Hold, 'authority_openrouter_original_route_unmounted'):
+                self.c.select_openrouter_text(ISSUE, record)
+            self.item['write_roots'] = ['docs']
+            with self.assertRaisesRegex(Hold, 'authority_openrouter_text_scope'):
+                turn(ISSUE, route=route, prompt='Exact source-free prompt')
+
     def test_fresh_assessment_finisher_retains_only_original_provider_evidence(self):
         from uif.stokowski_cloudflare.intake import intake_stages
         from uif.stokowski_cloudflare.remote_authority import ProviderReply

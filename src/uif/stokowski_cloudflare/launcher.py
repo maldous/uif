@@ -366,6 +366,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     original_start = orchestration.MultiOrchestrator.start
     logger = orchestration.logger
     recipient = ContextVar('native_recipient_dispatch', default=None)
+    openrouter_selection = ContextVar('native_openrouter_selection', default=None)
     recipient_prologue = None
     if (authority_lifecycle is not None and 'prepare_turn_thread' in NativeTurnBinding.__dataclass_fields__
             and all(callable(getattr(authority_lifecycle, name, None)) for name in (
@@ -880,6 +881,15 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                                                       'source_candidate_sha256', 'review_of'))
                 and not record['write_roots'])
 
+    def ordinary_text_stage(state, stage, record):
+        return (stage is not None and stage.type == 'agent' and stage.permission_mode == 'plan'
+                and stage.session == 'fresh' and not stage.publication
+                and not getattr(stage.hooks, 'on_stage_enter', None)
+                and state not in {'assess', 'independent-review', 'publish'}
+                and not any(key in record for key in ('project_intake', 'automatic_author',
+                                                      'source_candidate_sha256', 'review_of'))
+                and not record['read_paths'] and not record['write_roots'])
+
     def dispatch(owner, issue, attempt_num=None):
         if (owner.project_name not in projects or owner.pool is None
                 or owner.pool.is_paused(owner.project_name) or not native_allowed(owner, issue, selecting=True)):
@@ -959,16 +969,23 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                    and not authority_lifecycle.supports_source(issue.id, record)):
             owner._release_slot(issue.id)
             return None
+        selected_openrouter = None
         if stage and stage.type == 'agent':
             try:
                 started = router.has_started(record['attempt'])
-                has_capacity = started or mode != 'cloudflare'
+                if (not started and authority_lifecycle is not None and selected_recipient is None
+                        and ordinary_text_stage(state, stage, record)):
+                    selected_openrouter = authority_lifecycle.select_openrouter_text(issue.id, record)
+                has_capacity = (started or selected_openrouter is not None
+                                or (managed_codex is None and mode != 'cloudflare'))
                 if not started and codex_stage(state, stage, record, selected_recipient):
                     ready, _, original_clear = managed_codex
-                    turn_config, _ = orchestration.merge_state_config(stage, owner.cfg.claude, owner.cfg.hooks)
-                    _, seconds = managed_turn_timeout(turn_config)
-                    has_capacity = ready(seconds, model=turn_config.model)
-                    if not has_capacity and not original_clear(issue.id, record['attempt']):
+                    if selected_openrouter is None:
+                        turn_config, _ = orchestration.merge_state_config(stage, owner.cfg.claude, owner.cfg.hooks)
+                        _, seconds = managed_turn_timeout(turn_config)
+                        has_capacity = ready(seconds, model=turn_config.model)
+                    if (selected_openrouter is not None or not has_capacity) and not original_clear(
+                            issue.id, record['attempt']):
                         _idle_notify('STATUS=Stokowski blocked: original_reconciliation_pending; no new agent claim')
                         owner._release_slot(issue.id)
                         return None
@@ -979,8 +996,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                         options['usage_snapshots'] = {k: v for k, v in options['usage_snapshots'].items() if k == name}
                     has_capacity = router.can_start(owner.project_name, available_projects(owner),
                         client.request_maximum, reviewer_project=record.get('reviewer_project'), **options)
-            except (OSError, sqlite3.Error, BudgetRefused) as error:
-                logger.warning('Workers AI budget unavailable: %s', type(error).__name__)
+            except (OSError, ValueError, KeyError, sqlite3.Error, BudgetRefused) as error:
+                logger.warning('Native provider budget unavailable: %s', type(error).__name__)
                 owner._release_slot(issue.id)
                 return None
             if started:
@@ -1000,6 +1017,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         # Enter before native dispatch consumes the retry or acquires custody.
         # The task it creates inherits the bound original via contextvars.
         recipient_token = recipient.set(selected_recipient)
+        text_token = openrouter_selection.set((issue.id, record['attempt'], selected_openrouter)
+                                              if selected_openrouter is not None else None)
         try:
             with binding:
                 if authority_lifecycle is not None and record.get('write_roots'):
@@ -1029,6 +1048,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             owner._release_slot(issue.id)
             return None
         finally:
+            openrouter_selection.reset(text_token)
             recipient.reset(recipient_token)
         current = owner.running.get(issue.id)
         if current is not None and current is not previous and record.get('automatic_author'):
@@ -1250,6 +1270,17 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         if selected_recipient is not None:
             thread_binding['prepare_turn_thread'] = (authority_lifecycle.prepare_successor_turn_thread if successor
                                                      else authority_lifecycle.prepare_recipient_turn_thread)
+        text = openrouter_selection.get()
+        if text is not None:
+            require(text[:2] == (issue.id, record['attempt']) and ordinary_text_stage(
+                attempt.state_name, owner._states_for(issue).get(attempt.state_name), record),
+                'authority_openrouter_selection_changed')
+            route = text[2]
+            thread_binding.update(
+                openrouter_text_turn=lambda: authority_lifecycle.openrouter_result_text(
+                    issue.id, route=route, prompt=prompt),
+                openrouter_model=route['model'],
+            )
         turn_stage = owner._states_for(issue).get(attempt.state_name) if managed_codex is not None else None
         return NativeTurnBinding(issue.id, workspace,
             Attempt(owner.project_name, record['attempt'], record.get('review_of'),
@@ -1280,6 +1311,9 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             'uif_select_provider': staticmethod(provider_discovery.select),
             'uif_provider_roster': staticmethod(provider_discovery.roster),
         }
+        if authority_lifecycle is not None:
+            hooks['uif_send_openrouter_original'] = staticmethod(authority_lifecycle.send_openrouter)
+            hooks['uif_openrouter_text_turn'] = staticmethod(authority_lifecycle.openrouter_text_turn)
         if any(name in vars(runtime) for name in hooks):
             raise RuntimeError('Provider discovery launcher already installed')
         for name, hook in hooks.items():

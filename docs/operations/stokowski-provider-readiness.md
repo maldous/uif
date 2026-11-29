@@ -159,8 +159,9 @@ original-receipt lookup for that managed session. Its verification covers the
 effective CLI configuration in the admitted workspace, including any route
 overrides, internal retries and cancellation behavior.
 An absent observation can allow the existing eligible alternate only if the
-native original is clear. A selected send with an unknown result holds the
-original.
+native original is clear. The already-selected OpenRouter path remains pinned through
+turn entry and requires the managed Codex original to be clear before sending.
+A selected send with an unknown result holds the original.
 
 The guarded installer does not supply this port. A running managed daemon,
 a CLI on PATH, and an App Server rate-limit notification do not establish an

@@ -33,11 +33,11 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
             self.issue.id, self.workspace, Attempt('OffMenu', 'author'),
             ('fixture.txt',), ('fixture.txt',), 'Scoped synthetic prompt')
 
-    def install(self, mode):
+    def install(self, mode, *, managed_codex=None):
         install_native_runner(self.runner, self.orchestrator, mode=mode, client=Mock(),
                               authorize_turn=lambda *_: self.binding,
                               codex_available=self.available,
-                              active_projects=lambda: {'OffMenu'})
+                              active_projects=lambda: {'OffMenu'}, managed_codex=managed_codex)
 
     async def run_native(self):
         return await self.orchestrator.run_turn(
@@ -184,6 +184,47 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
                 await self.run_native()
             self.assertEqual(alternate.call_count, 7)
         self.original.assert_awaited_once()
+
+    async def test_openrouter_selected_turn_reuses_native_entry_without_alternate(self):
+        call = Mock(return_value='Selected OpenRouter result')
+        self.binding = replace(self.binding, tracked_paths=(), write_roots=(),
+            openrouter_text_turn=call, openrouter_model='baidu/ernie-5.5-flash-preview:free')
+        self.config.permission_mode = 'plan'
+        self.available.return_value = True
+        self.install('both')
+        with patch('uif.stokowski_cloudflare.native.run_turn') as alternate:
+            result = await self.run_native()
+            self.assertEqual((result.status, result.model, result.result_text),
+                ('succeeded', self.binding.openrouter_model, 'Selected OpenRouter result'))
+            call.side_effect = BudgetRefused('Original held')
+            result = await self.run_native()
+            self.assertEqual((result.status, result.error), ('failed', 'Original held'))
+        alternate.assert_not_called()
+        self.original.assert_not_awaited()
+
+    async def test_selected_openrouter_does_not_switch_to_ready_codex_or_skip_pending_original(self):
+        openrouter = Mock(return_value='Selected OpenRouter result')
+        self.binding = replace(self.binding, tracked_paths=(), write_roots=(),
+            allow_managed_codex=True, openrouter_text_turn=openrouter,
+            openrouter_model='baidu/ernie-5.5-flash-preview:free')
+        self.config.permission_mode = 'plan'
+        self.config.model = 'fixture-codex'
+        ready = Mock(return_value=True)
+        dispatch = AsyncMock()
+        original_clear = Mock(return_value=True)
+        self.install('both', managed_codex=(ready, dispatch, original_clear))
+        with patch('uif.stokowski_cloudflare.native.run_turn') as alternate:
+            result = await self.run_native()
+            self.assertEqual((result.status, result.result_text),
+                             ('succeeded', 'Selected OpenRouter result'))
+            original_clear.return_value = False
+            with self.assertRaisesRegex(BudgetRefused, 'original requires reconciliation'):
+                await self.run_native()
+        openrouter.assert_called_once_with()
+        ready.assert_not_called()
+        dispatch.assert_not_awaited()
+        alternate.assert_not_called()
+        self.original.assert_not_awaited()
 
     async def test_bare_cloudflare_report_keeps_its_fields_in_the_native_report_envelope(self):
         self.install('cloudflare')

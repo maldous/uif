@@ -33,6 +33,8 @@ class NativeTurnBinding:
     one_shot_report: bool = False
     prepare_turn_thread: Callable[[Callable[[], str], Callable[[], None]], Callable[[], str]] | None = None
     allow_managed_codex: bool = False
+    openrouter_text_turn: Callable[[], str] | None = None
+    openrouter_model: str | None = None
 
 
 def _native_report(result):
@@ -137,7 +139,7 @@ def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient
             ready, dispatch, original_clear = managed_codex
             timeout_ms, seconds = managed_turn_timeout(claude_cfg)
             model = claude_cfg.model
-            if ready(seconds, model=model):
+            if binding.openrouter_text_turn is None and ready(seconds, model=model):
                 selected_task = asyncio.current_task()
                 entered = False
 
@@ -161,36 +163,51 @@ def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient
             if not original_clear(issue.id, binding.attempt.id):
                 raise BudgetRefused('Managed Codex original requires reconciliation')
 
-        if (managed_codex is None and prepare is None and runner_type == 'codex' and mode == 'both' and not review
+        if (managed_codex is None and binding.openrouter_text_turn is None and prepare is None
+                and runner_type == 'codex' and mode == 'both' and not review
                 and codex_available(issue) is True):
             return await original(runner_type, claude_cfg, hooks_cfg, binding.scoped_prompt or prompt,
                                   workspace_path, issue, attempt, on_event=on_event, on_pid=on_pid,
                                   env=env)
 
-        if binding.remote_tools is None:
-            if prepare is None:
-                tools, execute_tool = repository_tools(
-                    binding.workspace, binding.tracked_paths, binding.write_roots)
-            elif binding.write_roots:
-                raise BudgetRefused('Bound Workers AI write scope requires a remote source receiver')
-            else:
-                tools, execute_tool = [], None
-        else:
-            tools, execute_tool = binding.remote_tools()
         stop = Event()
-        turn = partial(run_turn, client, binding.attempt, binding.scoped_prompt or prompt, tools=tools,
-                       execute_tool=execute_tool, active_projects=active_projects,
-                       cancelled=stop.is_set, timeout=min(600, claude_cfg.turn_timeout_ms // 1000),
-                       structured_report=binding.structured_report, finish_original=binding.finish_original,
-                       one_shot_report=binding.one_shot_report)
-        if prepare is not None:
-            turn = _prepare_bound_turn(prepare, turn, stop.is_set)
+        if binding.openrouter_text_turn is not None:
+            if (not read_only or review or prepare is not None or binding.structured_report
+                    or binding.tracked_paths or binding.write_roots or binding.remote_tools is not None
+                    or binding.finish_original is not None or binding.one_shot_report
+                    or not binding.openrouter_model):
+                raise BudgetRefused('OpenRouter requires an ordinary source-free author turn')
+            def turn():
+                if stop.is_set() or binding.attempt.project not in active_projects():
+                    raise BudgetRefused('Native project is paused')
+                return binding.openrouter_text_turn()
+
+            model = binding.openrouter_model
+        else:
+            if binding.remote_tools is None:
+                if prepare is None:
+                    tools, execute_tool = repository_tools(
+                        binding.workspace, binding.tracked_paths, binding.write_roots)
+                elif binding.write_roots:
+                    raise BudgetRefused('Bound Workers AI write scope requires a remote source receiver')
+                else:
+                    tools, execute_tool = [], None
+            else:
+                tools, execute_tool = binding.remote_tools()
+            turn = partial(run_turn, client, binding.attempt, binding.scoped_prompt or prompt, tools=tools,
+                           execute_tool=execute_tool, active_projects=active_projects,
+                           cancelled=stop.is_set, timeout=min(600, claude_cfg.turn_timeout_ms // 1000),
+                           structured_report=binding.structured_report, finish_original=binding.finish_original,
+                           one_shot_report=binding.one_shot_report)
+            if prepare is not None:
+                turn = _prepare_bound_turn(prepare, turn, stop.is_set)
+            model = client.model
         attempt.turn_count += 1
-        attempt.model = client.model
+        attempt.model = model
         attempt.session_id = binding.attempt.id
         attempt.status = 'running'
-        logger.info('Workers AI turn started issue=%s stage=%s model=%s',
-                    getattr(issue, 'identifier', issue.id), attempt.state_name, client.model)
+        logger.info('Native turn started issue=%s stage=%s model=%s',
+                    getattr(issue, 'identifier', issue.id), attempt.state_name, model)
         task = asyncio.create_task(asyncio.to_thread(turn))
         try:
             attempt.result_text = _native_report(await asyncio.shield(task))

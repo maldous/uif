@@ -707,6 +707,21 @@ class RemoteAuthority:
             # never sends to the provider or executes a repository tool.
             return self.provider_result(intent.operation)
 
+    def send_openrouter(self, operation, prepared, continuation=None):
+        """Submit one already retained native original over the existing Access transport."""
+        remaining = prepared['deadline'] - self.clock().timestamp()
+        require(0 < remaining <= 60, 'authority_openrouter_send_deadline')
+        body = {'operation': asdict(operation), 'input': prepared}
+        if continuation is not None:
+            body['continuation'] = continuation
+        try:
+            reply = self.transport.request('/v1/provider/openrouter', body,
+                                           timeout=remaining + 5, provider=True)
+        except AuthorityUnavailable:
+            return self.provider_result(operation)
+        pinned_sha(reply.receipt_sha256)
+        return reply
+
     def provider_result(self, operation):
         result = self.transport.request('/v1/provider/receipt', {'operation': asdict(operation)},
                                         timeout=4, provider=True)
