@@ -75,7 +75,7 @@ class OpenRouterCatalogueTests(unittest.IsolatedAsyncioTestCase):
         response.status = 200
         response.getheader.return_value = "application/json; charset=utf-8"
         response.read.return_value = b'{"data":[{"id":"vendor/test:free"},{"id":"vendor/paid@preview"}]}'
-        discovery = no_route_provider_discovery(public_catalogues=True)
+        discovery = no_route_provider_discovery(openrouter_catalogue=True)
         adapter = next(item for item in discovery.diagnostics if item.route_id == "candidate-openrouter")
         observation = await adapter.read()
         self.assertEqual(observation.models, ("vendor/test:free",))

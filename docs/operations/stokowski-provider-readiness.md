@@ -85,8 +85,8 @@ OpenAI-compatible upstream used by OpenCode. These entries stay diagnostic.
 The owner still supplies the scoped read-only client and verifies capabilities,
 account entitlement, and the exact route before any send.
 
-The commissioned idle composition can opt into the public OpenRouter reader
-with `no_route_provider_discovery(public_catalogues=True)`. It reads only the
+Supply `--openrouter-catalogue` to the commissioned launcher renderer to mount
+the public OpenRouter reader in that release's idle composition. It reads only the
 fixed HTTPS model catalogue, with no account credential or inference request.
 A 429 or 503 with `Retry-After` cools only that reader. Catalogue entries expire
 after 60 seconds and do not qualify an inference sender.

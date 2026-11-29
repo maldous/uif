@@ -65,7 +65,7 @@ if __name__ == "__main__":
 ''').encode()
 
 class CommissionedServiceTest(unittest.TestCase):
-    def build(self, mode=None, stage=STAGE, pins=PINS):
+    def build(self, mode=None, stage=STAGE, pins=PINS, *, openrouter_catalogue=False):
         raw = FIXTURE
         if mode is not None:
             raw = raw.replace(b'    runner = orchestrator', b'''    ROOT=Path("/opt/uif-stokowski/native-core-20261113-a1")
@@ -73,7 +73,8 @@ class CommissionedServiceTest(unittest.TestCase):
     sys.path.append(str(ROOT/"web-deps"))
     runner = orchestrator''')
         with patch.object(comp, "PREIMAGE", sha256(raw).hexdigest()):
-            return comp.compose(raw, stage, *pins, commissioned_source=mode)
+            return comp.compose(raw, stage, *pins, commissioned_source=mode,
+                                openrouter_catalogue=openrouter_catalogue)
     def test_legacy_unchanged_byte_for_byte(self):
         self.assertEqual(sha256(self.build()).hexdigest(), "15ca2dca92fbe8000b7bb620a0b7885d85c79ec02897730459d455334eb37e79")
     @unittest.skipUnless(os.getenv("UIF_EXACT_PARKED_FIXTURE"),
@@ -280,6 +281,13 @@ class CommissionedServiceTest(unittest.TestCase):
             self.assertTrue(notify.call_args_list)
             self.assertTrue(all("READY=" not in call.args[0] for call in notify.call_args_list))
 
+    def test_only_commissioned_release_can_mount_openrouter_catalogue(self):
+        with self.assertRaisesRegex(ValueError, "requires a commissioned release"):
+            self.build(openrouter_catalogue=True)
+        self.assertNotIn(b"openrouter_catalogue=True", self.build((HEAD, TREE)))
+        self.assertIn(b"no_route_provider_discovery(openrouter_catalogue=True)",
+                      self.build((HEAD, TREE), openrouter_catalogue=True))
+
     def test_commissioned_no_route_uses_fresh_mounted_challenge_before_idle(self):
         unit, stage = normal.UNIT, Path(STAGE).name
         identity = AuthorityIdentity('authority', 'a'*64, 'b'*64, 'installed-service')
@@ -339,7 +347,7 @@ class CommissionedServiceTest(unittest.TestCase):
             ns = {'__name__': 'test_commissioned_no_route', '_RemoteComposition': value,
                   '_NativeSinks': install_sinks, 'configure': configured,
                   '_VerifyCommissionedSelection': selected}
-            exec(compile(self.build((HEAD,TREE)), 'compiled', 'exec'), ns)
+            exec(compile(self.build((HEAD,TREE), openrouter_catalogue=True), 'compiled', 'exec'), ns)
 
             def guard(wanted, verifier, state):
                 self.assertEqual(state, 'mounted')
@@ -352,7 +360,9 @@ class CommissionedServiceTest(unittest.TestCase):
             def observe_only(verify, *, provider_discovery):
                 self.assertIs(verify(), True)
                 self.assertFalse(provider_discovery.adapters)
-                self.assertEqual(provider_discovery.roster()['metadata_candidates'][0]['reader_status'], 'reader-unmounted')
+                readers = {item.route_id: item.read for item in provider_discovery.diagnostics}
+                self.assertIsNone(readers['codex-app-server'])
+                self.assertTrue(callable(readers['candidate-openrouter']))
             idle.side_effect = observe_only
             ns['guarded_staged_entry'](**args)
             selected.assert_called_once_with()
