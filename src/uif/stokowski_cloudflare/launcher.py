@@ -134,14 +134,17 @@ def serve_supervised_idle(reason):
 _COMMISSIONED_IDLE_POLL_SECONDS = 5
 
 
-def no_route_provider_discovery():
-    """Installed diagnostic descriptors only; never fabricate a sender/reader."""
+def no_route_provider_discovery(*, openrouter_catalogue=False):
+    """Construct the idle roster with any explicitly selected public readers."""
     from ..codex_metadata_bridge import describe_codex_metadata
     from ..provider_discovery import MetadataAdapter
     from ..provider_candidates import join_candidate_diagnostics
+    diagnostics = (MetadataAdapter('codex-app-server', None, describe_codex_metadata),)
+    if openrouter_catalogue:
+        from ..openrouter_catalogue import openrouter_catalogue_diagnostic
+        diagnostics += (openrouter_catalogue_diagnostic(),)
     return NormalProviderDiscovery((), clock=time.time, interval=20, timeout=8,
-        diagnostics=join_candidate_diagnostics((
-            MetadataAdapter('codex-app-server', None, describe_codex_metadata),)))
+        diagnostics=join_candidate_diagnostics(diagnostics))
 
 
 def serve_commissioned_no_route_idle(verify, *, provider_discovery=None):

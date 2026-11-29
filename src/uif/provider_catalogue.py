@@ -70,12 +70,14 @@ def normalize_model_catalogue(protocol: str, payload: dict) -> CatalogueObservat
     models = set()
     for row in rows:
         value = row if item_key is None else row.get(item_key) if type(row) is dict else None
-        if (type(value) is not str or not value.startswith(prefix)
-                or not _valid_id(value[len(prefix):])):
+        if type(value) is not str or not value.startswith(prefix):
             raise ValueError("malformed model identifier")
         model = value[len(prefix):]
-        if protocol != "openrouter-models" or ("/" in model and model.endswith(":free")):
-            models.add(model)
+        if protocol == "openrouter-models" and not ("/" in model and model.endswith(":free")):
+            continue
+        if not _valid_id(model):
+            raise ValueError("malformed model identifier")
+        models.add(model)
     # Only Ollama tags has an unpaged, complete local response in these
     # supported shapes. No other parser guesses completeness from an empty page.
     return CatalogueObservation(tuple(sorted(models)), protocol == "ollama-tags")

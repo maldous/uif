@@ -25,7 +25,9 @@ ORIGINAL_GUARD = '''    if not _guarded_startup_authorized(startup_binding, star
 
 
 def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_pin, native_pin, turn_pin,
-            *, commissioned_source=None):
+            *, commissioned_source=None, openrouter_catalogue=False):
+    if type(openrouter_catalogue) is not bool or (openrouter_catalogue and commissioned_source is None):
+        raise ValueError('OpenRouter catalogue requires a commissioned release')
     if sha256(source).hexdigest() != PREIMAGE:
         raise ValueError('Unrecognized parked launcher bytes')
     if not re.fullmatch(r'/opt/uif-stokowski/[a-z0-9][a-z0-9.-]{1,90}', stage) or stage == OLD_STAGE:
@@ -147,6 +149,9 @@ def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_
             no_route_provider_discovery, serve_commissioned_no_route_idle)
         return serve_commissioned_no_route_idle(_commissioned_verify,
             provider_discovery=no_route_provider_discovery())'''
+    if openrouter_catalogue:
+        guard = guard.replace('no_route_provider_discovery()',
+                              'no_route_provider_discovery(openrouter_catalogue=True)')
     src = src.replace(ORIGINAL_GUARD, guard)
     # Isolated mode (-I -S -B) remains mandatory even before importing the adapter.
     # The installed package tree and interpreter are independently pinned by the
@@ -176,10 +181,13 @@ def main():
         parser.add_argument(arg)
     parser.add_argument('--commissioned-source', nargs=2, metavar=('HEAD', 'TREE'),
                         help='Select the distinct, approved persistent normal release renderer')
+    parser.add_argument('--openrouter-catalogue', action='store_true',
+                        help='Mount the read-only public OpenRouter catalogue in commissioned idle')
     args = parser.parse_args()
     rendered = compose(Path(args.fixture).read_bytes(), args.stage, args.launcher_pin,
                        args.composition_pin, args.transport_pin, args.source_pin, args.native_pin, args.turn_pin,
-                       commissioned_source=args.commissioned_source)
+                       commissioned_source=args.commissioned_source,
+                       openrouter_catalogue=args.openrouter_catalogue)
     compile(rendered, args.output, 'exec')
     with Path(args.output).open('xb') as stream:
         stream.write(rendered)
