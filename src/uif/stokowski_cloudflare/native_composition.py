@@ -32,7 +32,7 @@ from ..handoff_store import Hold, decode, digest, require, wire
 from ..shared_issue_coordinator import _lease
 from ..quota_handoff import LinearKey
 from ..codex_metadata_bridge import CodexMetadataBinding, describe_codex_metadata
-from ..provider_discovery import Adapter, MetadataAdapter, NormalProviderDiscovery
+from ..provider_discovery import Adapter, MetadataAdapter, NormalProviderDiscovery, read_provider_thread
 from ..provider_candidates import join_candidate_diagnostics
 from ..provider_pool import PoolRequest, ProviderRoute, RouteAvailability
 from .account_admission import (LIMIT_MILLINEURONS, MAX_EVIDENCE_AGE, FreeRoute,
@@ -387,20 +387,6 @@ class _FreshAssessmentExecution:
     workspace: Path
     permit: object | None = None
     report: _VerifiedAssessmentReport | None = None
-
-
-async def _read_provider_thread(read):
-    # Canceled discovery tasks must keep the reader quarantined until its real
-    # blocking operation returns, so a timed-out account read cannot overlap.
-    thread = asyncio.create_task(asyncio.to_thread(read))
-    try:
-        return await asyncio.shield(thread)
-    except asyncio.CancelledError:
-        try:
-            await asyncio.shield(thread)
-        except Exception:
-            pass
-        raise
 
 
 class NativeComposition:
@@ -1986,7 +1972,7 @@ class NativeComposition:
                     if current_usage_evidence(selected, receipt.projection, now=self.remote.clock()):
                         return receipt
                     return None
-                return await _read_provider_thread(current)
+                return await read_provider_thread(current)
 
             def project(receipt, request, fixed=route, selected=exact):
                 now = self.remote.clock()
@@ -2050,7 +2036,7 @@ class NativeComposition:
             adapters.append(self._openrouter_text[1])
 
         async def observe_codex():
-            return await _read_provider_thread(lambda: self._codex_metadata.read(
+            return await read_provider_thread(lambda: self._codex_metadata.read(
                 lambda: int(self.remote.clock().timestamp())))
 
         # The existing launcher candidate is visible even if the installer has

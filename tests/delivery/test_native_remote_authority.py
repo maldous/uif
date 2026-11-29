@@ -372,7 +372,7 @@ class NativeRemoteTest(unittest.TestCase):
         with patch('uif.stokowski_cloudflare.remote_authority.HTTPSConnection') as http, \
              patch('uif.stokowski_cloudflare.remote_authority.protected_record', return_value={
                  'client_id': 'fixture', 'client_secret': 'fixture-value'}), \
-             patch('uif.stokowski_cloudflare.remote_authority.datetime') as clock:
+             patch('uif.provider_discovery.datetime') as clock:
             clock.now.return_value = datetime(2026, 11, 28, 10, tzinfo=timezone.utc)
             reply = http.return_value.getresponse.return_value
             transport = AccessTransport('https://authority.example', '/unused')
