@@ -2,14 +2,47 @@
 
 import asyncio
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from hashlib import sha256
-from math import isfinite
+from math import ceil, isfinite
+import re
 
 from .handoff_store import Hold
 from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability, select_route
 from .quota_handoff import TOKEN
 
 _MAX_RETRY_DELAY_SECONDS = 300
+
+
+def metadata_retry_delay(header):
+    if type(header) is not str or not 0 < len(header) <= 48:
+        return None
+    if re.fullmatch(r'[0-9]{1,10}', header):
+        delay = int(header)
+    else:
+        try:
+            deadline = parsedate_to_datetime(header)
+            if deadline.utcoffset() is None:
+                return None
+            delay = max(0, ceil((deadline - datetime.now(UTC)).total_seconds()))
+        except (TypeError, ValueError, OverflowError):
+            return None
+    return delay if delay <= 2**31 - 1 else None
+
+
+async def read_provider_thread(read):
+    # Canceled discovery tasks must keep the reader quarantined until its real
+    # blocking operation returns, so a timed-out account read cannot overlap.
+    thread = asyncio.create_task(asyncio.to_thread(read))
+    try:
+        return await asyncio.shield(thread)
+    except asyncio.CancelledError:
+        try:
+            await asyncio.shield(thread)
+        except Exception:
+            pass
+        raise
 
 
 def neutral_route_order(route_ids, *, operation_id):
