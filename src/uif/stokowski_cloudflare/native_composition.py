@@ -1470,6 +1470,38 @@ class NativeComposition:
         return _retain_handoff_original(directory, intent.operation.original_id + '.json',
                                         wire(asdict(intent)), 8192).path
 
+    def openrouter_text_turn(self, issue_id, *, route, prompt):
+        """Prepare one no-tool ordinary author turn under the current claim."""
+        from .openrouter import prepare_openrouter_call
+
+        require(self._recipient_execution.get() is None and type(prompt) is str
+                and 0 < len(prompt.encode('utf-8')) <= 4096, 'authority_openrouter_text_scope')
+        claim = self.current(issue_id)
+        item = self.installation()['assignments'][issue_id]
+        require(claim.lease.fence.source.repository == 'maldous/offmenu'
+                and not item.get('fresh_assessment') and not item.get('write_roots')
+                and claim.attempt_id not in item.get('review_of', {}),
+                'authority_openrouter_text_scope')
+        original_id = digest({'kind': 'uif.native-openrouter-text/1', 'issue_id': issue_id,
+                              'attempt_id': claim.attempt_id})
+        directory = Path(item['workspace_binding']['path']) / '.git/uif-original-effects'
+        try:
+            with _handoff_directory(directory) as fd:
+                retained = decode(_retained_handoff_bytes(fd, original_id + '.json', 8192), limit=8192)
+        except FileNotFoundError:
+            retained = None
+        deadline = (min(int(self.remote.clock().timestamp()) + 45, claim.lease.expires_at)
+                    if retained is None else retained['request_not_after'])
+        operation, payload = prepare_openrouter_call(claim, route=route, original_id=original_id,
+            deadline=deadline, max_output_tokens=512, messages=[{'role': 'user', 'content': prompt}], tools=[])
+        if retained is not None:
+            require(retained == {'operation': asdict(operation), 'attempt_id': claim.attempt_id,
+                'route': route, 'request_not_after': deadline,
+                'prepared_sha256': digest({'prepared': payload, 'continuation': None})},
+                'authority_openrouter_text_original_changed')
+            return self.remote.provider_result(operation)
+        return self.send_openrouter(operation, payload)
+
     def send_openrouter(self, operation, prepared, continuation=None):
         """Submit a prepared ordinary OffMenu turn inside its current native context."""
         require(self._recipient_execution.get() is None and type(operation) is Operation

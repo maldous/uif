@@ -213,8 +213,12 @@ or full prompt. A partial mount leaves this route unavailable.
 On Foo, the launcher exposes the current-context `uif_send_openrouter_original`
 adapter. It retains the operation through the existing native journal and
 recovers published bytes through the existing receipt endpoint after a lost
-response. An exact repeat is receipt-only. The normal scheduler still needs
-to select this provider and prepare the correct native phase. Marked
+response. An exact repeat is receipt-only. The launcher's
+`uif_openrouter_text_turn` hook prepares a bounded, no-tool author request from
+the current claim and the exact scoped prompt. Its original ID is stable across
+retry, and receipt recovery uses the deadline retained by the first invocation.
+The normal scheduler still needs an independently qualified route selection
+before invoking this hook. Marked
 assessment, independent review and recovered recipient turns remain closed to
 this ordinary author adapter. An account whose every applicable sender is
 fenced can use complete reconciled rolling request accounting as a conservative

@@ -1155,6 +1155,38 @@ console.log(prepared.payloadSHA256);"""
             self.c.send_openrouter(op, prepared)
         self.assertEqual(calls.count('/v1/provider/openrouter'), 1)
 
+    def test_openrouter_text_turn_is_read_only_and_reuses_its_retained_deadline(self):
+        from uif.effect_authority import Operation
+        from uif.stokowski_cloudflare.remote_authority import ProviderReply
+
+        self.c._running.set((self.grant, RECORD))
+        self.c.current = lambda issue_id: RECORD
+        route = {'provider': 'openrouter', 'model': 'baidu/ernie-5.5-flash-preview:free',
+                 'upstream': 'baidu', 'account': 'fixture', 'credentialEpoch': '3'*64}
+        sent = []
+
+        def initial(operation, payload, continuation):
+            self.assertEqual(payload['tools'], [])
+            self.assertEqual(payload['messages'], [{'role': 'user', 'content': 'Exact source-free prompt'}])
+            self.assertIsNone(continuation)
+            sent.append(operation)
+            return ProviderReply(b'fixture', None, 'f'*64)
+
+        self.r.send_openrouter = initial
+        with patch.object(self.r, 'provider_result', return_value=ProviderReply(b'fixture', None, 'f'*64)) as read:
+            turn = self.c.openrouter_text_turn
+            self.assertEqual(turn(ISSUE, route=route, prompt='Exact source-free prompt').read(), b'fixture')
+            self.r.clock = lambda: NOW + timedelta(seconds=50)
+            self.assertEqual(turn(ISSUE, route=route, prompt='Exact source-free prompt').read(), b'fixture')
+            self.assertEqual(len(sent), 1)
+            self.assertIsInstance(sent[0], Operation)
+            read.assert_called_once_with(sent[0])
+            with self.assertRaisesRegex(Hold, 'authority_openrouter_text_original_changed'):
+                turn(ISSUE, route=route, prompt='Changed source-free prompt')
+            self.item['write_roots'] = ['docs']
+            with self.assertRaisesRegex(Hold, 'authority_openrouter_text_scope'):
+                turn(ISSUE, route=route, prompt='Exact source-free prompt')
+
     def test_fresh_assessment_finisher_retains_only_original_provider_evidence(self):
         from uif.stokowski_cloudflare.intake import intake_stages
         from uif.stokowski_cloudflare.remote_authority import ProviderReply

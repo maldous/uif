@@ -11,7 +11,7 @@ def prepare_openrouter_call(claim, *, route, original_id, deadline, max_output_t
     } and route['provider'] == 'openrouter'
         and route['model'] == 'baidu/ernie-5.5-flash-preview:free'
         and route['upstream'] == 'baidu', 'authority_openrouter_route')
-    require(type(messages) is list and type(tools) is list and 0 < len(tools) <= 8
+    require(type(messages) is list and type(tools) is list and len(tools) <= 8
             and all(type(tool) is dict and set(tool) == {'name', 'description'} for tool in tools)
             and type(deadline) is int and 0 < deadline <= claim.lease.expires_at
             and type(max_output_tokens) is int and 0 < max_output_tokens <= 4096,
@@ -26,7 +26,7 @@ def prepare_openrouter_call(claim, *, route, original_id, deadline, max_output_t
         'model': route['model'], 'messages': messages, 'stream': False, 'max_tokens': max_output_tokens,
         'provider': {'only': [route['upstream']], 'allow_fallbacks': False, 'require_parameters': True,
                      'max_price': {'prompt': 0, 'completion': 0, 'request': 0}},
-        'tools': catalog,
+        **({'tools': catalog} if catalog else {}),
     })
     require(len(payload) <= 32768, 'authority_openrouter_payload_size')
     envelope = {'route': route, 'attempt': claim.attempt_id, 'originalId': original_id,

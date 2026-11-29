@@ -158,6 +158,7 @@ for (const fresh of [false, true]) test(fresh
             const request = await req.json();
             assert.equal(request.model, model);
             assert.equal(request.provider.allow_fallbacks, false);
+            assert.equal(Object.hasOwn(request, 'tools'), false);
             return Response.json({ id, model, choices: [{ finish_reason: 'stop',
               message: { role: 'assistant', content: 'Bounded fixture result' } }] });
           }
@@ -379,7 +380,7 @@ for (const fresh of [false, true]) test(fresh
       const { lease } = await claimed.json();
       const input = { route: openRouterRoute, attempt: routerAttempt, originalId: '4'.repeat(64),
         deadline: t + 45, maxOutputTokens: 256, messages: [{ role: 'user', content: 'Fixture' }],
-        tools: [{ name: 'lookup', description: 'Fixture lookup' }] };
+        tools: [] };
       const sealed = await prepareChatToolCall(input);
       const op = { fence: lease.fence, original_id: sealed.originalId, payload_sha256: sealed.payloadSHA256 };
       const body = { operation: op, input };
