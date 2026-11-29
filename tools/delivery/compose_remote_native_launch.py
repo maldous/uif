@@ -25,13 +25,16 @@ ORIGINAL_GUARD = '''    if not _guarded_startup_authorized(startup_binding, star
 
 
 def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_pin, native_pin, turn_pin,
-            *, commissioned_source=None):
+            *, commissioned_source=None, managed_codex_pin=None):
     if sha256(source).hexdigest() != PREIMAGE:
         raise ValueError('Unrecognized parked launcher bytes')
     if not re.fullmatch(r'/opt/uif-stokowski/[a-z0-9][a-z0-9.-]{1,90}', stage) or stage == OLD_STAGE:
         raise ValueError('Expected an isolated absolute rollout stage')
     if not all(re.fullmatch('[a-f0-9]{64}', pin) for pin in (launcher_pin, composition_pin, transport_pin, source_pin, native_pin, turn_pin)):
         raise ValueError('Expected reviewed package member digests')
+    if managed_codex_pin is not None and (commissioned_source is None
+            or not re.fullmatch('[a-f0-9]{64}', managed_codex_pin)):
+        raise ValueError('Expected a reviewed managed Codex member in a commissioned release')
     src = source.decode().replace(OLD_STAGE, stage)
     verifier = 'def _guarded_startup_authorized(binding, verify):'
     entry = 'def guarded_staged_entry(*, startup_binding=None, startup_verifier=None):'
@@ -148,6 +151,28 @@ def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_
         return serve_commissioned_no_route_idle(_commissioned_verify,
             provider_discovery=no_route_provider_discovery())'''
     src = src.replace(ORIGINAL_GUARD, guard)
+    owner_setup = ''
+    owner_arg = ''
+    if managed_codex_pin is not None:
+        owner_setup = f'''    from types import ModuleType as _StartupModule
+    _OwnerName = "uif.stokowski_cloudflare.managed_codex_owner"
+    _OwnerPath = _Site / "uif/stokowski_cloudflare/managed_codex_owner.py"
+    def _BuildManagedCodex(path, unit, stage):
+        try:
+            raw = _CRaw(_OwnerPath, 4*1024*1024)
+            if _StartupHash.sha256(raw).hexdigest() != {managed_codex_pin!r}:
+                raise ValueError("installed managed Codex member pin")
+            module = _StartupModule(_OwnerName)
+            module.__file__ = str(_OwnerPath)
+            module.__package__ = _OwnerName.rpartition(".")[0]
+            _StartupSys.modules[_OwnerName] = module
+            exec(compile(raw, str(_OwnerPath), "exec"), module.__dict__)
+            return module.build_binding(path=path, unit=unit, stage=stage)
+        except (Exception, SystemExit):
+            print("Stokowski commissioned managed Codex binding is not verified.", file=_StartupSys.stderr)
+            raise SystemExit(78) from None
+'''
+        owner_arg = '\n        managed_codex_factory=_BuildManagedCodex,'
     # Isolated mode (-I -S -B) remains mandatory even before importing the adapter.
     # The installed package tree and interpreter are independently pinned by the
     # service installer; verify new trusted adapter members prior to import.
@@ -163,9 +188,9 @@ def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_
 {adapter_check}
     _StartupSys.path.insert(0, str(_Site))
     from uif.stokowski_cloudflare.native_composition import load_guarded_startup as _Load, install_sinks as _NativeSinks
-    _RemoteComposition, _StartupArgs = _Load(
+{owner_setup}    _RemoteComposition, _StartupArgs = _Load(
         _GuardedPath({stage!r}) / "selector-v1/remote-authority.json",
-        _GuardedStartUnit, {stage_argument},
+        _GuardedStartUnit, {stage_argument},{owner_arg}
     )
     guarded_staged_entry(**_StartupArgs)''').encode()
 
@@ -176,10 +201,11 @@ def main():
         parser.add_argument(arg)
     parser.add_argument('--commissioned-source', nargs=2, metavar=('HEAD', 'TREE'),
                         help='Select the distinct, approved persistent normal release renderer')
+    parser.add_argument('--managed-codex-pin', help='SHA-256 of the approved managed_codex_owner.py release member')
     args = parser.parse_args()
     rendered = compose(Path(args.fixture).read_bytes(), args.stage, args.launcher_pin,
                        args.composition_pin, args.transport_pin, args.source_pin, args.native_pin, args.turn_pin,
-                       commissioned_source=args.commissioned_source)
+                       commissioned_source=args.commissioned_source, managed_codex_pin=args.managed_codex_pin)
     compile(rendered, args.output, 'exec')
     with Path(args.output).open('xb') as stream:
         stream.write(rendered)

@@ -97,7 +97,7 @@ def _prepare_bound_turn(prepare, turn, stopped):
     return invoke
 
 
-def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient,
+def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient | None,
                           authorize_turn, codex_available, active_projects, managed_codex=None):
     """Install at native launch, after the owner has bound its adapters.
 
@@ -107,7 +107,7 @@ def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient
     """
     if mode not in {'cloudflare', 'both', 'codex'}:
         raise ValueError('Unknown Stokowski provider mode')
-    if mode == 'codex':
+    if mode == 'codex' and managed_codex is None:
         return
     original = runner.run_turn
     if orchestrator.run_turn is not original:
@@ -171,6 +171,9 @@ def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient
             return await original(runner_type, claude_cfg, hooks_cfg, binding.scoped_prompt or prompt,
                                   workspace_path, issue, attempt, on_event=on_event, on_pid=on_pid,
                                   env=env)
+
+        if mode == 'codex':
+            raise BudgetRefused('Managed Codex admission unavailable')
 
         stop = Event()
         if binding.openrouter_text_turn is not None:

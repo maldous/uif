@@ -270,12 +270,13 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     mode = config.get('provider_mode', 'cloudflare')
     if mode not in {'cloudflare', 'codex', 'both'}:
         raise ValueError('Unknown Stokowski provider mode')
+    managed_only = authority_lifecycle is not None and mode == 'codex'
     accounts = config['accounts']
     projects = frozenset(config['projects'])
     if not projects <= PROJECTS or not projects <= accounts.keys():
         raise ValueError('Unknown native project in Workers AI policy')
-    credentials = Path(config['credentials'])
-    if not credentials.is_absolute():
+    credentials = Path(config['credentials']) if not managed_only else None
+    if credentials is not None and not credentials.is_absolute():
         raise ValueError('Expected absolute Workers AI credentials directory')
     reverse = {account: project for project, account in accounts.items()}
     strict_config = config.get('workers_ai_strict_free_routes')
@@ -310,27 +311,43 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         return record['token']
 
     eligible = set(strict_routes) if strict_routes is not None else set()
-    if strict_routes is None:
+    if strict_routes is None and not managed_only:
         for project, account in accounts.items():
             try:
                 if token(account):
                     eligible.add(project)
             except (OSError, ValueError, KeyError):
                 continue
+    # Keep visibility of already-started Workers AI originals in Codex-only mode.
     router = ProjectAccountRouter(database, accounts, eligible_projects=eligible,
                                   strict_routes=strict_routes)
-    client = WorkersAIClient(router, token, gateways=config.get('gateways'),
-                             model=config.get('model', MODEL),
-                             read_account_usage=read_account_usage,
-                             open_fenced_connection=open_fenced_connection)
+    client = None
+    if not managed_only:
+        client = WorkersAIClient(router, token, gateways=config.get('gateways'),
+                                 model=config.get('model', MODEL),
+                                 read_account_usage=read_account_usage,
+                                 open_fenced_connection=open_fenced_connection)
 
     if authority_lifecycle is not None:
         from .native_composition import NativeComposition
-        if (type(authority_lifecycle) is not NativeComposition or mode != 'cloudflare'
-                or projects != {'OffMenu'} or strict_routes != authority_lifecycle.remote.routes):
+        if type(authority_lifecycle) is not NativeComposition or projects != {'OffMenu'}:
+            raise ValueError('Remote authority requires the protected OffMenu project')
+        if managed_only:
+            if authority_lifecycle.remote.routes or authority_lifecycle.managed_codex is None:
+                raise ValueError('Codex-only authority requires the installed managed sender')
+        elif mode != 'cloudflare' or strict_routes != authority_lifecycle.remote.routes:
             raise ValueError('Remote authority requires the exact protected OffMenu route')
 
     def native_allowed(owner, issue, *, selecting=False):
+        if managed_only:
+            try:
+                current = _protected_json(policy)
+                return (current.get('provider_mode') == mode and current.get('accounts') == accounts
+                        and current.get('projects') == config['projects']
+                        and 'workers_ai_strict_free_routes' not in current
+                        and (selecting or authority_lifecycle.current(issue.id) is not None))
+            except (OSError, ValueError, KeyError, RuntimeError):
+                return False
         if strict_routes is None:
             return True
         if not client.strict_ports_ready or not callable(allows_native_dispatch):
@@ -368,7 +385,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     recipient = ContextVar('native_recipient_dispatch', default=None)
     openrouter_selection = ContextVar('native_openrouter_selection', default=None)
     recipient_prologue = None
-    if (authority_lifecycle is not None and 'prepare_turn_thread' in NativeTurnBinding.__dataclass_fields__
+    if (authority_lifecycle is not None and not managed_only
+            and 'prepare_turn_thread' in NativeTurnBinding.__dataclass_fields__
             and all(callable(getattr(authority_lifecycle, name, None)) for name in (
                 'recipient_assignment', 'recipient_first_entry', 'recipient_workspace_for_prologue',
                 'recipient_task_active', 'verify_recipient_workspace', 'prepare_recipient_turn_thread',
@@ -908,13 +926,17 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 and not automatic_stage_allowed(owner, issue, state, record, stages)):
             owner._release_slot(issue.id)
             return None
-        if read_account_recovery is not None and stage and stage.type == 'agent':
+        if not managed_only and read_account_recovery is not None and stage and stage.type == 'agent':
             try:
                 router.refresh_holds(read_account_recovery)
             except (OSError, sqlite3.Error, ValueError) as error:
                 # Existing durable holds still apply. A missed poll cannot
                 # reopen them or suspend an unrelated account.
                 logger.warning('Workers AI account recovery unavailable: %s', type(error).__name__)
+        if managed_only and (record is None or stage is None or stage.type != 'agent'
+                             or not codex_stage(state, stage, record, selected_recipient)):
+            owner._release_slot(issue.id)
+            return None
         if record is None and state == 'independent-review':
             author = stages.get('investigate')
             if (author and author.get('automatic_review') is True
@@ -984,6 +1006,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 if openrouter_eligible:
                     selected_openrouter = authority_lifecycle.select_openrouter_text(
                         issue.id, record, retained_only=codex_eligible)
+                if managed_only and selected_openrouter is not None:
+                    raise BudgetRefused('Original OpenRouter request requires reconciliation')
                 has_capacity = started or selected_openrouter is not None or (managed_codex is None and mode != 'cloudflare')
                 if codex_eligible:
                     ready, _, original_clear = managed_codex
@@ -996,10 +1020,10 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                         _idle_notify('STATUS=Stokowski blocked: original_reconciliation_pending; no new agent claim')
                         owner._release_slot(issue.id)
                         return None
-                    if not has_capacity and openrouter_eligible:
+                    if not has_capacity and openrouter_eligible and not managed_only:
                         selected_openrouter = authority_lifecycle.select_openrouter_text(issue.id, record)
                         has_capacity = selected_openrouter is not None
-                if not has_capacity:
+                if not has_capacity and not managed_only:
                     options = client.reservation_options(90 if authority_lifecycle is not None else 600)
                     if authority_lifecycle is not None:
                         name = record.get('reviewer_project') or owner.project_name

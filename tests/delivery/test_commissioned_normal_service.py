@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import redirect_stderr
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -65,7 +66,7 @@ if __name__ == "__main__":
 ''').encode()
 
 class CommissionedServiceTest(unittest.TestCase):
-    def build(self, mode=None, stage=STAGE, pins=PINS):
+    def build(self, mode=None, stage=STAGE, pins=PINS, **options):
         raw = FIXTURE
         if mode is not None:
             raw = raw.replace(b'    runner = orchestrator', b'''    ROOT=Path("/opt/uif-stokowski/native-core-20261113-a1")
@@ -73,7 +74,97 @@ class CommissionedServiceTest(unittest.TestCase):
     sys.path.append(str(ROOT/"web-deps"))
     runner = orchestrator''')
         with patch.object(comp, "PREIMAGE", sha256(raw).hexdigest()):
-            return comp.compose(raw, stage, *pins, commissioned_source=mode)
+            return comp.compose(raw, stage, *pins, commissioned_source=mode, **options)
+    def test_reviewed_owner_factory_mounts_codex_without_a_workers_ai_route(self):
+        factory = b"""from uif.openai_quota_admission import CodexRoute
+from .managed_codex import ManagedCodexBinding
+
+class OwnerFixture:
+    def read_passive(self):
+        return None
+    def original_clear(self, issue_id, attempt_id):
+        return False
+    async def dispatch_fenced(self, **kwargs):
+        raise AssertionError("offline launch must not dispatch")
+
+def build_binding(*, path, unit, stage):
+    assert path.name == "remote-authority.json"
+    assert unit == "stokowski-foo.service"
+    assert path.parent.parent.name == stage
+    return ManagedCodexBinding("fixture-scope", CodexRoute("fixture-account", "a"*64,
+                               "fixture-model", ("primary",)), OwnerFixture())
+"""
+        pin = sha256(factory).hexdigest()
+        with self.assertRaisesRegex(ValueError, 'commissioned release'):
+            self.build(managed_codex_pin=pin)
+        def render_entry(member):
+            generated = self.build((HEAD, TREE), managed_codex_pin=sha256(member).hexdigest()).decode()
+            compile(generated, 'commissioned-codex-launcher', 'exec')
+            start = generated.index('    from uif.stokowski_cloudflare.native_composition import load_guarded_startup')
+            end = generated.index('    guarded_staged_entry(**_StartupArgs)', start)
+            return compile('if True:\n' + generated[start:end], 'commissioned-codex-entry', 'exec')
+
+        entry = render_entry(factory)
+        stage, unit = Path(STAGE), normal.UNIT
+        identity = AuthorityIdentity('authority', 'a'*64, 'b'*64, 'installed-service')
+        data = dict(schema='uif.stokowski-remote-authority/1', unit=unit, stage=stage.name,
+                    route=None, origin='https://authority.example.test',
+                    access_credential='/etc/no-route-fixture.json', native_identity=asdict(identity),
+                    coordinator_epoch=1, workspace_id='fixture-workspace',
+                    project_id='fixture-project', repository_id='fixture-repository')
+        module_name = 'uif.stokowski_cloudflare.managed_codex_owner'
+        raw = Mock(return_value=factory)
+        scope = dict(_StartupHash=SimpleNamespace(sha256=sha256), _StartupSys=sys,
+                     _Site=stage/'venv/lib/python3.12/site-packages', _GuardedPath=Path,
+                     _GuardedStartUnit=unit, _CRaw=raw)
+        with (patch.object(native_composition, 'protected_record', return_value=data) as record,
+              patch.dict(sys.modules)):
+            exec(entry, scope)
+            native = scope['_RemoteComposition']
+            self.assertEqual(native.managed_codex.auth_scope_id, 'fixture-scope')
+            self.assertEqual(native.remote.routes, {})
+            self.assertEqual(set(native.options()), {'authority_lifecycle', 'provider_discovery'})
+            self.assertNotIn('commissioned_no_route', scope['_StartupArgs'])
+            self.assertIs(native.managed_codex_ready(30, model='fixture-model'), False)
+            raw.assert_called_once_with(scope['_Site']/(module_name.replace('.', '/') + '.py'),
+                                        4*1024*1024)
+
+            class IssueOwner:
+                _dispatch, _run_worker, _is_eligible = Mock(), AsyncMock(), Mock()
+
+            scheduler = type('Multi', (), {'start': AsyncMock()})
+            upstream = AsyncMock()
+            runner = SimpleNamespace(run_turn=upstream)
+            orchestration = SimpleNamespace(run_turn=upstream, Orchestrator=IssueOwner,
+                                            MultiOrchestrator=scheduler, logger=Mock())
+            policy = dict(provider_mode='codex', projects=['OffMenu'],
+                          accounts={project: f'{index:032x}' for index, project in enumerate(sorted(launcher.PROJECTS))})
+            with (TemporaryDirectory() as scratch,
+                  patch.object(launcher, '_protected_json', return_value=policy),
+                  patch.object(launcher, 'WorkersAIClient') as workers_ai):
+                launcher.configure(runner, orchestration, SimpleNamespace(), policy=Path('/etc/fixture.json'),
+                                   database=Path(scratch)/'budget.sqlite', **native.options())
+            self.assertIsNot(runner.run_turn, upstream)
+            self.assertIs(runner.run_turn, orchestration.run_turn)
+            workers_ai.assert_not_called()
+            upstream.assert_not_awaited()
+
+            unapproved = b'raise AssertionError("unapproved source executed")'
+            private_exit = b'def build_binding(**kwargs): raise SystemExit("private fixture profile detail")'
+            for member, code in ((unapproved, entry), (private_exit, render_entry(private_exit))):
+                raw.return_value = member
+                stderr = io.StringIO()
+                with redirect_stderr(stderr), self.assertRaises(SystemExit) as stopped:
+                    exec(code, scope)
+                self.assertEqual(stopped.exception.code, 78)
+                self.assertEqual(stderr.getvalue(), 'Stokowski commissioned managed Codex binding is not verified.\n')
+
+            raw.reset_mock()
+            record.return_value = data | {'stage': 'another-stage'}
+            with self.assertRaisesRegex(Hold, 'authority_managed_codex_installation'):
+                exec(entry, scope)
+            raw.assert_not_called()
+
     def test_legacy_unchanged_byte_for_byte(self):
         self.assertEqual(sha256(self.build()).hexdigest(), "15ca2dca92fbe8000b7bb620a0b7885d85c79ec02897730459d455334eb37e79")
     @unittest.skipUnless(os.getenv("UIF_EXACT_PARKED_FIXTURE"),

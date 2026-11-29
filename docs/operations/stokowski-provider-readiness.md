@@ -122,10 +122,14 @@ The normal launcher exposes `uif_provider_roster()` during the existing
 discovery lifecycle. It reports each installed sender's reader state and lists
 Codex App Server as a configured candidate. The current normal installer has
 no `TrustedMetadataPort`, so it reports `reader-unmounted`. The task-host
-usage tool calls the same `account/rateLimits/read` RPC. App Server v0.172.0
-may proactively refresh managed authentication during that RPC. Passive
-`account/rateLimits/updated` provides a rate snapshot with no account binding
-or current-status guarantee for an idle worker. [App Server account handler](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server/src/request_processors/account_processor.rs#L1205)
+usage tool calls the same `account/rateLimits/read` RPC. The exact Codex
+0.171.0 source uses the refresh-capable auth manager for that RPC. Its
+`ordinaryUsageAllowed` field is a nullable included-use observation checked
+against the active account. The passive `account/rateLimits/updated` event
+carries only a rate snapshot, without the account, login session, or auth epoch.
+[Account handler](https://github.com/openai/codex/blob/ccf9be8cc458bd6b8336fe84d68d8893f2691a5e/codex-rs/app-server/src/request_processors/account_processor.rs#L1193)
+[Auth manager](https://github.com/openai/codex/blob/ccf9be8cc458bd6b8336fe84d68d8893f2691a5e/codex-rs/login/src/auth/manager.rs#L2699)
+[Account protocol](https://github.com/openai/codex/blob/ccf9be8cc458bd6b8336fe84d68d8893f2691a5e/codex-rs/app-server-protocol/src/protocol/v2/account.rs#L748)
 
 For a no-inference version diagnostic, `codex app-server daemon version`
 checks the managed daemon separately from `codex --version`, which identifies
@@ -166,15 +170,49 @@ original journal before invoking the CLI, and retains its terminal result
 before returning to the scheduler. An interrupted or already retained
 original holds the attempt for reconciliation, even if the port was unmounted.
 
-The routed loader accepts an owner-bound `ManagedCodexBinding`. The guarded
-installer does not yet supply the port. A running managed daemon,
-a CLI on PATH, and an App Server rate-limit notification do not establish an
-account-bound passive observer or an included-only sender. This adapter does
-not promote diagnostic metadata, invoke usage RPC, refresh login, or broker
-application credentials. Marked assessments, independent review, recovery,
-and publication keep their existing sender contracts. The current route-null
-profile still starts supervised idle. A Codex-only commissioned runtime needs
-a supported managed port and a loader profile that supplies it.
+The commissioned renderer accepts `--managed-codex-pin` for the SHA-256 of
+the owner-reviewed `uif/stokowski_cloudflare/managed_codex_owner.py` archive
+member. Its `build_binding(*, path, unit, stage)` returns the existing
+`ManagedCodexBinding` for the protected selector record and installed service
+identity. The member is optional. A route-null profile without it keeps the
+supervised idle behavior.
+
+A Codex-only stage uses `route: null` in the protected authority record and
+`provider_mode: codex` in the existing native policy. Carry forward the owner
+assignments, workspace, and attempt ledger. The stage uses the existing mounted
+authority challenge and shared claim. It admits ordinary managed read-only
+Codex turns and holds stages that need other sender contracts. The Codex-only
+mode cannot enter the Workers AI or unbound CLI path.
+
+Installation still needs the owner member backed by current rate availability
+attributed to the exact signed-in CLI scope and epoch, with an atomic
+`dispatch_fenced` implementation for that same scope. Foo's retained CLI
+0.171.0 probe confirms ChatGPT sign-in and a successful bounded turn.
+`codex exec --remote` can select an existing App Server, making it a candidate
+for a protected same-server binding. The transport still needs a source that
+attributes availability to the consuming auth epoch and reserves the bounded
+turn. Neither is present in the retained Foo probe.
+[Foo probe](https://windmill.aldous.info/run/01a228fd-9a44-29a7-969e-e8f471de7420?workspace=foo)
+[Codex exec arguments](https://github.com/openai/codex/blob/ccf9be8cc458bd6b8336fe84d68d8893f2691a5e/codex-rs/exec/src/cli.rs#L20)
+
+### Marked assessments in the mixed-route launcher
+
+The existing mounted-authority path can prefer managed Codex for ordinary
+turns while retaining Workers AI for marked assessments and the independent
+review account. A fresh marked assessment obtains its one-use permission
+through the authenticated authority. The authority's report check and
+successor attestation both derive the structured report from the exact
+verified provider original and response in authority custody. The publisher
+uses that original. The local Codex intent and result journal does not supply
+this authority record.
+
+A Codex assessment needs a same-fence, one-use provider original and verified
+structured result readable by that existing authority. Its result must reuse
+the existing assessment schema, deterministic renderer and report
+publication. Keep the independent reviewer and publisher roles, source
+checks, and Workers AI quota controls on their current paths.
+[Authority assessment original](../../services/shared-authority/authority.mjs)
+[Native assessment report renderer](../../src/uif/stokowski_cloudflare/fresh_assessment_render.py)
 
 ### Reusable offline protocol fixtures from ANQR
 

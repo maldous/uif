@@ -409,8 +409,11 @@ def unstarted_transition(grant, identity, realm, body):
 class RemoteAuthority:
     def __init__(self, transport, *, native, quota_issuer, route, repository_id,
                  workspace_id, project_id, reviewer_route=None, clock=None):
-        require(type(native) is AuthorityIdentity and type(quota_issuer) is AuthorityIdentity
-                and native.session_id != quota_issuer.session_id and route.model == GLM_MODEL,
+        issuer_bound = (type(quota_issuer) is AuthorityIdentity
+                        and type(native) is AuthorityIdentity and native.session_id != quota_issuer.session_id)
+        require(type(native) is AuthorityIdentity
+                and (type(route) is FreeRoute and route.model == GLM_MODEL and issuer_bound
+                     or route is None and reviewer_route is None and (quota_issuer is None or issuer_bound)),
                 'authority_native_identity_or_route')
         self.transport = transport
         self.identity, self.quota_issuer, self.route = native, quota_issuer, route
@@ -419,7 +422,7 @@ class RemoteAuthority:
         self.retain_intent = None
         self._verified_claim = ContextVar('verified_claim', default=None)
         self._verified_usage = ContextVar('verified_quota', default=None)
-        self.routes = {'OffMenu': route}
+        self.routes = {} if route is None else {'OffMenu': route}
         if reviewer_route is not None:
             require(type(reviewer_route) is FreeRoute and reviewer_route.account_id != route.account_id
                     and reviewer_route.model == route.model, 'authority_review_route')
@@ -431,12 +434,12 @@ class RemoteAuthority:
                 read_usage=self.read_usage, verify_usage=self.verify_usage, send_once=self.send,
                 clock=self.clock) for name, selected in self.routes.items()
         }
-        self.ports = self.account_ports['OffMenu']
+        self.ports = self.account_ports.get('OffMenu')
 
     def status(self):
         status = self.transport.request('/v1/status')
         require(all(status.get(k) == v for k, v in asdict(self.identity).items())
-                and status.get('quota_issuer') == asdict(self.quota_issuer)
+                and (self.quota_issuer is None or status.get('quota_issuer') == asdict(self.quota_issuer))
                 and status.get('role') == 'native' and type(status.get('stopped')) is bool
                 and type(status.get('coordinator_epoch')) is int and status['coordinator_epoch'] > 0
                 and type(status.get('lease_seconds')) is int and 1 <= status['lease_seconds'] <= 300,
