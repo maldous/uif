@@ -146,8 +146,10 @@ requires exact verified entitlement, capability, quota and sender fences.
 
 The regular native launcher can use an installed `ManagedCodexBinding` for an
 owner-approved, read-only, ordinary Codex stage. It reads a passive observation
-attributed to the same account, App Server session, authentication epoch and
-exact model. The existing 15% new-turn floor applies to every required window,
+attributed to the exact account, CLI auth scope, authentication epoch and
+model. The protected port invokes the existing native `run_turn` once, which
+uses the installed one-shot `codex exec`. An App Server notification may only
+serve as evidence when the owner can bind it to that CLI scope. The existing 15% new-turn floor applies to every required window,
 including outstanding use and the next bounded turn. The installed sender must
 hold the current native claim and atomically enforce the same binding,
 included-only execution, and original-receipt lookup for that managed session.

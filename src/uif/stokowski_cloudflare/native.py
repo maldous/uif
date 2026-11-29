@@ -136,11 +136,22 @@ def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient
             ready, dispatch, original_clear = managed_codex
             seconds = min(60, claude_cfg.turn_timeout_ms // 1000)
             if ready(seconds):
-                # A selected native turn can be uncertain. Never choose the
-                # alternate after entering its fenced sender.
+                selected_task = asyncio.current_task()
+                entered = False
+
+                async def run_native():
+                    nonlocal entered
+                    if (entered or asyncio.current_task() is not selected_task
+                            or binding.attempt.project not in active_projects()):
+                        raise BudgetRefused('Managed Codex native invocation is unavailable')
+                    entered = True
+                    return await original(runner_type, claude_cfg, hooks_cfg,
+                        binding.scoped_prompt or prompt, workspace_path, issue, attempt,
+                        on_event=on_event, on_pid=on_pid, env=env)
+
+                # After entering the fence, uncertainty holds the original.
                 return await dispatch(issue=issue, attempt=attempt, seconds=seconds,
-                    prompt=binding.scoped_prompt or prompt, workspace=binding.workspace,
-                    on_event=on_event, on_pid=on_pid)
+                                      run_native=run_native)
             if not original_clear(issue.id, binding.attempt.id):
                 raise BudgetRefused('Managed Codex original requires reconciliation')
 
