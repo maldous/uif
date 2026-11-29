@@ -1,15 +1,23 @@
-import { digest, json, need, readBytes, uint } from './protocol.mjs';
+import { digest, digestBytes, json, need, readBytes, uint, uuid } from './protocol.mjs';
 
 const api = 'https://openrouter.ai/api/v1/';
 const generationId = /^gen-[0-9A-Za-z-]{1,124}$/;
 
-async function getMetadata(transport, credential, path) {
-  const response = await transport(new Request(api + path, {
+async function getMetadata(transport, credential, path, retryNotFound = false) {
+  const signal = AbortSignal.timeout(5000);
+  const request = () => transport(new Request(api + path, {
     method: 'GET',
     redirect: 'manual',
     headers: { Accept: 'application/json', Authorization: 'Bearer ' + credential },
-    signal: AbortSignal.timeout(5000),
+    signal,
   }));
+  let response = await request();
+  if (retryNotFound && response.status === 404 && !response.redirected) {
+    await response.body?.cancel();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    signal.throwIfAborted();
+    response = await request();
+  }
   if (response.status !== 200 || response.redirected ||
       !/^application\/json(?:\s*;|$)/i.test(response.headers.get('Content-Type') ?? '')) {
     await response.body?.cancel();
@@ -28,11 +36,36 @@ export async function readOpenRouterKey(transport, credential) {
   return { used: daily.used, limit: daily.limit, remaining: daily.remaining };
 }
 
-export async function readOpenRouterGeneration(transport, credential, subject) {
+export async function requireOpenRouterNoBYOK(transport, credential, workspace, route, sendingCredential) {
+  need(uuid(workspace), 'openrouter_workspace_unbound', 503);
+  const hash = await digestBytes(new TextEncoder().encode(sendingCredential));
+  const bound = await getMetadata(transport, credential, 'keys/' + hash);
+  need(bound?.hash === hash && bound.workspace_id === workspace && bound.disabled === false &&
+    bound.limit === 0 && bound.include_byok_in_limit === true, 'openrouter_workspace_unbound', 503);
+  const response = await transport(new Request(api + 'byok?' + new URLSearchParams({
+    workspace_id: workspace, provider: route.upstream, limit: '1',
+  }), {
+    method: 'GET', redirect: 'manual',
+    headers: { Accept: 'application/json', Authorization: 'Bearer ' + credential },
+    signal: AbortSignal.timeout(5000),
+  }));
+  if (response.status !== 200 || response.redirected ||
+      !/^application\/json(?:\s*;|$)/i.test(response.headers.get('Content-Type') ?? '')) {
+    await response.body?.cancel();
+    need(false, 'openrouter_byok_state_unavailable', 503);
+  }
+  const body = json(await readBytes(response.body, 16384));
+  // Require the complete filtered collection to be empty, not just a page
+  // without an enabled key. Never return any record or credential metadata.
+  need(body?.total_count === 0 && Array.isArray(body.data) && body.data.length === 0,
+    'openrouter_byok_state_unavailable', 503);
+}
+
+export async function readOpenRouterGeneration(transport, credential, subject, { retryNotFound = false } = {}) {
   const { responseId, route } = subject;
   need(typeof responseId === 'string' && generationId.test(responseId),
     'openrouter_generation_unbound', 502);
-  const data = await getMetadata(transport, credential, 'generation?id=' + responseId);
+  const data = await getMetadata(transport, credential, 'generation?id=' + responseId, retryNotFound);
   need(data?.id === responseId && data.model === route.model &&
     typeof data.provider_name === 'string' && data.provider_name.toLowerCase() === route.upstream &&
     data.cancelled === false && data.streamed === false && data.is_byok === false &&

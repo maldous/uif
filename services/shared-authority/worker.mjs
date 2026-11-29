@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { Authority } from './authority.mjs';
 import { accessVerifier } from './access.mjs';
-import { config, json, readBytes, need, Refusal, digest, sha, token } from './protocol.mjs';
+import { config, json, readBytes, need, Refusal, digest, equal, sha, token, uuid } from './protocol.mjs';
 
 const verify = accessVerifier();
 const SINGLETON = 'uif.shared-effect-authority/1';
@@ -48,9 +48,8 @@ export default {
   },
 };
 
-function openRouterMount(env) {
-  if (!env.OPENROUTER_ROUTE || !env.OPENROUTER_TOKEN ||
-      typeof env.OPENROUTER_VERIFIER?.fetch !== 'function') return undefined;
+function openRouterMount(env, configuration) {
+  if (!env.OPENROUTER_ROUTE || !env.OPENROUTER_TOKEN) return undefined;
   let route;
   try {
     route = JSON.parse(env.OPENROUTER_ROUTE);
@@ -60,6 +59,17 @@ function openRouterMount(env) {
   if (!route || Object.keys(route).length !== 5 || route.provider !== 'openrouter' ||
       route.model !== 'baidu/ernie-5.5-flash-preview:free' || route.upstream !== 'baidu' ||
       !token(route.account) || !sha(route.credentialEpoch)) return undefined;
+
+  const admission = configuration.openrouter_provider_admission;
+  if (admission !== undefined) {
+    if (!admission || !uuid(admission.workspace_id) || !admission.route || !equal(admission.route, route) ||
+        !env.OPENROUTER_BILLING_READ_TOKEN ||
+        env.OPENROUTER_BILLING_READ_TOKEN === env.OPENROUTER_TOKEN) return undefined;
+    return { route, credential: env.OPENROUTER_TOKEN, providerAdmission: {
+      workspace: admission.workspace_id, billingReadToken: env.OPENROUTER_BILLING_READ_TOKEN,
+    } };
+  }
+  if (typeof env.OPENROUTER_VERIFIER?.fetch !== 'function') return undefined;
 
   async function read(path, subject) {
     const result = await env.OPENROUTER_VERIFIER.fetch('https://openrouter-verifier.internal' + path, {
@@ -109,7 +119,7 @@ export class SharedAuthority extends DurableObject {
       reviewerProviderToken: env.REVIEW_WORKERS_AI_TOKEN,
       linearAuthorization: env.LINEAR_TOKEN,
       quotaVerifier,
-      openRouter: openRouterMount(env),
+      openRouter: openRouterMount(env, this.config),
       trust: { issuer: env.ACCESS_ISSUER, audience: env.ACCESS_AUD },
     });
   }

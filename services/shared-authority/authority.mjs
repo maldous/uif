@@ -27,7 +27,8 @@ import {
 } from './chat-tool-envelope.mjs';
 
 import * as sourceOverlay from './source-overlay.mjs';
-import { readOpenRouterKey, readOpenRouterGeneration, openRouterQuoteWindows } from './openrouter-metadata.mjs';
+import { readOpenRouterKey, readOpenRouterGeneration, requireOpenRouterNoBYOK,
+  openRouterQuoteWindows } from './openrouter-metadata.mjs';
 
 const tables = [
   ...sourceOverlay.sourceTables,
@@ -1038,8 +1039,12 @@ export class Authority {
         'review_of',
         ...(Object.hasOwn(g, 'result_retention') ? ['result_retention'] : []),
         ...(Object.hasOwn(g, 'fresh_assessment') ? ['fresh_assessment'] : []),
+        ...(Object.hasOwn(g, 'openrouter_public_data') ? ['openrouter_public_data'] : []),
       );
       scopeSource(c, g.scope, g.source);
+      need(!Object.hasOwn(g, 'openrouter_public_data') ||
+        (g.openrouter_public_data === true && g.allow_provider === true && g.result_retention != null),
+      'invalid_openrouter_public_data_grant');
       if (g.result_retention != null) {
         const p = g.result_retention;
         fields(p, 'max_response_bytes', 'max_retained_results', 'readers', 'evidence_sha256');
@@ -1677,6 +1682,31 @@ export class Authority {
         receipt_sha256: receipt.receipt_sha256, observed_at, debt_millineurons, ceiling_breached,
       } };
     }
+    if (path === '/v1/provider/openrouter/status') {
+      only(peer, 'native', 'control');
+      fields(body);
+      this.live(peer);
+      const mounted = this.openRouter;
+      need(mounted?.providerAdmission && this.commissioned(), 'openrouter_route_unavailable', 503);
+      const { credential, route, providerAdmission } = mounted;
+      const startedAt = this.clock();
+      await requireOpenRouterNoBYOK(this.provider, providerAdmission.billingReadToken,
+        providerAdmission.workspace, route, credential);
+      const quota = await readOpenRouterKey(this.provider, credential);
+      const observedAt = this.clock();
+      need(this.commissioned() && observedAt >= startedAt && observedAt - startedAt <= 15 &&
+        day(startedAt) === day(observedAt), 'openrouter_provider_admission_stale', 503);
+      const account = 'openrouter-free:' + route.account;
+      const { outstanding } = this.row(`SELECT COALESCE(SUM(amount),0) AS outstanding FROM effects
+        WHERE account=? AND state='sending'`, account);
+      const minuteDebt = this.accountReservationDebt(account, observedAt - 60);
+      const midnight = Math.floor(observedAt / 86400) * 86400;
+      const dayDebt = this.accountReservationDebt(account, midnight);
+      const retryAt = this.openRouterRetryAt(account);
+      const headroom = retryAt > observedAt ? 0 : Math.max(0, Math.min(20 - minuteDebt, quota.remaining - dayDebt));
+      return { route, observedAt, outstanding, minuteDebt, dayDebt, providerDaily: quota, headroom,
+        retryAt, paused: Boolean(this.control().stopped) };
+    }
     if (path === '/v1/provider/openrouter') {
       only(peer, 'native');
       fields(body, 'operation', 'input', ...(Object.hasOwn(body, 'continuation') ? ['continuation'] : []));
@@ -1689,7 +1719,8 @@ export class Authority {
       this.inflight.add(id);
       try {
         return await this.dispatchOpenRouterPrepared({ ...body, credential: mounted.credential,
-          loadQuote: mounted.loadQuote, verifySettlement: mounted.verifySettlement }, peer);
+          loadQuote: mounted.loadQuote, verifySettlement: mounted.verifySettlement,
+          providerAdmission: mounted.providerAdmission }, peer);
       } finally {
         this.inflight.delete(id);
       }
@@ -2554,6 +2585,13 @@ export class Authority {
     );
     return debt + opening;
   }
+  openRouterRetryAt(account) {
+    const row = this.row('SELECT body FROM facts WHERE id=?', 'openrouter-cooldown:' + account);
+    if (!row) return 0;
+    const value = JSON.parse(row.body);
+    need(uint(value), 'openrouter_cooldown_unverified', 503);
+    return value;
+  }
   qualifySend(peer, intent, promptSHA, includeThis = false) {
     const op = intent.operation,
       { row, lease } = this.owner(peer, op.fence),
@@ -2748,18 +2786,23 @@ export class Authority {
   // runtime default. The existing marked native stages keep their own permit
   // and provider contracts until they explicitly support this exchange.
   async dispatchOpenRouterPrepared({ operation, input, continuation, credential, readQuote, loadQuote,
-    verifySettlement }, peer) {
+    verifySettlement, providerAdmission }, peer) {
     ({ operation, input, continuation } = structuredClone({ operation, input, continuation }));
     await this.realmReady;
     operationShape(this.c, operation);
     const { route, attempt, deadline } = input;
     const leg = continuation === undefined ? 'call' : 'result';
     const repository = operation.fence.source.repository;
+    const useProviderAdmission = providerAdmission !== undefined;
     need(repository === 'maldous/offmenu' && peer.role === 'native' &&
       route?.provider === 'openrouter' && route.model === 'baidu/ernie-5.5-flash-preview:free' &&
       route.upstream === 'baidu' && typeof credential === 'string' && /^[!-~]+$/.test(credential) &&
-      ((typeof readQuote === 'function') !== (typeof loadQuote === 'function')) &&
-      typeof verifySettlement === 'function',
+      (useProviderAdmission ? providerAdmission && uuid(providerAdmission.workspace) &&
+        typeof providerAdmission.billingReadToken === 'string' && /^[!-~]+$/.test(providerAdmission.billingReadToken) &&
+        providerAdmission.billingReadToken !== credential && readQuote === undefined && loadQuote === undefined &&
+        verifySettlement === undefined :
+        ((typeof readQuote === 'function') !== (typeof loadQuote === 'function')) &&
+        typeof verifySettlement === 'function'),
     'openrouter_preparation_unbound', 403);
 
     const issue = issueKey(operation.fence.scope);
@@ -2768,6 +2811,11 @@ export class Authority {
       this.row('SELECT COUNT(*) AS n FROM provider_results WHERE issue=?', issue).n <
         retention.max_retained_results;
     need(retention?.readers.includes(peer.session_id), 'private_original_retention_unbound', 403);
+    if (useProviderAdmission) {
+      need(leg === 'call' && Array.isArray(input.tools) && input.tools.length === 0 &&
+        this.grant(operation.fence.scope, operation.fence.source, peer).openrouter_public_data === true,
+      'openrouter_public_data_grant_required', 403);
+    }
     let prepared;
     if (leg === 'call') {
       prepared = await prepareChatToolCall(input);
@@ -2788,9 +2836,11 @@ export class Authority {
       prepared = await prepareChatToolResult(input, firstInput, json(bytes), results);
     }
     matchChatPhysicalOperation(operation, prepared);
-    // Key metadata is an additional veto. The synchronous quote still
-    // supplies complete window and unsettled-liability evidence.
+    // Key metadata is an additional veto for the independent-quote path.
     this.owner(peer, operation.fence);
+    const byokCheckStarted = this.clock();
+    if (useProviderAdmission) await requireOpenRouterNoBYOK(this.provider,
+      providerAdmission.billingReadToken, providerAdmission.workspace, route, credential);
     if (loadQuote) {
       const quote = await loadQuote({ operation: structuredClone(operation), route: structuredClone(route) });
       readQuote = () => quote;
@@ -2814,29 +2864,47 @@ export class Authority {
         t < deadline && deadline <= t + 60, 'openrouter_attempt_not_current', 403);
       const prior = this.row('SELECT body FROM facts WHERE id=?', slot);
       need(reserved ? prior?.body === expected : !prior, 'openrouter_leg_already_bound');
-      const q = readQuote(structuredClone(operation), prepared.payloadSHA256);
-      const windows = openRouterQuoteWindows(q, t);
-      need(q?.payloadSHA256 === prepared.payloadSHA256 && q.route && equal(q.route, route) &&
-        q.publicDataOnly === true && q.coverageComplete === true &&
-        q.keyCapZeroIncludingBYOK === true && q.exactEndpointZeroCost === true &&
-        uint(q.observedAt) && t - 90 <= q.observedAt && q.observedAt <= t &&
-        uint(q.validUntil) && deadline <= q.validUntil && day(t) === day(deadline) &&
-        windows !== null,
-      'openrouter_owner_quote_unavailable', 503);
-      const daily = windows[1];
-      need(day(keyReadStarted) === day(t) && day(keyReadFinished) === day(t) &&
-        keyReadStarted <= keyReadFinished && keyReadFinished <= t && t - keyReadStarted <= 90 &&
-        daily.usedUpper >= key.used && daily.limit <= key.limit,
-      'openrouter_daily_quote_disagrees_with_key', 503);
-      for (const w of windows) {
-        need([w.coveredThrough, w.resetsAt, w.usedUpper, w.outsideUnsettled, w.limit].every(uint) &&
-          t - 90 <= w.coveredThrough && w.coveredThrough <= q.observedAt &&
-          deadline < w.resetsAt && w.limit > 0 && day(w.coveredThrough) === day(t),
-        'openrouter_quota_window_unavailable', 503);
-        const debt = this.accountReservationDebt(account, w.coveredThrough,
-          reserved ? operation.original_id : '');
-        need(uint(debt) && BigInt(w.usedUpper) + BigInt(w.outsideUnsettled) + BigInt(debt) + 1n <=
-          BigInt(w.limit), 'openrouter_quota_exhausted');
+      if (useProviderAdmission) {
+        need(g.openrouter_public_data === true, 'openrouter_public_data_grant_required', 403);
+        need(this.openRouterRetryAt(account) <= t, 'openrouter_provider_cooldown', 429);
+        // The issuer enforces its per-account limits at egress. The journal
+        // bounds our adds, including unknown sends and unsettled carryovers.
+        // Do not infer the last minute of outside traffic from a daily count.
+        need(byokCheckStarted <= keyReadStarted && keyReadStarted <= keyReadFinished && keyReadFinished <= t &&
+          t - byokCheckStarted <= 15 &&
+          day(keyReadStarted) === day(t) && day(t) === day(deadline),
+        'openrouter_provider_admission_stale', 503);
+        const exclude = reserved ? operation.original_id : '';
+        const midnight = Math.floor(t / 86400) * 86400;
+        const minuteDebt = this.accountReservationDebt(account, t - 60, exclude);
+        const dayDebt = this.accountReservationDebt(account, midnight, exclude);
+        need(uint(minuteDebt) && uint(dayDebt) && minuteDebt < 20 && dayDebt < key.remaining,
+          'openrouter_quota_exhausted');
+      } else {
+        const q = readQuote(structuredClone(operation), prepared.payloadSHA256);
+        const windows = openRouterQuoteWindows(q, t);
+        need(q?.payloadSHA256 === prepared.payloadSHA256 && q.route && equal(q.route, route) &&
+          q.publicDataOnly === true && q.coverageComplete === true &&
+          q.keyCapZeroIncludingBYOK === true && q.exactEndpointZeroCost === true &&
+          uint(q.observedAt) && t - 90 <= q.observedAt && q.observedAt <= t &&
+          uint(q.validUntil) && deadline <= q.validUntil && day(t) === day(deadline) &&
+          windows !== null,
+        'openrouter_owner_quote_unavailable', 503);
+        const daily = windows[1];
+        need(day(keyReadStarted) === day(t) && day(keyReadFinished) === day(t) &&
+          keyReadStarted <= keyReadFinished && keyReadFinished <= t && t - keyReadStarted <= 90 &&
+          daily.usedUpper >= key.used && daily.limit <= key.limit,
+        'openrouter_daily_quote_disagrees_with_key', 503);
+        for (const w of windows) {
+          need([w.coveredThrough, w.resetsAt, w.usedUpper, w.outsideUnsettled, w.limit].every(uint) &&
+            t - 90 <= w.coveredThrough && w.coveredThrough <= q.observedAt &&
+            deadline < w.resetsAt && w.limit > 0 && day(w.coveredThrough) === day(t),
+          'openrouter_quota_window_unavailable', 503);
+          const debt = this.accountReservationDebt(account, w.coveredThrough,
+            reserved ? operation.original_id : '');
+          need(uint(debt) && BigInt(w.usedUpper) + BigInt(w.outsideUnsettled) + BigInt(debt) + 1n <=
+            BigInt(w.limit), 'openrouter_quota_exhausted');
+        }
       }
       // physical() includes this slot pin and its reservation in one transaction.
       if (!reserved) this.put('INSERT INTO facts VALUES (?,?)', slot, expected);
@@ -2847,6 +2915,25 @@ export class Authority {
       signal: AbortSignal.timeout(Math.min(60000, Math.max(1, (deadline - this.clock()) * 1000))),
     });
     const response = await this.physical(operation, attempt, account, 1, qualify, outgoing);
+    if (useProviderAdmission && response.status === 429 && !response.redirected) {
+      await response.body?.cancel();
+      const retry = response.headers.get('retry-after');
+      const seconds = typeof retry === 'string' && /^[0-9]{1,6}$/.test(retry) ? Number(retry) : 60;
+      const retryAt = this.clock() + Math.max(1, seconds);
+      const rejected = { operation, route, status: 429, kind: 'openrouter-provider-throttled', retryAt };
+      const receipt = await digest(rejected);
+      this.store.transactionSync(() => {
+        const stored = this.row('SELECT state,op,amount,account FROM effects WHERE id=?', operation.original_id);
+        need(stored?.state === 'sending' && stored.op === expected && stored.amount === 1 &&
+          stored.account === account, 'openrouter_original_record_changed');
+        this.put('UPDATE effects SET state=?,settled_at=?,receipt=? WHERE id=?',
+          'failed', this.clock(), receipt, operation.original_id);
+        this.put('INSERT INTO facts VALUES (?,?)', 'openrouter-throttle:' + receipt, canonical(rejected));
+        this.put('INSERT OR REPLACE INTO facts VALUES (?,?)', 'openrouter-cooldown:' + account,
+          canonical(Math.max(this.openRouterRetryAt(account), retryAt)));
+      });
+      throw new Refusal('openrouter_provider_throttled', 429);
+    }
     if (response.status !== 200 || response.redirected) {
       await response.body?.cancel();
       throw new Refusal('openrouter_original_requires_verified_settlement', 502);
@@ -2863,14 +2950,21 @@ export class Authority {
       choice.message.content.length > 0 && !choice.message.tool_calls, 'openrouter_result_unbound', 502);
     const bodySHA = await digestBytes(bytes);
     const subject = { operation, route, responseId: result.id, bodySHA };
-    const statementHash = await digest(subject);
-    const proof = await verifySettlement(structuredClone(subject));
-    need(proof?.statementHash === statementHash && sha(proof.receiptSha256) &&
-      proof.consumedRequests === 1 && proof.zeroChargeIncludingBYOK === true,
-    'openrouter_original_requires_verified_settlement', 502);
-    const generationMetadata = await readOpenRouterGeneration(this.provider, credential, subject);
+    let providerReceipt;
+    if (!useProviderAdmission) {
+      const statementHash = await digest(subject);
+      const proof = await verifySettlement(structuredClone(subject));
+      need(proof?.statementHash === statementHash && sha(proof.receiptSha256) &&
+        proof.consumedRequests === 1 && proof.zeroChargeIncludingBYOK === true,
+      'openrouter_original_requires_verified_settlement', 502);
+      providerReceipt = proof.receiptSha256;
+    }
+    const generationMetadata = await readOpenRouterGeneration(this.provider, credential, subject,
+      { retryNotFound: useProviderAdmission });
     const fact = { schema: 'uif.openrouter-free-settlement/1', ...subject,
-      provider_receipt: proof.receiptSha256, generation_metadata_sha256: generationMetadata, requests: 1 };
+      provider_receipt: providerReceipt ?? generationMetadata,
+      generation_metadata_sha256: generationMetadata, requests: 1,
+      ...(useProviderAdmission ? { cost_microusd: 0, byok: false } : {}) };
     const receipt = await digest(fact);
     const match = this.row('SELECT body FROM grants WHERE issue=?', issue);
     const current = match && JSON.parse(match.body);

@@ -101,7 +101,7 @@ function fixture() {
     linearAuthorization: 'fixture',
     quotaVerifier: async () => ctx.observation,
   };
-  ctx.restart = () => new Authority(storage, config, options);
+  ctx.restart = (overrides = {}) => new Authority(storage, config, { ...options, ...overrides });
   ctx.a = ctx.restart();
   ctx.call = (role, path, body, permit) => ctx.a.handle('/v1/' + path, body, peers[role], permit);
   ctx.resume = () =>
@@ -111,7 +111,7 @@ function fixture() {
       stopped: false,
     });
   ctx.addGrant = async (s = scope, attempt = 'attempt', until = time + 800, review_of = {},
-                        fresh_assessment) => {
+                        fresh_assessment, openRouterPublicData = false) => {
     const grant = {
       scope: s,
       source,
@@ -133,6 +133,7 @@ function fixture() {
       },
     };
     if (fresh_assessment !== undefined) grant.fresh_assessment = fresh_assessment;
+    if (openRouterPublicData) grant.openrouter_public_data = true;
     await ctx.call('control', 'grant', { request_id: 'g-' + attempt, grant, previous_sha256: null });
     return {
       scope: s,
@@ -1468,16 +1469,17 @@ test('existing atomic journal reserves a synthetic vendor original before fake e
   assert.equal(x.calls.length, 1);
 });
 
-async function openRouterFixture(offset = 0) {
+async function openRouterFixture(offset = 0, providerMode = false, allowPublicData = providerMode) {
   const x = fixture();
   x.setTime(start + offset);
   await x.resume();
-  const { lease } = await x.call('native', 'claim', await x.addGrant());
+  const { lease } = await x.call('native', 'claim', await x.addGrant(
+    scope, 'attempt', start + offset + 800, {}, undefined, allowPublicData));
   const route = { provider: 'openrouter', model: 'baidu/ernie-5.5-flash-preview:free',
     upstream: 'baidu', account: 'fixture-account', credentialEpoch: hex('e') };
   const input = { route, attempt: 'attempt', deadline: start + offset + 25, originalId: hex('6'),
     maxOutputTokens: 256, messages: [{ role: 'user', content: 'Synthetic fixture question' }],
-    tools: [{ name: 'lookup', description: 'Look up a synthetic fixture.' }] };
+    tools: providerMode ? [] : [{ name: 'lookup', description: 'Look up a synthetic fixture.' }] };
   const sealed = await prepareChatToolCall(input);
   const operation = { fence: lease.fence, original_id: sealed.originalId,
     payload_sha256: sealed.payloadSHA256 };
@@ -1498,19 +1500,97 @@ async function openRouterFixture(offset = 0) {
   const generationData = (id) => ({ id, model: route.model, provider_name: 'Baidu',
     cancelled: false, streamed: false, is_byok: false, total_cost: 0, usage: 0,
     upstream_inference_cost: null });
+  const providerAdmission = { workspace: scope.key.workspace_id, billingReadToken: 'billing-fixture' };
+  const keyHash = await digestBytes(new TextEncoder().encode('fixture'));
+  const issuer = { byokCount: 0, verifiedWorkspace: providerAdmission.workspace, lateGeneration: false };
   x.openRouterMetadata = async (req) => {
     assert.equal(req.redirect, 'manual');
-    assert.equal(req.headers.get('Authorization'), 'Bearer fixture');
     const url = new URL(req.url);
     metadata.push(url.href);
+    if (url.pathname === '/api/v1/keys/' + keyHash) {
+      assert.equal(req.headers.get('Authorization'), 'Bearer billing-fixture');
+      return Response.json({ data: { hash: keyHash, workspace_id: issuer.verifiedWorkspace,
+        disabled: false, limit: 0, include_byok_in_limit: true } });
+    }
+    if (url.pathname === '/api/v1/byok') {
+      assert.equal(req.headers.get('Authorization'), 'Bearer billing-fixture');
+      assert.equal(url.searchParams.get('workspace_id'), providerAdmission.workspace);
+      assert.equal(url.searchParams.get('provider'), route.upstream);
+      return Response.json({ total_count: issuer.byokCount, data: [] });
+    }
+    assert.equal(req.headers.get('Authorization'), 'Bearer fixture');
     if (url.pathname === '/api/v1/key') return Response.json({ data: keyData });
     assert.equal(url.pathname, '/api/v1/generation');
+    if (issuer.lateGeneration) {
+      issuer.lateGeneration = false;
+      return new Response(null, { status: 404 });
+    }
     return Response.json({ data: generationData(url.searchParams.get('id')) });
   };
   const params = { input, operation, credential: 'fixture', readQuote: quote, verifySettlement };
   const send = (overrides = {}) => x.a.dispatchOpenRouterPrepared({ ...params, ...overrides }, x.peers.native);
-  return { x, route, input, operation, quote, send, metadata, keyData };
+  const mount = { route, credential: 'fixture', providerAdmission };
+  if (providerMode) x.a = x.restart({ openRouter: mount });
+  return { x, route, input, operation, quote, send, metadata, keyData, issuer, mount };
 }
+
+test('provider-enforced OpenRouter binding accounts for outstanding work and settles exact $0 generation', async () => {
+  const { x, route, input, operation, mount, keyData, issuer, metadata } = await openRouterFixture(0, true);
+  const account = 'openrouter-free:' + route.account;
+  const status = () => x.call('native', 'provider/openrouter/status', {});
+  const send = () => x.call('native', 'provider/openrouter', { operation, input });
+  issuer.verifiedWorkspace = crypto.randomUUID();
+  await assert.rejects(send(), /openrouter_workspace_unbound/);
+  issuer.verifiedWorkspace = mount.providerAdmission.workspace;
+  issuer.byokCount = 1;
+  await assert.rejects(send(), /openrouter_byok_state_unavailable/);
+  issuer.byokCount = 0;
+  assert.equal((await status()).outstanding, 0);
+  x.a.put("INSERT INTO effects VALUES (?,?,?,?,?,?,'sending',NULL,NULL)",
+    'pending-fixture', 'unrelated-issue', '{}', 'other-attempt', account, 1);
+  keyData.free_model_daily_requests = { used: 999, limit: 1000, remaining: 1 };
+  assert.equal((await status()).headroom, 0);
+  await assert.rejects(send(), /openrouter_quota_exhausted/);
+  assert.equal(x.calls.length, 0);
+  keyData.free_model_daily_requests = { used: 0, limit: 1000, remaining: 1000 };
+  issuer.lateGeneration = true;
+  x.respond = async () => {
+    assert.equal((await status()).outstanding, 2);
+    return Response.json({ id: 'gen-issuer', model: route.model,
+      choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Synthetic fixture' } }] });
+  };
+  const result = await send();
+  const receipt = result.headers.get('uif-receipt-sha256');
+  const original = JSON.parse(x.a.row('SELECT body FROM facts WHERE id=?', 'openrouter-settlement:' + receipt).body);
+  assert.equal(original.cost_microusd, 0);
+  assert.equal(original.byok, false);
+  assert.deepEqual(metadata.slice(-2), Array(2).fill('https://openrouter.ai/api/v1/generation?id=gen-issuer'));
+  x.a = x.restart({ openRouter: mount });
+  assert.equal((await status()).outstanding, 1);
+  assert.equal((await x.call('native', 'provider/receipt', { operation })).headers.get('uif-receipt-sha256'), receipt);
+  await assert.rejects(send(), /openrouter_leg_already_bound/);
+  assert.equal(x.calls.length, 1);
+});
+
+test('provider-enforced OpenRouter refuses unapproved input and settles a 429 without resending', async () => {
+  const held = await openRouterFixture(0, true, false);
+  await assert.rejects(held.x.call('native', 'provider/openrouter', {
+    operation: held.operation, input: held.input,
+  }), /openrouter_public_data_grant_required/);
+  assert.equal(held.metadata.length, 0);
+  const { x, operation, input, route } = await openRouterFixture(0, true);
+  x.respond = () => new Response(null, { status: 429 });
+  const send = () => x.call('native', 'provider/openrouter', { operation, input });
+  await assert.rejects(send(), /openrouter_provider_throttled/);
+  const cooldown = await x.call('native', 'provider/openrouter/status', {});
+  assert.equal(cooldown.outstanding, 0);
+  assert.equal(cooldown.headroom, 0);
+  assert.equal(cooldown.retryAt, start + 60);
+  assert.equal(x.a.accountReservationDebt('openrouter-free:' + route.account, start), 1);
+  assert.equal((await x.call('native', 'original', { operation })).terminal.status, 'failed');
+  await assert.rejects(send(), /openrouter_leg_already_bound/);
+  assert.equal(x.calls.length, 1);
+});
 
 test('disabled OpenRouter sender denies incomplete admission and preserves one unknown request across restart', async () => {
   const { x, route, operation, quote, send } = await openRouterFixture();
