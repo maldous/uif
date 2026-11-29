@@ -150,3 +150,35 @@ Existing Linear comment and upload mutations for that enrolled attempt remain he
 separately scoped, exact canonical report effect binding is available. A provider permit is
 not that binding. Linear receipt observations, later attempts, unflagged grants, other projects
 and startup are unchanged.
+
+### OpenRouter source preparation
+
+The exact candidate is `baidu/ernie-5.5-flash-preview:free` on the single
+`baidu` endpoint reported by the [public endpoint metadata](https://openrouter.ai/api/v1/models/baidu/ernie-5.5-flash-preview%3Afree/endpoints).
+It advertises text input and output, output limits, and client tool calls.
+The prepared request fixes the chat URL, uses `max_tokens`, disables
+fallback and requires supported parameters. Prompt, completion and request
+price ceilings are zero. Caller-selected providers, plugins and hosted
+tools are outside the envelope.
+
+The prepared dispatcher reuses the native grant, lease, result custody and
+shared physical reservation journal. It counts one request in each applicable
+window for each leg, preserves unresolved sends, and pairs one optional tool
+result leg with the exact retained first response. It never invokes tools.
+The existing marked assessment, review and recovery stages retain their
+existing permit and dispatch contracts. There is no new HTTP path or
+installed native sender.
+
+A trusted commissioning adapter must supply a fresh quote bound to the
+exact payload, account, credential epoch and endpoint. It must verify a
+zero credit cap including BYOK, covered public or synthetic input, and
+complete applicable minute and UTC-day usage bounds, including unsettled
+activity outside the authority journal. After sending, it must independently
+verify the exact original response, one consumed request and zero charge
+including BYOK before the journal releases the result for recovery.
+
+The 29 November Foo and Windmill metadata receipts verified authentication,
+a zero cap and 1,000 remaining free requests. They did not establish minute
+coverage, whole-account liabilities, actual tool behavior, or a settlement
+verifier. The existing owner route must bind those inputs and authorize the
+native sender before considering a live call.
