@@ -473,16 +473,17 @@ class NativeComposition:
             from .native_provisioned_assignments import AssignmentView, owner_record_ids
             from .ordinary_provisioning import PROVISIONING_ROOT
             record['assignments'] = AssignmentView(record['assignments'],
-                lambda issue: self._provisioned_record(issue, record['coordinator_epoch'], record['workspace_id']),
+                lambda issue, prefilter=None: self._provisioned_record(
+                    issue, record['coordinator_epoch'], record['workspace_id'], prefilter=prefilter),
                 lambda: owner_record_ids(PROVISIONING_ROOT))
         return record
 
-    def _provisioned_record(self, issue_id, epoch, workspace_id):
+    def _provisioned_record(self, issue_id, epoch, workspace_id, *, prefilter=None):
         from .native_provisioned_assignments import owner_record
         from .ordinary_provisioning import PROVISIONING_LIMIT, PROVISIONING_ROOT, PROVISIONING_SCHEMA
         selected = owner_record(PROVISIONING_ROOT, issue_id, schema=PROVISIONING_SCHEMA,
             limit=PROVISIONING_LIMIT, identity=self.remote.identity, epoch=epoch,
-            workspace_id=workspace_id, status=self.remote.status)
+            workspace_id=workspace_id, status=self.remote.status, prefilter=prefilter)
         if selected is None:
             return None
         try:
@@ -1891,8 +1892,10 @@ class NativeComposition:
     async def receive_pending(self, native_owner):
         if native_owner.project_name != 'OffMenu':
             return
-        for issue_id, item in self.installation()['assignments'].items():
-            if issue_id in native_owner.running or self._receiving_after.get(issue_id, 0) > time.monotonic():
+        # Provisioned ordinary assignments have no destination handoff.
+        for issue_id, item in dict.items(self.installation()['assignments']):
+            if (item.get('project', 'OffMenu') != 'OffMenu' or issue_id in native_owner.running
+                    or self._receiving_after.get(issue_id, 0) > time.monotonic()):
                 continue
             try:
                 grant = self.assignment('OffMenu', issue_id, item['scope_sha256'])
@@ -1985,8 +1988,19 @@ class NativeComposition:
             return
         receipt = directory / (key + '.received')
         receiving = directory / (key + '.receiving')
-        source_work = self.installation()['assignments'][grant.scope.key.issue_id].get('source_overlays')
-        publisher_handoff = source_work or receiving.exists()
+        item = self.installation()['assignments'][grant.scope.key.issue_id]
+        no_write = directory / (key + '.read-only-completion')
+        read_only = no_write.exists() or no_write.is_symlink()
+        if read_only:
+            # Cold reconciliation bypasses fresh verify_workspace(). A copy
+            # at the same path cannot inherit this original's custody.
+            binding = item['workspace_binding']
+            info = path.stat()
+            require(path.resolve(strict=True) == path and path.is_dir() and not info.st_mode & 0o077
+                    and binding == {'original_claim_id': key, 'path': str(path),
+                                    'device': info.st_dev, 'inode': info.st_ino},
+                    'authority_read_only_workspace_binding')
+        publisher_handoff = item.get('source_overlays') or receiving.exists()
         if publisher_handoff and not receipt.exists():
             return
         require(pending.resolve(strict=True) == pending and pending.stat().st_size <= 4096,
@@ -2009,8 +2023,7 @@ class NativeComposition:
                     and intent['fence'] == asdict(lease.fence)
                     and workspace_recovery_digest(path) == intent['workspace_sha256'],
                     'authority_received_handoff_changed')
-        no_write = directory / (key + '.read-only-completion')
-        if no_write.exists():
+        if read_only:
             # A restart between the two durable writes must restore the native
             # settlement first, not release a still-running local original.
             from .read_only_settlement import accepted_completion
@@ -2025,6 +2038,12 @@ class NativeComposition:
             with settlement_path.open('rb') as stream:
                 record = decode(stream.read(512 * 1024 + 1), limit=512 * 1024)
             if (type(record) is not dict or record.get('phase') != 'complete'
+                    or record.get('kind') != 'worker' or record.get('state') != 'investigate'
+                    or record.get('original_status') != 'succeeded' or record.get('report_posted') is not False
+                    or record.get('attempted') or record.get('publication_event')
+                    or record.get('issue_id') != grant.scope.key.issue_id
+                    or record.get('scope_sha256') != grant.scope_sha256
+                    or record.get('session_id') not in grant.attempts
                     or record.get('no_write_completion_sha256') != expected):
                 return
             attested = self.remote.transport.request('/v1/completion/read',
@@ -2041,8 +2060,11 @@ class NativeComposition:
         # completion fact can arrive after the worker has already settled.
         # The native issue selector remains the only allocator.
         config = self.installation()
-        for issue_id, item in config['assignments'].items():
-            if issue_id in native_owner.running:
+        assignments = config['assignments']
+        pending_items = getattr(assignments, 'pending_release_items', None)
+        candidates = pending_items(project, native_owner.running) if pending_items else assignments.items()
+        for issue_id, item in candidates:
+            if issue_id in native_owner.running or item.get('project', 'OffMenu') != project:
                 continue
             try:
                 grant = self.assignment(project, issue_id, item['scope_sha256'])
@@ -2267,6 +2289,71 @@ class NativeComposition:
         workspace = Path(item['workspace_binding']['path'])
         original = digest({'kind': 'uif.native-codex-turn/1', 'issue_id': issue_id, 'attempt_id': attempt_id})
         return workspace / '.git/uif-original-effects', original
+
+    async def _verify_protected_ordinary_start(self, owner, issue, state, run):
+        """Recheck the specific protected no-write worker before its prologue."""
+        pair = self._running.get()
+        if (pair is None or pair[0].expected_grant_sha256 is None or state != 'investigate'
+                or self._recipient_execution.get() is not None or self._fresh_assessment.get() is not None):
+            return None
+        grant, claim = pair
+        attempt = owner.running.get(issue.id)
+        task = asyncio.current_task()
+        stage = owner._states_for(issue).get(state)
+        from .stock_codex import StockCodexBinding
+
+        def same_owner():
+            return (type(self.managed_codex) is StockCodexBinding
+                    and claim.project == owner.project_name and grant.scope.key.issue_id == issue.id
+                    and stage is not None and stage.type == 'agent' and stage.runner == 'codex'
+                    and stage.permission_mode == 'plan' and not stage.publication and not stage.admission_review
+                    and not getattr(getattr(stage, 'hooks', None), 'on_stage_enter', None)
+                    and attempt is not None and attempt.state_name == state
+                    and attempt.attempt in (None, 0) and attempt.session_id in (None, claim.attempt_id)
+                    and owner.running.get(issue.id) is attempt and owner._tasks.get(issue.id) is task
+                    and owner._issue_state_runs.get(issue.id, 1) == run)
+
+        require(same_owner(), 'authority_ordinary_start_owner')
+        require(await asyncio.to_thread(self.current_no_write, claim)
+                and same_owner(), 'authority_ordinary_start_no_write')
+        current = await asyncio.to_thread(self.current, issue.id)
+        require(current.lease.fence == claim.lease.fence and current.attempt_id == claim.attempt_id
+                and same_owner(), 'authority_ordinary_start_owner_changed')
+        path = await asyncio.to_thread(self.verify_workspace, owner, issue, grant)
+        require(same_owner(), 'authority_ordinary_start_owner_changed')
+        return grant, claim, path
+
+    async def skip_protected_ordinary_bootstrap(self, owner, path):
+        scope = self._review_checkpoint_context.get()
+        pair = self._running.get()
+        if pair is None or pair[0].expected_grant_sha256 is None:
+            return False
+        require(scope is not None, 'authority_ordinary_bootstrap_owner')
+        selected, issue, record = scope
+        require(selected is owner and record == {
+                    'project': owner.project_name, 'scope_sha256': pair[0].scope_sha256,
+                    'attempt': pair[1].attempt_id, 'read_paths': [], 'write_roots': []},
+                'authority_ordinary_bootstrap_owner')
+        verified = await self._verify_protected_ordinary_start(
+            owner, issue, 'investigate', owner._issue_state_runs.get(issue.id, 1))
+        require(verified is not None and verified[2] == path, 'authority_ordinary_bootstrap_workspace')
+        # Source is already exact, and there is no scoped dependency operation
+        # for this read-only investigation.
+        return True
+
+    async def announce_protected_ordinary_start(self, owner, issue, state, run):
+        """Keep first no-write investigation tracking in its original's custody."""
+        verified = await self._verify_protected_ordinary_start(owner, issue, state, run)
+        if verified is None:
+            return False
+        grant, claim, path = verified
+        original_id = grant.claim(self.remote.identity).request_id
+        receipt = {'schema': 'uif.native-ordinary-start/1', 'fence': asdict(claim.lease.fence),
+                   'attempt_id': claim.attempt_id, 'state': state, 'run': run}
+        _retain_handoff_original(path / '.git/uif-original-effects', original_id + '.ordinary-start',
+                                 wire(receipt), 8192)
+        # This is deliberately not a Linear comment or an announcement-cache hit.
+        return True
 
     def _ordinary_read_only_candidate(self, owner, issue, attempt):
         """Select a local ordinary worker only; never turn a publish stage into no-write."""
@@ -3170,6 +3257,7 @@ def install_sinks(orchestration, composition):
     original_reconcile = owner._reconcile
     original_settle = owner._resume_settlement
     original_preflight = owner._publication_preflight
+    original_bootstrap = getattr(owner, '_prepare_project_environment', None)
     slots = {name: getattr(owner, name) for name in _COMMENT_SLOTS}
     require(all(asyncio.iscoroutinefunction(fn) for fn in slots.values()), 'authority_unrecognized_native_sink')
     native_report = slots['_publish_run_report']
@@ -3279,6 +3367,10 @@ def install_sinks(orchestration, composition):
                         return await publish_fresh(native, execution, *args, **kwargs)
                     if name == '_announce_state':
                         return await announce_fresh(native, execution, *args, **kwargs)
+                if name == '_announce_state' and len(args) == 4 and not kwargs:
+                    native_owner, issue, state, run = args
+                    if await composition.announce_protected_ordinary_start(native_owner, issue, state, run):
+                        return None
                 if name == '_publish_run_report' and len(args) == 5 and not kwargs:
                     owner, issue, attempt, workspace, state = args
                     context = composition.ordinary_read_only_context(owner, issue, attempt)
@@ -3792,6 +3884,16 @@ def install_sinks(orchestration, composition):
         await composition.reconcile_originals(native_owner, orchestration.logger)
         return await original_reconcile(native_owner, *args, **kwargs)
 
+    if original_bootstrap is not None:
+        require(asyncio.iscoroutinefunction(original_bootstrap), 'authority_unrecognized_native_bootstrap')
+
+        @wraps(original_bootstrap)
+        async def prepare_project_environment(native_owner, path, env):
+            if await composition.skip_protected_ordinary_bootstrap(native_owner, path):
+                return env
+            return await original_bootstrap(native_owner, path, env)
+
+        owner._prepare_project_environment = prepare_project_environment
     owner._reconcile = reconcile
     slots['_publication_preflight'] = preflight
     owner._resume_settlement = settle

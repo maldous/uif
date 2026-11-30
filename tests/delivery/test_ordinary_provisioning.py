@@ -6,7 +6,7 @@ from pathlib import Path
 import stat
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from uif.effect_authority import AuthorityIdentity, Scope, SourcePin
 from uif.handoff_store import Hold, decode, digest
@@ -140,6 +140,45 @@ class OrdinaryProvisioningTest(unittest.TestCase):
             status['commissioned_sha256'] = 'a'*64
             self.assertIsNone(lookup(issue))
             self.assertEqual(dict(view.items()), {'legacy': {'source':'original'}})
+
+    def test_release_candidates_do_not_check_realm_for_unrelated_or_finished_rows(self):
+        from uif.stokowski_cloudflare import native_provisioned_assignments as consumer
+        self.publish()
+        issue = self.plan.attempt.scope.key.issue_id
+        current = decode(self.filename.read_bytes())
+        label = 'original_claim_id'
+        bindings = {
+            'pending': (issue, 'UIF', '.settled'),
+            'released': ('00000000-0000-0000-0000-000000000091', 'UIF', '.released'),
+            'unrelated': ('00000000-0000-0000-0000-000000000092', 'OffMenu', '.settled'),
+            'not-yet': ('00000000-0000-0000-0000-000000000093', 'UIF', ''),
+        }
+        rows = {}
+        for directory, (key, project, suffix) in bindings.items():
+            path = self.records / directory / '.git/uif-original-effects'
+            path.mkdir(parents=True)
+            if suffix:
+                (path / ('claim-original' + suffix)).touch()
+            if suffix == '.released':
+                (path / 'claim-original.settled').touch()
+            rows[key] = {**current, 'project':project,
+                'assignment': {**current['assignment'], 'workspace_binding': {
+                    label:'claim-original', 'path':str(path.parent.parent)}}}
+
+        status = Mock(return_value={'role':'native', 'stopped':False, 'coordinator_epoch':2,
+            'installation_sha256':self.realm, 'commissioned_sha256':self.realm})
+        def lookup(key, prefilter):
+            return consumer.owner_record(self.records, key, schema=module.PROVISIONING_SCHEMA,
+                limit=module.PROVISIONING_LIMIT, identity=self.native, epoch=2,
+                workspace_id=self.plan.attempt.scope.key.workspace_id, status=status, prefilter=prefilter)
+        view = consumer.AssignmentView({}, lookup, lambda: iter(rows))
+        with patch.object(consumer, '_read', return_value=b'validated-in-this-unit'), \
+                patch.object(consumer, 'verify_record', side_effect=lambda raw, key, **kw: rows[key]):
+            self.assertEqual(list(view.pending_release_items('UIF', {})), [(issue, rows[issue]['assignment'])])
+            status.assert_called_once_with()
+            status.reset_mock()
+            self.assertEqual(list(view.pending_release_items('UIF', {issue: object()})), [])
+            status.assert_not_called()
 
     def test_unknown_grant_cannot_publish_and_retry_only_observes(self):
         def lost():

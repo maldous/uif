@@ -28,3 +28,30 @@ investigation does not exercise ordinary code-authoring or the independently
 granted GitHub publication path, and a one-shot conversational continuation
 does not exercise the enrolled recurring Morgan wake. Keep those gaps
 explicit rather than inheriting proof from a different workflow.
+
+### Diagnose before calling the next action
+
+- **Fresh no-write turn:** Prove first entry from an issue with no retained
+  state marker. A public stage announcement or tracker status mutation is not
+  authorized under a no-write grant. Retain local progress instead; never
+  tell a caller that a public write succeeded when none occurred. A fixture
+  that preloads an announcement or replaces the worker won't exercise this.
+- **Cold ordinary release:** A matching pathname is insufficient after a
+  restart. Check the commissioned private device/inode and exact claim,
+  issue, scope, attempt and terminal completion before releasing. A
+  replacement stays held even if it copied the old journal bytes.
+- **Source versus installed owner ports:** Rendering helpers or owner classes
+  do not mount a production action. Verify the selected workflow and policy,
+  the callable workspace and grant mounts, and a distinct authorized
+  reviewer. Exercise them through a real eligible event, not independent
+  hand-made calls presented as one autonomous run. Check the actual package
+  command, not just its imported renderer.
+- **New blocker issue:** Reuse the current issue if its accountable owner and
+  scope cover the repair. For a genuinely separate blocker, reconcile by
+  original identity before creating a linked issue through the existing
+  authorized tracker writer. Never duplicate on an uncertain response or
+  treat creation as readiness, grant or claim.
+
+Treat these as context-specific recovery and evidence requirements. Apply
+them to every current project/role that uses the same transition, not just
+the issue that exposed the defect.

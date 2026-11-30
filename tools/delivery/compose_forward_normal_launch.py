@@ -2,11 +2,17 @@
 """Render a detached commissioned launcher from the exact accepted #216 launcher."""
 
 import argparse
+import ctypes
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
+import os
 import re
+import stat
+from tempfile import TemporaryDirectory
 
-from render_protected_polling_workflow import LEDGER_MEMBER, WORKFLOW_MEMBER, _object, identifiers
+from render_protected_polling_workflow import (
+    LEDGER_MEMBER, WORKFLOW_MEMBER, _object, identifiers, render_polling_members,
+)
 
 from commissioned_normal_service import check_normal_stage, normal_entry_pins
 from compose_remote_native_launch import (
@@ -122,6 +128,107 @@ def compose(source, stage, pins, *, commissioned_source, managed_codex_pin, poll
     return rendered
 
 
+POLLING_SCHEMA = 'uif.protected-polling-inputs/1'
+_INPUT_LIMIT = 4 * 1024 * 1024
+
+
+def _pinned_input(directory_fd, name, expected, limit=_INPUT_LIMIT):
+    if type(expected) is not str or not re.fullmatch(r'[a-f0-9]{64}', expected):
+        raise ValueError('expected reviewed polling input digest')
+    fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC,
+                 dir_fd=directory_fd)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
+            raise ValueError('expected bounded regular polling input')
+        raw = stream.read(limit + 1)
+    if len(raw) != info.st_size or sha256(raw).hexdigest() != expected:
+        raise ValueError('reviewed polling input digest differs')
+    return raw
+
+
+def reviewed_polling_inputs(manifest, manifest_sha256, stage):
+    """Read a fixed-name evidence closure pinned by the existing review."""
+    manifest = Path(manifest).absolute()
+    if (manifest.name != 'polling-inputs.json'
+            or manifest.parent.resolve(strict=True) != manifest.parent):
+        raise ValueError('expected fixed reviewed polling manifest path')
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    directory = os.open(manifest.parent, flags)
+    try:
+        value = _object(_pinned_input(directory, manifest.name, manifest_sha256, 64 * 1024))
+        if (value.keys() != {'schema', 'stage', 'enabled', 'ledger_path', 'baseline_sha256',
+                            'roster_sha256', 'ledger_source_sha256', 'prompts'}
+                or value['schema'] != POLLING_SCHEMA or value['stage'] != check_normal_stage(stage)
+                or type(value['ledger_path']) is not str or type(value['prompts']) is not dict
+                or len(value['prompts']) > 128 or any(
+                    not re.fullmatch(r'prompts/[A-Za-z0-9_.-]+\.md', name)
+                    for name in value['prompts'])):
+            raise ValueError('invalid reviewed polling manifest')
+        enabled = tuple(sorted(identifiers(value['enabled'])))
+        baseline = _pinned_input(directory, 'baseline.json', value['baseline_sha256'])
+        roster = _pinned_input(directory, 'roster.json', value['roster_sha256'])
+        ledger_source = _pinned_input(directory, 'ledger.py', value['ledger_source_sha256'])
+        prompts = {}
+        if value['prompts']:
+            prompt_dir = os.open('prompts', flags, dir_fd=directory)
+            try:
+                for name, pin in value['prompts'].items():
+                    prompts[name] = _pinned_input(prompt_dir, name.split('/')[1], pin)
+            finally:
+                os.close(prompt_dir)
+        members = render_polling_members(baseline, roster, enabled, prompts)
+        return {'members': members, 'ledger_source': ledger_source,
+                'ledger_path': value['ledger_path'], 'enabled': enabled}
+    finally:
+        os.close(directory)
+
+
+def _publish_fragment(output, launcher, polling):
+    """Atomically publish a detached, immutable package fragment on Linux."""
+    output = Path(output).absolute()
+    if (any(output.is_relative_to(tree) for tree in (
+            '/opt/uif-stokowski', '/var/lib/uif-stokowski', '/etc/systemd'))
+            or output.parent.resolve(strict=True) != output.parent):
+        raise ValueError('expected private detached output parent')
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    directory = os.open(output.parent, flags)
+    try:
+        parent = os.fstat(directory)
+        if (parent.st_uid != os.geteuid() or parent.st_mode & 0o022
+                or not output.name):
+            raise ValueError('expected private local output parent')
+        values = {**polling['members'], LEDGER_MEMBER: (polling['ledger_source'], 0o444),
+                  'launch.py': (launcher, 0o444)}
+        with TemporaryDirectory(prefix='.polling-fragment-', dir=output.parent) as temporary:
+            draft = Path(temporary) / 'fragment'
+            draft.mkdir(mode=0o700)
+            for name, (raw, mode) in sorted(values.items()):
+                leaf = draft / name
+                leaf.parent.mkdir(parents=True, exist_ok=True)
+                with leaf.open('xb') as stream:
+                    stream.write(raw)
+                    stream.flush()
+                    os.fchmod(stream.fileno(), mode)
+                    os.fsync(stream.fileno())
+            for folder, _, _ in os.walk(draft, topdown=False):
+                folder_fd = os.open(folder, flags)
+                try:
+                    os.fchmod(folder_fd, 0o755)
+                    os.fsync(folder_fd)
+                finally:
+                    os.close(folder_fd)
+            rename = ctypes.CDLL(None, use_errno=True).renameat2
+            rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+            rename.restype = ctypes.c_int
+            if rename(-100, os.fsencode(draft), directory, os.fsencode(output.name), 1):
+                reason = ctypes.get_errno()
+                raise OSError(reason, os.strerror(reason), output)
+            os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('preimage', 'stage', 'launcher_pin', 'composition_pin', 'transport_pin',
@@ -129,13 +236,24 @@ def main():
         parser.add_argument(name)
     parser.add_argument('--commissioned-source', nargs=2, metavar=('HEAD', 'TREE'), required=True)
     parser.add_argument('--managed-codex-pin', required=True)
+    parser.add_argument('--polling-inputs', metavar='POLLING-INPUTS.JSON',
+                        help='render a detached polling fragment in the new output directory')
+    parser.add_argument('--polling-inputs-sha256', metavar='REVIEWED_SHA256')
     args = parser.parse_args()
+    if (args.polling_inputs is None) != (args.polling_inputs_sha256 is None):
+        parser.error('--polling-inputs and --polling-inputs-sha256 are required together')
     pins = (args.launcher_pin, args.composition_pin, args.transport_pin,
             args.source_pin, args.native_pin, args.turn_pin)
-    rendered = compose(Path(args.preimage).read_bytes(), args.stage, pins,
-                       commissioned_source=args.commissioned_source, managed_codex_pin=args.managed_codex_pin)
-    with Path(args.output).open('xb') as stream:
-        stream.write(rendered)
+    kwargs = {'commissioned_source': args.commissioned_source,
+              'managed_codex_pin': args.managed_codex_pin}
+    if args.polling_inputs is None:
+        rendered = compose(Path(args.preimage).read_bytes(), args.stage, pins, **kwargs)
+        with Path(args.output).open('xb') as stream:
+            stream.write(rendered)
+        return
+    polling = reviewed_polling_inputs(args.polling_inputs, args.polling_inputs_sha256, args.stage)
+    rendered = compose(Path(args.preimage).read_bytes(), args.stage, pins, polling=polling, **kwargs)
+    _publish_fragment(args.output, rendered, polling)
 
 
 if __name__ == '__main__':

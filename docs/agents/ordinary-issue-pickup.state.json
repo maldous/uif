@@ -10,9 +10,10 @@
       "response": "Only enabled projects start cleanup and polling.",
       "evidence": {
         "fixture": [
-          "tests/delivery/test_protected_polling_workflow.py"
+          "tests/delivery/test_protected_polling_workflow.py",
+          "tests/delivery/test_forward_polling_package_cli.py"
         ],
-        "required_live": "Selected effective manager plus distinct native poll readback for each enabled project."
+        "required_live": "Selected effective manager plus distinct native poll readback for each enabled project. The selected package must bind the workflow and the current enabled-project policy separately."
       }
     },
     {
@@ -55,7 +56,8 @@
       "evidence": {
         "fixture": [
           "tests/delivery/test_ordinary_provisioning.py",
-          "tests/delivery/test_native_workspace_preparation.py"
+          "tests/delivery/test_native_workspace_preparation.py",
+          "tests/delivery/test_ordinary_provisioning_caller.py"
         ],
         "required_live": "Actual owner invocation, live grant receipt and exact readback of private workspace and record."
       }
@@ -87,6 +89,20 @@
           "tests/delivery/test_native_dynamic_project_worker_wire.py"
         ],
         "required_live": "Real claim and exact attempt receipt while both peers can contend."
+      }
+    },
+    {
+      "id": "CLM-03",
+      "from_state": "Claimed",
+      "to_state": "LocalStageRecorded",
+      "context": "First ordinary investigation has an exact current no-write assignment; no old tracker stage marker is present.",
+      "action": "Retain the native stage locally; exact admitted no-write work never enters dependency setup or public tracking.",
+      "response": "No dependency install, public comment, state mutation or synthetic tracker receipt. Other scopes keep existing behavior.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_detached_normal_launch_worker.py"
+        ],
+        "required_live": "Fresh native Worker with no prior marker and a pinned source reaches the provider with no dependency install or Linear writes, then retains one result."
       }
     },
     {
@@ -155,7 +171,8 @@
       "evidence": {
         "fixture": [
           "tests/delivery/test_native_read_only_settlement.py",
-          "tests/delivery/test_native_no_write_worker_wire.py"
+          "tests/delivery/test_native_no_write_worker_wire.py",
+          "tests/delivery/test_ordinary_completion_caller.py"
         ],
         "required_live": "Ordinary independent Control completion under new work; historical recovery is separate."
       }
@@ -185,6 +202,20 @@
           "tests/delivery/test_native_read_only_settlement.py"
         ],
         "required_live": "Native and authority terminal release receipts for a new ordinary issue."
+      }
+    },
+    {
+      "id": "REL-02",
+      "from_state": "Settled",
+      "to_state": "OutcomeHeld",
+      "context": "Cold release recovery finds a different workspace at the same pathname or a mismatched terminal issue, attempt or scope.",
+      "action": "Observe and compare the same original claim, private workspace device/inode and full terminal binding.",
+      "response": "Never release from the substitute. After verified restoration of the original, reconcile one exact release.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_read_only_settlement.py"
+        ],
+        "required_live": "Replacement-at-same-path rejected; restored commissioned workspace yields matching durable one-original release."
       }
     },
     {
@@ -228,6 +259,18 @@
           "services/shared-authority/test/authority.test.mjs"
         ],
         "required_live": "Missing production proof: actual roster source, current wake, and first-plus-next eligible claim across managed projects."
+      }
+    },
+    {
+      "id": "LIN-01",
+      "from_state": "OutcomeHeld",
+      "to_state": "FollowUpRecorded",
+      "context": "A distinct actionable blocker is verified, the existing issue cannot own it, and tracker creation is authorized.",
+      "action": "Find an existing matching follow-up by exact source and blocker identity; otherwise reserve one original and use the authorized tracker writer.",
+      "response": "A single linked follow-up or explicit held/unknown disposition. Creation is not Ready, grant or dispatch.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Missing production proof: same-intent concurrent requests and a lost reply resolve to one authorized issue UUID."
       }
     }
   ],
