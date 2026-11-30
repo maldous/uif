@@ -144,6 +144,10 @@ class OrdinaryAdmissionEvidence:
                 'ordinary_admission_evidence_bundle_changed')
         return selected, reviewed
 
+    def authorized_plan(self, hint):
+        """Return the current plan checked against enrolled issue and source evidence."""
+        return self._approved(hint)[0]
+
     def workspace(self, hint):
         """Return the exact existing native workspace caller's accepted inputs."""
         return self._approved(hint)[1]
