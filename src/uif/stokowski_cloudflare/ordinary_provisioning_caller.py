@@ -10,6 +10,7 @@ import re
 
 from ..effect_authority import pinned_sha
 from ..handoff_store import decode, digest, require, wire
+from ..quota_handoff import token
 from .native_composition import (
     _handoff_directory, _publish_private_original, _retained_handoff_bytes,
     observe_clean_assignment_workspace,
@@ -78,11 +79,11 @@ class FixedOrdinaryWorkspaceCaller:
     def __init__(self, *, original_directory, workspace_roots, resolve_verified_workspace):
         require(_private_absolute(original_directory) and callable(resolve_verified_workspace)
                 and type(workspace_roots) is dict and workspace_roots
-                and workspace_roots.keys() <= {'UIF', 'OffMenu'}
+                and len(set(workspace_roots.values())) == len(workspace_roots)
                 and all(_private_absolute(path) for path in workspace_roots.values()),
                 'ordinary_workspace_owner_binding')
         self._directory = original_directory
-        self._roots = dict(workspace_roots)
+        self._roots = {token(project): path for project, path in workspace_roots.items()}
         self._resolve = resolve_verified_workspace
 
     def __call__(self):

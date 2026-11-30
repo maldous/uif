@@ -389,6 +389,62 @@
         ],
         "required_live": "Not a live transition. Preserve precise pass, failure and skip counts and the matching test inputs."
       }
+    },
+    {
+      "id": "OPS-01",
+      "from_state": "Candidate",
+      "to_state": "OwnerOriginalBound",
+      "context": "The existing owner resolver has verified an operation and the applicable project configuration.",
+      "action": "Resolve an immutable operation identity and choose its own journal beneath the installed role's protected root. Bind the existing one-operation caller to that journal.",
+      "response": "Two different eligible originals share a mount, not a journal. Disabled or unbound projects and changed same-original input cannot produce effects.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_owner_dispatch.py"
+        ],
+        "required_live": "Two distinct real eligible operations use one installed role without remounting. Same-original recovery and role custody remain identifiable."
+      }
+    },
+    {
+      "id": "OPS-02",
+      "from_state": "OwnerOriginalBound",
+      "to_state": "Provisioned",
+      "context": "The existing workspace and Control grant actions succeeded for this exact scope and no-write plan.",
+      "action": "Join the original workspace and grant evidence using the existing immutable provisioning action.",
+      "response": "An exact protected assignment is available to the scheduler; no dispatch or independent acceptance is implied.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_provisioning_caller.py"
+        ],
+        "required_live": "Observe the installed owner calls and resulting protected assignment for the same issue, attempt and source."
+      }
+    },
+    {
+      "id": "OPS-03",
+      "from_state": "ReleaseEvidencePrepared",
+      "to_state": "ReleaseEvidenceObserved",
+      "context": "The tested candidate and preserved predecessor are recorded and independent startup/poll observations are available.",
+      "action": "Join the install and runtime observations to the exact release, authority build, enabled roster and invocation.",
+      "response": "Preparation alone remains distinguishable from observed selection and polling. The summary grants no approval.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_normal_release_evidence.py"
+        ],
+        "required_live": "Actual install, runtime and project poll readbacks for the effective selected pair; do not infer them from successful CI."
+      }
+    },
+    {
+      "id": "OPS-04",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "A read-only consumer summarizes native events that have actually been observed.",
+      "action": "Report poll freshness, stuck-original disposition, its safe next action and last distinct pickup separately per enabled project.",
+      "response": "Distinguish no evidence, an empty poll, relevant work, a hold, and a failed poll; do not write to the queue or replay.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_operating_status.py"
+        ],
+        "required_live": "Real observed per-project poll and operation evidence, with missing observations marked unknown."
+      }
     }
   ],
   "invariants": [

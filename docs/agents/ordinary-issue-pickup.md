@@ -69,6 +69,31 @@ that receiver. For Morgan, recovery through injected callbacks or a one-time
 message is not a recurring hosted trigger. Verify the owning principal, stable
 occurrence and dispatch identity, exact durable target and original platform run.
 
+### Operate the same service across different issues
+
+- **Mount once, isolate each original.** The installed service owns its
+  protected, role-specific journal root and reviewed project-to-workspace
+  configuration. Resolve each approved operation in the existing owner
+  boundary, and derive its directory from the immutable operation identity
+  and scope. The tracker or model cannot supply a trusted directory, grant,
+  reviewer decision, or destination. Resolve only the work authorized for
+  that phase: do not require a lease to prepare the inputs for its own
+  initial grant. A later call for an uncertain result observes the same
+  original; it must not ask the queue to choose a replacement. Another
+  eligible issue uses a different journal and the same service installation.
+- **Keep one release record.** Collect the tested source and tree, approved
+  roster, archive and authority build, and exact predecessor/rollback original
+  from existing evidence. Append effective startup and per-project poll
+  observations from the selected runtime. Keep prepared, registered,
+  selected and observed facts distinct; do not infer a deployed release
+  from test or packaging evidence. This is a readback, not another approval.
+- **Explain a quiet queue.** Per enabled project, show the latest successful
+  poll, oldest pending original and its exact next safe readback, and last
+  distinct pickup. An empty result is meaningful only after a successful
+  observation. Keep transient contention, unresolved originals, mismatched
+  scope and missing mounts distinct. Do not replay a write, change eligibility
+  or extend permissions because a status report is stale or incomplete.
+
 ### Diagnose before calling the next action
 
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
