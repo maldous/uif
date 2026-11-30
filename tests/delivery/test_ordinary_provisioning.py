@@ -38,7 +38,7 @@ class OrdinaryProvisioningTest(unittest.TestCase):
         scope = Scope('uif-repo', LinearKey(*(f'00000000-0000-0000-0000-00000000000{i}' for i in range(1,4))))
         source = SourcePin('maldous/uif','develop','a'*40,'b'*40,'c'*40)
         self.plan = module.OrdinaryPlan('UIF','UIF-1','investigate',
-            NativeAssignment(scope, source, 'd'*64, 'e'*64, 2, ('attempt',)), ('docs/guide.md',))
+            NativeAssignment(scope, source, 'd'*64, 'e'*64, 2, ('attempt',)))
         self.original = FirstOrdinaryGrant('grant-1', scope, source, 'native', 'attempt',
             'd'*64, 1800000000, 'f'*64, 16384)
         self.filename = self.records / (scope.key.issue_id + '.json')
@@ -110,7 +110,8 @@ class OrdinaryProvisioningTest(unittest.TestCase):
         self.assertEqual(self.publish(), {**result, 'created':False})
         self.assertEqual(self.calls.count('/v1/grant'), 1)
         with self.assertRaisesRegex(Hold, 'ordinary_provisioning_original_changed'):
-            self.writer(replace(self.plan, read_paths=()), self.original, self.observed)
+            self.writer(replace(self.plan, attempt=replace(self.plan.attempt, scope_sha256='9'*64)),
+                        self.original, self.observed)
         self.assertEqual(self.calls.count('/v1/grant'), 1)
 
     def test_unknown_grant_cannot_publish_and_retry_only_observes(self):
@@ -126,9 +127,15 @@ class OrdinaryProvisioningTest(unittest.TestCase):
         self.assertTrue(self.publish()['created'])
         self.assertEqual(self.calls.count('/v1/grant'), 1)
 
-    def test_wrong_repo_wrong_inode_and_write_like_paths_fail(self):
-        with self.assertRaisesRegex(Hold, 'ordinary_provisioning_plan'):
-            replace(self.plan, read_paths=('../private',))
+    def test_other_plan_shapes_fail_before_any_grant(self):
+        for fields in ({'stage':'build'}, {'stage':'assess'}, {'read_paths':('docs/guide.md',)},
+                       {'read_paths':('../private',)}, {'read_paths':[]}):
+            with self.subTest(fields=fields), self.assertRaisesRegex(Hold, 'ordinary_provisioning_plan'):
+                self.writer(replace(self.plan, **fields), self.original, self.observed)
+        self.assertEqual(self.calls, [])
+        self.assertFalse(self.filename.exists())
+
+    def test_wrong_repo_and_wrong_inode_fail(self):
         with self.assertRaisesRegex(Hold, 'ordinary_provisioning_workspace_custody'):
             self.writer(self.plan, self.original, {**self.observed,'inode':self.observed['inode'] + 1})
         self.assertEqual(self.calls, [])

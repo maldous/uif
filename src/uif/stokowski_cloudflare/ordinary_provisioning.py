@@ -9,7 +9,6 @@ import stat
 
 from ..effect_authority import AuthorityIdentity, pinned_sha
 from ..handoff_store import decode, digest, require, wire
-from ..quota_handoff import token
 from .native_assignment_projection import project_clean_assignment
 from .remote_authority import NativeAssignment
 
@@ -38,14 +37,8 @@ class OrdinaryPlan:
                 and len(self.attempt.attempts) == 1 and self.attempt.previous is None
                 and self.attempt.first_intent_sha256 is None,
                 'ordinary_provisioning_candidate')
-        token(self.stage)
-        require(self.stage not in {'assess', 'publish', 'independent-review'}
-                and type(self.read_paths) is tuple and len(self.read_paths) <= 64
-                and all(type(path) is str and 0 < len(path) <= 512
-                        and not any(ord(ch) < 32 for ch in path) and '\\' not in path
-                        and all(part not in {'', '.', '..', '.git', '.stokowski'}
-                                for part in path.split('/')) for path in self.read_paths)
-                and len(set(self.read_paths)) == len(self.read_paths),
+        require(type(self.stage) is str and self.stage == 'investigate'
+                and type(self.read_paths) is tuple and self.read_paths == (),
                 'ordinary_provisioning_plan')
 
 
