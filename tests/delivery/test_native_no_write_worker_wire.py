@@ -32,7 +32,7 @@ class OrdinaryNoWriteWorkerWireTest(unittest.IsolatedAsyncioTestCase):
         self.bridge.stdin.write(json.dumps(dict(scope=asdict(self.grant.scope), source=asdict(self.grant.source),
             attempt=self.claim.attempt_id, reconstruction=self.grant.reconstruction_sha256,
             now=int(NOW.timestamp()), route=asdict(ROUTE), claim_id=self.grant.claim(OWNER).request_id,
-            no_write=True)) + '\n')
+            no_write=True, grant_validity=180)) + '\n')
         self.bridge.stdin.flush()
         original = json.loads(self.bridge.stdout.readline())
         self.claim = replace(self.claim, lease=_lease(original['original']['lease']))
@@ -136,6 +136,24 @@ class OrdinaryNoWriteWorkerWireTest(unittest.IsolatedAsyncioTestCase):
         self.stop_after_acceptance = True
         self.assertFalse(await self.native._resume_settlement(self.issue, self.attempt))
         self.assertFalse(self.stop_after_acceptance)
+        self.assertEqual(self.record['phase'], 'report-unknown')
+        self.assertEqual(self.native.finished, 0)
+        self.assertEqual(self.exchange('@inspect'), {'out': [], 'effects': 0})
+        self.assertFalse(any(path == '/v1/release' for path, _, _ in self.worker.calls))
+
+    async def test_expired_grant_keeps_authentic_historical_result_but_not_current_permission(self):
+        self.freeze_existing_report()
+        expected = self.attest_current_read_only_result()
+        self.exchange('@advance-fixture-clock', {'seconds': 181})
+        old = self.remote.original_lease(self.grant)
+        self.assertEqual(old.fence, self.claim.lease.fence)
+        historical = self.remote.transport.request('/v1/completion/read', {'current': asdict(old)})
+        self.assertEqual(historical, asdict(Completion(old.fence, True, expected)))
+        refused = self.exchange('/v1/claim/no-write',
+                                {'fence': asdict(old.fence), 'attempt_id': self.claim.attempt_id})
+        self.assertEqual(refused['status'], 403)
+        self.assertEqual(refused['body'], {'error': 'issue_grant_not_current'})
+        self.assertFalse(await self.native._resume_settlement(self.issue, self.attempt))
         self.assertEqual(self.record['phase'], 'report-unknown')
         self.assertEqual(self.native.finished, 0)
         self.assertEqual(self.exchange('@inspect'), {'out': [], 'effects': 0})
