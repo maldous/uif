@@ -136,6 +136,31 @@ historical original or use the release installer as Control authority.
 These outcomes describe the existing intake and recovery proofs, not an extra
 approval, production gate, or reason to repeat an already settled operation.
 
+### Commission a missing maintenance action without waiting on normal intake
+
+Use `COM-01`–`COM-07` after one reconciliation. Separate a confirmed absence
+or a historical-only scope from inaccessible records or a denied call.
+If the action is absent, prepare a bounded owner-side action from the pinned
+reviewed source. Use the existing authorized Foo maintenance carrier only
+as transport, keeping enrolled identities, credentials and guarded role
+operations in place. A generic root command is not the enrolled actor.
+
+| Owner | Fixed action | Receipt before selection |
+| --- | --- | --- |
+| Native custodian | Bind `NativeScopeReadback` to exact UIF tracker scope and the existing authenticated native issue reader; use the native workspace custodian for the trusted workspace observation. | Native tracker/issue scope and workspace observation under the selected candidate binding. No admission from a digest. |
+| Control | Register the independently pinned fresh original through `register_control_bootstrap`; independently invoke its verify-only action. | Exact installed locator and current role, project, scope, and original fingerprint. Do not send a grant during preflight. |
+| Enrolled reviewer | Use `register_guarded_profile` with the existing reviewer guard and independently pinned no-write profile. Read it back and verify the authenticated same-original observer before attaching the Control verdict reader. | Distinct reviewer identity and custody, profile fingerprint and observation connection. No executor acknowledgement or historical written report is a verdict. |
+
+Keep the predecessor selected while preparing or verifying actions. Never
+reuse an original for a different scope. If a write response is uncertain,
+recover the same original and its effective readback. If a required role,
+authorization or protected input cannot be obtained, record that exact
+dependency and continue independent authorized work; an acknowledgment
+without a receipt does not resolve it. After the three role bindings verify,
+continue the existing paired install and confirm real independent verdicts,
+settlement and refill after selection. This correction describes existing
+authority and evidence, not an additional approval or runtime gate.
+
 ### Recover a confirmed unbound route before cutover
 
 Keep the predecessor selected when detached qualification passes but the

@@ -595,6 +595,90 @@
       }
     },
     {
+      "id": "COM-01",
+      "from_state": "OwnerInstallRouteUnverified",
+      "to_state": "CommissioningActionAbsent",
+      "context": "The exact candidate and enrolled roles are known, and effective readback confirms the required action is missing or historical-only, not merely hidden.",
+      "action": "Stop searching unchanged records. Open one scoped create-only commissioning original; separate native read, Control verification, and reviewer profile/observer work.",
+      "response": "Keep the predecessor selected. No grant, claim, evaluation, or selector change.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Effective scoped absence, exact candidate, enrolled role proofs, and the scoped original."
+      }
+    },
+    {
+      "id": "COM-02",
+      "from_state": "BootstrapRouteUnavailable",
+      "to_state": "CommissioningActionAbsent",
+      "context": "Claim absence and missing routine intake are established; there is no usable existing commissioning action.",
+      "action": "Use the authorized, bounded maintenance bootstrap; separate source preparation from protected installation and only apply the original within the exact approved role scope.",
+      "response": "Bootstrap does not itself confer Control or native authority. Do not replay a previous grant.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Current claim and project readback, owner-approved bootstrap scope and non-historical original."
+      }
+    },
+    {
+      "id": "COM-03",
+      "from_state": "CommissioningActionAbsent",
+      "to_state": "CommissioningInputsPrepared",
+      "context": "Existing enrolled role identities and allowed maintenance transport are verified.",
+      "action": "Use the exact protected sources and independently pinned owner records. Bind the native reader to its installed tracker, Control to the exact fresh request, and the no-write evaluator profile to the existing reviewer guard.",
+      "response": "Independent inputs may be prepared in parallel. A staged package or request is not a live binding. If an input is missing, identify that input with its owner.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact input pins, role/custody and transport scope. Verified native tracker, fresh approved original, reviewer profile and authenticated observer provenance."
+      }
+    },
+    {
+      "id": "COM-04",
+      "from_state": "CommissioningInputsPrepared",
+      "to_state": "CommissionedActionsUnverified",
+      "context": "The approved original and all exact role inputs are available.",
+      "action": "Run only the fixed create-only maintenance actions under the enrolled roles through the approved Foo carrier. Keep old originals and the running release unchanged.",
+      "response": "Record success separately for each role; preserve the same original after an uncertain result.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Terminal create-only receipts and exact mounted locator, principal and applied pins for native, Control and reviewer."
+      }
+    },
+    {
+      "id": "COM-05",
+      "from_state": "CommissioningInputsPrepared",
+      "to_state": "OwnerInstallOutcomeUnknown",
+      "context": "A commissioning write was submitted and delivery or outcome is uncertain.",
+      "action": "Retain the same immutable original and observe its receipts and effective custody; never submit another original until the previous one is reconciled.",
+      "response": "No duplicate registration or activation.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact original and same-original observation."
+      }
+    },
+    {
+      "id": "COM-06",
+      "from_state": "CommissionedActionsUnverified",
+      "to_state": "OwnerInstallRouteVerified",
+      "context": "The three installed role actions have terminal create-only registration receipts.",
+      "action": "Independently run the native scope read, verify-only Control binding and reviewer profile/observer verification. Reconcile scoped failures before continuing through the existing installer.",
+      "response": "The action can be called. This is not a live grant, independent result verdict, claim, or cutover.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Native exact scope and roster readback; Control current identity and approved binding without a grant; independent reviewer profile and authenticated same-original observation path, all matching candidate."
+      }
+    },
+    {
+      "id": "COM-07",
+      "from_state": "OwnerInstallOutcomeUnknown",
+      "to_state": "CommissionedActionsUnverified",
+      "context": "The exact same commissioning original is authoritatively reconciled as complete.",
+      "action": "Use its immutable receipts and recheck the installed role bindings independently before using them.",
+      "response": "No replay, grant, or selector change.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Matching terminal commissioning receipts and exact effective installed role bindings."
+      }
+    },
+    {
       "id": "OWN-14",
       "from_state": "OwnerInstallRouteVerified",
       "to_state": "OwnerInstallOutcomeUnknown",
@@ -940,7 +1024,7 @@
       "to_state": "BootstrapRouteUnavailable",
       "context": "The project is enrolled and routine intake is the component under repair; the standing receiver cannot provide the first claim.",
       "action": "Reconcile the protected handoff for a separate enrolled Control maintenance action and exact reviewed inputs.",
-      "response": "If unavailable keep the predecessor and staged work; wait for changed evidence rather than repeat checks.",
+      "response": "If an action is confirmed absent follow COM-02 once; if access is unknown or denied retain the predecessor and address that exact dependency without repeating checks.",
       "evidence": {
         "fixture": [
           "tests/delivery/test_control_bootstrap.py"
