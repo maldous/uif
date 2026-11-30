@@ -147,6 +147,8 @@ bounded and authorized spending controls. Included-allowance dispatch still
 requires exact verified entitlement, capability, quota and sender fences.
 
 ### Stock Codex subscription turn
+For the versioned owner-side assembly and private listener examples, see the
+[stock Codex rollout handoff](stock-codex-rollout.md).
 
 For ordinary read-only turns, the protected `build_binding(*, path, unit, stage)`
 factory can return a `StockCodexBinding` instead of the passive-observation
