@@ -217,6 +217,37 @@ locate credentials or mount itself into the owner runtime. Verify that actual
 mount separately, and distinguish the activation acknowledgment from native
 startup and useful service readback.
 
+### Admit the first ordinary issue independently of startup
+
+Archive selection and useful service readback do not admit work. In parallel
+with the release writer, the enrolled Control owner prepares one fresh,
+eligible read-only attempt from the exact project, immutable issue, source
+revision and reconstruction. The native runtime must also have the existing
+matching explicit ordinary plan admission with no write roots. The activation
+caller and the typed Windmill job dispatcher do not issue issue grants.
+
+Mount [the first ordinary grant action](../../src/uif/stokowski_cloudflare/ordinary_grant_caller.py)
+in the existing Control runtime, using its authenticated `AccessTransport`,
+verified Control identity, current installation digest and one private 0700
+directory for the operation. Do not copy its credential into the launcher,
+Windmill, or a peer session. The owner supplies an immutable
+`FirstOrdinaryGrant` from reviewed admission evidence, including the authorized
+worker, attempt, expiry and result-retention evidence. Call
+`FixedOrdinaryGrantCaller(original)`; it only creates an initial grant, with
+one worker and attempt, bounded result retention, and no comment or upload
+permission. The shared authority validates source scope and refuses a change
+over an existing grant. Do not use this action for renewals or replacements.
+
+Retain the original and matching `grant_sha256`. A lost or uncertain reply is
+observed by the same original in the same directory; never replace the ID or
+remove the reservation to retry. The grant receipt is not a claim. Read the
+current native ownership separately through the shared authority, then match
+the actual mounted route to that exact attempt before dispatch. If Control
+cannot invoke the action, restore the binding using the enrolled identity
+rather than changing Access policy or replaying activation. Keep release work
+moving while the admission is reconciled. Neither source tests nor the
+presence of a Control role prove that the action is mounted.
+
 ### Fix forward from an existing normal selection
 
 The first selection receiver verifies the guarded predecessor. To change
