@@ -182,6 +182,54 @@ class OrdinaryReadOnlySettlementTest(unittest.IsolatedAsyncioTestCase):
         restarted.try_release(self.grant, self.path)
         self.assertEqual(sum(path == '/v1/release' for path, _, _ in self.worker.calls), 1)
 
+    async def test_cold_ordinary_release_requires_exact_workspace_and_terminal_record(self):
+        self.freeze_existing_report()
+        self.accept()
+        with patch.object(self.c, 'try_release', side_effect=OSError('interrupt before release')):
+            self.assertTrue(await self.native._resume_settlement(self.issue, self.attempt))
+        original = self.file.read_bytes()
+        self.assertEqual(decode(original)['phase'], 'complete')
+
+        retained = self.path.with_name('retained')
+        self.path.rename(retained)
+        copytree(retained, self.path)
+        restarted = NativeComposition(self.remote, '/fixture')
+        from uif.stokowski_cloudflare.native_provisioned_assignments import AssignmentView
+        config = self.c.installation()
+        item = config['assignments'][fixture.ISSUE]
+        record = {'project':'OffMenu', 'assignment':item}
+        lookup = Mock(side_effect=lambda _, prefilter=None: record
+                      if prefilter is None or prefilter(record) else None)
+        config['assignments'] = AssignmentView({}, lookup, lambda: iter((fixture.ISSUE,)))
+        restarted.installation = lambda: config
+        restarted.assignment = self.c.assignment
+        native = SimpleNamespace(project_name='OffMenu', running={})
+        await restarted.receive_pending(native)
+        lookup.assert_not_called()
+
+        def releases():
+            return sum(path == '/v1/release' for path, _, _ in self.worker.calls)
+
+        restarted.receive_late_completions(native)
+        self.assertEqual(releases(), 0)
+        self.assertFalse(any(self.journal.glob('*.released')))
+        self.path.rename(self.path.with_name('replacement'))
+        retained.rename(self.path)
+
+        for key, wrong in (('issue_id', 'another-issue'), ('session_id', 'another-session'),
+                           ('scope_sha256', 'e' * 64), ('report_posted', True)):
+            self.file.write_bytes(wire({**decode(original), key:wrong}))
+            restarted.receive_late_completions(native)
+            self.assertEqual(releases(), 0)
+        self.file.write_bytes(original)
+
+        restarted.receive_late_completions(native)
+        calls = list(self.worker.calls)
+        restarted.receive_late_completions(native)
+        self.assertEqual(calls, self.worker.calls)
+        self.assertEqual(releases(), 1)
+        self.assertTrue(any(self.journal.glob('*.released')))
+
     async def test_writable_grant_keeps_native_report_and_settlement(self):
         self.no_write = False
         await self.native._publish_run_report(self.issue, self.attempt, self.path, 'investigate')

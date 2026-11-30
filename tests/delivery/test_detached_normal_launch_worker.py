@@ -135,7 +135,7 @@ const startAuthority = () => new Authority(storage, { ...scope.key, repository_i
 authority = startAuthority();
 const call = (role, path, body, permit) => authority.handle('/v1/' + path, body, peers[role], permit);
 await call('control', 'control', { request_id: 'resume', expected_coordinator_epoch: 1, stopped: false });
-const grant = { scope, source, sessions: ['native-session', 'morgan-session'], attempt_ids: [attempt],
+const grant = { scope, source, sessions: seed.native_fresh ? ['native-session'] : ['native-session', 'morgan-session'], attempt_ids: [attempt],
   reconstruction_sha256: seed.reconstruction, valid_until: now + (seed.grant_validity ?? 600),
   allow_provider: true, allow_comments: !seed.no_write, allow_uploads: false, review_of: {},
   result_retention: { max_response_bytes: 65536, max_retained_results: 16,
@@ -149,11 +149,11 @@ if (seed.marked) {
   grant.fresh_assessment = {attempt_id:attempt, first_intent_sha256:seed.marked,
     report_binding:{scope, issue_identifier:seed.identifier, run:1, scope_sha256:seed.scope_sha256}};
 }
-await call('control', 'grant', { request_id: 'grant', previous_sha256: null, grant });
+const grantReceipt = await call('control', 'grant', { request_id: 'grant', previous_sha256: null, grant });
 const base = { scope, source, attempt_id: attempt, request_id: seed.claim_id,
   expected_coordinator_epoch: 2, reconstruction_sha256: seed.reconstruction };
 let submitted = null, original;
-original = seed.marked ? null : await call(recovered ? 'morgan' : 'native', 'claim', base);
+original = seed.marked || seed.native_fresh ? null : await call(recovered ? 'morgan' : 'native', 'claim', base);
 if (recovered) {
   const revocation_id = 'freeze';
   await call('control', 'revoke', { request_id: revocation_id, fence: original.lease.fence,
@@ -169,7 +169,7 @@ await call('quota', 'usage/write', { request_id: 'meter', projection, source_rec
 if (reviewProjection) await call('quota', 'usage/write', {
   request_id:'review-meter', projection:reviewProjection, source_receipt_sha256:h('6'),
 });
-console.log(JSON.stringify({ submitted, original, realm: authority.realm }));
+console.log(JSON.stringify({ submitted, original, realm: authority.realm, grant_sha256: grantReceipt.grant_sha256 }));
 for (;;) {
   const next = await lines.next();
   if (next.done) break;
@@ -293,7 +293,7 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
             self.bridge.stdin.flush()
             return self.bridge_read()
 
-    def start_worker(self, *, recovered, marked=False, with_review=False):
+    def start_worker(self, *, recovered, marked=False, with_review=False, no_write=False):
         self.recovered = recovered
         self.marked = marked
         self.successor_attempt = self.reviewer_attempt = self.publisher_attempt = None
@@ -333,13 +333,14 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
             'attempt': self.grant.attempts[0], 'reconstruction': self.grant.reconstruction_sha256,
             'claim_id': self.grant.claim(fixture.OWNER).request_id,
             'now': int(self.now.timestamp()), 'route': asdict(fixture.ROUTE), 'recovered': recovered,
-            'identifier': self.issue.identifier, 'scope_sha256':self.scope,
+            'identifier': self.issue.identifier, 'scope_sha256':self.scope, 'no_write':no_write, 'native_fresh':no_write,
             'marked': self.grant.first_intent_sha256, 'successor': self.successor_attempt,
             'reviewer': self.reviewer_attempt, 'publisher': self.publisher_attempt,
             'reviewer_route': asdict(reviewer_route) if with_review else None}) + '\n')
         self.bridge.stdin.flush()
         original = self.bridge_read()
         self.expected_fence = original['original']['lease']['fence'] if original['original'] else None
+        self.grant_sha256 = original['grant_sha256']
 
         class Reply(BytesIO):
             def __init__(self, value):
@@ -413,7 +414,7 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.composition.installation = lambda: {'assignments': self.entries, 'workspace_root': str(self.case.path.parent),
                                                  'coordinator_epoch': 2}
 
-    def wire_normal(self):
+    def wire_normal(self, *, ordinary=False):
         auth = self.composition
         self.wiring.close()
         policy = {'provider_mode': 'cloudflare', 'projects': ['OffMenu'], 'credentials': '/unused-fixture',
@@ -435,12 +436,16 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
             from uif.stokowski_cloudflare.intake import intake_stages
             policy['admissions'][self.issue.id] = intake_stages(
                 {'origin':'https://github.com/maldous/offmenu.git'}, 'OffMenu', self.issue, self.scope, 1)
+        if ordinary:
+            policy['provider_mode'] = 'codex'
+            policy.pop('workers_ai_strict_free_routes')
+            policy['admissions'] = {}
         self.wiring.enter_context(patch.object(launcher, '_protected_json', return_value=policy))
         for module, names in ((self.orchestrator, ('LinearClient', 'run_turn', 'ensure_workspace')),
                               (self.runner, ('run_turn',)),
                               (self.publication, ('source_free_checkpoint',)),
                               (self.orchestrator.MultiOrchestrator, ('start',)),
-                              (self.orchestrator.Orchestrator, ('_dispatch', '_is_eligible', '_run_worker', '_reconcile',
+                              (self.orchestrator.Orchestrator, ('_dispatch', '_is_eligible', '_run_worker', '_reconcile', '_prepare_project_environment',
                                 '_resume_settlement', '_publication_preflight', *fixture._COMMENT_SLOTS))):
             for name in set(names):
                 self.wiring.enter_context(patch.object(module, name, getattr(module, name)))
@@ -815,6 +820,89 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.exchange('@inspect')['out'].count('provider'), 1)
         self.assertIn(('/v1/send', False), self.calls)
         self.assertFalse(any(path.startswith('/v1/recovery/') for path, _ in self.calls))
+
+    async def test_fresh_protected_ordinary_turn_has_no_public_announcement(self):
+        from uif.stokowski_cloudflare.native_provisioned_assignments import AssignmentView
+        from uif.stokowski_cloudflare.stock_codex import StockCodexBinding, StockCodexRoute
+        self.issue.state = 'Ready'
+        for name, contents in {
+            '.node-version': '24.10.0\n',
+            'package.json': '{"name":"fixture","version":"1.0.0","packageManager":"npm@11.6.0"}\n',
+            'package-lock.json': ('{"name":"fixture","version":"1.0.0","lockfileVersion":3,'
+                                  '"packages":{"":{"name":"fixture","version":"1.0.0"}}}\n'),
+        }.items():
+            (self.case.path / name).write_text(contents)
+        self.case.git('add', '.node-version', 'package.json', 'package-lock.json')
+        self.case.git('commit', '-m', 'Real pinned Node toolchain fixture')
+        head = self.case.git('rev-parse', 'HEAD')
+        source = replace(self.grant.source, head=head, base=head, tree=self.case.git('rev-parse', 'HEAD^{tree}'))
+        self.grant = replace(self.grant, source=source, attempts=('ordinary-fixture-investigate',))
+        self.case.item['prepared_tree_sha256'] = fixture.workspace_recovery_digest(self.case.path)
+        self.owner._announced_states.clear()
+        self.owner._issue_current_state[self.issue.id] = 'investigate'
+        self.owner.workflow.config.states = {'investigate': self.config.StateConfig(
+            name='investigate', runner='codex', permission_mode='plan', session='fresh', model='fixture-model')}
+        self.start_worker(recovered=False, no_write=True)
+        stock = StockCodexBinding.__new__(StockCodexBinding)
+        stock.auth_scope_id = 'fixture-native'
+        stock.route = StockCodexRoute('fixture-model', 'fixture-user', 'pro')
+        previous = self.composition.remote
+        remote = RemoteAuthority(previous.transport, native=fixture.OWNER, quota_issuer=None, route=None,
+            repository_id=self.grant.scope.repository_id, workspace_id=self.grant.scope.key.workspace_id,
+            project_id=self.grant.scope.key.project_id, clock=lambda: self.now)
+        self.composition.remote = remote
+        self.composition.managed_codex = stock
+        bound_grant = replace(self.grant, expected_grant_sha256=self.grant_sha256)
+        assignment = self.entries[self.issue.id]
+        admissions = {'investigate': {'project': 'OffMenu', 'scope_sha256': self.scope,
+                                      'attempt': self.grant.attempts[0], 'read_paths': [], 'write_roots': []}}
+        envelope = {'project': 'OffMenu', 'assignment': assignment, 'admissions': admissions,
+                    'grant_sha256': self.grant_sha256}
+        self.enterContext(patch.object(self.composition, '_provisioned_record', return_value=envelope))
+        self.composition.installation = lambda: {
+            'assignments': AssignmentView({}, lambda _: envelope, lambda: []),
+            'coordinator_epoch': 2, 'workspace_id': self.grant.scope.key.workspace_id,
+            'workspace_root': str(self.case.path.parent)}
+
+        async def fake_stock_send(*, journal, attempt, attempt_id, prompt, **kwargs):
+            self.assertIn('Bounded assessment', prompt)
+            self.assertIn(bound_grant.source.head, prompt)
+            async def invoke():
+                self.assertEqual(attempt_id, bound_grant.attempts[0])
+                original_id = bound_grant.claim(fixture.OWNER).request_id
+                directory = self.case.path / '.git/uif-original-effects'
+                evidence = decode((directory / (original_id + '.ordinary-start')).read_bytes())
+                self.assertEqual(evidence['attempt_id'], attempt_id)
+                self.assertEqual(evidence['state'], 'investigate')
+                self.assertEqual(evidence['run'], 1)
+                sends.append(attempt_id)
+                attempt.session_id = attempt_id
+                attempt.status = 'succeeded'
+                attempt.result_text = 'Synthetic read-only investigation result.'
+                return attempt
+            return await journal(invoke=invoke, stock_thread_id='0f473a06-88e1-4d8e-9fd3-0c9f085e95cf')
+
+        prepare = self.enterContext(patch.object(self.orchestrator.bootstrap_mod, 'prepare_pinned_node',
+            side_effect=AssertionError('read-only plan entered native package bootstrap')))
+        self.wire_normal(ordinary=True)
+        sends = []
+        self.enterContext(patch.object(StockCodexBinding, 'ready', return_value=object()))
+        self.enterContext(patch.object(stock, 'dispatch', new=AsyncMock(side_effect=fake_stock_send)))
+        self.assertIsNotNone(await self.dispatch(), self.calls)
+        self.assertEqual(sends, list(bound_grant.attempts))
+        prepare.assert_not_called()
+        self.assertFalse((self.case.path / 'node_modules').exists())
+        self.assertNotIn((self.issue.id, 'investigate', 1), self.owner._announced_states)
+        evidence = self.case.path / '.git/uif-original-effects'
+        self.assertEqual(len(list(evidence.glob('*.codex-result'))), 1)
+        self.assertFalse(any(path.startswith('/v1/linear/') for path, _ in self.calls), self.calls)
+        self.assertEqual(self.exchange('@inspect'), {'out': [], 'effects': 0})
+        # Unrelated owners/preparations retain exactly the stock call path.
+        prepare.side_effect = None
+        prepare.return_value = {'fixture': 'ordinary bootstrap path'}
+        self.assertEqual(await self.owner._prepare_project_environment(self.case.path, {}),
+                         prepare.return_value)
+        prepare.assert_called_once_with(self.case.path, {})
 
     def require_recipient_runtime(self):
         from uif.stokowski_cloudflare.native import NativeTurnBinding

@@ -3831,6 +3831,36 @@ test('additive live enrollment preserves commissioned originals and admits only 
   }), { project: 'UIF', attempt_id: uifRequest.attempt_id, lease: uifClaim.lease });
 });
 
+test('native assignment observation separates enrollment, grant, owned claim, and held original', async () => {
+  const ctx = fixture();
+  await ctx.resume();
+  const uif = projectFixture('UIF', 'maldous/uif');
+  const third = projectFixture('Third-Fixture', 'example/third-fixture');
+  const attempt_id = 'uif-ordinary';
+  const lookup = {scope:uif.issue, source:uif.pin, attempt_id,
+    reconstruction_sha256:hex('c'), expected_coordinator_epoch:2};
+  const observe = (body = lookup) => ctx.call('native', 'native/assignment/read', body);
+  await assert.rejects(observe(), /scope_or_source_unbound/);
+  await ctx.call('control', 'project/enroll', projectEnrollment(uif.binding));
+  await ctx.call('control', 'project/enroll', projectEnrollment(third.binding));
+  await assert.rejects(observe(), /issue_grant_missing/);
+  await assert.rejects(observe({...lookup, scope:third.issue, source:third.pin}), /issue_grant_missing/);
+
+  const req = await ctx.addGrant(uif.issue, attempt_id, undefined, {}, undefined, undefined, uif.pin);
+  await assert.rejects(observe({...lookup, scope:{...third.issue, key:{...third.issue.key,
+    issue_id:uif.issue.key.issue_id}}, source:third.pin}), /issue_grant_not_current/);
+  assert.equal((await observe()).state, 'unclaimed');
+  await ctx.call('native', 'claim', req);
+  assert.equal((await observe()).state, 'owned');
+  const id = uif.issue.key.workspace_id + ':' + uif.issue.key.issue_id;
+  ctx.a.put("INSERT INTO effects VALUES (?,?,?, ?,NULL,0,'sending',NULL,NULL)",
+    'pending-fixture', id, '{}', attempt_id);
+  await assert.rejects(observe(), /uncertain_original_effect/);
+  ctx.a.put("UPDATE effects SET state='verified' WHERE id='pending-fixture'");
+  ctx.setTime(start + 301);
+  await assert.rejects(observe(), /stopped_expired_or_superseded/);
+});
+
 test('claim no-write observes only the exact live lease holder, attempt and current grant', async () => {
   const ctx = fixture();
   await ctx.resume();
@@ -4070,4 +4100,92 @@ test('ordinary completion is not historical proof and later report activity prev
     /uncertain_original_effect/);
   assert.equal(ctx.a.row('SELECT state FROM claims').state, 'active');
   assert.equal(ctx.calls.length, 0);
+});
+
+test('protected ordinary first claim binds the exact current no-write grant; observation preserves original', async () => {
+  const ctx = fixture();
+  await ctx.resume();
+  const uif = projectFixture('UIF', 'maldous/uif');
+  await ctx.call('control', 'project/enroll', projectEnrollment(uif.binding));
+  const attempt = 'protected-uif-first';
+  const req = await ctx.addGrant(uif.issue, attempt, start + 500, {}, undefined, undefined, uif.pin, {
+    allow_comments: false, allow_uploads: false, attempt_ids: [attempt],
+  });
+  const grant = ctx.a.grant(uif.issue,uif.pin,ctx.peers.native);
+  const old = await digest(grant);
+  const replacement = {...grant, valid_until: start + 501};
+  const changed = await ctx.call('control','grant', {
+    request_id:'replace-protected-before-claim', grant:replacement, previous_sha256:old,
+  });
+  await assert.rejects(ctx.call('native','claim',{...req, expected_grant_sha256:old}),
+    /protected_ordinary_grant_changed/);
+  const exact = {...req, expected_grant_sha256:changed.grant_sha256};
+  const claimed = await ctx.call('native','claim', exact);
+  assert.equal(claimed.lease.fence.scope.key.issue_id,uif.issue.key.issue_id);
+  await assert.rejects(ctx.call('morgan','claim',exact), /peer_role_not_granted/);
+  await assert.rejects(ctx.call('native','claim/observe',{...exact, expected_grant_sha256:old}),
+    /original_request_changed/);
+  ctx.setTime(start+700);
+  assert.deepEqual(await ctx.call('native','claim/observe',exact),claimed);
+});
+
+test('a protected ordinary claim cannot consume a writable grant even with a matching digest', async () => {
+  const ctx = fixture();
+  await ctx.resume();
+  const attempt = 'protected-write-not-admitted';
+  const req = await ctx.addGrant(scope, attempt, start + 500, {}, undefined, undefined, source, {
+    attempt_ids:[attempt],
+  });
+  const g = ctx.a.grant(scope,source,ctx.peers.native);
+  await assert.rejects(ctx.call('native','claim',{...req, expected_grant_sha256:await digest(g)}),
+    /protected_ordinary_grant_changed/);
+  await assert.rejects(ctx.call('native','claim/observe',{...req, expected_grant_sha256:await digest(g)}),
+    /original_claim_not_found/);
+});
+
+test('ordinary no-write attestation checks the exact current claim and preserves its original receipt', async () => {
+  for (const suppress of [false, true]) {
+    const { ctx, original, attest, completion, status } = await historicalCompletionFixture({}, suppress);
+    const post = (body = attest) => ctx.call('control', 'completion/ordinary/attest', body);
+    await assert.rejects(ctx.call('native', 'completion/ordinary/attest', attest), /peer_role_not_granted/);
+    await assert.rejects(post({...attest, attempt_id: 'different-attempt', report_operation:null}),
+      /ordinary_completion_original_changed/);
+    await assert.rejects(post({...attest, grant_sha256: hex('f')}), /ordinary_completion_original_changed/);
+    await assert.rejects(post({...attest, claim_request_id: 'different-original'}), /ordinary_completion_original_changed/);
+    assert.deepEqual(await post(), {completion});
+    assert.deepEqual(await ctx.call('native', 'completion/read', {current: original.lease}), completion);
+    ctx.a = ctx.restart();
+    await ctx.call('native', 'release', {request_id:'ordinary-release', completion});
+    assert.deepEqual(await post(), {completion});
+    assert.deepEqual(await ctx.call('control','transition/original',{installation_sha256:status.installation_sha256,
+      session_id:ctx.peers.control.session_id,request_id:attest.request_id}), {completion});
+    await assert.rejects(post({...attest,result_sha256:hex('e')}), /original_request_changed/);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM historical_completions').n, 0);
+  }
+});
+
+test('ordinary no-write attestation rejects expiry, replacement, and ambiguous or known report effects', async () => {
+  {
+    const {ctx,attest} = await historicalCompletionFixture();
+    ctx.setTime(start + 101);
+    await assert.rejects(ctx.call('control','completion/ordinary/attest',attest),
+      /issue_grant_not_current|stopped_expired_or_superseded/);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
+  }
+  {
+    const {ctx,attest} = await historicalCompletionFixture();
+    const grant = JSON.parse(ctx.a.row('SELECT body FROM grants').body);
+    await ctx.call('control','grant',{request_id:'ordinary-grant-replaced',previous_sha256:attest.grant_sha256,
+      grant:{...grant,allow_comments:true}});
+    await assert.rejects(ctx.call('control','completion/ordinary/attest',attest), /owner_not_current/);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
+  }
+  for (const state of ['sending','verified']) {
+    const {ctx,attest,reportId} = await historicalCompletionFixture();
+    ctx.a.put('INSERT INTO effects VALUES (?,?,?,?,?,?,?,?,?)',reportId,
+      scope.key.workspace_id + ':' + scope.key.issue_id,canonical(attest.report_operation), attest.attempt_id, null, 0, state, null, null);
+    await assert.rejects(ctx.call('control','completion/ordinary/attest',attest),
+      /uncertain_original_effect|ordinary_report_outcome_not_absent/);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
+  }
 });

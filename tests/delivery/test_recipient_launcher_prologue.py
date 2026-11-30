@@ -103,6 +103,10 @@ class RecipientLauncherPrologueTest(IsolatedAsyncioTestCase):
         self.claim = replace(RECORD, attempt_id=record['attempt'])
         remote = SimpleNamespace(routes={'OffMenu': ROUTE})
         lifecycle = self.lifecycle = NativeComposition(remote, self.root / 'unused')
+        # This recipient fixture has no ordinary Codex assignment. Supply
+        # that synthetic installation record instead of reading owner custody
+        # from the intentionally unprotected temporary workspace.
+        lifecycle.installation = Mock(return_value={'assignments': {}})
         lifecycle.selected = Mock(return_value=False)
         lifecycle.recipient_assignment = Mock(return_value=self.claim)
         lifecycle.current = Mock(side_effect=self.read_current)

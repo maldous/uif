@@ -1,0 +1,499 @@
+{
+  "schema": "uif.ordinary-issue-pickup-state/1",
+  "transitions": [
+    {
+      "id": "WR-01",
+      "from_state": "StartupRecovery",
+      "to_state": "Configured",
+      "context": "Stokowski starts a selected release or resumes after restart, quota restoration, reassignment or interruption.",
+      "action": "Apply the existing Foo white-room contract: reconcile the accepted release, effective manager, configuration and mounts, and retained claims and operations.",
+      "response": "Retain a verified configuration for enabled projects; scope mismatched or uncertain evidence to dependent work and do not replay.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Independent effective Foo release and mount readback, original custody and claim reconciliation, then POLL-01 for each enabled project. Verify the exact inherited workflow, prompt and ledger pins separately from the approved project row/private root, authenticated owner mounts and registered/effective paired candidate."
+      }
+    },
+    {
+      "id": "WR-02",
+      "from_state": "StartupRecovery",
+      "to_state": "Configured",
+      "context": "Morgan starts or reconstructs its durable hosted coordinator after replacement, reassignment or interruption.",
+      "action": "Apply the existing cloud white-room contract: reconcile current GitHub/Linear, compatible checkpoints, enrolled target, roster, hosted port and current shared ownership.",
+      "response": "Retain the same authorized logical target; continue independently of Foo where supported and do not substitute another session or replay.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Actual hosted binding and authority/roster readback; use MOR-01 to verify the recurring original on that target."
+      }
+    },
+    {
+      "id": "WR-03",
+      "from_state": "StartupRecovery",
+      "to_state": "OutcomeHeld",
+      "context": "An applicable white-room check has failed or its destination evidence or original outcome is unknown.",
+      "action": "Record the expected and observed binding, owner and original; correct drift through the existing authorized path and re-observe.",
+      "response": "Hold only dependent effects; unrelated eligible work can continue. No replacement operation while the original is uncertain.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Scoped drift disposition or same-original receipt with explicit follow-up evidence."
+      }
+    },
+    {
+      "id": "WR-04",
+      "from_state": "OutcomeHeld",
+      "to_state": "StartupRecovery",
+      "context": "Authoritative new evidence resolves the specific white-room hold.",
+      "action": "Re-enter reconciliation for the affected destination and verify the corrected installation or original receipt.",
+      "response": "Resume through the normal configured transitions only when existing controls permit; retain all other holds.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Corrected effective destination readback or same-original terminal result; retained fence and current scope."
+      }
+    },
+    {
+      "id": "POLL-01",
+      "from_state": "Configured",
+      "to_state": "Polling",
+      "context": "Project appears in reviewed roster and is enabled for this actor.",
+      "action": "Start the selected native workflow using the same durable ledger.",
+      "response": "Only enabled projects start cleanup and polling.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_protected_polling_workflow.py",
+          "tests/delivery/test_forward_polling_package_cli.py"
+        ],
+        "required_live": "Selected effective manager plus distinct native poll readback for each enabled project. The selected package must bind the workflow and the current enabled-project policy separately."
+      }
+    },
+    {
+      "id": "POLL-02",
+      "from_state": "Configured",
+      "to_state": "Paused",
+      "context": "Project is configured but not enabled for this actor.",
+      "action": "Retain the paused declaration and skip native owner startup.",
+      "response": "No project cleanup, poll, grant, claim or provider effect.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_protected_polling_workflow.py",
+          "tests/delivery/test_ordinary_provisioning.py"
+        ],
+        "required_live": "Effective roster and bounded no-effect observation; no cross-actor restriction. Offline qualification should exercise the actual generated owner-start wrapper with pinned native startup and a retained original; a mock of the entire owner start does not verify this."
+      }
+    },
+    {
+      "id": "ADM-01",
+      "from_state": "Polling",
+      "to_state": "Candidate",
+      "context": "The normal tracker presents an issue; its status alone is not authority.",
+      "action": "Resolve exact project, repository, scope, current source, permitted stage and custody.",
+      "response": "Candidate is bounded, or a scoped missing/held reason is retained.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_dynamic_scheduler.py",
+          "tests/delivery/test_native_remote_authority.py"
+        ],
+        "required_live": "Current tracker and source readback in the selected authenticated runtime."
+      }
+    },
+    {
+      "id": "ADM-02",
+      "from_state": "Candidate",
+      "to_state": "Provisioned",
+      "context": "Exact owner-reviewed issue and workspace; permitted ordinary no-write plan.",
+      "action": "Bind workspace and existing authenticated Control grant, then atomically publish same issue record.",
+      "response": "Return the exact protected original; no claim or dispatcher side effect.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_provisioning.py",
+          "tests/delivery/test_native_workspace_preparation.py",
+          "tests/delivery/test_ordinary_provisioning_caller.py"
+        ],
+        "required_live": "Actual owner invocation, live grant receipt and exact readback of private workspace and record. Enrollment, approved private workspace binding, mounted owner resolver, grant and local record are different evidence. A generic carrier or earlier one-shot does not prove any new owner invocation."
+      }
+    },
+    {
+      "id": "ADM-03",
+      "from_state": "Candidate",
+      "to_state": "OutcomeHeld",
+      "context": "Grant send result is missing or the original is uncertain.",
+      "action": "Observe the immutable grant original without changing input or attempt.",
+      "response": "No provisioned record until the grant is verified; no duplicate send.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_provisioning.py"
+        ],
+        "required_live": "Same-original issuer and destination receipt or explicit unchanged hold."
+      }
+    },
+    {
+      "id": "CLM-01",
+      "from_state": "Provisioned",
+      "to_state": "Claimed",
+      "context": "Current enrollment, source, grant and workspace match; issue is eligible.",
+      "action": "Acquire using the existing shared claim preimage and current grant digest.",
+      "response": "Exactly one owner. Stale grant, unauthorized stage or conflicting owner sends nothing.",
+      "evidence": {
+        "fixture": [
+          "services/shared-authority/test/authority.test.mjs",
+          "tests/delivery/test_native_dynamic_project_worker_wire.py"
+        ],
+        "required_live": "Real claim and exact attempt receipt while both peers can contend."
+      }
+    },
+    {
+      "id": "CLM-03",
+      "from_state": "Claimed",
+      "to_state": "LocalStageRecorded",
+      "context": "First ordinary investigation has an exact current no-write assignment; no old tracker stage marker is present.",
+      "action": "Retain the native stage locally; exact admitted no-write work never enters dependency setup or public tracking.",
+      "response": "No dependency install, public comment, state mutation or synthetic tracker receipt. Other scopes keep existing behavior.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_detached_normal_launch_worker.py"
+        ],
+        "required_live": "Fresh native Worker with no prior marker and a pinned source reaches the provider with no dependency install or Linear writes, then retains one result."
+      }
+    },
+    {
+      "id": "CLM-02",
+      "from_state": "Claimed",
+      "to_state": "OutcomeHeld",
+      "context": "Claim submission or effect acknowledgement was interrupted.",
+      "action": "Recover the same immutable original and current generation.",
+      "response": "Verified readback resumes; a missing or conflicting effect stays held.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_dynamic_project_worker_wire.py",
+          "tests/delivery/test_native_no_write_worker_wire.py"
+        ],
+        "required_live": "Same original fingerprint and transmission count across a replaced process."
+      }
+    },
+    {
+      "id": "RUN-01",
+      "from_state": "Claimed",
+      "to_state": "ResultRetained",
+      "context": "Exact authorized subscription Codex route and current no-write plan. This edge represents a path where a separate fresh local-stage record is not being created.",
+      "action": "Dispatch only the granted attempt and durably retain its terminal result.",
+      "response": "A failed or uncertain response does not create a replacement attempt.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_remote_authority.py",
+          "tests/delivery/test_native_no_write_worker_wire.py"
+        ],
+        "required_live": "New production intent and success result under the original current claim."
+      }
+    },
+    {
+      "id": "RUN-02",
+      "from_state": "LocalStageRecorded",
+      "to_state": "ResultRetained",
+      "context": "The fresh no-write stage is durably recorded under the current original and exact admitted attempt.",
+      "action": "Use the same current fence and provider intent; dispatch only the admitted turn and retain its authentic terminal result.",
+      "response": "Local record and terminal result refer to one attempt. No dependency setup or Linear activity is inferred.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_detached_normal_launch_worker.py"
+        ],
+        "required_live": "Exact current claim and stage, provider intent and durable terminal outcome for one actual new turn, with no dependency setup or Linear writes."
+      }
+    },
+    {
+      "id": "REV-01",
+      "from_state": "ResultRetained",
+      "to_state": "Reviewed",
+      "context": "The result is retained and eligible for independent assessment.",
+      "action": "Have the existing separately authorized reviewer inspect the exact result or code checkpoint.",
+      "response": "Independent verdict; a local summary is not independent acceptance.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_no_write_worker_wire.py"
+        ],
+        "required_live": "Actual independent Control verdict; no-write completion and Git review are distinct."
+      }
+    },
+    {
+      "id": "PUB-01",
+      "from_state": "Reviewed",
+      "to_state": "Published",
+      "context": "The exact independently reviewed code candidate has an enrolled project publisher and effect grant.",
+      "action": "Use the existing per-project original-bound publisher; reconcile GitHub against the exact commit/tree and expected head.",
+      "response": "Verified code publication, or a named publisher/custody hold; no synthetic tracker status is accepted.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Missing production proof: ordinary Codex author/review route and real project publisher, exact branch/PR remote readback; preserve explicit holds. Read back the actual repository-specific protected resolver, original-operation carrier, publisher grant and canonical destination; do not substitute metadata or a publisher for another destination."
+      }
+    },
+    {
+      "id": "SET-01",
+      "from_state": "Reviewed",
+      "to_state": "Settled",
+      "context": "Independent no-write verdict for the current retained result, with no authorized publication effect.",
+      "action": "Retain verified completion and the exact report disposition.",
+      "response": "Durably complete without posting or widening a no-write grant.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_read_only_settlement.py",
+          "tests/delivery/test_native_no_write_worker_wire.py",
+          "tests/delivery/test_ordinary_completion_caller.py"
+        ],
+        "required_live": "Ordinary independent Control completion under new work; historical recovery is separate."
+      }
+    },
+    {
+      "id": "SET-02",
+      "from_state": "Published",
+      "to_state": "Settled",
+      "context": "Authorized publication has verified destination evidence.",
+      "action": "Record the exact completed effect and settle only its matching original.",
+      "response": "Durable terminal record; no repeat publication after an uncertain response.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact ordinary GitHub publication receipt and durable terminal native readback."
+      }
+    },
+    {
+      "id": "REL-01",
+      "from_state": "Settled",
+      "to_state": "Released",
+      "context": "The original result and accepted completion are durable.",
+      "action": "Release only the current exact shared claim and observe its retained receipt.",
+      "response": "One release; no same-original replay, and unrelated capacity remains usable.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_no_write_worker_wire.py",
+          "tests/delivery/test_native_read_only_settlement.py"
+        ],
+        "required_live": "Native and authority terminal release receipts for a new ordinary issue."
+      }
+    },
+    {
+      "id": "REL-02",
+      "from_state": "Settled",
+      "to_state": "OutcomeHeld",
+      "context": "Cold release recovery finds a different workspace at the same pathname or a mismatched terminal issue, attempt or scope.",
+      "action": "Observe and compare the same original claim, private workspace device/inode and full terminal binding.",
+      "response": "Never release from the substitute. After verified restoration of the original, reconcile one exact release.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_read_only_settlement.py"
+        ],
+        "required_live": "Replacement-at-same-path rejected; restored commissioned workspace yields matching durable one-original release."
+      }
+    },
+    {
+      "id": "REF-01",
+      "from_state": "Released",
+      "to_state": "Polling",
+      "context": "A separated eligible item exists after verified release.",
+      "action": "Let the existing scheduler refill subject to the protected enabled set and pool.",
+      "response": "One distinct eligible pickup; no old grant, issue or attempt is reused.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_dynamic_scheduler.py"
+        ],
+        "required_live": "An unattended different issue admitted after the prior release."
+      }
+    },
+    {
+      "id": "MOR-01",
+      "from_state": "Configured",
+      "to_state": "MorganAwake",
+      "context": "An enrolled Morgan runtime has an authorized hosted owner-start port and retained wake occurrence.",
+      "action": "Submit the exact admitted start through the hosted owner and follow the same durable history.",
+      "response": "One authenticated wake for the same runtime; no new task or owner on uncertain acknowledgement.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_morgan_owner_start.py",
+          "tests/delivery/test_morgan_hosted_history.py"
+        ],
+        "required_live": "Missing production proof: recurring same-target hosted occurrence with stable admitted dispatch and original run ID without Foo. Verify the existing hosted trigger and owner, occurrence-to-dispatch binding and original platform run; a one-time message or callbacks in a fixture are not that trigger."
+      }
+    },
+    {
+      "id": "MOR-02",
+      "from_state": "MorganAwake",
+      "to_state": "Candidate",
+      "context": "The existing Morgan role can read the supported managed roster and exact project binding.",
+      "action": "Resolve eligible project work and use the same shared issue claim authority.",
+      "response": "Supports newly enrolled projects; respects per-project authority and existing holds without tying Morgan to Foo's enabled set.",
+      "evidence": {
+        "fixture": [
+          "services/shared-authority/test/authority.test.mjs"
+        ],
+        "required_live": "Missing production proof: actual roster source, current wake, and first-plus-next eligible claim across managed projects."
+      }
+    },
+    {
+      "id": "LIN-01",
+      "from_state": "OutcomeHeld",
+      "to_state": "FollowUpRecorded",
+      "context": "A distinct actionable blocker is verified, the existing issue cannot own it, and tracker creation is authorized.",
+      "action": "Find an existing matching follow-up by exact source and blocker identity; otherwise reserve one original and use the authorized tracker writer.",
+      "response": "A single linked follow-up or explicit held/unknown disposition. Creation is not Ready, grant or dispatch.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Missing production proof: same-intent concurrent requests and a lost reply resolve to one authorized issue UUID."
+      }
+    },
+    {
+      "id": "WR-05",
+      "from_state": "StartupRecovery",
+      "to_state": "OutcomeHeld",
+      "context": "A retained dynamic assignment pending release belongs to a previous installation or epoch.",
+      "action": "Preserve the predecessor assignment and reconcile the same original through an existing authorized owner action; check that the successor can read it.",
+      "response": "If inaccessible, retain an issue-scoped hold; no rewriting, regranting, resending or release through a mismatched selector.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact predecessor and successor identities plus same-original reconciliation receipt or explicit hold. Same-installation restart is not replacement."
+      }
+    },
+    {
+      "id": "ADM-04",
+      "from_state": "Candidate",
+      "to_state": "OutcomeHeld",
+      "context": "An issue returns with changed scope or attempt while its create-only assignment record remains.",
+      "action": "Read the exact retained original; use only a verified and authorized archival or generation-replacement path.",
+      "response": "Changed bytes cannot overwrite the existing assignment; unrelated eligible refill remains distinct.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_provisioning.py"
+        ],
+        "required_live": "Current issue and immutable retained assignment, plus evidence of scoped hold or supported same-original recovery."
+      }
+    },
+    {
+      "id": "QA-01",
+      "from_state": "Qualifying",
+      "to_state": "EvidenceUnverified",
+      "context": "A fixture keeps an old workspace claim ID after changing the grant, epoch or attempt, or uses a mock that bypasses the boundary being qualified.",
+      "action": "Bind synthetic inputs to the actual fixture original before execution, test the real boundary, and reproduce any failure on the current base without suppressing it.",
+      "response": "Do not count mismatched or inherited failures as passes, change production checks, or infer live success.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_no_write_worker_wire.py",
+          "tests/delivery/test_native_dynamic_scheduler.py"
+        ],
+        "required_live": "Offline evidence only. Keep the exact fixture and tree results separate from actual live acceptance."
+      }
+    },
+    {
+      "id": "QA-02",
+      "from_state": "EvidenceUnverified",
+      "to_state": "Qualifying",
+      "context": "Exact tree, fixture source and claim/workspace binding are now aligned.",
+      "action": "Rerun the same focused check and comparable base qualification without suppressing failures.",
+      "response": "Replace only the prior qualification conclusion; production status is unchanged.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_no_write_worker_wire.py"
+        ],
+        "required_live": "Not a live transition. Preserve precise pass, failure and skip counts and the matching test inputs."
+      }
+    },
+    {
+      "id": "OPS-01",
+      "from_state": "Candidate",
+      "to_state": "OwnerOriginalBound",
+      "context": "The existing owner resolver has verified an operation and the applicable project configuration.",
+      "action": "Resolve an immutable operation identity and choose its own journal beneath the installed role's protected root. Bind the existing one-operation caller to that journal.",
+      "response": "Two different eligible originals share a mount, not a journal. Disabled or unbound projects and changed same-original input cannot produce effects.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_owner_dispatch.py"
+        ],
+        "required_live": "Two distinct real eligible operations use one installed role without remounting. Same-original recovery and role custody remain identifiable."
+      }
+    },
+    {
+      "id": "OPS-02",
+      "from_state": "OwnerOriginalBound",
+      "to_state": "Provisioned",
+      "context": "The existing workspace and Control grant actions succeeded for this exact scope and no-write plan.",
+      "action": "Join the original workspace and grant evidence using the existing immutable provisioning action.",
+      "response": "An exact protected assignment is available to the scheduler; no dispatch or independent acceptance is implied.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_provisioning_caller.py"
+        ],
+        "required_live": "Observe the installed owner calls and resulting protected assignment for the same issue, attempt and source."
+      }
+    },
+    {
+      "id": "OPS-03",
+      "from_state": "ReleaseEvidencePrepared",
+      "to_state": "ReleaseEvidenceObserved",
+      "context": "The tested candidate and preserved predecessor are recorded and independent startup/poll observations are available.",
+      "action": "Join the install and runtime observations to the exact release, authority build, enabled roster and invocation.",
+      "response": "Preparation alone remains distinguishable from observed selection and polling. The summary grants no approval.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_normal_release_evidence.py"
+        ],
+        "required_live": "Actual install, runtime and project poll readbacks for the effective selected pair; do not infer them from successful CI."
+      }
+    },
+    {
+      "id": "OPS-04",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "A read-only consumer summarizes native events that have actually been observed.",
+      "action": "Report poll freshness, stuck-original disposition, its safe next action and last distinct pickup separately per enabled project.",
+      "response": "Distinguish no evidence, an empty poll, relevant work, a hold, and a failed poll; do not write to the queue or replay.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_operating_status.py"
+        ],
+        "required_live": "Real observed per-project poll and operation evidence, with missing observations marked unknown."
+      }
+    },
+    {
+      "id": "REL-03",
+      "from_state": "OutcomeHeld",
+      "to_state": "Reviewed",
+      "context": "An independent completion acknowledgement was lost, and the existing owner can select the retained completion in the same installed realm.",
+      "action": "Observe that exact retained scope, claim original and attempt through the protected completion reader without consulting the current review queue.",
+      "response": "Only the independently verified existing completion can resume settlement. Missing or mismatched evidence stays held; no replacement request and no new journal. A different eligible issue remains independent.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_owner_dispatch.py"
+        ],
+        "required_live": "Existing authenticated owner selection with issue A's retained completion, no available live review material, and distinct issue B queued; original A readback without a second completion effect."
+      }
+    },
+    {
+      "id": "ADM-05",
+      "from_state": "Candidate",
+      "to_state": "Candidate",
+      "context": "A fresh eligible ordinary scheduler snapshot has no protected admission yet, and an authenticated owner port is configured.",
+      "action": "Notify the enrolled owner of only the exact project, issue UUID and scope digest. Re-read the existing protected admission before claiming.",
+      "response": "A notification or response is not permission. No unverified grant or arbitrary workspace path can be consumed; a held issue stays scoped.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_ordinary_owner_port.py"
+        ],
+        "required_live": "Exact selected runtime, separately authenticated owner event and protected workspace/grant record for the same fresh issue."
+      }
+    },
+    {
+      "id": "REV-02",
+      "from_state": "ResultRetained",
+      "to_state": "ResultRetained",
+      "context": "An exact ordinary no-write result is retained but authenticated independent completion has not been observed.",
+      "action": "Notify the separately mounted completion owner of the same immutable result identity once under retained original custody. Observe the existing authenticated completion.",
+      "response": "A transport response cannot settle and an uncertain notification is not resent. Continue only the verified original; existing uninjected and historical paths are unchanged.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_ordinary_completion_signal.py"
+        ],
+        "required_live": "A mounted receiver and independent outcome; show original notification and authenticated completion readback, including lost reply and separate next issue."
+      }
+    }
+  ],
+  "invariants": [
+    "Configuration, polling, eligibility, grant, claim, result and publication are distinct.",
+    "A known test is not production evidence; missing live ports stay held.",
+    "A scoped hold does not create a duplicate claim or suspend disjoint eligible work.",
+    "White-room reconciliation reuses existing startup and recovery controls; it is not a new approval or a per-poll gate.",
+    "Qualification states describe evidence, not runtime admission or an added production gate."
+  ]
+}
