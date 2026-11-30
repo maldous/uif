@@ -70,6 +70,24 @@ def read_registered_guarded_profile(custody, expected_sha256):
     return _decode_guarded_profile(raw, custody.reviewer_uid, pin)
 
 
+def verify_registered_guarded_runner(custody, profile_sha256, *, host_runner):
+    """Read back the enrolled runner's actual read-only provenance without a run.
+
+    The caller supplies the installed runner object from its existing role
+    runtime. This confirms its profile pin, not a verdict or callable receipt
+    observer, and does not prepare, submit or observe any evaluation.
+    """
+    profile = read_registered_guarded_profile(custody, profile_sha256)
+    provenance = getattr(host_runner, 'provenance', None)
+    require(callable(provenance), 'ordinary_guarded_evaluator_runner')
+    actual = digest(provenance(_MODE))
+    require(actual == profile.runner_provenance_sha256,
+            'ordinary_guarded_evaluator_runner')
+    return {'profile_sha256': profile.fingerprint(),
+            'runner_provenance_sha256': actual,
+            'status': 'runner_verified_not_evaluated'}
+
+
 def _decode_guarded_profile(raw, reviewer_uid, pin):
     data = decode(raw, limit=_PROFILE_LIMIT)
     require(type(data) is dict and data.keys() == {

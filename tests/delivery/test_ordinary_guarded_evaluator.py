@@ -90,6 +90,38 @@ class GuardedEvaluatorTest(unittest.TestCase):
             adapter.read_registered_guarded_profile(self.custody, self.profile.fingerprint())
 
 
+    def test_registered_runner_readback_checks_real_mode_without_evaluating(self):
+        record = self.root / 'ordinary-no-write-profile.json'
+        record.write_bytes(wire({'schema': 'uif.ordinary-guarded-evaluator/1',
+                                **asdict(self.profile)}))
+        record.chmod(0o600)
+        self.assertEqual(adapter.verify_registered_guarded_runner(
+            self.custody, self.profile.fingerprint(), host_runner=self.runner), {
+                'profile_sha256': self.profile.fingerprint(),
+                'runner_provenance_sha256': digest(self.prov),
+                'status': 'runner_verified_not_evaluated',
+            })
+        self.runner.provenance.assert_called_once_with('read-only')
+        self.runner.run.assert_not_called()
+        self.prepare.assert_not_called()
+        self.observe.assert_not_called()
+        self.runner.provenance.return_value = {'profile': 'changed'}
+        with self.assertRaisesRegex(Hold, 'ordinary_guarded_evaluator_runner'):
+            adapter.verify_registered_guarded_runner(
+                self.custody, self.profile.fingerprint(), host_runner=self.runner)
+        self.runner.run.assert_not_called()
+
+    def test_registered_runner_readback_refuses_wrong_pin_before_runner_access(self):
+        record = self.root / 'ordinary-no-write-profile.json'
+        record.write_bytes(wire({'schema': 'uif.ordinary-guarded-evaluator/1',
+                                **asdict(self.profile)}))
+        record.chmod(0o600)
+        with self.assertRaisesRegex(Hold, 'ordinary_guarded_evaluator_profile_pin'):
+            adapter.verify_registered_guarded_runner(
+                self.custody, '0' * 64, host_runner=self.runner)
+        self.runner.provenance.assert_not_called()
+        self.runner.run.assert_not_called()
+
     def test_registration_is_create_only_and_identical_original_is_safe(self):
         expected = self.profile.fingerprint()
         raw = wire({'schema': 'uif.ordinary-guarded-evaluator/1', **asdict(self.profile)})
