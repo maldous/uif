@@ -59,3 +59,70 @@ class WorkspaceDispatchTest(unittest.TestCase):
         with self.assertRaisesRegex(Hold, 'ordinary_dispatch_workspace'):
             self.action()
         self.assertEqual(len(list(self.case.journal.iterdir())), 1)
+
+
+class CompletionDispatchTest(unittest.TestCase):
+    def test_restart_without_review_observes_a_while_b_remains_independent(self):
+        from uif.handoff_store import wire, decode
+        from uif.stokowski_cloudflare.remote_authority import AuthorityUnavailable
+        import test_ordinary_completion_caller as completion_fixture
+
+        case = completion_fixture.FixedOrdinaryCompletionTest()
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        first = case.original
+        scope = replace(first.fence.scope, key=replace(first.fence.scope.key,
+                        issue_id='00000000-0000-4000-8000-000000000079'))
+        fence = replace(first.fence, scope=scope)
+        from dataclasses import asdict
+        intent = {**decode(first.intent_raw), 'fence': asdict(fence)}
+        result = {**decode(first.result_raw), 'intent_sha256': digest(intent)}
+        second = replace(first, fence=fence, request_id='settle-2', claim_request_id='claim-2',
+            intent_raw=wire(intent), result_raw=wire(result),
+            accepted_intent_sha256=digest(intent), accepted_result_sha256=digest(result))
+        receipts, calls = {}, []
+        by_request = {record.request_id: {'completion': {'fence': asdict(record.fence),
+            'accepted': True, 'receipt_sha256': record.request()[1]}} for record in (first, second)}
+        lost = [True, True]
+        def request(path, body=None, **_):
+            calls.append((path, body and body.get('request_id')))
+            if path == '/v1/status':
+                return case.status
+            if path == completion_fixture.OBSERVE:
+                if body['request_id'] == first.request_id and lost[0] is False and lost[1]:
+                    lost[1] = False
+                    return None
+                return receipts.get(body['request_id'])
+            self.assertEqual(path, completion_fixture.ROUTE)
+            request_id = body['request_id']
+            receipts[request_id] = by_request[request_id]
+            if request_id == first.request_id:
+                lost[0] = False
+                raise AuthorityUnavailable('lost completion reply')
+            return receipts[request_id]
+
+        case.transport.request = request
+        kwargs = dict(root=case.directory, transport=case.transport,
+                      control_identity=case.identity, installation_sha256=case.installation)
+        selected = [first]
+        action = dispatch.mount_completion_owner(**kwargs, resolve_reviewed=lambda: selected[0])
+        with self.assertRaisesRegex(AuthorityUnavailable, 'original_outcome_unknown'):
+            action()
+
+        # Restart the observer with only the protected original identity.
+        selected[0] = second
+        event = [dispatch.RetainedOrdinaryCompletion(first.fence.scope,
+                      first.claim_request_id, first.attempt_id)]
+        observe = dispatch.mount_completion_observer(**kwargs, resolve_retained=lambda: event[0])
+        self.assertEqual(observe(), by_request[first.request_id])
+        self.assertEqual(action(), by_request[second.request_id])
+        self.assertCountEqual([name for route, name in calls if route == completion_fixture.ROUTE],
+                              [first.request_id, second.request_id])
+
+        original_calls = list(calls)
+        original_dirs = set(case.directory.iterdir())
+        event[0] = replace(event[0], claim_request_id='missing')
+        with self.assertRaisesRegex(Hold, 'retained_completion_missing'):
+            observe()
+        self.assertEqual(calls, original_calls)
+        self.assertEqual(set(case.directory.iterdir()), original_dirs)
