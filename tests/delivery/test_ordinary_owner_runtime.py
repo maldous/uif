@@ -36,6 +36,25 @@ class OrdinaryOwnerRuntimeTest(unittest.TestCase):
             mount.assert_called_once_with(admission=self.admission, completion=self.completion,
                                           release_sha256=self.release)
 
+    def test_review_ingress_invokes_only_under_distinct_enrolled_uid(self):
+        from uif.effect_authority import AuthorityIdentity
+        from uif.stokowski_cloudflare.ordinary_review_journal import ReviewCustody
+        reviewer = AuthorityIdentity('fixture', 'a'*64, 'b'*64, 'reviewer')
+        custody = ReviewCustody(Path('/private/reviewer'), reviewer, 883, 1000)
+        review = Mock()
+        with patch.object(runtime, 'owner_ingress') as mount:
+            runtime.bind_independent_review_ingress(release_binding_sha256=self.release,
+                native_uid=1000, custody=custody, review=review)
+        self.assertEqual(mount.call_args.kwargs['kind'], 'ordinary-independent-review')
+        self.assertEqual(mount.call_args.kwargs['native_uid'], 1000)
+        receive = mount.call_args.kwargs['receive']
+        with patch.object(runtime.os, 'geteuid', return_value=1000), self.assertRaises(Hold):
+            receive('fixture-signal')
+        review.assert_not_called()
+        with patch.object(runtime.os, 'geteuid', return_value=883):
+            self.assertIsNone(receive('fixture-signal'))
+        review.assert_called_once_with('fixture-signal')
+
     def test_role_bindings_reuse_existing_typed_owner_actions(self):
         resolver = Mock()
         release = {'release_binding_sha256':self.release, 'root':Path('/private/fixture')}

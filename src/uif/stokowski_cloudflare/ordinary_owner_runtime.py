@@ -13,11 +13,11 @@ from .ordinary_owner_dispatch import (
     mount_completion_intake, mount_provisioning_intake, mount_workspace_intake, mount_workspace_observer,
 )
 from .ordinary_owner_transport import (
-    OwnerEndpoint, _ADMISSION, _COMPLETION, native_owner_ports, owner_ingress,
+    OwnerEndpoint, _ADMISSION, _COMPLETION, _REVIEW, native_owner_ports, owner_ingress,
 )
 
 
-def render_native_client_member(*, unit, stage, release_binding_sha256, admission, completion):
+def render_native_client_member(*, unit, stage, release_binding_sha256, admission, completion, reviewer=None):
     """Render the exact pinned client member from the reviewed owner record.
 
     The binding digest identifies the already approved owner/source/roster
@@ -29,6 +29,12 @@ def render_native_client_member(*, unit, stage, release_binding_sha256, admissio
             and type(admission) is type(completion) is OwnerEndpoint
             and admission.path != completion.path, 'ordinary_owner_runtime_release_binding')
     release = pinned_sha(release_binding_sha256)
+    require(reviewer is None or (type(reviewer) is OwnerEndpoint
+            and reviewer.path not in (admission.path, completion.path)
+            and reviewer.uid not in (admission.uid, completion.uid)),
+            'ordinary_owner_runtime_review_independence')
+    reviewer_arg = (f', reviewer=OwnerEndpoint(Path({str(reviewer.path)!r}), {reviewer.uid!r})'
+                    if reviewer is not None else '')
     rendered = f'''"""Generated from the reviewed standing owner binding."""
 from pathlib import Path
 from uif.handoff_store import require
@@ -38,7 +44,7 @@ def build_ports(*, unit, stage):
     require((unit, stage) == ({unit!r}, {stage!r}), "ordinary_owner_runtime_release_binding")
     return native_owner_ports(admission=OwnerEndpoint(Path({str(admission.path)!r}), {admission.uid!r}),
         completion=OwnerEndpoint(Path({str(completion.path)!r}), {completion.uid!r}),
-        release_sha256={release!r})
+        release_sha256={release!r}{reviewer_arg})
 '''.encode()
     compile(rendered, 'ordinary_owner_ports.py', 'exec')
     return rendered
@@ -72,6 +78,19 @@ def bind_control_completion(*, release_binding_sha256, native_uid, root, project
         installation_sha256=installation_sha256, projects=projects, resolve_reviewed=resolve_reviewed_result)
     return owner_ingress(kind=_COMPLETION, native_uid=native_uid,
                          release_sha256=release_binding_sha256, receive=action)
+
+
+def bind_independent_review_ingress(*, release_binding_sha256, native_uid, custody, review):
+    """Receive one native hint under the separately enrolled reviewer identity."""
+    require(type(custody) is ReviewCustody and custody.native_uid == native_uid
+            and callable(review), 'ordinary_owner_runtime_review_independence')
+
+    def receive(signal):
+        require(os.geteuid() == custody.reviewer_uid, 'ordinary_owner_runtime_review_role')
+        review(signal)
+
+    return owner_ingress(kind=_REVIEW, native_uid=native_uid,
+                         release_sha256=release_binding_sha256, receive=receive)
 
 
 def bind_evidenced_workspace(*, evidence, **binding):

@@ -20,7 +20,9 @@ _LIMIT = 8192
 _ACK = b'{"received":true}'
 _ADMISSION = 'ordinary-admission'
 _COMPLETION = 'ordinary-completion'
-_TYPES = {_ADMISSION: OrdinaryAdmissionCandidate, _COMPLETION: OrdinaryCompletionSignal}
+_REVIEW = 'ordinary-independent-review'
+_TYPES = {_ADMISSION: OrdinaryAdmissionCandidate, _COMPLETION: OrdinaryCompletionSignal,
+          _REVIEW: OrdinaryCompletionSignal}
 
 
 def _uid(value):
@@ -62,10 +64,10 @@ def _hint(body, kind, release):
                 and val['kind'] == kind and val['release_sha256'] == release
                 and type(val['hint']) is dict, 'ordinary_owner_transport_scope')
         fields = val['hint']
-        if kind == _COMPLETION:
+        if kind in (_COMPLETION, _REVIEW):
             fields = {**fields, 'fence': _fence(fields['fence'])}
         hint = _TYPES[kind](**fields)
-        if kind == _COMPLETION:
+        if kind in (_COMPLETION, _REVIEW):
             token(hint.project)
             token(hint.attempt_id)
             pinned_sha(hint.claim_request_id)
@@ -104,18 +106,30 @@ def _notify(endpoint, release, kind, hint, timeout):
     # A transport ACK must never become a protected assignment or approval.
 
 
-def native_owner_ports(*, admission, completion, release_sha256, timeout=5):
+def native_owner_ports(*, admission, completion, release_sha256, timeout=5, reviewer=None):
     """Client-only callbacks for the exact generated native launcher."""
 
     release = pinned_sha(release_sha256)
     require(type(admission) is type(completion) is OwnerEndpoint and admission.path != completion.path
             and type(timeout) is int and 1 <= timeout <= 60, 'ordinary_owner_transport_binding')
+    require(reviewer is None or (type(reviewer) is OwnerEndpoint
+            and reviewer.path not in (admission.path, completion.path)
+            and reviewer.uid not in (admission.uid, completion.uid)),
+            'ordinary_owner_transport_review_independence')
 
     async def admit(hint):
         await asyncio.to_thread(_notify, admission, release, _ADMISSION, hint, timeout)
 
     def complete(hint):
-        _notify(completion, release, _COMPLETION, hint, timeout)
+        if reviewer is None:
+            _notify(completion, release, _COMPLETION, hint, timeout)
+            return
+        # Both roles see the same retained original. A review notification is
+        # not a verdict; Control independently recovers late verdicts.
+        try:
+            _notify(reviewer, release, _REVIEW, hint, timeout)
+        finally:
+            _notify(completion, release, _COMPLETION, hint, timeout)
 
     return admit, complete
 
