@@ -185,8 +185,12 @@ profile, keep that profile and its originals intact. Register a separate
 no-write profile under the existing enrolled reviewer and its pinned guard,
 privilege dropper, runtime and resource controls. Bind the existing host
 runner in `read-only` mode through
-`bind_guarded_ordinary_review_worker`. Preserve the exact approved workspace
-and attempt roots, model and effort; the existing guard prepares the exact
+`bind_registered_guarded_review_worker`. It reads the canonical
+`ordinary-no-write-profile.json` from the existing private reviewer custody
+and checks its fingerprint against the separate protected commissioning
+record before binding. Merely binding the worker does not run an evaluator
+or create a receipt. Preserve the exact approved workspace and attempt roots,
+model and effort; the existing guard prepares the exact
 request, and the authenticated evaluator observer reads the same original.
 A runner return code or transient reply is not review evidence. Only the
 verified matching evaluator receipt can become the independent verdict.

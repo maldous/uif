@@ -924,7 +924,7 @@
       "from_state": "ReviewPrincipalPresent",
       "to_state": "ReviewerBindingVerified",
       "context": "The distinct enrolled reviewer and existing guarded runner are present, but their registered evaluator accepts only a written report.",
-      "action": "Keep the historical profile intact and bind a separate no-write input to the existing guarded read-only runner, pinned role, exact original and authenticated run observer.",
+      "action": "Keep the historical profile intact, read the independently pinned no-write profile in enrolled reviewer custody and bind the existing guarded read-only runner to the exact original and authenticated observer.",
       "response": "Role readback and exact evaluator receipt qualify the standing binding without reusing historical authorization or treating a runner return as a verdict.",
       "evidence": {
         "fixture": [

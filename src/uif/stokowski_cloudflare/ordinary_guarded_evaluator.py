@@ -1,16 +1,20 @@
 """No-write adapter for the existing guarded host reviewer runner."""
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 import os
 from pathlib import Path
 
 from ..effect_authority import pinned_sha
-from ..handoff_store import digest, require
+from ..handoff_store import decode, digest, require, wire
 from ..quota_handoff import token
+from .native_composition import _handoff_directory, _retained_handoff_bytes
 from .ordinary_review_evidence import ProtectedOrdinaryResult
 from .ordinary_review_journal import ReviewCustody, verified_review_verdict
 from .ordinary_review_worker import ReviewEvaluationReceipt, ReviewEvaluationRequest
 
 _MODE = 'read-only'
+_PROFILE_SCHEMA = 'uif.ordinary-guarded-evaluator/1'
+_PROFILE_MEMBER = 'ordinary-no-write-profile.json'
+_PROFILE_LIMIT = 16_384
 
 
 def _absolute(raw):
@@ -47,7 +51,29 @@ class GuardedEvaluatorProfile:
         token(self.effort)
 
     def fingerprint(self):
-        return digest({'schema':'uif.ordinary-guarded-evaluator/1', **asdict(self)})
+        return digest({'schema': _PROFILE_SCHEMA, **asdict(self)})
+
+
+def read_registered_guarded_profile(custody, expected_sha256):
+    """Read the already approved no-write profile under the enrolled reviewer.
+
+    The expected fingerprint comes from protected commissioning, not from the
+    profile itself, a notification, or the historical written-report launcher.
+    """
+    require(type(custody) is ReviewCustody and os.geteuid() == custody.reviewer_uid,
+            'ordinary_guarded_evaluator_profile_custody')
+    pin = pinned_sha(expected_sha256)
+    with _handoff_directory(custody.directory) as fd:
+        raw = _retained_handoff_bytes(fd, _PROFILE_MEMBER, _PROFILE_LIMIT)
+    data = decode(raw, limit=_PROFILE_LIMIT)
+    require(type(data) is dict and data.keys() == {
+        'schema', *(field.name for field in fields(GuardedEvaluatorProfile))
+    } and data['schema'] == _PROFILE_SCHEMA and raw == wire(data),
+            'ordinary_guarded_evaluator_profile_shape')
+    profile = GuardedEvaluatorProfile(**{k: v for k, v in data.items() if k != 'schema'})
+    require(profile.reviewer_uid == custody.reviewer_uid and profile.fingerprint() == pin,
+            'ordinary_guarded_evaluator_profile_pin')
+    return profile
 
 
 @dataclass(frozen=True)
@@ -134,3 +160,15 @@ def bind_guarded_ordinary_review_worker(*, custody, profile, host_runner, prepar
         prepare_guarded=prepare_guarded,observe_guarded=observe_guarded,stop=stop,resource_check=resource_check)
     return bind_ordinary_review_worker(custody=custody,evaluator_profile_sha256=profile.fingerprint(),
         resolve_current=resolve_current,submit_evaluation=submit,observe_evaluation=observe)
+
+
+
+def bind_registered_guarded_review_worker(*, custody, profile_sha256, host_runner,
+                                          prepare_guarded, observe_guarded,
+                                          resolve_current, stop, resource_check):
+    """Owner entry point that consumes the pinned role profile without writing it."""
+    profile = read_registered_guarded_profile(custody, profile_sha256)
+    return bind_guarded_ordinary_review_worker(
+        custody=custody, profile=profile, host_runner=host_runner,
+        prepare_guarded=prepare_guarded, observe_guarded=observe_guarded,
+        resolve_current=resolve_current, stop=stop, resource_check=resource_check)

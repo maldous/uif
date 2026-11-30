@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock
 
-from uif.handoff_store import Hold, digest
+from uif.handoff_store import Hold, digest, wire
 from uif.stokowski_cloudflare import ordinary_guarded_evaluator as adapter
 from uif.stokowski_cloudflare.ordinary_review_journal import ReviewCustody, verified_review_verdict
 from uif.stokowski_cloudflare.ordinary_review_worker import ReviewEvaluationReceipt, ReviewEvaluationRequest
@@ -67,3 +67,24 @@ class GuardedEvaluatorTest(unittest.TestCase):
         with self.assertRaises(Hold):
             self.read(self.req)
         self.runner.run.assert_not_called()
+
+
+    def test_pinned_profile_read_and_bind_are_effect_free(self):
+        record = self.root / 'ordinary-no-write-profile.json'
+        record.write_bytes(wire({'schema': 'uif.ordinary-guarded-evaluator/1', **asdict(self.profile)}))
+        record.chmod(0o600)
+        self.assertEqual(adapter.read_registered_guarded_profile(self.custody, self.profile.fingerprint()),
+                         self.profile)
+        self.assertTrue(callable(adapter.bind_registered_guarded_review_worker(
+            custody=self.custody, profile_sha256=self.profile.fingerprint(), host_runner=self.runner,
+            prepare_guarded=self.prepare, observe_guarded=self.observe,
+            resolve_current=lambda signal: self.case.current, stop=self.stop,
+            resource_check=self.resources)))
+        self.runner.run.assert_not_called()
+        self.prepare.assert_not_called()
+        self.observe.assert_not_called()
+        with self.assertRaisesRegex(Hold, 'ordinary_guarded_evaluator_profile_pin'):
+            adapter.read_registered_guarded_profile(self.custody, '0' * 64)
+        record.chmod(0o644)
+        with self.assertRaisesRegex(Hold, 'authority_handoff_receipt_custody'):
+            adapter.read_registered_guarded_profile(self.custody, self.profile.fingerprint())
