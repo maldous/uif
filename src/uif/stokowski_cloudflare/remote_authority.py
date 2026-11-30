@@ -43,6 +43,18 @@ _ABSENT = {'/v1/source/receipt': 'original_source_write_absent', '/v1/claim/read
            '/v1/transition/original': 'original_transition_absent'}
 
 
+_NATIVE_ASSIGNMENT_READ = '/v1/native/assignment/read'
+_NATIVE_ASSIGNMENT_ERRORS = {
+    400: frozenset({'invalid_fields', 'invalid_native_assignment_lookup'}),
+    403: frozenset({'peer_role_not_granted', 'scope_or_source_unbound',
+                    'issue_grant_missing', 'issue_grant_not_current'}),
+    409: frozenset({'admission_stopped_or_epoch_changed', 'native_assignment_original_unverified',
+                    'native_assignment_claim_changed', 'owner_not_current', 'claim_fence_changed',
+                    'authority_pins_changed', 'stopped_expired_or_superseded',
+                    'uncertain_original_effect', 'native_assignment_attempt_consumed'}),
+}
+
+
 def protected_record(path, *, secret=False):
     """Read one bounded regular file from a root-owned installation tree."""
     path = Path(path)
@@ -166,6 +178,13 @@ class AccessTransport:
                         == 'application/json' and decode(reply.read(1025), limit=1024) == {'error': expected},
                         'authority_absence_not_authenticated')
                 return None
+            if (path == _NATIVE_ASSIGNMENT_READ and reply.status in _NATIVE_ASSIGNMENT_ERRORS
+                    and reply.getheader('Content-Type', '').split(';')[0].lower() == 'application/json'):
+                failure = decode(reply.read(1025), limit=1024)
+                if (type(failure) is dict and failure.keys() == {'error'}
+                        and type(failure['error']) is str
+                        and failure['error'] in _NATIVE_ASSIGNMENT_ERRORS[reply.status]):
+                    raise Hold(failure['error'])
             require(reply.status == 200, f'authority_http_{reply.status}')
             require(reply.getheader('Content-Type', '').split(';')[0].lower() == 'application/json',
                     'authority_response_media')
@@ -471,6 +490,38 @@ class RemoteAuthority:
                 and b['repository'] == source.repository and b['repository'] != 'maldous/offmenu',
                 'authority_native_project_binding')
         return Scope(b['repository_id'], LinearKey(b['workspace_id'], b['project_id'], issue_id))
+
+    def observe_native_assignment(self, assignment, attempt):
+        """Diagnose the exact local assignment; cannot claim or start a turn."""
+        require(type(assignment) is NativeAssignment and attempt in assignment.attempts,
+                'authority_native_assignment_observation_input')
+        status = self.status()
+        if status['stopped'] or status['coordinator_epoch'] != assignment.expected_coordinator_epoch:
+            return {'state': 'admission_stopped_or_epoch_changed'}
+        installation = status.get('installation_sha256')
+        pinned_sha(installation)
+        require(installation == status.get('commissioned_sha256'),
+                'authority_native_assignment_observation_installation')
+        try:
+            result = self.transport.request(_NATIVE_ASSIGNMENT_READ, {
+                'scope': asdict(assignment.scope), 'source': asdict(assignment.source),
+                'reconstruction_sha256': assignment.reconstruction_sha256, 'attempt_id': attempt,
+                'expected_coordinator_epoch': assignment.expected_coordinator_epoch,
+            })
+        except Hold as error:
+            code = str(error)
+            if any(code in known for known in _NATIVE_ASSIGNMENT_ERRORS.values()):
+                return {'state': code}
+            raise
+        require(type(result) is dict
+                and result.keys() == {'authority', 'installation_sha256', 'coordinator_epoch', 'state'}
+                and result['authority'] == asdict(self.identity)
+                and result['installation_sha256'] == installation
+                and type(result['coordinator_epoch']) is int
+                and result['coordinator_epoch'] == assignment.expected_coordinator_epoch
+                and result['state'] in ('unclaimed', 'owned'),
+                'authority_native_assignment_observation_binding')
+        return result
 
     def read_claim(self, project, identifier, by_attempt):
         require(type(by_attempt) is bool, 'authority_read_project')

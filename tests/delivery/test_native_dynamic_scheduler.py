@@ -1,5 +1,6 @@
 """Pinned native candidate scheduler, actual authority, synthetic work only."""
 import asyncio
+import json
 from dataclasses import asdict, replace
 from hashlib import sha256
 from pathlib import Path
@@ -32,7 +33,6 @@ class DynamicSchedulerAcceptance(unittest.IsolatedAsyncioTestCase):
         bridge = wire_fixture.DynamicProjectWorkerWireTest()
         bridge.addCleanup, bridge.enterContext = self.addCleanup, self.enterContext
         bridge.setUp()
-        from stokowski import pool
 
         old_remote = bridge.remote
         remote = RemoteAuthority(old_remote.transport, native=old_remote.identity, quota_issuer=None,
@@ -43,7 +43,50 @@ class DynamicSchedulerAcceptance(unittest.IsolatedAsyncioTestCase):
             composition = NativeComposition(remote, '/unused', managed_codex=stock)
             projects = ('UIF', 'OffMenu')
             assignments, admissions, owners, queues, repository_paths = {}, {}, {}, {}, {}
-            pool_state = pool.ConcurrencyPool(global_cap=2, per_project_caps={'UIF': 1, 'OffMenu': 1})
+            # Real startup parses this loaded workflow and puts even the
+            # provisioned but disabled owner in the same shared pool.
+            workflow = pinned.case.path.parent / 'multi-project.yaml'
+            fixture_roots = {project: repo_fixture.RealCheckoutTest() for project in projects}
+            for fixture in fixture_roots.values():
+                self.addCleanup(fixture.doCleanups)
+                fixture.setUp()
+            (workflow.parent / "prompt.txt").write_text("Read only fixture.\n")
+            workflow.write_text(json.dumps({
+                'agent': {'max_concurrent_agents': 2},
+                'projects': [{'name': project, 'max_concurrent': 1,
+                              'paused': project not in projects,
+                              'tracker': {'project_slug': project.lower(), 'api_key': 'fixture-only'},
+                              'workspace': {'root': str(fixture_roots.get(project, pinned.case).path.parent)},
+                              'states': {'investigate': {'runner': 'codex',
+                                  'permission_mode': 'plan', 'session': 'fresh', 'prompt': 'prompt.txt',
+                                  'transitions': {'complete': 'done'}},
+                                  'done': {'type': 'terminal', 'linear_state': 'terminal'}}}
+                             for project in projects + ('FutureProject',)]}), encoding='utf-8')
+            scheduler = pinned.orchestrator.MultiOrchestrator(workflow)
+            self.assertEqual(launcher.native_project_configuration(scheduler, projects + ('Unconfigured',)),
+                             {'workflow': 'loaded', 'projects': {
+                                 'FutureProject': 'paused', 'OffMenu': 'configured',
+                                 'UIF': 'configured', 'Unconfigured': 'workflow_unconfigured'}})
+            start = pinned.orchestrator.MultiOrchestrator.start
+            activated = asyncio.Event()
+            async def observe_start(owner):
+                if len(scheduler.orchestrators) == 3:
+                    activated.set()
+                await scheduler._stop_event.wait()
+            with patch.object(pinned.orchestrator.Orchestrator, 'start', observe_start):
+                task = asyncio.create_task(start(scheduler))
+                try:
+                    await asyncio.wait_for(activated.wait(), timeout=5)
+                finally:
+                    scheduler._stop_event.set()
+                    await task
+                    await scheduler.stop()
+            self.assertEqual(scheduler.pool.global_cap, 2)
+            self.assertEqual(scheduler.pool.per_project_caps, dict.fromkeys(projects + ('FutureProject',), 1))
+            self.assertTrue(scheduler.pool.is_paused('FutureProject'))
+            self.assertFalse(scheduler.pool.try_claim('FutureProject'))
+            self.assertEqual(scheduler.pool.total_running(), 0)
+            self.assertEqual(bridge.exchange('@inspect'), {'out': [], 'effects': 0})
             work = {}
             winners = []
             uif_pid = '00000000-0000-4000-8000-000000000091'
@@ -56,14 +99,13 @@ class DynamicSchedulerAcceptance(unittest.IsolatedAsyncioTestCase):
             })
             self.assertEqual(reply['binding']['project'], 'UIF')
             for project in projects:
-                repo = repo_fixture.RealCheckoutTest()
-                self.addCleanup(repo.doCleanups)
-                repo.setUp()
+                repo = fixture_roots[project]
                 repository_paths[project] = {}
                 if project == 'UIF':
                     repo.git('remote', 'set-url', 'origin', 'https://github.com/maldous/uif.git')
                 root = repo.path.parent
-                owner = pinned.orchestrator.Orchestrator(root / 'workflow.yaml', project, pool=pool_state)
+                owner = scheduler.orchestrators[project]
+                pool_state = owner.pool
                 owner.workflow = SimpleNamespace(config=pinned.config.ServiceConfig(
                     workspace=pinned.config.WorkspaceConfig(root=str(root)),
                     tracker=pinned.config.TrackerConfig(project_slug=project.lower()),

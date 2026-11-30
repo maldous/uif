@@ -476,6 +476,9 @@ class NativeComposition:
 
     def assignment(self, project, issue_id, scope_sha):
         installation = self.installation()
+        return self._ordinary_assignment(project, issue_id, scope_sha, installation)
+
+    def _ordinary_assignment(self, project, issue_id, scope_sha, installation):
         data = installation['assignments'].get(issue_id)
         if data is None or data.get('project', 'OffMenu') != project or data['scope_sha256'] != scope_sha:
             return None
@@ -490,6 +493,21 @@ class NativeComposition:
             # Initial-claim dispatch and its local journal use a different original.
             return None
         return self._assignment_grant(issue_id, scope_sha, installation, data)
+
+    def observe_candidate_assignment(self, project, issue, scope_sha, attempt):
+        """Explicit release diagnostic, not a selector or a source of grants."""
+        # The candidate is only a query key. Local installation evidence supplies
+        # project, workspace, source, epoch and attempt.
+        installation = self.installation()
+        item = installation['assignments'].get(issue.id)
+        if item is None or item.get('project', 'OffMenu') != project:
+            return {'state': 'missing_verified_assignment'}
+        if item['scope_sha256'] != scope_sha or attempt not in item['attempts']:
+            return {'state': 'assignment_mismatch'}
+        grant = self._ordinary_assignment(project, issue.id, scope_sha, installation)
+        if grant is None or grant.first_intent_sha256 is not None:
+            return {'state': 'requires_original_reconciliation'}
+        return self.remote.observe_native_assignment(grant, attempt)
 
     def _assignment_grant(self, issue_id, scope_sha, installation, data):
         source = SourcePin(**data['source'])
