@@ -95,16 +95,22 @@ export function json(bytes) {
     throw new Refusal('invalid_json', 400);
   }
 }
+// Existing installations retain their commissioned first project's exact wire identity.
+export const initialProject = (c) => ({
+  project: 'OffMenu', workspace_id: c.workspace_id, project_id: c.project_id,
+  repository_id: c.repository_id, repository: 'maldous/offmenu',
+});
 export function scopeSource(c, scope, source) {
   fields(scope, 'repository_id', 'key');
   fields(scope.key, 'workspace_id', 'project_id', 'issue_id');
   fields(source, 'repository', 'branch', 'base', 'head', 'tree');
+  const binding = c.projectBinding ? c.projectBinding(scope.key.project_id) : initialProject(c);
   need(
-    scope.repository_id === c.repository_id &&
-      scope.key.workspace_id === c.workspace_id &&
-      scope.key.project_id === c.project_id &&
+    binding && scope.repository_id === binding.repository_id &&
+      scope.key.workspace_id === binding.workspace_id &&
+      scope.key.project_id === binding.project_id &&
       uuid(scope.key.issue_id) &&
-      source.repository === 'maldous/offmenu' &&
+      source.repository === binding.repository &&
       typeof source.branch === 'string' &&
       source.branch.length > 0 &&
       source.branch.length <= 256 &&
@@ -115,6 +121,7 @@ export function scopeSource(c, scope, source) {
     'scope_or_source_unbound',
     403,
   );
+  return binding;
 }
 export const models = new Map([
   ['@cf/openai/gpt-oss-20b', 128000 * 19 + 2048 * 28],

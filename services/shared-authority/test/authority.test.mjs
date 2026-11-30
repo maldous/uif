@@ -117,10 +117,10 @@ function fixture() {
       stopped: false,
     });
   ctx.addGrant = async (s = scope, attempt = 'attempt', until = time + 800, review_of = {},
-                        fresh_assessment, morgan_dispatch) => {
+                        fresh_assessment, morgan_dispatch, sourcePin = source, permissions = {}) => {
     const grant = {
       scope: s,
-      source,
+      source: sourcePin,
       sessions: [peers.native.session_id, peers.morgan.session_id],
       attempt_ids: [attempt, fresh_assessment?.report_binding ?
         attempt.slice(0,-'assess'.length) + 'investigate' : attempt + '-next',
@@ -137,13 +137,14 @@ function fixture() {
         readers: ['native-session', 'morgan-session', 'control-session'],
         evidence_sha256: 'a'.repeat(64),
       },
+      ...permissions,
     };
     if (fresh_assessment !== undefined) grant.fresh_assessment = fresh_assessment;
     await ctx.call('control', 'grant', { request_id: 'g-' + attempt, grant, previous_sha256: null,
       ...(morgan_dispatch && {morgan_dispatch}) });
     return {
       scope: s,
-      source,
+      source: sourcePin,
       request_id: fresh_assessment ? await digest({claim:s, recovery:grant.reconstruction_sha256,
         authority:identity(config, peers.native), epoch:2}) : 'claim-' + attempt,
       ...(fresh_assessment ? {first_intent_sha256:fresh_assessment.first_intent_sha256} : {}),
@@ -3732,4 +3733,209 @@ test('Morgan launch reloads the same admitted dispatch after loss of task and cl
   assert.deepEqual((await run(false,false)).receipt,replacement.receipt);
   await assert.rejects(f.call('morgan','claim/read',{project:'OffMenu',identifier:'morgan-author',by_attempt:true}),
     /stopped_expired_or_superseded/);
+});
+
+function projectFixture(project, repository) {
+  const binding = {
+    project, workspace_id: scope.key.workspace_id, project_id: crypto.randomUUID(),
+    repository_id: 'fixture-repository-' + project, repository,
+  };
+  const issue = {
+    repository_id: binding.repository_id,
+    key: { workspace_id: binding.workspace_id, project_id: binding.project_id,
+      issue_id: crypto.randomUUID() },
+  };
+  return { binding, issue, pin: { ...source, repository } };
+}
+
+const projectEnrollment = (binding) => ({
+  request_id: 'enroll-' + binding.project,
+  expected_coordinator_epoch: 2,
+  binding,
+  evidence_sha256: hex('e'),
+});
+
+test('additive live enrollment preserves commissioned originals and admits only exact new pairs', async () => {
+  const ctx = fixture();
+  await ctx.resume();
+  const initial = await ctx.addGrant();
+  const original = await ctx.call('native', 'claim', initial);
+  const status = await ctx.call('control', 'status', {});
+  const originalBefore = await ctx.call('native', 'claim/observe', initial);
+  // Simulate an already commissioned database created by the pre-enrollment
+  // schema. The new initialization must not replace retained data or identities.
+  ctx.a.put('DROP TABLE project_bindings');
+  ctx.a = ctx.restart();
+  assert.deepEqual(await ctx.call('control', 'status', {}), status);
+
+  const uif = projectFixture('UIF', 'maldous/uif');
+  const third = projectFixture('Third-Fixture', 'example/third-fixture');
+  const enroll = projectEnrollment(uif.binding);
+  await assert.rejects(ctx.call('native', 'project/enroll', enroll), /peer_role_not_granted/);
+  await assert.rejects(ctx.a.handle('/v1/project/enroll', enroll, {
+    ...ctx.peers.control, session_id: 'unenrolled-control',
+  }), /peer_role_not_granted/);
+  await assert.rejects(ctx.call('control', 'project/enroll', {
+    ...enroll, expected_coordinator_epoch: 1,
+  }), /control_epoch_changed/);
+  await assert.rejects(ctx.call('control', 'project/enroll', {
+    ...enroll, binding: { ...enroll.binding, workspace_id: crypto.randomUUID() },
+  }), /invalid_project_binding/);
+  await assert.rejects(ctx.addGrant(uif.issue, 'never-enrolled', undefined, {}, undefined, undefined, uif.pin),
+    /scope_or_source_unbound/);
+  assert.deepEqual(await ctx.call('control', 'project/enroll', enroll), {
+    binding: uif.binding, evidence_sha256: enroll.evidence_sha256,
+  });
+  const exactReply = await ctx.call('control', 'project/enroll', enroll);
+  await assert.rejects(ctx.call('control', 'project/enroll', {
+    ...enroll, evidence_sha256: hex('c'),
+  }), /original_request_changed/);
+  await assert.rejects(ctx.call('control', 'project/enroll', {
+    ...enroll, request_id: 'new-request', binding: { ...uif.binding, repository: 'maldous/other' },
+  }), /project_binding_already_enrolled/);
+  await assert.rejects(ctx.addGrant(uif.issue, 'spoofed-name', undefined, {}, undefined, undefined, source),
+    /scope_or_source_unbound/);
+  await assert.rejects(ctx.addGrant({ ...uif.issue, repository_id: third.binding.repository_id },
+    'spoofed-id', undefined, {}, undefined, undefined, uif.pin), /scope_or_source_unbound/);
+  const uifRequest = await ctx.addGrant(uif.issue, 'uif-attempt', undefined, {}, undefined, undefined, uif.pin);
+  const uifClaim = await ctx.call('morgan', 'claim', uifRequest);
+  assert.deepEqual(await ctx.call('morgan', 'claim/read', {
+    project: 'UIF', identifier: uifRequest.attempt_id, by_attempt: true,
+  }), { project: 'UIF', attempt_id: uifRequest.attempt_id, lease: uifClaim.lease });
+  await assert.rejects(ctx.call('morgan', 'claim/read', {
+    project: 'OffMenu', identifier: uifRequest.attempt_id, by_attempt: true,
+  }), /claim_absent/);
+  const offmenuGrant = JSON.parse(ctx.a.row('SELECT body FROM grants WHERE issue=?',
+    scope.key.workspace_id + ':' + scope.key.issue_id).body);
+  await assert.rejects(ctx.call('control', 'grant', {
+    request_id: 'cross-project-original', previous_sha256: await digest(offmenuGrant),
+    grant: { ...offmenuGrant, source: uif.pin, scope: {
+      ...uif.issue, key: { ...uif.issue.key, issue_id: scope.key.issue_id },
+    } },
+  }), /issue_project_binding_changed/);
+  await ctx.call('control', 'project/enroll', projectEnrollment(third.binding));
+  const thirdRequest = await ctx.addGrant(third.issue, 'third-attempt', undefined, {}, undefined, undefined, third.pin);
+  const thirdClaim = await ctx.call('native', 'claim', thirdRequest);
+  assert.equal(thirdClaim.lease.fence.source.repository, third.pin.repository);
+
+  ctx.a = ctx.restart();
+  assert.deepEqual(await ctx.call('control', 'status', {}), status);
+  assert.deepEqual(await ctx.call('control', 'project/read', { project: 'UIF' }), exactReply);
+  assert.deepEqual(await ctx.call('control', 'project/enroll', enroll), exactReply);
+  assert.deepEqual(await ctx.call('native', 'claim/observe', initial), originalBefore);
+  assert.deepEqual(await ctx.call('native', 'claim/read', {
+    project: 'OffMenu', identifier: scope.key.issue_id, by_attempt: false,
+  }), { project: 'OffMenu', attempt_id: initial.attempt_id, lease: original.lease });
+  assert.deepEqual(await ctx.call('morgan', 'claim/read', {
+    project: 'UIF', identifier: uifRequest.scope.key.issue_id, by_attempt: false,
+  }), { project: 'UIF', attempt_id: uifRequest.attempt_id, lease: uifClaim.lease });
+});
+
+test('claim no-write observes only the exact live lease holder, attempt and current grant', async () => {
+  const ctx = fixture();
+  await ctx.resume();
+  const writable = await ctx.addGrant();
+  const writableClaim = await ctx.call('native', 'claim', writable);
+  const body = { fence: writableClaim.lease.fence, attempt_id: writable.attempt_id };
+  assert.deepEqual(await ctx.call('native', 'claim/no-write', body), { no_write: false });
+  await assert.rejects(ctx.call('morgan', 'claim/no-write', body), /owner_not_current/);
+  await assert.rejects(ctx.call('control', 'claim/no-write', body), /peer_role_not_granted/);
+  await assert.rejects(ctx.call('native', 'claim/no-write', { ...body, attempt_id: 'wrong' }),
+    /claim_attempt_changed/);
+  await assert.rejects(ctx.call('native', 'claim/no-write', {
+    ...body, fence: { ...body.fence, source: { ...body.fence.source, head: git('7') } },
+  }), /claim_fence_changed/);
+  const readOnly = await ctx.addGrant(
+    { ...scope, key: { ...scope.key, issue_id: crypto.randomUUID() } },
+    'no-write', undefined, {}, undefined, undefined, source, { allow_comments: false, allow_uploads: false },
+  );
+  const exact = await ctx.call('native', 'claim', readOnly);
+  const input = { fence: exact.lease.fence, attempt_id: readOnly.attempt_id };
+  assert.deepEqual(await ctx.call('native', 'claim/no-write', input), { no_write: true });
+  ctx.setTime(exact.lease.expires_at);
+  await assert.rejects(ctx.call('native', 'claim/no-write', input), /stopped_expired_or_superseded/);
+});
+
+async function historicReadOnlyFixture(permissions = {}) {
+  const ctx = fixture();
+  await ctx.resume();
+  const req = await ctx.addGrant(scope, 'historic-read-only', start + 100, {}, undefined,
+    undefined, source, { allow_comments: false, allow_uploads: false, ...permissions });
+  const status = await ctx.call('control', 'status', {});
+  const { grant_sha256 } = await ctx.call('control', 'transition/original', {
+    installation_sha256: status.installation_sha256, session_id: ctx.peers.control.session_id,
+    request_id: 'g-' + req.attempt_id,
+  });
+  const original = await ctx.call('native', 'claim', req);
+  const body = { fence: original.lease.fence, attempt_id: req.attempt_id,
+    claim_request_id: req.request_id, grant_sha256 };
+  return { ctx, req, original, body, status };
+}
+
+test('Control historical read binds only the still-retained lease generation and original no-write grant', async () => {
+  const { ctx, req, original, body, status } = await historicReadOnlyFixture();
+  const expected = { no_write: true, historical_binding_sha256:
+    await digest({ schema: 'uif.historical-no-write-claim/1', ...body }) };
+  const oldReceipt = { installation_sha256: status.installation_sha256,
+    session_id: ctx.peers.native.session_id, request_id: req.request_id };
+  assert.deepEqual(await ctx.call('control', 'claim/historical', body), expected);
+  for (const actor of ['native', 'morgan', 'quota'])
+    await assert.rejects(ctx.call(actor, 'claim/historical', body), /peer_role_not_granted/);
+  await assert.rejects(ctx.a.handle('/v1/claim/historical', body, {
+    ...ctx.peers.control, session_id: 'unenrolled-control',
+  }), /peer_role_not_granted/);
+  await assert.rejects(ctx.call('control', 'claim/historical', {
+    ...body, fence: { ...body.fence, generation: body.fence.generation + 1 },
+  }), /historical_claim_not_retained/);
+  await assert.rejects(ctx.call('control', 'claim/historical', {
+    ...body, fence: { ...body.fence, lease_id: 'different-lease' },
+  }), /historical_claim_not_retained/);
+  await assert.rejects(ctx.call('control', 'claim/historical', {
+    ...body, attempt_id: req.attempt_id + '-next',
+  }), /historical_claim_not_retained/);
+  await assert.rejects(ctx.call('control', 'claim/historical', {
+    ...body, claim_request_id: 'another-original',
+  }), /historical_claim_original_changed/);
+  await assert.rejects(ctx.call('control', 'claim/historical', {
+    ...body, grant_sha256: hex('f'),
+  }), /historical_claim_grant_changed/);
+
+  ctx.setTime(start + 101);
+  await assert.rejects(ctx.call('native', 'claim/no-write', { fence: body.fence, attempt_id: body.attempt_id }),
+    /issue_grant_not_current/);
+  assert.deepEqual(await ctx.call('control', 'claim/historical', body), expected);
+  assert.deepEqual(await ctx.call('native', 'transition/original', oldReceipt), original);
+  const priorGrant = JSON.parse(ctx.a.row('SELECT body FROM grants WHERE issue=?',
+    scope.key.workspace_id + ':' + scope.key.issue_id).body);
+  const replacement = { ...priorGrant, allow_comments: true, valid_until: start + 400 };
+  await ctx.call('control', 'grant', { request_id: 'fixture-replace-old-grant',
+    previous_sha256: body.grant_sha256, grant: replacement });
+  await assert.rejects(ctx.call('control', 'claim/historical', {
+    ...body, grant_sha256: await digest(replacement),
+  }), /historical_claim_grant_changed/);
+  assert.deepEqual(await ctx.call('control', 'claim/historical', body), expected);
+
+  ctx.config.deployment_sha256 = hex('6');
+  ctx.a = ctx.restart();
+  const next = await ctx.call('control', 'status', {});
+  await assert.rejects(ctx.call('control', 'claim/historical', body), /recommission_required/);
+  await ctx.call('control', 'commission', {
+    request_id: 'fixture-commission', previous_realm: status.installation_sha256,
+    new_realm: next.installation_sha256, expected_coordinator_epoch: 2, reconstruction_sha256: hex('7'),
+  });
+  assert.deepEqual(await ctx.call('control', 'claim/historical', body), expected);
+  assert.deepEqual(await ctx.call('control', 'transition/original', oldReceipt), original);
+  assert.equal(ctx.calls.length, 0);
+});
+
+test('Control historical read never converts writable or released claims to no-write evidence', async () => {
+  for (const permissions of [{ allow_comments: true }, { allow_uploads: true }]) {
+    const { ctx, body } = await historicReadOnlyFixture(permissions);
+    await assert.rejects(ctx.call('control', 'claim/historical', body), /historical_claim_no_write_unverified/);
+  }
+  const { ctx, body } = await historicReadOnlyFixture();
+  const completion = { fence: body.fence, accepted: true, receipt_sha256: hex('4') };
+  await ctx.call('control', 'attest', { request_id: 'fixture-attest', fact: { kind: 'completion', completion } });
+  await ctx.call('native', 'release', { request_id: 'fixture-release', completion });
+  await assert.rejects(ctx.call('control', 'claim/historical', body), /historical_claim_not_retained/);
 });

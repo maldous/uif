@@ -517,6 +517,35 @@ for (const fresh of [false, true]) test(fresh
       assert.equal(physical, 1);
       return;
     }
+    const binding = {
+      project: 'ThirdFixture', workspace_id: c.workspace_id, project_id: crypto.randomUUID(),
+      repository_id: 'test-2', repository: 'example/third',
+    };
+    const enroll = { request_id: 'enroll-third-fixture', expected_coordinator_epoch: 2,
+      binding, evidence_sha256: '2'.repeat(64) };
+    assert.equal((await call(jwt, 'project/enroll', enroll)).status, 403);
+    const enrolled = await call(tokens.control, 'project/enroll', enroll);
+    assert.equal(enrolled.status, 200);
+    assert.deepEqual(await enrolled.json(), { binding, evidence_sha256: enroll.evidence_sha256 });
+    const noWrite = { fence: original.lease.fence, attempt_id: attempt };
+    const permission = await call(jwt, 'claim/no-write', noWrite);
+    assert.equal(permission.status, 200);
+    assert.deepEqual(await permission.json(), { no_write: true });
+    assert.equal((await call(tokens[roles[i === 0 ? 1 : 0]], 'claim/no-write', noWrite)).status, 409);
+    const history = { ...noWrite, claim_request_id: claim.request_id, grant_sha256: await digest(grant) };
+    const historicalProof = { no_write: true, historical_binding_sha256: await digest({
+      schema: 'uif.historical-no-write-claim/1', ...history,
+    }) };
+    const historical = await call(tokens.control, 'claim/historical', history);
+    assert.equal(historical.status, 200);
+    assert.deepEqual(await historical.json(), historicalProof);
+    assert.equal((await call(jwt, 'claim/historical', history)).status, 403);
+    const wrongHistorical = await call(tokens.control, 'claim/historical',
+      { ...history, grant_sha256: '0'.repeat(64) });
+    assert.equal(wrongHistorical.status, 409);
+    assert.deepEqual(await wrongHistorical.json(), { error: 'historical_claim_grant_changed' });
+    assert.deepEqual(await (await call(jwt, 'claim/observe', claim)).json(), original);
+
     const first = await call(jwt, 'send', send);
     const sent = await first.text();
     assert.equal(first.status, 200, sent);
@@ -587,6 +616,11 @@ for (const fresh of [false, true]) test(fresh
     assert.equal((await (await call(jwt, 'status')).json()).stopped, true);
     assert.equal((await call(tokens.native, 'startup/read', challenge)).status, 409);
     assert.equal((await (await call(tokens.control, 'status')).json()).normal_startup_request_id, ctl.request_id);
+    const restoredBinding = await call(jwt, 'project/read', { project: binding.project });
+    assert.equal(restoredBinding.status, 200);
+    assert.deepEqual(await restoredBinding.json(), { binding, evidence_sha256: enroll.evidence_sha256 });
+    assert.equal((await call(jwt, 'claim/no-write', noWrite)).status, 409);
+    assert.deepEqual(await (await call(tokens.control, 'claim/historical', history)).json(), historicalProof);
     const read = {
       fence: original.lease.fence,
       attempt_id: 'one',
