@@ -379,10 +379,15 @@ must not substitute for the evaluator's decision.
 
 In parallel, reconcile the fresh Control assignment from the enrolled
 admission authority, not from Linear status, the runtime work catalogue or a
-prior grant. Compose `bind_commissioned_control_admission` under the enrolled
-Control identity with the existing approved-plan reader, authenticated native
-observer, and its protected decision journal. It records the exact policy
-decision after placement and does not issue a grant by itself. The authority supplies the approved issue, source, worker, attempt
+prior grant. Compose `bind_protected_control_admission` under the enrolled
+Control identity. Use the independently pinned, installation-bound approved
+plan envelope and the existing current issue, source, and authority readers.
+On the Native side, `bind_evidenced_native_workspace_read` exposes read-only
+observation to the pinned Control peer. Both peers verify OS identity; a
+missing reply cannot be converted into typed absence. Control records the
+exact decision after placement in its protected journal and does not issue a
+grant merely by reading or recording this decision. Do not infer task approval
+from a checkout, branch, status, test fixture or freshly calculated digest. The authority supplies the approved issue, source, worker, attempt
 and reconstruction. Native custody supplies the exact tracker and workspace
 readback. Prepare and verify the protected Control bootstrap without issuing
 a grant. A found-but-mismatched assignment holds that original; an unavailable
