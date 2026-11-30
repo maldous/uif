@@ -138,7 +138,7 @@ approval, production gate, or reason to repeat an already settled operation.
 
 ### Commission a missing maintenance action without waiting on normal intake
 
-Use `COM-01`–`COM-07` after one reconciliation. Separate a confirmed absence
+Use `COM-01`–`COM-11` and the [find-or-create procedure](../windmill/foo-installer-workflow.md#find-or-create-an-enrolled-commissioning-action) after one reconciliation. Separate a confirmed absence
 or a historical-only scope from inaccessible records or a denied call.
 If the action is absent, prepare a bounded owner-side action from the pinned
 reviewed source. Use the existing authorized Foo maintenance carrier only

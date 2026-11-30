@@ -283,6 +283,63 @@ identity and package readback. Do not keep scanning for administrative
 details, replay activation, or assume root access is Control authority.
 Continue independent release preparation and listener verification in parallel.
 
+### Find or create an enrolled commissioning action
+
+Start with the current accepted install/selection original and its verified
+manager readback, then the protected release handoff for the **target**
+candidate. Match source/tree, proposed authority build, enrolled project
+scope and the independently held owner/source/roster fingerprint. Do not
+use the final TAR digest as the input to its own rendered owner member.
+
+1. **Locate.** From that handoff follow the current role manifest and original
+   commissioning receipt to the callable invocation. For each native,
+   Control and reviewer action compare the installed member/closure pin,
+   effective principal, operation scope and candidate to the same record.
+   Use verify-only or same-original observe first. A role name, process,
+   historical receipt, filesystem root, socket name, or generic Foo carrier
+   is not a callable for the new scope. Classify an inaccessible record or
+   denied read as unknown/denied, not absence.
+2. **Create if confirmed absent or historical-only.** Under the existing
+   scoped maintenance authorization, use a fresh private operation and
+   independently pinned envelope. The generic host carrier may place
+   reviewed bytes in create-only custody and execute the fixed action under
+   the verified enrolled principal; it must not supply or impersonate that
+   principal, extract credentials, or issue a role approval. Obtain input
+   references from the authoritative owner table in
+   [ordinary issue pickup](../agents/ordinary-issue-pickup.md#resolve-the-authoritative-commissioning-inputs).
+   - Native: bind the reviewed tracker and immutable issue scope to
+     `NativeScopeReadback` inside the enrolled native runtime; use the
+     existing authenticated `fetch_issue` and workspace observer. Verify the
+     candidate tracker and approved workspace before readback. Do not borrow
+     another project's configuration.
+   - Control: use the fixed
+     [Control bootstrap launcher](../../src/uif/stokowski_cloudflare/control_bootstrap_launcher.py)
+     with its independently pinned fresh original; use `register`, then
+     `verify`. This provides fixed-original preflight, not standing
+     admission by itself. Verify the standing source and workspace resolvers
+     under the actual enrolled Control action separately before release.
+   - Review: use the fixed
+     [reviewer profile bootstrap](../../src/uif/stokowski_cloudflare/review_profile_bootstrap.py)
+     with the exact approved no-write profile; use `register`, then `verify`.
+     Bind the guarded preparation and authenticated same-original observer
+     beneath the existing enrolled reviewer. Profile readback is not
+     observer readback or an evaluation verdict.
+3. **Record and verify.** Put the role, approved candidate and scope,
+   protected callable locator, module/configuration fingerprints, original
+   ID and terminal and independent readback receipt references into the
+   protected handoff. Record references only; never expose credentials or
+   private envelope contents. If submission is uncertain, inspect the same
+   original and actual role binding; only a verified terminal no-effect plus
+   unchanged readback permits a fresh operation. Do not run a grant, a
+   provider or a production switch to prove commissioning.
+4. **Resume the pair.** Match all three exact role readbacks to the same
+   candidate, then use the existing paired preparation, registration and
+   installer. Verify actual verdicts and queue refill separately after
+   cutover. If a role, input pin, or supported carrier is unavailable, record
+   precisely which one, its authoritative producer, and the evidence
+   needed to resume. Continue unrelated authorized work. This records the
+   existing maintenance and verification sequence, not a new deployment gate.
+
 ### Register the first Control bootstrap when standing intake is unavailable
 
 If the project is enrolled, the repair issue has no claim, and the standing
