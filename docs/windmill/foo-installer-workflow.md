@@ -283,6 +283,39 @@ identity and package readback. Do not keep scanning for administrative
 details, replay activation, or assume root access is Control authority.
 Continue independent release preparation and listener verification in parallel.
 
+### Register the first Control bootstrap when standing intake is unavailable
+
+If the project is enrolled, the repair issue has no claim, and the standing
+receiver is itself being repaired, do not use normal intake to authorize its
+own repair. First resolve a separate supported owner-maintenance route for
+the existing enrolled Control identity. If the route or its exact inputs are
+unavailable, record the missing capability in the protected handoff and keep
+the predecessor. The release archive provisioner is not that route.
+
+For a reviewed **first ordinary no-write grant** only, the existing Control
+runtime can use [the fixed registration action](../../src/uif/stokowski_cloudflare/control_bootstrap.py).
+Use a fresh private 0700 operation directory in the current enrolled owner's
+custody; do not use a retained or occupied historical operation directory.
+The current owner supplies the reviewed original (exact project, scope,
+source, worker, attempt, reconstruction and retention), Control identity,
+epoch and commissioning digest, and the independently pinned launcher and
+registration bytes. Nothing in the issue or caller-supplied network input
+selects those values. No credentials are embedded in the launcher.
+
+Call `register_control_bootstrap` through the approved maintenance route,
+then read back the installed launcher and original and independently call
+`FixedControlBootstrap.verify()` through the enrolled runtime. Registration
+writes only the two pinned private files; verify only reads the authenticated
+status and project binding. If registration interrupted between the files,
+reconnect only the same exact registration, not a new original. Only the
+separate scoped `grant()` call can issue a grant; use `observe()` to
+reconcile a lost reply without reissuing. Use the existing worker claim
+protocol separately and verify ownership. This does not open author,
+publication or general dispatch permissions, or replace the permanent receiver.
+The library does not itself enroll an operator or install the owner
+maintenance carrier; verify that route separately before any live use.
+
+
 ### Fix forward from an existing normal selection
 
 The first selection receiver verifies the guarded predecessor. To change

@@ -932,6 +932,76 @@
         ],
         "required_live": "Exact registered no-write evaluator profile, existing reviewer and guard pins, authenticated original evaluation and its matching run receipt."
       }
+    },
+    {
+      "id": "BST-01",
+      "from_state": "ClaimAbsent",
+      "to_state": "BootstrapRouteUnavailable",
+      "context": "The project is enrolled and routine intake is the component under repair; the standing receiver cannot provide the first claim.",
+      "action": "Reconcile the protected handoff for a separate enrolled Control maintenance action and exact reviewed inputs.",
+      "response": "If unavailable keep the predecessor and staged work; wait for changed evidence rather than repeat checks.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_control_bootstrap.py"
+        ],
+        "required_live": "Exact claim absence, project enrollment and missing owner capability."
+      }
+    },
+    {
+      "id": "BST-02",
+      "from_state": "BootstrapRouteUnavailable",
+      "to_state": "ControlBootstrapRegistered",
+      "context": "The existing Control owner can use its authorized maintenance action with a fresh independently reviewed and pinned original.",
+      "action": "Register the pinned launcher and exact original once in new private custody. If interrupted, reconcile the same registration before making it callable.",
+      "response": "No grant, claim, selector or service change from registration.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_control_bootstrap.py"
+        ],
+        "required_live": "Original registration receipt and exact launcher and registration fingerprints in owner custody."
+      }
+    },
+    {
+      "id": "BST-03",
+      "from_state": "ControlBootstrapRegistered",
+      "to_state": "ControlBootstrapVerified",
+      "context": "The registration and pinned launcher are installed in enrolled Control custody.",
+      "action": "Read them independently and use verify-only to match the live Control identity, commissioning digest, epoch and project binding.",
+      "response": "Verified ability to invoke is not a grant or an owned issue.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_control_bootstrap.py"
+        ],
+        "required_live": "Exact installed readback and authenticated current status and enrolled repository binding."
+      }
+    },
+    {
+      "id": "BST-04",
+      "from_state": "ControlBootstrapVerified",
+      "to_state": "BootstrapGrantVerified",
+      "context": "The exact registered original is approved for one initial ordinary grant.",
+      "action": "Issue once through the existing fixed grant caller. After an uncertain reply observe the retained original and do not resend.",
+      "response": "An authenticated grant allows only its existing scope; no claim or launch has yet been proved.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_control_bootstrap.py"
+        ],
+        "required_live": "Matching original grant receipt and digest; no replacement or duplicate action."
+      }
+    },
+    {
+      "id": "BST-05",
+      "from_state": "BootstrapGrantVerified",
+      "to_state": "Claimed",
+      "context": "The assigned peer has the verified grant for the exact scope, source, worker and attempt.",
+      "action": "Use the existing shared claim protocol for that original and read back current ownership separately.",
+      "response": "Continue only with the verified scoped owner. Do not infer ownership from a grant or registration.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_control_bootstrap.py"
+        ],
+        "required_live": "Current authority claim receipt with exact scope, source, worker, attempt and epoch."
+      }
     }
   ],
   "invariants": [

@@ -124,6 +124,15 @@ original once before staging. Classify the evidence without changing policy:
 | An authenticated one-shot action exists for a different original | Read its retained scope and original without invoking it. Preserve the receipt; do not substitute it for standing intake. | **HistoricalOnly** is custody evidence, not a reusable route for the new candidate. No replay. | Exact original and action receipt, installation and scope, and the actual supported invocation. |
 | The enrolled owner's standing route is bound to this candidate | Use the reviewed release-bound selector with the existing native workspace custodian and enrolled Control receiver. Read the protected assignment and current authority separately; reconcile the same original if a reply is uncertain. | **StandingRouteBound** is not a claim or delivery proof. Advance on the distinct receipts for grant, claim, execution, independent completion and refill. | Actual invocation locator, current commissioned role and enabled roster, and exact grant/assignment, claim, completion and distinct next pickup when observed. |
 
+If normal intake is itself the item being repaired, a confirmed
+**ClaimAbsent** and missing standing receiver select the
+[first Control bootstrap](../windmill/foo-installer-workflow.md#register-the-first-control-bootstrap-when-standing-intake-is-unavailable),
+not normal claim retry. Keep registration, verify-only readback, grant and
+worker claim separate (`BST-01` through `BST-05`). Only an existing
+authorized maintenance route and reviewed fixed original can bootstrap;
+record **BootstrapRouteUnavailable** if either is absent. Do not replay a
+historical original or use the release installer as Control authority.
+
 These outcomes describe the existing intake and recovery proofs, not an extra
 approval, production gate, or reason to repeat an already settled operation.
 
