@@ -719,7 +719,7 @@
       "from_state": "CommissionedActionsUnverified",
       "to_state": "CommissionedActionsUnverified",
       "context": "At least one role readback is absent, mismatched, denied or unobserved.",
-      "action": "Record the distinct role and outcome; restore its scoped binding or read access without changing the other roles.",
+      "action": "Record the distinct role and outcome; restore its scoped binding or read access without changing the other roles. For a verified reviewer profile without a live caller or authenticated observer, follow the runbook recovery for that missing connection rather than repeating registration.",
       "response": "Do not treat a partial match or registration alone as a verified join.",
       "evidence": {
         "fixture": [],
