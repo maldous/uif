@@ -55,3 +55,32 @@ class OperatingStatusTest(unittest.TestCase):
             summarize_projects((project, project))
         with self.assertRaisesRegex(ValueError, "timezone-aware"):
             PollObservation(NOW.replace(tzinfo=None), PollResult.EMPTY)
+
+    def test_latest_failure_or_hold_retains_last_successful_poll(self):
+        success = PollObservation(NOW, PollResult.EMPTY)
+        failure = PollObservation(NOW.replace(minute=4), PollResult.FAILING, "timeout")
+        hold = PollObservation(NOW.replace(minute=5), PollResult.HELD, "route hold")
+        work = PollObservation(NOW.replace(minute=6), PollResult.WORK_SEEN)
+        failed, held, working, unknown = summarize_projects((
+            ProjectObservation("failing", True, failure, last_successful_poll=success),
+            ProjectObservation("held", True, hold, last_successful_poll=success),
+            ProjectObservation("working", True, work, last_successful_poll=success),
+            ProjectObservation("unknown-success", True, failure),
+        ))
+        self.assertIs(failed.last_poll, failure)
+        self.assertIs(failed.last_successful_poll, success)
+        self.assertIs(held.last_successful_poll, success)
+        self.assertIs(working.last_successful_poll, work)
+        self.assertIsNone(unknown.last_successful_poll)
+
+    def test_invalid_success_evidence_cannot_replace_latest_poll(self):
+        latest = PollObservation(NOW, PollResult.FAILING)
+        with self.assertRaisesRegex(ValueError, "must be a successful observation"):
+            ProjectObservation("bad-result", True, latest, last_successful_poll=latest)
+        for at in (NOW, NOW.replace(minute=1)):
+            with self.subTest(at=at):
+                with self.assertRaisesRegex(ValueError, "contradicts latest"):
+                    ProjectObservation(
+                        "bad-time", True, latest,
+                        last_successful_poll=PollObservation(at, PollResult.EMPTY),
+                    )
