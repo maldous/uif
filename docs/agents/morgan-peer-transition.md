@@ -63,6 +63,46 @@ route whose reader or sender is unmounted. [Provider discovery and selection](..
 | Completion, refill or return to health | Observe exact terminal outcome and authenticated completion through the existing effect and publisher boundaries; verify current owner, scope and admission for the next eligible Linear issue. | Let the appointed scheduler refill. Do not issue another claim for held work, take from the other healthy peer, or substitute a new publisher. Restore capacity for eligible scopes without moving an active claim back merely because its old peer returned. |
 | Explicit owner pause or stop | Resolve the scope and current durable control state before any work; treat a shared stop as global where the authority defines it so. | Honor it across recovery and reboot. Read-only status and reconciliation do not lift it; unrelated work proceeds only outside the scope of the stop. |
 
+## Establish scope and fence separately
+
+Apply the [delivery continuation guide](delivery-continuation.md) for
+original lookup, missing runtime wiring, and disjoint work. The rules below
+describe the Morgan–Stokowski authority boundaries, not a second lifecycle.
+
+A Linear Project name, a source checkout, and an authenticated worker role are
+not a project enrollment. The existing Control owner binds the exact workspace,
+project ID, repository ID and repository name, and retains one attributable
+enrollment receipt. Once the dynamic enrollment interface is installed, use
+its authenticated mutation and readback for the exact binding; adding a
+supported project through that installed interface does not require a Worker
+redeploy per project. Do not infer that the interface or a binding is live
+from source tests. Preserve the existing OffMenu scope and unrelated holds;
+an OffMenu grant cannot authorize work in UIF.
+
+In the unshipped UIF-1330 source, the Control mutation is
+`POST /v1/project/enroll` with the original request ID, expected coordinator
+epoch, exact binding and evidence digest.
+The authenticated `POST /v1/project/read` returns the binding and
+its evidence digest. A repeated observation does not submit a new enrollment.
+An already-bound identity is not editable through first enrollment. The
+existing legacy binding may have no enrollment evidence digest. Before
+relying on either endpoint, verify the actual deployed receiver and client;
+a receiver-only readback is not end-to-end proof.
+
+Read the enrolled binding back through each intended peer. Independently
+verify the issue, pinned source and reconstruction, supported grant, worker
+assignment, epoch and current claim/generation. Record one owner and one
+writer for each shared effect. A competing peer must not write under a stale
+or non-matching fence. Use separate disjoint claims to demonstrate concurrent
+operation, and do not count a project binding as an admitted issue.
+
+When the authority is recommissioned, the existing receiver advances its
+coordinator epoch, stops normal activity and revokes old active or
+revoked-unstarted claims. Reconcile those originals in their historical
+custody; do not restore old ownership from a receipt or replay an original.
+Verify the new authority state, owner binding and scoped grant before seeking
+a current claim; use the established controls to activate service separately.
+
 ## Reconcile a native investigation report
 
 When the current Stokowski investigation produces a reviewable result, the
@@ -87,6 +127,33 @@ still holds its permit, keep the original held for owner reconciliation.
 Review dispatch uses the existing authenticated review binding on the completed
 author settlement and prepared reviewer input. The tracking comment alone does
 not advance the claim or start the reviewer.
+
+### Reconcile a result under a no-write grant
+
+A verified provider result and a clean checkout prove the bounded turn, not
+the report, review, terminal settlement, claim release or refill. Read the
+exact report intent and its authenticated original. A matching receipt
+proves that effect; an authenticated `original_absent` for the exact lookup
+is distinct from a timeout, permission error, mismatched scope or missing
+local record. Neither permits resending a reserved report. Keep uncertain
+originals held and preserve the successful turn; do not restart the model
+or widen the grant to obtain a comment.
+
+Use a no-write completion only when the installed authority and native
+runtime support it for the exact issue, grant, attempt and result. In the
+unshipped UIF-1336 source, `POST /v1/claim/no-write` checks the current holder,
+exact fence and attempt. It returns no-write only when the existing grant
+denies both comments and uploads. Historical receipts do not substitute for
+this current-fence check. Verify
+the retained result, the independent disposition where required, the
+authenticated absence of the report effect when applicable, and the
+authoritative completion and release receipts for the same fence. Report
+the actual Linear readback and whether a distinct eligible issue was picked
+up; release alone does not establish refill. If no supported no-write path
+exists or required evidence is unavailable, keep settlement open, identify
+the existing owner and reopening observation, and continue disjoint work.
+A manual comment or status change is not a substitute for an original
+receipt.
 
 ### Prepare and reuse the source-free review checkpoint
 

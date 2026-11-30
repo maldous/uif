@@ -475,26 +475,37 @@ class NativeComposition:
                                           self.remote.clock, self.startup)
 
     def assignment(self, project, issue_id, scope_sha):
-        if project != 'OffMenu':
-            return None
         installation = self.installation()
         data = installation['assignments'].get(issue_id)
-        if data is None or data['scope_sha256'] != scope_sha:
+        if data is None or data.get('project', 'OffMenu') != project or data['scope_sha256'] != scope_sha:
             return None
+        if project != 'OffMenu':
+            from .stock_codex import StockCodexBinding
+            if (type(self.managed_codex) is not StockCodexBinding or self.remote.routes
+                    or any(key in data for key in ('fresh_assessment', 'recipient_original',
+                                                   'source_overlays', 'publisher', 'publisher_target'))
+                    or data.get('review_of')):
+                return None
         if 'recipient_original' in data or 'original_transition' in data.get('workspace_binding', {}):
             # Initial-claim dispatch and its local journal use a different original.
             return None
         return self._assignment_grant(issue_id, scope_sha, installation, data)
 
     def _assignment_grant(self, issue_id, scope_sha, installation, data):
-        key = LinearKey(self.remote.workspace_id, self.remote.project_id, issue_id)
+        source = SourcePin(**data['source'])
+        project = data.get('project', 'OffMenu')
+        if project == 'OffMenu':
+            key = LinearKey(self.remote.workspace_id, self.remote.project_id, issue_id)
+            scope = Scope(self.remote.repository_id, key)
+        else:
+            scope = self.remote.project_scope(project, issue_id, source)
         mark = data.get('fresh_assessment')
         if 'fresh_assessment' in data:
             require(type(mark) is dict and mark.keys() == {'attempt_id', 'first_intent_sha256'}
                     and data['attempts'] and mark['attempt_id'] == data['attempts'][0],
                     'authority_dispatch_installation_scope')
             pinned_sha(mark['first_intent_sha256'])
-        return NativeAssignment(Scope(self.remote.repository_id, key), SourcePin(**data['source']),
+        return NativeAssignment(scope, source,
              data['reconstruction_sha256'], scope_sha, installation['coordinator_epoch'], tuple(data['attempts']),
              _lease(data['previous']) if data.get('previous') else None, data.get('previous_completion_sha256'),
              mark['first_intent_sha256'] if mark is not None else None)
@@ -829,10 +840,14 @@ class NativeComposition:
         # Only a per-original private clone is writable. A shared checkout or a
         # linked worktree could mutate another owner's Git index or refs.
         claim_id = grant.claim(self.remote.identity).request_id
-        require(root == Path(self.installation()['workspace_root']), 'authority_isolated_claim_workspace')
+        installation = self.installation()
+        item = installation['assignments'][issue.id]
+        project = getattr(owner, 'project_name', 'OffMenu')
+        require(project == item.get('project', 'OffMenu')
+                and root == Path(installation['workspace_root'] if project == 'OffMenu'
+                                 else item['workspace_root']), 'authority_isolated_claim_workspace')
         path = root / issue.identifier
         require(path.parent == root and path.resolve(strict=True) == path, 'authority_workspace_identity')
-        item = self.installation()['assignments'][issue.id]
         info = path.stat()
         require(item['workspace_binding'] == {'original_claim_id': claim_id, 'path': str(path),
                         'device': info.st_dev, 'inode': info.st_ino} and not info.st_mode & 0o077,
@@ -1031,7 +1046,13 @@ class NativeComposition:
                 verify_first_dispatch_applicability=verify_installed,
                 expected_intent_sha256=fresh['first_intent_sha256'])
         else:
-            claim = self.remote.acquire(grant, record['attempt'])
+            if owner.project_name == 'OffMenu':
+                claim = self.remote.acquire(grant, record['attempt'])
+            else:
+                require(stage not in {'assess', 'independent-review', 'publish'}
+                        and not record.get('write_roots') and not record.get('project_intake'),
+                        'authority_native_codex_only_project')
+                claim = self.remote.acquire(grant, record['attempt'], project=owner.project_name)
         @contextmanager
         def bound_claim():
             self._seen_fences[issue.id] = claim.lease.fence
@@ -1866,12 +1887,15 @@ class NativeComposition:
             except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError):
                 continue
 
-    def record_settled(self, grant, claim, path):
+    def retain_settled(self, grant, claim, path):
         require(self._recipient_execution.get() is None, 'authority_recovery_later_stage_held')
         key = grant.claim(self.remote.identity).request_id
         original = self.remote.original_lease(grant)
         require(original.fence == claim.lease.fence, 'authority_original_settlement_fence')
         _preserve(path / '.git/uif-original-effects', key + '.settled', wire(asdict(original)))
+
+    def record_settled(self, grant, claim, path):
+        self.retain_settled(grant, claim, path)
         self.try_release(grant, path)
 
     def try_release(self, grant, path):
@@ -1908,13 +1932,34 @@ class NativeComposition:
                     and intent['fence'] == asdict(lease.fence)
                     and workspace_recovery_digest(path) == intent['workspace_sha256'],
                     'authority_received_handoff_changed')
+        no_write = directory / (key + '.read-only-completion')
+        if no_write.exists():
+            # A restart between the two durable writes must restore the native
+            # settlement first, not release a still-running local original.
+            from .read_only_settlement import accepted_completion
+            with _handoff_directory(directory) as fd:
+                expected = _retained_handoff_bytes(fd, no_write.name, 64).decode('ascii')
+            pinned_sha(expected)
+            settlement_path = path / '.stokowski/settlement.json'
+            if not settlement_path.is_file():
+                return
+            require(settlement_path.resolve(strict=True) == settlement_path,
+                    'authority_read_only_settlement_path')
+            with settlement_path.open('rb') as stream:
+                record = decode(stream.read(512 * 1024 + 1), limit=512 * 1024)
+            if (type(record) is not dict or record.get('phase') != 'complete'
+                    or record.get('no_write_completion_sha256') != expected):
+                return
+            attested = self.remote.transport.request('/v1/completion/read',
+                {'current': asdict(lease)}, allow_absent=True)
+            require(accepted_completion(attested, lease.fence, expected),
+                    'authority_read_only_completion_changed')
         receipt = self.remote.release_verified(lease)
         if receipt is not None:
             _retain_handoff_original(directory, complete.name, wire(asdict(receipt)), 8192)
 
     def receive_late_completions(self, native_owner):
-        if native_owner.project_name != 'OffMenu':
-            return
+        project = native_owner.project_name
         # Called from the existing native reconciliation tick. A controller
         # completion fact can arrive after the worker has already settled.
         # The native issue selector remains the only allocator.
@@ -1923,11 +1968,12 @@ class NativeComposition:
             if issue_id in native_owner.running:
                 continue
             try:
-                grant = self.assignment('OffMenu', issue_id, item['scope_sha256'])
+                grant = self.assignment(project, issue_id, item['scope_sha256'])
                 if grant is None:
                     continue
                 candidate = Path(item['workspace_binding']['path'])
-                require(candidate.parent == Path(config['workspace_root']) and candidate == candidate.resolve(),
+                root = config['workspace_root'] if project == 'OffMenu' else item['workspace_root']
+                require(candidate.parent == Path(root) and candidate == candidate.resolve(),
                         'authority_completion_workspace')
                 self.try_release(grant, candidate)
             except (OSError, ValueError, KeyError, RuntimeError):
@@ -1939,12 +1985,12 @@ class NativeComposition:
         grant, original = pair
         recipient = self._recipient_execution.get()
         if recipient is None:
-            require(self.assignment('OffMenu', issue_id, grant.scope_sha256) == grant,
+            require(self.assignment(original.project, issue_id, grant.scope_sha256) == grant,
                     'authority_native_grant_changed')
         else:
             recipient.require_actor()
             require(original == recipient.claim, 'authority_recovery_selected_original_changed')
-        claim = self.remote.read_claim('OffMenu', original.attempt_id, True)
+        claim = self.remote.read_claim(original.project, original.attempt_id, True)
         require(claim is not None and claim.lease.fence == original.lease.fence
                 and (recipient is None or claim.attempt_id == original.attempt_id)
                 and self.remote.clock().timestamp() < claim.lease.expires_at, 'authority_original_lease_changed')
@@ -1962,7 +2008,7 @@ class NativeComposition:
             except Hold:
                 # A short but valid lease can already end at its registered
                 # grant's maximum. Only a fresh authenticated read gives use.
-                claim = self.remote.read_claim('OffMenu', original.attempt_id, True)
+                claim = self.remote.read_claim(original.project, original.attempt_id, True)
                 require(claim is not None and claim.lease.fence == original.lease.fence
                         and self.remote.clock().timestamp() < claim.lease.expires_at,
                         'authority_renewal_unavailable')
@@ -2145,6 +2191,82 @@ class NativeComposition:
         original = digest({'kind': 'uif.native-codex-turn/1', 'issue_id': issue_id, 'attempt_id': attempt_id})
         return workspace / '.git/uif-original-effects', original
 
+    def ordinary_read_only_context(self, owner, issue, attempt):
+        """Select a local ordinary worker only; never turn a publish stage into no-write."""
+        from .stock_codex import StockCodexBinding
+
+        pair = self._running.get()
+        if (pair is None or type(self.managed_codex) is not StockCodexBinding
+                or attempt.state_name != 'investigate' or self._recipient_execution.get() is not None or self._fresh_assessment.get() is not None):
+            return None
+        grant, original = pair
+        item = self.installation()['assignments'][issue.id]
+        state = owner._states_for(issue).get(attempt.state_name)
+        if (state is None or state.publication or state.admission_review or item.get('fresh_assessment')
+                or item.get('write_roots') or item.get('source_overlays')
+                or item.get('review_of', {}).get(attempt.session_id)
+                or not self.managed_codex_original_retained(issue.id, attempt.session_id)):
+            return None
+        require(grant.scope.key.issue_id == issue.id and original.attempt_id == attempt.session_id
+                and owner.running.get(issue.id) is attempt,
+                'authority_read_only_owner')
+        return grant, original
+
+    def current_no_write(self, claim):
+        result = self.remote.transport.request('/v1/claim/no-write',
+            {'fence': asdict(claim.lease.fence), 'attempt_id': claim.attempt_id})
+        require(type(result) is dict and result.keys() == {'no_write'}
+                and type(result['no_write']) is bool, 'authority_read_only_grant_observation')
+        return result['no_write']
+
+    def read_only_completion_inputs(self, owner, issue, attempt, grant, original):
+        from .read_only_settlement import completion_digest, verified_native_result
+
+        record = attempt.settlement_record
+        require(record.get('kind') == 'worker' and record.get('phase') == 'report-unknown'
+                and record.get('original_status') == 'succeeded' and record.get('report_posted') is False
+                and not record.get('attempted') and not record.get('publication_event')
+                and record.get('result_text') == attempt.result_text
+                and record.get('scope_sha256') == grant.scope_sha256,
+                'authority_read_only_unresolved_worker')
+        path = self.verify_workspace(owner, issue, grant)
+        directory, original_id = self._managed_codex_original(issue.id, attempt.session_id)
+        fence = original.lease.fence
+        require(directory == path / '.git/uif-original-effects', 'authority_read_only_workspace')
+        with _handoff_directory(directory) as fd:
+            intent_raw = _retained_handoff_bytes(fd, original_id + '.codex-intent', 8192)
+            result_raw = _retained_handoff_bytes(fd, original_id + '.codex-result', 256 * 1024)
+            intent_sha256, result_sha256 = verified_native_result(intent_raw, result_raw, fence,
+                attempt.session_id, original_id, attempt.result_text)
+            body = record.get('expected_report_body')
+            if body is None:
+                require(record.get('no_write_report_suppressed') is True,
+                        'authority_read_only_report_disposition')
+                report_id = self._linear_original_id(fence, attempt.session_id, '_publish_run_report', 'comment')
+                try:
+                    os.stat(report_id + '.linear', dir_fd=fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    pass
+                else:
+                    raise Hold('authority_read_only_report_original_exists')
+                disposition = {'kind': 'suppressed'}
+            else:
+                require(type(body) is str and bool(body) and 'no_write_report_suppressed' not in record,
+                        'authority_read_only_report_disposition')
+                operation = self._linear_operation(fence, attempt.session_id,
+                    '_publish_run_report', 'comment', {'body': body})
+                saved = _retained_handoff_bytes(fd, operation.original_id + '.linear', 8192)
+                require(saved == wire(asdict(operation)), 'authority_read_only_report_original_changed')
+                receipt = self.remote.transport.request('/v1/linear/receipt',
+                    {'operation': asdict(operation)}, allow_absent=True)
+                # AccessTransport maps only the authority's exact 404
+                # original_absent response to None. An in-flight/unknown
+                # existing row or a transport error is not absence.
+                require(receipt is None, 'authority_read_only_report_not_absent')
+                disposition = {'kind': 'exact-original-absent', 'operation_sha256': sha256(saved).hexdigest()}
+        return path, completion_digest(fence=fence, attempt_id=attempt.session_id, run=record['run'],
+            intent_sha256=intent_sha256, result_sha256=result_sha256, report_disposition=disposition)
+
     def managed_codex_original_retained(self, issue_id, attempt_id):
         directory, original = self._managed_codex_original(issue_id, attempt_id)
         if directory is None:
@@ -2168,7 +2290,8 @@ class NativeComposition:
         claim = self.current(issue.id)
         require(claim.lease.fence == original.lease.fence
                 and claim.attempt_id == original.attempt_id == attempt_id
-                and grant.source.repository == 'maldous/offmenu'
+                and claim.project == original.project
+                and claim.lease.fence.source == grant.source and claim.lease.fence.scope == grant.scope
                 and self.attempt_account(grant, claim.attempt_id) == 'OffMenu',
                 'authority_managed_codex_claim_changed')
         directory, original_id = self._managed_codex_original(issue.id, attempt_id)
@@ -2902,6 +3025,22 @@ def install_sinks(orchestration, composition):
                         return await publish_fresh(native, execution, *args, **kwargs)
                     if name == '_announce_state':
                         return await announce_fresh(native, execution, *args, **kwargs)
+                if name == '_publish_run_report' and len(args) == 5 and not kwargs:
+                    owner, issue, attempt, workspace, state = args
+                    context = composition.ordinary_read_only_context(owner, issue, attempt)
+                    if context is not None and state == attempt.state_name and attempt.status == 'succeeded':
+                        grant, original = context
+                        no_write = await asyncio.to_thread(composition.current_no_write, original)
+                        if no_write:
+                            record = attempt.settlement_record
+                            require(owner.running.get(issue.id) is attempt
+                                    and record.get('phase') == 'report-unknown'
+                                    and 'expected_report_body' not in record
+                                    and Path(workspace) == composition.verify_workspace(owner, issue, grant),
+                                    'authority_read_only_report_owner')
+                            record['no_write_report_suppressed'] = True
+                            owner._save_settlement(issue, record)
+                            return None
                 if name == '_announce_state' and len(args) == 4 and args[2] == 'publish':
                     native_owner, issue, _, run = args
                     pair = composition._running.get()
@@ -3222,6 +3361,51 @@ def install_sinks(orchestration, composition):
                 context.reset(token)
             advancing_review.reset(active)
 
+    async def settle_read_only(owner, issue, attempt, grant, original):
+        from .read_only_settlement import accepted_completion
+
+        record = attempt.settlement_record
+        if record.get('phase') != 'report-unknown':
+            return None
+        no_write = await asyncio.to_thread(composition.current_no_write, original)
+        if not no_write:
+            require('no_write_report_suppressed' not in record, 'authority_read_only_grant_changed')
+            return None
+        path, expected = await asyncio.to_thread(
+            composition.read_only_completion_inputs, owner, issue, attempt, grant, original)
+        attested = await asyncio.to_thread(composition.remote.transport.request, '/v1/completion/read',
+            {'current': asdict(original.lease)}, allow_absent=True)
+        if not accepted_completion(attested, original.lease.fence, expected):
+            attempt.error = 'Read-only result awaits exact independent acceptance; no model replay'
+            return False
+        require((path, expected) == await asyncio.to_thread(
+                    composition.read_only_completion_inputs, owner, issue, attempt, grant, original)
+                and await asyncio.to_thread(composition.current_no_write, original)
+                and owner.running.get(issue.id) is attempt and attempt.settlement_record is record,
+                'authority_read_only_settlement_owner_changed')
+        key = grant.claim(composition.remote.identity).request_id
+        _retain_handoff_original(path / '.git/uif-original-effects', key + '.read-only-completion',
+                                 expected.encode('ascii'), 64)
+        composition.retain_settled(grant, original, path)
+        # This is NOT the native terminal transition (which writes Linear).
+        # Commit the no-write disposition before ordinary bookkeeping/refill.
+        record.update(phase='complete', no_write_completion_sha256=expected)
+        try:
+            owner._save_settlement(issue, record)
+        except Exception:
+            record.pop('no_write_completion_sha256', None)
+            record['phase'] = 'report-unknown'
+            raise
+        attempt.error = None
+        attempt.status = 'succeeded'
+        owner._finish_worker_bookkeeping(issue, attempt)
+        try:
+            await asyncio.to_thread(composition.try_release, grant, path)
+        except (Hold, OSError, ValueError, KeyError):
+            # Existing reconciliation observes the same immutable completion.
+            orchestration.logger.warning('Read-only original settled; shared release pending for %s', issue.identifier)
+        return True
+
     async def settle_bound(native_owner, issue, attempt):
         terminal = await terminal_recovery.resume(native_owner, issue, attempt)
         if terminal is not None:
@@ -3239,6 +3423,10 @@ def install_sinks(orchestration, composition):
             if mark is not None and mark['attempt_id'] == attempt.session_id:
                 return await settle_approved_successor(native_owner, issue, attempt, attempt.settlement_record)
         with composition.settlement_context(native_owner, issue, attempt) as (grant, original):
+            if composition.ordinary_read_only_context(native_owner, issue, attempt) is not None:
+                result = await settle_read_only(native_owner, issue, attempt, grant, original)
+                if result is not None:
+                    return result
             record = attempt.settlement_record
             if attempt.state_name == 'assess' and record.get('phase') in {'report-unknown', 'transition'}:
                 execution = composition._fresh_assessment.get()

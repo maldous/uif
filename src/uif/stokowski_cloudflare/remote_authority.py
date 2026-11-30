@@ -127,7 +127,7 @@ class AccessTransport:
         return self._request(path, data, timeout=timeout, allow_absent=allow_absent, provider=provider)
 
     def _request(self, path, data=None, *, timeout=4, allow_absent=False, provider=False):
-        require(path.startswith('/v1/') and re.fullmatch(r'/v1/[a-z/]+', path),
+        require(path == '/v1/claim/no-write' or re.fullmatch(r'/v1/[a-z/]+', path),
                 'authority_route')
         record = protected_record(self._credential_file, secret=True)
         require(record.keys() == {'client_id', 'client_secret'} and
@@ -451,8 +451,30 @@ class RemoteAuthority:
         from ..service_identity_readback import begin_same_role_readback
         return begin_same_role_readback(expected, role="native", observe=self.status)
 
+    def project_scope(self, project, issue_id, source):
+        """Resolve an exact project through the same authenticated authority transport."""
+        token(project)
+        require(type(source) is SourcePin, 'authority_native_project_source')
+        if project == 'OffMenu':
+            # The unchanged native binding is the installed legacy OffMenu proof.
+            require(source.repository == 'maldous/offmenu', 'authority_native_project_source')
+            return Scope(self.repository_id, LinearKey(self.workspace_id, self.project_id, issue_id))
+        reply = self.transport.request('/v1/project/read', {'project': project})
+        require(type(reply) is dict and reply.keys() == {'binding', 'evidence_sha256'},
+                'authority_native_project_binding')
+        pinned_sha(reply['evidence_sha256'])
+        b = reply['binding']
+        require(type(b) is dict and b.keys() == {
+                    'project', 'workspace_id', 'project_id', 'repository_id', 'repository'}
+                and b['project'] == project and b['workspace_id'] == self.workspace_id
+                and b['project_id'] != self.project_id and b['repository_id'] != self.repository_id
+                and b['repository'] == source.repository and b['repository'] != 'maldous/offmenu',
+                'authority_native_project_binding')
+        return Scope(b['repository_id'], LinearKey(b['workspace_id'], b['project_id'], issue_id))
+
     def read_claim(self, project, identifier, by_attempt):
-        require(project == 'OffMenu' and type(by_attempt) is bool, 'authority_read_project')
+        require(type(by_attempt) is bool, 'authority_read_project')
+        token(project)
         token(identifier)
         raw = self.transport.request('/v1/claim/read', {'project': project, 'identifier': identifier,
                                                        'by_attempt': by_attempt}, allow_absent=True)
@@ -462,11 +484,11 @@ class RemoteAuthority:
         f = record.lease.fence
         require(record.project == project
                 and (record.attempt_id if by_attempt else f.scope.key.issue_id) == identifier
-                and (f.scope.repository_id, f.scope.key.workspace_id, f.scope.key.project_id) ==
-                    (self.repository_id, self.workspace_id, self.project_id)
                 and (f.authority_id, f.deployment_sha256, f.policy_sha256, f.owner_session) ==
                     (self.identity.authority_id, self.identity.deployment_sha256,
                      self.identity.policy_sha256, self.identity.session_id),
+                'authority_native_claim_binding')
+        require(f.scope == self.project_scope(project, f.scope.key.issue_id, f.source),
                 'authority_native_claim_binding')
         self._verified_claim.set(record)
         return record
@@ -594,10 +616,10 @@ class RemoteAuthority:
                 'authority_reclaim_fence')
         return lease
 
-    def acquire(self, grant, attempt):
+    def acquire(self, grant, attempt, *, project='OffMenu'):
         require(type(grant) is NativeAssignment and attempt in grant.attempts
-                and (grant.scope.repository_id, grant.scope.key.workspace_id, grant.scope.key.project_id)
-                    == (self.repository_id, self.workspace_id, self.project_id), 'authority_native_scope')
+                and grant.scope == self.project_scope(project, grant.scope.key.issue_id, grant.source),
+                'authority_native_scope')
         status = self.status()
         require(grant.first_intent_sha256 is None or attempt != grant.attempts[0],
                 'authority_marked_first_dispatch_required')
@@ -605,7 +627,7 @@ class RemoteAuthority:
                 'authority_paused_or_epoch')
         issue_id = grant.scope.key.issue_id
         if grant.previous is None:
-            record = self.read_claim('OffMenu', issue_id, False)
+            record = self.read_claim(project, issue_id, False)
             first = record is None and attempt == grant.attempts[0]
         else:
             # Reclaim itself checks released predecessor, completion and all
@@ -613,7 +635,7 @@ class RemoteAuthority:
             # for an ordinary gen-1 claim, or by inferred absence.
             first = attempt == grant.attempts[0]
         original = self.original_lease(grant, allow_acquire=first)
-        record = self.read_claim('OffMenu', issue_id, False)
+        record = self.read_claim(project, issue_id, False)
         require(record is not None and record.lease.fence == original.fence, 'authority_original_claim_not_current')
         fence = record.lease.fence
         require(fence.source == grant.source and fence.scope == grant.scope and
@@ -625,7 +647,7 @@ class RemoteAuthority:
             body = {'current': asdict(record.lease), 'expected_attempt_id': record.attempt_id, 'attempt_id': attempt,
                     'request_id': digest({'lease': fence.lease_id, 'attempt': attempt})}
             self.transport.request('/v1/claim/attempt', body)
-            record = self.read_claim('OffMenu', attempt, True)
+            record = self.read_claim(project, attempt, True)
             require(record is not None and record.lease.fence == fence, 'authority_attempt_unverified')
         return record
 
@@ -633,7 +655,7 @@ class RemoteAuthority:
         current = claim.lease
         request = RenewRequest(self.identity, current, digest({'renew': asdict(current)}))
         reply = _lease_reply(request, _receipt(self.transport.request('/v1/renew', _mutation_body(request))))
-        observed = self.read_claim('OffMenu', claim.attempt_id, True)
+        observed = self.read_claim(claim.project, claim.attempt_id, True)
         require(observed is not None and observed.lease == reply.lease, 'authority_renewal_not_current')
         return observed
 

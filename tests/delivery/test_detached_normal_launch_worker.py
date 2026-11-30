@@ -69,14 +69,14 @@ const report = recovered || seed.marked ? JSON.stringify({ summary: 'Synthetic b
   data_sources: [{name: 'Detached issue assignment', how_verified: 'Pinned fixture original and task scope.'}],
   routing: { issue: seed.identifier, state: 'assess', run: 1, actionable: true, ownership_clear: true,
     deferred: false, owner_pause: false, uncertain_effects: false, missing_inputs: [] } }) : 'Synthetic bounded report.';
-let authority;
+let authority, fixtureClock = now;
 const startAuthority = () => new Authority(storage, { ...scope.key, repository_id: scope.repository_id,
   peers, route, authority_id: 'realm', quota_authority_id: 'quota', quota_verification_sha256: h('d'),
   deployment_sha256: h('a'), policy_sha256: h('b'), lease_seconds: 300, upload_hosts: [],
   ...(seed.reviewer_route ? {reviewer_route:seed.reviewer_route,
     reviewer_opening_liability:{original_id:'review-opening',receipt_sha256:h('8'),millineurons:2489344}} : {}),
 }, {
-  clock: () => now, providerToken: 'fixture-only', linearAuthorization: 'fixture-only',
+  clock: () => fixtureClock, providerToken: 'fixture-only', linearAuthorization: 'fixture-only',
   reviewerProviderToken: seed.reviewer_route ? 'reviewer-fixture-only' : undefined,
   quotaVerifier: async (source_receipt_sha256, selected) => ({
     projection: selected.account_id === route.account_id ? projection : reviewProjection,
@@ -136,8 +136,8 @@ authority = startAuthority();
 const call = (role, path, body, permit) => authority.handle('/v1/' + path, body, peers[role], permit);
 await call('control', 'control', { request_id: 'resume', expected_coordinator_epoch: 1, stopped: false });
 const grant = { scope, source, sessions: ['native-session', 'morgan-session'], attempt_ids: [attempt],
-  reconstruction_sha256: seed.reconstruction, valid_until: now + 600,
-  allow_provider: true, allow_comments: true, allow_uploads: false, review_of: {},
+  reconstruction_sha256: seed.reconstruction, valid_until: now + (seed.grant_validity ?? 600),
+  allow_provider: true, allow_comments: !seed.no_write, allow_uploads: false, review_of: {},
   result_retention: { max_response_bytes: 65536, max_retained_results: 16,
     readers: ['native-session', 'morgan-session', 'control-session'], evidence_sha256: h('e') } };
 if (seed.marked) {
@@ -211,6 +211,11 @@ for (;;) {
   }
   if (input.path === '@drop-quota') {
     authority.put('DELETE FROM usage_checkpoints WHERE account=?', route.account_id);
+    console.log('{}');
+    continue;
+  }
+  if (input.path === '@advance-fixture-clock') {
+    fixtureClock += input.body.seconds;
     console.log('{}');
     continue;
   }

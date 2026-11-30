@@ -126,6 +126,116 @@ def make():
     return worker, remote
 
 
+class DynamicProjectNativeClaimTest(unittest.TestCase):
+    def setUp(self):
+        self.project = 'Third-Fixture'
+        self.scope = Scope('other-repository-id', replace(SCOPE.key,
+            project_id='00000000-0000-4000-8000-000000000019'))
+        self.source = replace(SOURCE, repository='example/third-fixture')
+        self.record = NativeClaim(self.project, 'other-attempt', replace(RECORD.lease,
+            fence=replace(FENCE, scope=self.scope, source=self.source)))
+        self.grant = replace(GRANT, scope=self.scope, source=self.source, attempts=(self.record.attempt_id,))
+        self.binding = {'project': self.project, 'workspace_id': self.scope.key.workspace_id,
+            'project_id': self.scope.key.project_id, 'repository_id': self.scope.repository_id,
+            'repository': self.source.repository}
+        self.calls = []
+        self.claimed = False
+        self.worker = Worker()
+        self.worker.request = Mock(side_effect=self.request)
+        self.remote = RemoteAuthority(self.worker, native=OWNER, quota_issuer=None, route=None,
+            repository_id=SCOPE.repository_id, workspace_id=SCOPE.key.workspace_id,
+            project_id=SCOPE.key.project_id, clock=lambda: NOW)
+
+    def request(self, path, value=None, **_):
+        self.calls.append(path)
+        if path == '/v1/project/read':
+            self.assertEqual(value, {'project': self.project})
+            return {'binding': dict(self.binding), 'evidence_sha256': 'e' * 64}
+        if path == '/v1/status':
+            return dict(asdict(OWNER), stopped=False, role='native', coordinator_epoch=1,
+                lease_seconds=300, installation_sha256='3' * 64, commissioned_sha256='3' * 64)
+        if path == '/v1/claim/read':
+            self.assertEqual(value['project'], self.project)
+            return asdict(self.record) if self.claimed else None
+        if path == '/v1/claim/observe' and not self.claimed:
+            return None
+        if path in ('/v1/claim', '/v1/claim/observe'):
+            self.assertEqual(value['scope'], asdict(self.scope))
+            self.assertEqual(value['source'], asdict(self.source))
+            self.claimed = True
+            request = self.grant.claim(OWNER)
+            return {'request_id': request.request_id, 'request_kind': request.kind,
+                'request_sha256': transition_request_sha256(request), 'lease': asdict(self.record.lease)}
+        if path == '/v1/renew':
+            request = RenewRequest(OWNER, self.record.lease, value['request_id'])
+            self.record = replace(self.record, lease=replace(self.record.lease,
+                expires_at=self.record.lease.expires_at + 1))
+            return {'request_id': request.request_id, 'request_kind': request.kind,
+                'request_sha256': transition_request_sha256(request), 'lease': asdict(self.record.lease)}
+        self.fail(path)
+
+    def test_dynamic_claim_uses_authenticated_tuple_for_acquire_reobserve_and_renew(self):
+        first = self.remote.acquire(self.grant, self.record.attempt_id, project=self.project)
+        self.assertEqual(self.remote.acquire(self.grant, self.record.attempt_id, project=self.project), first)
+        self.assertEqual(self.calls.count('/v1/claim'), 1)
+        self.assertEqual(self.remote.renew(first), self.record)
+        self.assertFalse(self.remote.verify_claim(OWNER, self.record))
+        observed = self.remote.read_claim(self.project, self.record.attempt_id, True)
+        self.assertTrue(self.remote.verify_claim(OWNER, observed))
+
+    def test_wrong_project_scope_or_source_has_no_claim_side_effect(self):
+        for field, value in [('project', 'different-alias'), ('repository', 'example/other'),
+                ('workspace_id', 'wrong-workspace'), ('repository_id', SCOPE.repository_id),
+                ('project_id', SCOPE.key.project_id)]:
+            original, self.binding[field] = self.binding[field], value
+            with self.subTest(field=field), self.assertRaises(Hold):
+                self.remote.acquire(self.grant, self.record.attempt_id, project=self.project)
+            self.binding[field] = original
+        forged = replace(self.grant, scope=replace(self.scope, repository_id='wrong-repository-id'))
+        with self.assertRaises(Hold):
+            self.remote.acquire(forged, self.record.attempt_id, project=self.project)
+        self.assertNotIn('/v1/claim', self.calls)
+
+    def test_dynamic_project_read_uses_exact_mounted_access_transport(self):
+        with patch('uif.stokowski_cloudflare.remote_authority.HTTPSConnection') as http, \
+             patch('uif.stokowski_cloudflare.remote_authority.protected_record', return_value={
+                 'client_id': 'fixture-id', 'client_secret': 'fixture-secret'}):
+            conn = http.return_value
+            reply = conn.getresponse.return_value
+            reply.status = 200
+            reply.getheader.return_value = 'application/json'
+            reply.read.return_value = json.dumps({
+                'binding': self.binding, 'evidence_sha256': 'e' * 64}).encode()
+            self.remote.transport = AccessTransport('https://authority.example', '/unused')
+            self.assertEqual(self.remote.project_scope(self.project, ISSUE, self.source), self.scope)
+            http.assert_called_once_with('authority.example', timeout=4)
+            args, kwargs = conn.request.call_args
+            self.assertEqual(args, ('POST', '/v1/project/read'))
+            self.assertEqual(json.loads(kwargs['body']), {'project': self.project})
+            self.assertEqual(kwargs['headers']['CF-Access-Client-Id'], 'fixture-id')
+            # Transport must not turn a login page / absent registry into acceptance.
+            reply.status = 404
+            with self.assertRaisesRegex(Hold, 'authority_http_404'):
+                self.remote.project_scope(self.project, ISSUE, self.source)
+
+    def test_dynamic_assignment_requires_managed_stock_and_never_enables_special_paths(self):
+        # Assignment uses the installed sender type, not WebSocket internals.
+        stock = StockCodexBinding.__new__(StockCodexBinding)
+        data = {'project': self.project, 'scope_sha256': self.grant.scope_sha256,
+            'source': asdict(self.source), 'reconstruction_sha256': self.grant.reconstruction_sha256,
+            'attempts': [self.record.attempt_id]}
+        native = NativeComposition(self.remote, '/unused', managed_codex=stock)
+        native.installation = lambda: {'assignments': {ISSUE: data}, 'coordinator_epoch': 1}
+        self.assertEqual(native.assignment(self.project, ISSUE, self.grant.scope_sha256), self.grant)
+        self.assertIsNone(native.assignment('OffMenu', ISSUE, self.grant.scope_sha256))
+        for key in ('publisher', 'source_overlays', 'fresh_assessment', 'recipient_original'):
+            data[key] = {}
+            self.assertIsNone(native.assignment(self.project, ISSUE, self.grant.scope_sha256))
+            del data[key]
+        native.managed_codex = None
+        self.assertIsNone(native.assignment(self.project, ISSUE, self.grant.scope_sha256))
+
+
 class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         workspace = tempfile.TemporaryDirectory()
