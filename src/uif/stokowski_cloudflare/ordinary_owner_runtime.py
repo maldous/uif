@@ -8,6 +8,7 @@ from ..effect_authority import pinned_sha
 from ..handoff_store import require
 from .ordinary_admission_evidence import OrdinaryAdmissionEvidence
 from .ordinary_review_evidence import resolve_ordinary_review
+from .ordinary_review_journal import ReviewCustody, observe_review_verdict
 from .ordinary_owner_dispatch import (
     mount_completion_intake, mount_provisioning_intake, mount_workspace_intake, mount_workspace_observer,
 )
@@ -75,13 +76,16 @@ def bind_control_completion(*, release_binding_sha256, native_uid, root, project
 
 def bind_evidenced_workspace(*, evidence, **binding):
     require(type(evidence) is OrdinaryAdmissionEvidence, 'ordinary_owner_runtime_evidence_binding')
-    return bind_native_workspace(resolve_reviewed_workspace=evidence.workspace, **binding)
+    roots = dict(binding.pop('workspace_roots'))
+    return bind_native_workspace(resolve_reviewed_workspace=lambda hint: evidence.workspace_for_mount(hint, roots),
+                                 workspace_roots=roots, **binding)
 
 
 def bind_evidenced_workspace_observer(*, evidence, root, workspace_roots):
     require(type(evidence) is OrdinaryAdmissionEvidence, 'ordinary_owner_runtime_evidence_binding')
-    return mount_workspace_observer(root=root, workspace_roots=workspace_roots,
-                                    resolve_reviewed=evidence.workspace)
+    roots = dict(workspace_roots)
+    return mount_workspace_observer(root=root, workspace_roots=roots,
+                                    resolve_reviewed=lambda hint: evidence.workspace_for_mount(hint, roots))
 
 
 def bind_evidenced_admission(*, evidence, **binding):
@@ -95,6 +99,54 @@ def bind_evidenced_completion(*, resolve_current, resolve_approval, reviewer_ide
     resolve = partial(resolve_ordinary_review, resolve_current=resolve_current,
                       resolve_approval=resolve_approval, reviewer_identity=reviewer_identity)
     return bind_control_completion(resolve_reviewed_result=resolve, **binding)
+
+
+def bind_custodied_completion(*, custody, resolve_current, **binding):
+    """Standing Control ingress with distinct, private reviewer proof."""
+    require(type(custody) is ReviewCustody and custody.native_uid == binding.get('native_uid'),
+            'ordinary_owner_runtime_evidence_binding')
+    return bind_evidenced_completion(resolve_current=resolve_current,
+        resolve_approval=lambda signal: observe_review_verdict(custody, signal),
+        reviewer_identity=custody.reviewer, **binding)
+
+
+def bind_custodied_completion_reconcile(*, custody, resolve_current, **binding):
+    """Same bound proof can advance late verdicts from the existing owner loop."""
+    from .ordinary_completion_reconcile import bind_completion_reconciliation
+    require(type(custody) is ReviewCustody and callable(resolve_current),
+            'ordinary_owner_runtime_evidence_binding')
+
+    def resolve(signal):
+        approval = observe_review_verdict(custody, signal)
+        if approval is None:
+            return None
+        return resolve_ordinary_review(signal, resolve_current=resolve_current,
+            resolve_approval=lambda _: approval, reviewer_identity=custody.reviewer)
+
+    return bind_completion_reconciliation(resolve_reviewed=resolve, **binding)
+
+
+def bind_reconciling_admission(*, release_binding_sha256, native_uid, evidence,
+                               observe_workspace, prepare_workspace, root, workspace_roots,
+                               workspace_uid, identity, transport, control_identity, installation_sha256):
+    """Standing Control action; its native custodian ports stay authenticated and distinct."""
+    from .ordinary_admission_reconcile import reconcile_ordinary_admission
+    require(type(evidence) is OrdinaryAdmissionEvidence and callable(observe_workspace)
+            and callable(prepare_workspace), 'ordinary_owner_runtime_evidence_binding')
+    roots = dict(workspace_roots)
+
+    def publish(hint, reviewed):
+        return mount_provisioning_intake(root=root, workspace_roots=roots,
+            workspace_uid=workspace_uid, identity=identity, transport=transport,
+            control_identity=control_identity, installation_sha256=installation_sha256,
+            resolve_reviewed=lambda _: reviewed)(hint)
+
+    receive = partial(reconcile_ordinary_admission,
+        verify_workspace=lambda hint: evidence.workspace_for_mount(hint, roots),
+        observe_workspace=observe_workspace, prepare_workspace=prepare_workspace,
+        resolve_provisioning=evidence.provisioning_from_observation, publish_provisioning=publish)
+    return owner_ingress(kind=_ADMISSION, native_uid=native_uid,
+                         release_sha256=release_binding_sha256, receive=receive)
 
 
 def serve_inherited_connection(ingress, fd=0):

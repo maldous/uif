@@ -182,6 +182,20 @@ receipt does not itself prove assignment, shared claim or safe refill.
 Continue the existing owner procedure only from the exact current evidence;
 retain a missing or uncertain original and continue independent work.
 
+### Distinguish handoff, evidence and independent verdict
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| Native preparation is requested or acknowledges arrival | Before preparing, compare the selected mount and private root with approved project custody and the current plan. Read the exact prepared original through the authenticated custodian action; Control verifies that receipt against the same scope and workspace identity. | **WorkspacePrepareAcknowledged** is not **WorkspaceReceiptVerified**. A mismatched or unavailable mount prevents preparation; an ACK alone cannot authorize the grant or assignment. | Effective root and custodian identity, exact source, issue, attempt, original and workspace device/inode in the independently authenticated receipt. |
+| Result notice is retained, but reviewer delivery is missing or uncertain | Recover the exact persisted notice and result through the authorized custodian; let the enrolled reviewer independently inspect that original or read back a late verdict. Do not resend the notification. | **CompletionDeliveryUnverified** is not review or acceptance. A late independent verdict for the same original can continue through existing Control attestation; a missing or mismatched verdict keeps only dependent effects held. | Exact native notice/result, review custody and original verdict identity, then distinct authenticated Control completion. |
+| Native and reviewer names resolve to the same operating-system principal or share write custody | Compare effective principals and protected custody, not display names or role aliases. Require the existing distinct enrolled reviewer and its independently protected verdict before accepting a result. | **ReviewIndependenceUnverified**; a second alias, peer label or process under the same principal does not establish independent review. | Effective principal and enrollment readbacks, independent custody and verdict bound to the exact original. |
+
+Apply these distinctions on Foo and hosted Morgan under their respective
+owner interfaces and the same shared authority. Foo-local transport is not
+a Morgan prerequisite. These are proof and recovery distinctions for
+existing controls, not a new gate or an assertion that either route is
+installed.
+
 ### Diagnose before calling the next action
 
 - **Fresh no-write turn:** Prove first entry from an issue with no retained

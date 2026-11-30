@@ -48,6 +48,23 @@ class OrdinaryAdmissionEvidenceTest(unittest.TestCase):
         self.assertEqual(x.writer(again.plan, again.grant, again.verified()[1]), {**first, 'created':False})
         self.assertEqual(x.calls.count('/v1/grant'), 1)
 
+    def test_mounted_root_must_match_before_workspace_action(self):
+        evidence = OrdinaryAdmissionEvidence(**self.ports)
+        self.assertEqual(evidence.workspace_for_mount(self.hint, {'UIF': self.fixture.workspace}),
+                         evidence.workspace(self.hint))
+        with self.assertRaisesRegex(Hold, 'mounted_root_changed'):
+            evidence.workspace_for_mount(self.hint, {'UIF': self.fixture.workspace / 'other'})
+        self.ports['observe_workspace'].assert_not_called()
+        self.assertEqual(self.fixture.calls, [])
+
+    def test_explicit_authentic_native_receipt_still_rechecks_approval_and_scope(self):
+        evidence = OrdinaryAdmissionEvidence(**self.ports)
+        p = evidence.provisioning_from_observation(self.hint, self.receipt)
+        self.assertEqual(p.verified()[1], self.fixture.observed)
+        self.ports['observe_workspace'].assert_not_called()
+        with self.assertRaisesRegex(Hold, 'workspace_original'):
+            evidence.provisioning_from_observation(self.hint, replace(self.receipt,worker_session='foreign'))
+
     def test_hint_or_read_cannot_replace_approval(self):
         with self.assertRaisesRegex(Hold, 'authorization_changed'):
             OrdinaryAdmissionEvidence(**self.ports).workspace(replace(self.hint, scope_sha256='2'*64))
