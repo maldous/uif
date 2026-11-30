@@ -4101,3 +4101,44 @@ test('ordinary completion is not historical proof and later report activity prev
   assert.equal(ctx.a.row('SELECT state FROM claims').state, 'active');
   assert.equal(ctx.calls.length, 0);
 });
+
+test('protected ordinary first claim binds the exact current no-write grant; observation preserves original', async () => {
+  const ctx = fixture();
+  await ctx.resume();
+  const uif = projectFixture('UIF', 'maldous/uif');
+  await ctx.call('control', 'project/enroll', projectEnrollment(uif.binding));
+  const attempt = 'protected-uif-first';
+  const req = await ctx.addGrant(uif.issue, attempt, start + 500, {}, undefined, undefined, uif.pin, {
+    allow_comments: false, allow_uploads: false, attempt_ids: [attempt],
+  });
+  const grant = ctx.a.grant(uif.issue,uif.pin,ctx.peers.native);
+  const old = await digest(grant);
+  const replacement = {...grant, valid_until: start + 501};
+  const changed = await ctx.call('control','grant', {
+    request_id:'replace-protected-before-claim', grant:replacement, previous_sha256:old,
+  });
+  await assert.rejects(ctx.call('native','claim',{...req, expected_grant_sha256:old}),
+    /protected_ordinary_grant_changed/);
+  const exact = {...req, expected_grant_sha256:changed.grant_sha256};
+  const claimed = await ctx.call('native','claim', exact);
+  assert.equal(claimed.lease.fence.scope.key.issue_id,uif.issue.key.issue_id);
+  await assert.rejects(ctx.call('morgan','claim',exact), /peer_role_not_granted/);
+  await assert.rejects(ctx.call('native','claim/observe',{...exact, expected_grant_sha256:old}),
+    /original_request_changed/);
+  ctx.setTime(start+700);
+  assert.deepEqual(await ctx.call('native','claim/observe',exact),claimed);
+});
+
+test('a protected ordinary claim cannot consume a writable grant even with a matching digest', async () => {
+  const ctx = fixture();
+  await ctx.resume();
+  const attempt = 'protected-write-not-admitted';
+  const req = await ctx.addGrant(scope, attempt, start + 500, {}, undefined, undefined, source, {
+    attempt_ids:[attempt],
+  });
+  const g = ctx.a.grant(scope,source,ctx.peers.native);
+  await assert.rejects(ctx.call('native','claim',{...req, expected_grant_sha256:await digest(g)}),
+    /protected_ordinary_grant_changed/);
+  await assert.rejects(ctx.call('native','claim/observe',{...req, expected_grant_sha256:await digest(g)}),
+    /original_claim_not_found/);
+});

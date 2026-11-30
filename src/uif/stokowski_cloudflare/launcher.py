@@ -439,7 +439,10 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     def explicit_admissions(current, owner, issue):
         stages = current['admissions'].get(issue.id)
         if not stages:
-            return {}
+            provisioned = getattr(authority_lifecycle, 'ordinary_admissions', None)
+            if not (managed_only and owner.project_name in projects and callable(provisioned)):
+                return {}
+            return provisioned(owner.project_name, issue.id, publication.scope(issue))
         scope = publication.scope(issue)
         return {state: record for state, record in stages.items()
                 if record.get('project') == owner.project_name and record.get('scope_sha256') == scope}

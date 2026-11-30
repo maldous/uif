@@ -2255,7 +2255,8 @@ export class Authority {
       kind = recover ? 'uif.shared-lease.recover-unstarted/1' : leaseKind(action),
       authority = identity(c, peer);
     const markedClaim = action === 'claim' && Object.hasOwn(body ?? {}, 'first_intent_sha256');
-    let expectedMarkedId;
+    const protectedClaim = action === 'claim' && Object.hasOwn(body ?? {}, 'expected_grant_sha256');
+    let expectedMarkedId, validatedGrant;
     const typed = { ...body, authority };
     if (action === 'claim') {
       fields(
@@ -2267,8 +2268,17 @@ export class Authority {
         'reconstruction_sha256',
         'attempt_id',
         ...(markedClaim ? ['first_intent_sha256'] : []),
+        ...(protectedClaim ? ['expected_grant_sha256'] : []),
       );
       scopeSource(c, body.scope, body.source);
+      if (protectedClaim) {
+        need(!markedClaim && sha(body.expected_grant_sha256), 'invalid_protected_ordinary_grant', 400);
+        need(peer.role === 'native' && Object.values(c.peers).some(
+          (p) => p.role === 'native' && p.session_id === peer.session_id), 'peer_role_not_granted', 403);
+        // ClaimRequest retains its stable typed digest; receipts still bind
+        // the entire original request including this grant preimage.
+        delete typed.expected_grant_sha256;
+      }
       if (markedClaim) {
         need(sha(body.first_intent_sha256), 'invalid_dispatch_intent', 400);
         need(peer.role === 'native' && Object.values(c.peers).some(
@@ -2303,6 +2313,13 @@ export class Authority {
       need(prev, 'original_claim_not_found', 404);
       need(prev.fingerprint === (await digest({ path: '/v1/claim', body })), 'original_request_changed');
       return JSON.parse(prev.result);
+    }
+    if (protectedClaim) {
+      // Read the canonical preimage without mutating it. Recheck byte
+      // equality inside the existing atomic receipt and claim transaction.
+      const current = this.row('SELECT body FROM grants WHERE issue=?', issueKey(body.scope));
+      if (current && await digest(JSON.parse(current.body)) === body.expected_grant_sha256)
+        validatedGrant = current.body;
     }
     // An onward handoff of active work is scoped to the current attempt.
     const outgoingPermitHash = action === 'handoff' && !recover && sha(dispatchPermit)
@@ -2339,6 +2356,12 @@ export class Authority {
             g.attempt_ids.includes(body.attempt_id),
           'reconstruction_or_attempt_unverified',
         );
+        if (protectedClaim) {
+          need(validatedGrant === canonical(g) && !g.fresh_assessment
+            && !g.allow_comments && !g.allow_uploads && g.allow_provider && g.result_retention
+            && g.attempt_ids.length === 1 && Object.keys(g.review_of).length === 0,
+            'protected_ordinary_grant_changed');
+        }
         if (g.fresh_assessment) {
           need(body.attempt_id === g.fresh_assessment.attempt_id, 'assessment_initial_attempt_required');
           const enrolled = this.row('SELECT issue,intent_sha FROM assessment_dispatch WHERE attempt=?',

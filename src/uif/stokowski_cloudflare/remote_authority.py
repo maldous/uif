@@ -360,6 +360,7 @@ class NativeAssignment:
     previous: Lease | None = None
     previous_completion_sha256: str | None = None
     first_intent_sha256: str | None = None
+    expected_grant_sha256: str | None = None
 
     def __post_init__(self):
         require(type(self.scope) is Scope and type(self.source) is SourcePin
@@ -372,6 +373,10 @@ class NativeAssignment:
             pinned_sha(self.first_intent_sha256)
             require(self.previous is None and self.previous_completion_sha256 is None,
                     'authority_marked_initial_claim_only')
+        if self.expected_grant_sha256 is not None:
+            pinned_sha(self.expected_grant_sha256)
+            require(self.previous is None and self.first_intent_sha256 is None
+                    and len(self.attempts) == 1, 'authority_protected_ordinary_claim_only')
         if self.previous is not None or self.previous_completion_sha256 is not None:
             require(type(self.previous) is Lease and self.previous.fence.scope.key.claim_identity ==
                     self.scope.key.claim_identity, 'authority_previous_claim_scope')
@@ -657,6 +662,8 @@ class RemoteAuthority:
             body = dict(_mutation_body(request), attempt_id=grant.attempts[0])
             if grant.first_intent_sha256 is not None:
                 body['first_intent_sha256'] = grant.first_intent_sha256
+            if grant.expected_grant_sha256 is not None:
+                body['expected_grant_sha256'] = grant.expected_grant_sha256
             raw = self.transport.request('/v1/claim/observe', body, allow_absent=True)
             if raw is None:
                 require(allow_acquire and grant.first_intent_sha256 is None, 'authority_original_claim_unverified')
