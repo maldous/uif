@@ -205,7 +205,12 @@ a positive verdict from an acknowledgement.
 If the protected role registry points only to the historical written-report
 profile, keep that profile and its originals intact. Register a separate
 no-write profile under the existing enrolled reviewer and its pinned guard,
-privilege dropper, runtime and resource controls. Bind the existing host
+privilege dropper, runtime and resource controls. Use the fixed
+`register_guarded_profile` action in that role's private custody with the
+canonical reviewed bytes and separately retained approved fingerprint. The
+action creates no role, performs no evaluation and does not replace a prior
+profile; reconcile an interrupted invocation with the same bytes and pin.
+Independently use `read_registered_guarded_profile` to confirm it. Bind the existing host
 runner in `read-only` mode through
 `bind_registered_guarded_review_worker`. It reads the canonical
 `ordinary-no-write-profile.json` from the existing private reviewer custody

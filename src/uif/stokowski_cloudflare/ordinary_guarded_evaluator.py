@@ -6,7 +6,9 @@ from pathlib import Path
 from ..effect_authority import pinned_sha
 from ..handoff_store import decode, digest, require, wire
 from ..quota_handoff import token
-from .native_composition import _handoff_directory, _retained_handoff_bytes
+from .native_composition import (
+    _handoff_directory, _publish_private_original, _retained_handoff_bytes,
+)
 from .ordinary_review_evidence import ProtectedOrdinaryResult
 from .ordinary_review_journal import ReviewCustody, verified_review_verdict
 from .ordinary_review_worker import ReviewEvaluationReceipt, ReviewEvaluationRequest
@@ -65,15 +67,42 @@ def read_registered_guarded_profile(custody, expected_sha256):
     pin = pinned_sha(expected_sha256)
     with _handoff_directory(custody.directory) as fd:
         raw = _retained_handoff_bytes(fd, _PROFILE_MEMBER, _PROFILE_LIMIT)
+    return _decode_guarded_profile(raw, custody.reviewer_uid, pin)
+
+
+def _decode_guarded_profile(raw, reviewer_uid, pin):
     data = decode(raw, limit=_PROFILE_LIMIT)
     require(type(data) is dict and data.keys() == {
         'schema', *(field.name for field in fields(GuardedEvaluatorProfile))
     } and data['schema'] == _PROFILE_SCHEMA and raw == wire(data),
             'ordinary_guarded_evaluator_profile_shape')
     profile = GuardedEvaluatorProfile(**{k: v for k, v in data.items() if k != 'schema'})
-    require(profile.reviewer_uid == custody.reviewer_uid and profile.fingerprint() == pin,
+    require(profile.reviewer_uid == reviewer_uid and profile.fingerprint() == pin,
             'ordinary_guarded_evaluator_profile_pin')
     return profile
+
+
+def register_guarded_profile(custody, raw, *, expected_sha256):
+    """Publish exact reviewed bytes once; no evaluator, provider or role changes.
+
+    A protected maintenance invocation supplies the existing custody and an
+    independently approved pin. An identical retry reconciles the same record.
+    """
+    require(type(custody) is ReviewCustody
+            and os.getuid() == os.geteuid() == custody.reviewer_uid,
+            'ordinary_guarded_evaluator_profile_custody')
+    require(type(raw) is bytes and 0 < len(raw) <= _PROFILE_LIMIT,
+            'ordinary_guarded_evaluator_profile_shape')
+    pin = pinned_sha(expected_sha256)
+    _decode_guarded_profile(raw, custody.reviewer_uid, pin)
+    with _handoff_directory(custody.directory) as fd:
+        try:
+            _publish_private_original(fd, _PROFILE_MEMBER, raw, prefix='.ordinary-review-profile-')
+        except FileExistsError:
+            pass
+        require(_retained_handoff_bytes(fd, _PROFILE_MEMBER, _PROFILE_LIMIT) == raw,
+                'ordinary_guarded_evaluator_profile_changed')
+    return {'profile_sha256': pin, 'status': 'registered_not_evaluated'}
 
 
 @dataclass(frozen=True)

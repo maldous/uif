@@ -88,3 +88,27 @@ class GuardedEvaluatorTest(unittest.TestCase):
         record.chmod(0o644)
         with self.assertRaisesRegex(Hold, 'authority_handoff_receipt_custody'):
             adapter.read_registered_guarded_profile(self.custody, self.profile.fingerprint())
+
+
+    def test_registration_is_create_only_and_identical_original_is_safe(self):
+        expected = self.profile.fingerprint()
+        raw = wire({'schema': 'uif.ordinary-guarded-evaluator/1', **asdict(self.profile)})
+        leaf = self.root / 'ordinary-no-write-profile.json'
+        with self.assertRaisesRegex(Hold, 'ordinary_guarded_evaluator_profile_pin'):
+            adapter.register_guarded_profile(self.custody, raw, expected_sha256='0' * 64)
+        self.assertFalse(leaf.exists())
+        first = adapter.register_guarded_profile(self.custody, raw, expected_sha256=expected)
+        self.assertEqual(first, {'profile_sha256': expected, 'status': 'registered_not_evaluated'})
+        self.assertEqual(adapter.register_guarded_profile(self.custody, raw, expected_sha256=expected),
+                         first)
+        other = replace(self.profile, effort='low')
+        changed = wire({'schema': 'uif.ordinary-guarded-evaluator/1', **asdict(other)})
+        with self.assertRaisesRegex(Hold, 'ordinary_guarded_evaluator_profile_changed'):
+            adapter.register_guarded_profile(self.custody, changed,
+                                             expected_sha256=other.fingerprint())
+        self.assertEqual(leaf.read_bytes(), raw)
+        self.assertEqual(leaf.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(list(self.root.iterdir()), [leaf])
+        self.runner.run.assert_not_called()
+        self.prepare.assert_not_called()
+        self.observe.assert_not_called()
