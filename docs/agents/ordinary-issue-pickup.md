@@ -127,6 +127,26 @@ original once before staging. Classify the evidence without changing policy:
 These outcomes describe the existing intake and recovery proofs, not an extra
 approval, production gate, or reason to repeat an already settled operation.
 
+### Reuse native and hosted interfaces before adding an adapter
+
+Use the selected runtime to verify that the existing interface covers the
+required actor, phase, input, permission and output. Reuse native polling,
+dispatch, review, publication and settlement. A stage-entry hook runs after
+initial selection and is not a substitute for pre-dispatch owner admission.
+Reuse the existing hosted send and exact-run observation interfaces for the
+enrolled hosted target. A successful one-off run is not evidence of a
+recurring trigger; qualify the actual recurrence separately.
+
+When a no-write completion notification is lost before it reaches the
+reviewer, the authorized native custodian can use
+`observe_ordinary_completion_signal` with the already verified workspace
+and exact current original. A matching reservation is not review, completion
+or permission to resend it. Continue independent review of that original
+only through the existing role; if an owner effect was already reserved,
+observe the same owner original and authoritative receipt. An authenticated
+missing marker and a changed or inaccessible marker are different outcomes.
+No new claim, scheduler, review queue or grant is introduced by this lookup.
+
 ### Diagnose before calling the next action
 
 - **Fresh no-write turn:** Prove first entry from an issue with no retained

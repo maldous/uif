@@ -559,6 +559,92 @@
         ],
         "required_live": "A mounted receiver and independent outcome; show original notification and authenticated completion readback, including lost reply and separate next issue."
       }
+    },
+    {
+      "id": "OWN-05",
+      "from_state": "Candidate",
+      "to_state": "Candidate",
+      "context": "The selected native workflow offers a stage-entry hook but the candidate has not been admitted.",
+      "action": "Keep native selection and stage entry. Resolve pre-dispatch eligibility, source, workspace and grant with the enrolled owner.",
+      "response": "A post-admission hook does not create the first assignment or replace the shared claim.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_ordinary_owner_port.py"
+        ],
+        "required_live": "Installed hook phase and native pickup readback for the authorized scope."
+      }
+    },
+    {
+      "id": "REV-03",
+      "from_state": "ResultRetained",
+      "to_state": "CompletionNoticeRetained",
+      "context": "An ordinary no-write result has no authoritative completion and the notification is reserved.",
+      "action": "Read the exact native notification from its verified workspace using the existing native custodian. Compare bytes to the current expected original.",
+      "response": "A matching reservation is only evidence for independent review. It is not delivery, acceptance, settlement or permission to notify again.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_ordinary_completion_signal.py"
+        ],
+        "required_live": "Exact notification, claim, attempt, current scope and native-custody readback."
+      }
+    },
+    {
+      "id": "REV-04",
+      "from_state": "CompletionNoticeRetained",
+      "to_state": "Reviewed",
+      "context": "The independent reviewer and existing Control owner have authorized exact-result evidence.",
+      "action": "Compare the reviewer disposition and exact retained original. Use the enrolled completion interface and observe the same owner original on an uncertain reply.",
+      "response": "Advance only on independent exact acceptance; the scheduler cannot self-accept.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_owner_dispatch.py",
+          "tests/delivery/test_ordinary_completion_caller.py"
+        ],
+        "required_live": "Independent reviewed result and authenticated completion receipt matching the exact original."
+      }
+    },
+    {
+      "id": "REV-05",
+      "from_state": "ResultRetained",
+      "to_state": "OutcomeHeld",
+      "context": "The exact native notification is missing after a successful custody read, changed, or unreadable.",
+      "action": "Record the precise outcome and reconcile native custody or the owner original. Distinguish confirmed missing evidence from an inaccessible observation.",
+      "response": "Do not replay, infer acceptance or prevent disjoint work.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_ordinary_completion_signal.py"
+        ],
+        "required_live": "Disposition tied to the exact retained scope, attempt and current original."
+      }
+    },
+    {
+      "id": "MOR-03",
+      "from_state": "Configured",
+      "to_state": "HostedTriggerUnverified",
+      "context": "An authorized hosted continuation and run readback work, but no recurring trigger is proven for the enrolled Morgan task.",
+      "action": "Reuse hosted send and exact history observation. Verify the actual recurring owner-bound trigger and its original run identity separately.",
+      "response": "One-time messaging, local scheduling and monitor-only wakes are not production recurrence.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_morgan_hosted_history.py",
+          "tests/delivery/test_morgan_owner_start.py"
+        ],
+        "required_live": "Enrolled target and platform-issued run identity from a genuine scheduled occurrence."
+      }
+    },
+    {
+      "id": "MOR-04",
+      "from_state": "HostedTriggerUnverified",
+      "to_state": "MorganAwake",
+      "context": "An authenticated enrolled hosted occurrence and exact run can now be observed.",
+      "action": "Use the supported observer to match the same stable dispatch to the platform-issued run. Preserve one coordinator.",
+      "response": "A verified occurrence does not imply a shared claim, result or refill.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_morgan_hosted_history.py"
+        ],
+        "required_live": "Exact recurring occurrence, target and original run readback."
+      }
     }
   ],
   "invariants": [
