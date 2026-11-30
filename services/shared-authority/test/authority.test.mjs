@@ -3939,3 +3939,135 @@ test('Control historical read never converts writable or released claims to no-w
   await ctx.call('native', 'release', { request_id: 'fixture-release', completion });
   await assert.rejects(ctx.call('control', 'claim/historical', body), /historical_claim_not_retained/);
 });
+
+async function historicalCompletionFixture(permissions = {}, suppress = false) {
+  const { ctx, original, body: history, status } = await historicReadOnlyFixture(permissions);
+  const { grant_sha256, ...read } = history;
+  const { fence, attempt_id } = read;
+  const reportId = await digest({ attempt: attempt_id, issue: fence.scope.key.issue_id,
+    slot: '_publish_run_report', kind: 'comment' });
+  const report_operation = suppress ? null : {
+    fence, original_id: reportId, payload_sha256: hex('5'),
+  };
+  const attest = { ...history, request_id: 'historical-completion', run: 8,
+    intent_sha256: hex('6'), result_sha256: hex('7'), report_operation };
+  const completion = { fence, accepted: true, receipt_sha256: await digest({
+    schema: 'uif.stock-codex-no-write-completion/1', fence, attempt_id,
+    run: attest.run, intent_sha256: attest.intent_sha256, result_sha256: attest.result_sha256,
+    report: suppress ? { kind: 'suppressed' } :
+      { kind: 'exact-original-absent', operation_sha256: await digest(report_operation) },
+  }) };
+  return { ctx, original, attest, read, completion, status, reportId };
+}
+
+test('historical no-write completion reuses the exact fence and releases once after owner settlement', async () => {
+  for (const suppress of [false, true]) {
+    const { ctx, original, attest, read, completion } = await historicalCompletionFixture({}, suppress);
+    const post = (b = attest) => ctx.call('control', 'completion/historical/attest', b);
+    const readback = (r = read) => ctx.call('native', 'completion/historical/read', r);
+    await assert.rejects(post(), /historical_completion_requires_noncurrent_claim/);
+    ctx.setTime(start + 101);
+    await assert.rejects(readback(), /original_historical_completion_absent/);
+    await assert.rejects(ctx.call('native', 'release', { request_id: 'not-yet', completion }), /independent_original_evidence_missing/);
+    assert.deepEqual(await post(), { completion });
+    assert.deepEqual(await post(), { completion });
+    assert.deepEqual(await readback(), { lease: original.lease, completion, control_epoch: 2 });
+    await assert.rejects(post({ ...attest, result_sha256: hex('e') }), /original_request_changed/);
+    await assert.rejects(post({ ...attest, request_id: 'different-attestation', result_sha256: hex('e') }),
+      /historical_completion_already_bound/);
+    await assert.rejects(readback({ ...read, claim_request_id: 'other-original' }),
+      /historical_claim_original_changed/);
+    await assert.rejects(readback({ ...read, attempt_id: 'next-attempt' }), /historical_claim_not_retained/);
+
+    // Restart does not mint an attempt or write a report. In the production
+    // client, the original owner saves local completion before sending release.
+    ctx.a = ctx.restart();
+    assert.deepEqual(await readback(), { lease: original.lease, completion, control_epoch: 2 });
+    const release = { request_id: 'exact-owner-release', completion };
+    const released = await ctx.call('native', 'release', release);
+    assert.deepEqual(released.completion, completion);
+    assert.deepEqual(await ctx.call('native', 'release', release), released);
+    await assert.rejects(ctx.call('native', 'release', { ...release, request_id: 'another-release' }),
+      /claim_not_reconcilable/);
+    await assert.rejects(readback(), /historical_claim_not_retained/);
+    assert.equal(ctx.calls.length, 0);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM effects').n, 0);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM attempts').n, 1);
+  }
+});
+
+test('historical completion refuses nonowners, stale pins, wrong report/grant, and paused authority', async () => {
+  const { ctx, attest, read, completion } = await historicalCompletionFixture();
+  ctx.setTime(start + 101);
+  for (const actor of ['native', 'morgan', 'quota'])
+    await assert.rejects(ctx.call(actor, 'completion/historical/attest', attest), /peer_role_not_granted/);
+  await assert.rejects(ctx.a.handle('/v1/completion/historical/attest', attest, {
+    ...ctx.peers.control, session_id: 'unenrolled-control',
+  }), /peer_role_not_granted/);
+  for (const actor of ['control', 'morgan', 'quota'])
+    await assert.rejects(ctx.call(actor, 'completion/historical/read', read), /peer_role_not_granted/);
+  await assert.rejects(ctx.a.handle('/v1/completion/historical/read', read, {
+    ...ctx.peers.native, session_id: 'other-native',
+  }), /original_owner_required/);
+  for (const [delta, reason] of [
+    [{ grant_sha256: hex('e') }, /historical_claim_grant_changed/],
+    [{ fence: { ...attest.fence, generation: attest.fence.generation + 1 } }, /historical_report_original_changed|historical_claim_not_retained/],
+    [{ fence: { ...attest.fence, deployment_sha256: hex('f') } }, /operation_unbound/],
+    [{ report_operation: { ...attest.report_operation, original_id: hex('a') } }, /historical_report_original_changed/],
+  ]) await assert.rejects(ctx.call('control', 'completion/historical/attest', { ...attest, ...delta }), reason);
+
+  await ctx.call('control', 'completion/historical/attest', attest);
+  await ctx.call('control', 'control', { request_id: 'pause-historical', expected_coordinator_epoch: 2,
+    stopped: true });
+  await assert.rejects(ctx.call('native', 'completion/historical/read', read),
+    /historical_completion_authority_stopped/);
+  await assert.rejects(ctx.call('native', 'release', { request_id: 'not-paused', completion }),
+    /historical_completion_authority_stopped/);
+  await ctx.call('control', 'control', { request_id: 'resume-historical', expected_coordinator_epoch: 3,
+    stopped: false });
+  await assert.rejects(ctx.call('native', 'completion/historical/read', read),
+    /historical_completion_epoch_changed/);
+  await assert.rejects(ctx.call('native', 'release', { request_id: 'after-pause', completion }),
+    /historical_completion_epoch_changed/);
+  assert.equal(ctx.calls.length, 0);
+});
+
+test('historical completion refuses writable grants and known or uncertain report originals', async () => {
+  for (const permissions of [{ allow_comments:true }, { allow_uploads:true }]) {
+    const { ctx, attest } = await historicalCompletionFixture(permissions);
+    ctx.setTime(start + 101);
+    await assert.rejects(ctx.call('control', 'completion/historical/attest', attest),
+      /historical_claim_no_write_unverified/);
+  }
+  for (const mode of ['sending', 'verified', 'orphan-destination']) {
+    const { ctx, attest, reportId } = await historicalCompletionFixture();
+    ctx.setTime(start + 101);
+    if (mode === 'orphan-destination') ctx.a.put('INSERT INTO destination_results VALUES (?,?)',
+      reportId, '{}');
+    else ctx.a.put('INSERT INTO effects VALUES (?,?,?,?,?,?,?,?,?)',
+      reportId, scope.key.workspace_id + ':' + scope.key.issue_id,
+      canonical(attest.report_operation), attest.attempt_id, null, 0, mode, null, null);
+    await assert.rejects(ctx.call('control', 'completion/historical/attest', attest),
+      /uncertain_original_effect|historical_report_outcome_not_absent/);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM historical_completions').n, 0);
+    assert.equal(ctx.calls.length, 0);
+  }
+});
+
+test('ordinary completion is not historical proof and later report activity prevents read or release', async () => {
+  const { ctx, attest, read, completion, reportId } = await historicalCompletionFixture();
+  ctx.setTime(start + 101);
+  await ctx.call('control', 'attest', {
+    request_id: 'ordinary-completion-only', fact: { kind: 'completion', completion },
+  });
+  await assert.rejects(ctx.call('native', 'completion/historical/read', read), /original_historical_completion_absent/);
+  await ctx.call('control', 'completion/historical/attest', attest);
+  ctx.a.put('INSERT INTO effects VALUES (?,?,?,?,?,?,?,?,?)', reportId,
+    scope.key.workspace_id + ':' + scope.key.issue_id,
+    canonical(attest.report_operation), attest.attempt_id, null, 0, 'sending', null, null);
+  await assert.rejects(ctx.call('native', 'completion/historical/read', read), /uncertain_original_effect/);
+  await assert.rejects(ctx.call('native', 'release', { request_id: 'no-race-release', completion }),
+    /uncertain_original_effect/);
+  assert.equal(ctx.a.row('SELECT state FROM claims').state, 'active');
+  assert.equal(ctx.calls.length, 0);
+});

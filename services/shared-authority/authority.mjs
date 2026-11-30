@@ -45,6 +45,7 @@ const tables = [
   'CREATE TABLE IF NOT EXISTS claims (issue TEXT PRIMARY KEY, attempt TEXT UNIQUE NOT NULL, lease TEXT NOT NULL, state TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS receipts (peer TEXT NOT NULL, id TEXT NOT NULL, fingerprint TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(peer,id))',
   'CREATE TABLE IF NOT EXISTS completions (fence TEXT PRIMARY KEY, completion TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS historical_completions (fence TEXT PRIMARY KEY, record TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS claim_generations (issue TEXT NOT NULL,generation INTEGER NOT NULL,record TEXT NOT NULL,PRIMARY KEY(issue,generation))',
   'CREATE TABLE IF NOT EXISTS provider_results (id TEXT PRIMARY KEY,response BLOB NOT NULL,gateway TEXT,issue TEXT NOT NULL,policy TEXT NOT NULL,body_sha TEXT NOT NULL,ack TEXT)',
   'CREATE TABLE IF NOT EXISTS attempts (id TEXT PRIMARY KEY, issue TEXT NOT NULL)',
@@ -324,6 +325,49 @@ export class Authority {
       );
     }
     return { row, lease };
+  }
+  retainedHistoricalCompletionClaim(fence, attempt, request) {
+    const c = this.c;
+    // This recovery is deliberately limited to the commissioned identity that
+    // owns the original. It cannot transfer, renew or revive a generation.
+    fenceShape(c, fence);
+    need(token(attempt) && token(request), 'invalid_historical_completion_lookup', 400);
+    need(Object.values(c.peers).some(p => p.role === 'native' && p.session_id === fence.owner_session),
+      'original_owner_required', 403);
+    const issue = issueKey(fence.scope);
+    const row = this.row('SELECT state,attempt,lease FROM claims WHERE issue=?', issue);
+    need(row && ['active', 'revoked'].includes(row.state) && row.attempt === attempt &&
+      equal(JSON.parse(row.lease).fence, fence), 'historical_claim_not_retained');
+    const generation = this.row('SELECT record FROM claim_generations WHERE issue=? AND generation=?',
+      issue, fence.generation)?.record;
+    need(generation, 'historical_claim_original_absent', 404);
+    const { grant, lease, request_id } = JSON.parse(generation);
+    need(request_id === request && equal(lease?.fence, fence) &&
+      equal(grant?.scope, fence.scope) && equal(grant?.source, fence.source) &&
+      grant?.sessions?.includes(fence.owner_session) && grant?.attempt_ids?.includes(attempt),
+      'historical_claim_original_changed');
+    need(grant.allow_comments === false && grant.allow_uploads === false &&
+      !grant.fresh_assessment && !Object.hasOwn(grant.review_of, attempt),
+      'historical_claim_no_write_unverified');
+
+    const control = this.control();
+    need(!control.stopped, 'historical_completion_authority_stopped');
+    need(control.epoch === fence.coordinator_epoch, 'historical_completion_epoch_changed');
+    const now = this.clock();
+    const currentGrant = this.row('SELECT body FROM grants WHERE issue=?', issue);
+    const latest = currentGrant && JSON.parse(currentGrant.body);
+    need(!(row.state === 'active' && !control.stopped && control.epoch === fence.coordinator_epoch &&
+      JSON.parse(row.lease).expires_at > now && this.authorized('grant', issue) &&
+      latest && equal(latest.scope, fence.scope) && equal(latest.source, fence.source) &&
+      latest.valid_until > now && latest.sessions.includes(fence.owner_session)),
+      'historical_completion_requires_noncurrent_claim');
+    return { generation, grant, lease, control_epoch: control.epoch };
+  }
+  historicalReportAbsent(fence, reportId) {
+    this.reconciled(fence.scope);
+    need(!this.row('SELECT 1 FROM effects WHERE id=?', reportId) &&
+      !this.row('SELECT 1 FROM destination_results WHERE id=?', reportId),
+      'historical_report_outcome_not_absent');
   }
   reconciled(scope) {
     need(
@@ -1999,6 +2043,76 @@ export class Authority {
       current();
       return { no_write: true, historical_binding_sha256 };
     }
+    if (path === '/v1/completion/historical/attest') {
+      only(peer, 'control');
+      need(Object.values(c.peers).some(p => p.role === 'control' && p.session_id === peer.session_id),
+        'peer_role_not_granted', 403);
+      fields(body, 'request_id', 'fence', 'attempt_id', 'claim_request_id', 'grant_sha256',
+        'run', 'intent_sha256', 'result_sha256', 'report_operation');
+      const { fence, attempt_id, claim_request_id, grant_sha256, run, intent_sha256,
+        result_sha256, report_operation } = body;
+      need(sha(grant_sha256) && sha(intent_sha256) && sha(result_sha256) && uint(run) && run > 0,
+        'invalid_historical_completion', 400);
+      fenceShape(c, fence);
+      const reportId = await digest({ attempt: attempt_id, issue: fence.scope.key.issue_id,
+        slot: '_publish_run_report', kind: 'comment' });
+      let report = { kind: 'suppressed' };
+      if (report_operation !== null) {
+        operationShape(c, report_operation);
+        need(equal(report_operation.fence, fence) && report_operation.original_id === reportId,
+          'historical_report_original_changed');
+        report = { kind: 'exact-original-absent', operation_sha256: await digest(report_operation) };
+      }
+      // Attestation is from the enrolled independent Control reviewer. The
+      // native holder must still match these digests to the retained bytes and
+      // durably finish local settlement before releasing.
+      const original = this.retainedHistoricalCompletionClaim(fence, attempt_id, claim_request_id);
+      need(await digest(original.grant) === grant_sha256, 'historical_claim_grant_changed');
+      const completion = { fence, accepted: true, receipt_sha256: await digest({
+        schema: 'uif.stock-codex-no-write-completion/1', fence, attempt_id, run,
+        intent_sha256, result_sha256, report,
+      }) };
+      const fact = { kind: 'completion', completion };
+      const factId = await digest(fact);
+      return this.receipt(peer, body.request_id, path, body, () => {
+        const retained = this.retainedHistoricalCompletionClaim(fence, attempt_id, claim_request_id);
+        need(retained.generation === original.generation, 'historical_claim_original_changed');
+        need(retained.control_epoch === original.control_epoch, 'historical_completion_epoch_changed');
+        this.historicalReportAbsent(fence, reportId);
+        const key = canonical(fence);
+        const record = canonical({ attempt_id, claim_request_id, reportId,
+          control_epoch: original.control_epoch, completion });
+        const saved = this.row('SELECT record FROM historical_completions WHERE fence=?', key);
+        need(!saved || saved.record === record, 'historical_completion_already_bound');
+        const blob = canonical(completion);
+        const previous = this.row('SELECT completion FROM completions WHERE fence=?', key);
+        need(!previous || previous.completion === blob, 'completion_already_bound');
+        this.put('INSERT OR IGNORE INTO historical_completions VALUES (?,?)', key, record);
+        this.put('INSERT OR IGNORE INTO completions VALUES (?,?)', key, blob);
+        this.put('INSERT OR IGNORE INTO facts VALUES (?,?)', factId, canonical(fact));
+        this.stamp('fact', factId);
+        return { completion };
+      });
+    }
+    if (path === '/v1/completion/historical/read') {
+      only(peer, 'native');
+      fields(body, 'fence', 'attempt_id', 'claim_request_id');
+      const { fence, attempt_id, claim_request_id } = body;
+      need(fence?.owner_session === peer.session_id &&
+        Object.values(c.peers).some(p => p.role === 'native' && p.session_id === peer.session_id),
+        'original_owner_required', 403);
+      const { lease, control_epoch } = this.retainedHistoricalCompletionClaim(fence, attempt_id, claim_request_id);
+      const key = canonical(fence);
+      const saved = this.row('SELECT record FROM historical_completions WHERE fence=?', key);
+      need(saved, 'original_historical_completion_absent', 404);
+      const record = JSON.parse(saved.record);
+      const authoritative = this.row('SELECT completion FROM completions WHERE fence=?', key);
+      need(record.attempt_id === attempt_id && record.claim_request_id === claim_request_id &&
+        authoritative?.completion === canonical(record.completion), 'historical_completion_changed');
+      need(record.control_epoch === control_epoch, 'historical_completion_epoch_changed');
+      this.historicalReportAbsent(fence, record.reportId);
+      return { lease, completion: record.completion, control_epoch };
+    }
     if (path === '/v1/claim/no-write') {
       only(peer, ...peerRoles);
       fields(body, 'fence', 'attempt_id');
@@ -2268,6 +2382,14 @@ export class Authority {
           typeof body.completion.accepted === 'boolean' && sha(body.completion.receipt_sha256),
           'invalid_completion',
         );
+        const historical = this.row('SELECT record FROM historical_completions WHERE fence=?', canonical(f));
+        if (historical) {
+          const record = JSON.parse(historical.record);
+          const retained = this.retainedHistoricalCompletionClaim(f, record.attempt_id, record.claim_request_id);
+          need(record.control_epoch === retained.control_epoch, 'historical_completion_epoch_changed');
+          need(equal(record.completion, body.completion), 'historical_completion_changed');
+          this.historicalReportAbsent(f, record.reportId);
+        }
         this.put("UPDATE claims SET state='released' WHERE issue=?", id);
         return { ...result, completion: body.completion };
       }
