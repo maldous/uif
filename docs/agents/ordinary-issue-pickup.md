@@ -20,3 +20,11 @@ invocations and same-original readbacks demonstrate production operation. A
 source implementation or green fixture isn't proof that those ports are
 installed. Use the existing review, release and authority controls; this
 document creates no approval or queue.
+
+The [machine-readable transition catalogue](ordinary-issue-pickup.state.json)
+indexes each known transition, its fixture (where applicable), and the actual
+live receipt still needed for operational proof. In particular, a read-only
+investigation does not exercise ordinary code-authoring or the independently
+granted GitHub publication path, and a one-shot conversational continuation
+does not exercise the enrolled recurring Morgan wake. Keep those gaps
+explicit rather than inheriting proof from a different workflow.

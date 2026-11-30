@@ -1,0 +1,239 @@
+{
+  "schema": "uif.ordinary-issue-pickup-state/1",
+  "transitions": [
+    {
+      "id": "POLL-01",
+      "from_state": "Configured",
+      "to_state": "Polling",
+      "context": "Project appears in reviewed roster and is enabled for this actor.",
+      "action": "Start the selected native workflow using the same durable ledger.",
+      "response": "Only enabled projects start cleanup and polling.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_protected_polling_workflow.py"
+        ],
+        "required_live": "Selected effective manager plus distinct native poll readback for each enabled project."
+      }
+    },
+    {
+      "id": "POLL-02",
+      "from_state": "Configured",
+      "to_state": "Paused",
+      "context": "Project is configured but not enabled for this actor.",
+      "action": "Retain the paused declaration and skip native owner startup.",
+      "response": "No project cleanup, poll, grant, claim or provider effect.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_protected_polling_workflow.py",
+          "tests/delivery/test_ordinary_provisioning.py"
+        ],
+        "required_live": "Effective roster and bounded no-effect observation; no cross-actor restriction."
+      }
+    },
+    {
+      "id": "ADM-01",
+      "from_state": "Polling",
+      "to_state": "Candidate",
+      "context": "The normal tracker presents an issue; its status alone is not authority.",
+      "action": "Resolve exact project, repository, scope, current source, permitted stage and custody.",
+      "response": "Candidate is bounded, or a scoped missing/held reason is retained.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_dynamic_scheduler.py",
+          "tests/delivery/test_native_remote_authority.py"
+        ],
+        "required_live": "Current tracker and source readback in the selected authenticated runtime."
+      }
+    },
+    {
+      "id": "ADM-02",
+      "from_state": "Candidate",
+      "to_state": "Provisioned",
+      "context": "Exact owner-reviewed issue and workspace; permitted ordinary no-write plan.",
+      "action": "Bind workspace and existing authenticated Control grant, then atomically publish same issue record.",
+      "response": "Return the exact protected original; no claim or dispatcher side effect.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_provisioning.py",
+          "tests/delivery/test_native_workspace_preparation.py"
+        ],
+        "required_live": "Actual owner invocation, live grant receipt and exact readback of private workspace and record."
+      }
+    },
+    {
+      "id": "ADM-03",
+      "from_state": "Candidate",
+      "to_state": "OutcomeHeld",
+      "context": "Grant send result is missing or the original is uncertain.",
+      "action": "Observe the immutable grant original without changing input or attempt.",
+      "response": "No provisioned record until the grant is verified; no duplicate send.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_provisioning.py"
+        ],
+        "required_live": "Same-original issuer and destination receipt or explicit unchanged hold."
+      }
+    },
+    {
+      "id": "CLM-01",
+      "from_state": "Provisioned",
+      "to_state": "Claimed",
+      "context": "Current enrollment, source, grant and workspace match; issue is eligible.",
+      "action": "Acquire using the existing shared claim preimage and current grant digest.",
+      "response": "Exactly one owner. Stale grant, unauthorized stage or conflicting owner sends nothing.",
+      "evidence": {
+        "fixture": [
+          "services/shared-authority/test/authority.test.mjs",
+          "tests/delivery/test_native_dynamic_project_worker_wire.py"
+        ],
+        "required_live": "Real claim and exact attempt receipt while both peers can contend."
+      }
+    },
+    {
+      "id": "CLM-02",
+      "from_state": "Claimed",
+      "to_state": "OutcomeHeld",
+      "context": "Claim submission or effect acknowledgement was interrupted.",
+      "action": "Recover the same immutable original and current generation.",
+      "response": "Verified readback resumes; a missing or conflicting effect stays held.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_dynamic_project_worker_wire.py",
+          "tests/delivery/test_native_no_write_worker_wire.py"
+        ],
+        "required_live": "Same original fingerprint and transmission count across a replaced process."
+      }
+    },
+    {
+      "id": "RUN-01",
+      "from_state": "Claimed",
+      "to_state": "ResultRetained",
+      "context": "Exact authorized subscription Codex route and current no-write plan.",
+      "action": "Dispatch only the granted attempt and durably retain its terminal result.",
+      "response": "A failed or uncertain response does not create a replacement attempt.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_remote_authority.py",
+          "tests/delivery/test_native_no_write_worker_wire.py"
+        ],
+        "required_live": "New production intent and success result under the original current claim."
+      }
+    },
+    {
+      "id": "REV-01",
+      "from_state": "ResultRetained",
+      "to_state": "Reviewed",
+      "context": "The result is retained and eligible for independent assessment.",
+      "action": "Have the existing separately authorized reviewer inspect the exact result or code checkpoint.",
+      "response": "Independent verdict; a local summary is not independent acceptance.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_no_write_worker_wire.py"
+        ],
+        "required_live": "Actual independent Control verdict; no-write completion and Git review are distinct."
+      }
+    },
+    {
+      "id": "PUB-01",
+      "from_state": "Reviewed",
+      "to_state": "Published",
+      "context": "The exact independently reviewed code candidate has an enrolled project publisher and effect grant.",
+      "action": "Use the existing per-project original-bound publisher; reconcile GitHub against the exact commit/tree and expected head.",
+      "response": "Verified code publication, or a named publisher/custody hold; no synthetic tracker status is accepted.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Missing production proof: ordinary Codex author/review route and real project publisher, exact branch/PR remote readback; preserve explicit holds."
+      }
+    },
+    {
+      "id": "SET-01",
+      "from_state": "Reviewed",
+      "to_state": "Settled",
+      "context": "Independent no-write verdict for the current retained result, with no authorized publication effect.",
+      "action": "Retain verified completion and the exact report disposition.",
+      "response": "Durably complete without posting or widening a no-write grant.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_read_only_settlement.py",
+          "tests/delivery/test_native_no_write_worker_wire.py"
+        ],
+        "required_live": "Ordinary independent Control completion under new work; historical recovery is separate."
+      }
+    },
+    {
+      "id": "SET-02",
+      "from_state": "Published",
+      "to_state": "Settled",
+      "context": "Authorized publication has verified destination evidence.",
+      "action": "Record the exact completed effect and settle only its matching original.",
+      "response": "Durable terminal record; no repeat publication after an uncertain response.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact ordinary GitHub publication receipt and durable terminal native readback."
+      }
+    },
+    {
+      "id": "REL-01",
+      "from_state": "Settled",
+      "to_state": "Released",
+      "context": "The original result and accepted completion are durable.",
+      "action": "Release only the current exact shared claim and observe its retained receipt.",
+      "response": "One release; no same-original replay, and unrelated capacity remains usable.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_no_write_worker_wire.py",
+          "tests/delivery/test_native_read_only_settlement.py"
+        ],
+        "required_live": "Native and authority terminal release receipts for a new ordinary issue."
+      }
+    },
+    {
+      "id": "REF-01",
+      "from_state": "Released",
+      "to_state": "Polling",
+      "context": "A separated eligible item exists after verified release.",
+      "action": "Let the existing scheduler refill subject to the protected enabled set and pool.",
+      "response": "One distinct eligible pickup; no old grant, issue or attempt is reused.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_dynamic_scheduler.py"
+        ],
+        "required_live": "An unattended different issue admitted after the prior release."
+      }
+    },
+    {
+      "id": "MOR-01",
+      "from_state": "Configured",
+      "to_state": "MorganAwake",
+      "context": "An enrolled Morgan runtime has an authorized hosted owner-start port and retained wake occurrence.",
+      "action": "Submit the exact admitted start through the hosted owner and follow the same durable history.",
+      "response": "One authenticated wake for the same runtime; no new task or owner on uncertain acknowledgement.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_morgan_owner_start.py",
+          "tests/delivery/test_morgan_hosted_history.py"
+        ],
+        "required_live": "Missing production proof: recurring same-target hosted occurrence with stable admitted dispatch and original run ID without Foo."
+      }
+    },
+    {
+      "id": "MOR-02",
+      "from_state": "MorganAwake",
+      "to_state": "Candidate",
+      "context": "The existing Morgan role can read the supported managed roster and exact project binding.",
+      "action": "Resolve eligible project work and use the same shared issue claim authority.",
+      "response": "Supports newly enrolled projects; respects per-project authority and existing holds without tying Morgan to Foo's enabled set.",
+      "evidence": {
+        "fixture": [
+          "services/shared-authority/test/authority.test.mjs"
+        ],
+        "required_live": "Missing production proof: actual roster source, current wake, and first-plus-next eligible claim across managed projects."
+      }
+    }
+  ],
+  "invariants": [
+    "Configuration, polling, eligibility, grant, claim, result and publication are distinct.",
+    "A known test is not production evidence; missing live ports stay held.",
+    "A scoped hold does not create a duplicate claim or suspend disjoint eligible work."
+  ]
+}
