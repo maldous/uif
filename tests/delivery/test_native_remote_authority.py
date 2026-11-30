@@ -535,6 +535,42 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
 
 
 class NativeRemoteTest(unittest.TestCase):
+    def test_candidate_diagnostic_distinguishes_local_custody_and_missing_grant(self):
+        _, remote = make()
+        remote.transport = Mock()
+        composition = NativeComposition(remote, '/unused')
+        issue = SimpleNamespace(id=ISSUE)
+        item = {'source': asdict(SOURCE), 'scope_sha256': GRANT.scope_sha256,
+                'reconstruction_sha256': GRANT.reconstruction_sha256, 'attempts': list(GRANT.attempts)}
+        installation = {'coordinator_epoch': 1, 'assignments': {}}
+        with patch.object(composition, 'installation', return_value=installation):
+            lookup = lambda: composition.observe_candidate_assignment(
+                'OffMenu', issue, GRANT.scope_sha256, GRANT.attempts[0])
+            self.assertEqual(lookup(), {'state': 'missing_verified_assignment'})
+            remote.transport.request.assert_not_called()
+            installation['assignments'][ISSUE] = item
+            status = dict(asdict(OWNER), stopped=False, role='native', coordinator_epoch=1,
+                          lease_seconds=30, quota_issuer=asdict(QUOTA),
+                          installation_sha256='3' * 64, commissioned_sha256='3' * 64)
+            remote.transport.request.side_effect = [status, Hold('issue_grant_missing')]
+            self.assertEqual(lookup(), {'state': 'issue_grant_missing'})
+            self.assertEqual([call.args[0] for call in remote.transport.request.call_args_list],
+                             ['/v1/status', '/v1/native/assignment/read'])
+            self.assertEqual(remote.transport.request.call_args.args[1],
+                {'scope': asdict(SCOPE), 'source': asdict(SOURCE),
+                 'reconstruction_sha256': GRANT.reconstruction_sha256,
+                 'attempt_id': GRANT.attempts[0], 'expected_coordinator_epoch': 1})
+            expected = dict(authority=asdict(OWNER), installation_sha256='3' * 64,
+                            coordinator_epoch=1, state='unclaimed')
+            remote.transport.request.side_effect = [status, expected]
+            self.assertEqual(lookup(), expected)
+            remote.transport.request.side_effect = [status, dict(expected, installation_sha256='e' * 64)]
+            with self.assertRaisesRegex(Hold, 'authority_native_assignment_observation_binding'):
+                lookup()
+            remote.transport.request.side_effect = [status, Hold('authority_http_403')]
+            with self.assertRaisesRegex(Hold, 'authority_http_403'):
+                lookup()
+
     def test_optional_identity_pair_reuses_bound_native_status_only(self):
         from uif.service_identity_readback import IdentityReadbackExpectation
         from uif.service_identity_readback import IdentityReadbackUnavailable

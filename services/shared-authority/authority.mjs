@@ -1115,6 +1115,37 @@ export class Authority {
       need(record, 'project_binding_absent', 404);
       return record;
     }
+    if (path === '/v1/native/assignment/read') {
+      only(peer, 'native');
+      need(Object.values(c.peers).some((p) => p.role === 'native' &&
+        p.session_id === peer.session_id), 'peer_role_not_granted', 403);
+      fields(body, 'scope', 'source', 'reconstruction_sha256', 'attempt_id',
+        'expected_coordinator_epoch');
+      const {scope, source, reconstruction_sha256, attempt_id, expected_coordinator_epoch} = body;
+      scopeSource(c, scope, source);
+      need(sha(reconstruction_sha256) && token(attempt_id) && uint(expected_coordinator_epoch) &&
+        expected_coordinator_epoch > 0, 'invalid_native_assignment_lookup', 400);
+      const ctl = this.control();
+      need(!ctl.stopped && ctl.epoch === expected_coordinator_epoch,
+        'admission_stopped_or_epoch_changed');
+      const grant = this.grant(scope, source, peer);
+      need(!grant.fresh_assessment && grant.reconstruction_sha256 === reconstruction_sha256 &&
+        grant.attempt_ids.includes(attempt_id) && !Object.hasOwn(grant.review_of, attempt_id),
+        'native_assignment_original_unverified');
+      this.reconciled(scope);
+      const issue = issueKey(scope), row = this.row('SELECT * FROM claims WHERE issue=?', issue);
+      if (row) {
+        const {fence} = JSON.parse(row.lease);
+        need(equal(fence.scope, scope) && equal(fence.source, source) && row.attempt === attempt_id,
+          'native_assignment_claim_changed');
+        this.owner(peer, fence);
+      } else {
+        need(!this.row('SELECT 1 FROM attempts WHERE id=?', attempt_id),
+          'native_assignment_attempt_consumed');
+      }
+      return {authority: identity(c, peer), installation_sha256: this.realm,
+        coordinator_epoch: ctl.epoch, state: row ? 'owned' : 'unclaimed'};
+    }
     if (path === '/v1/morgan/dispatch/read') {
       only(peer, 'morgan');
       fields(body, 'dispatch_id');
