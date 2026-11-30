@@ -44,12 +44,16 @@ class DynamicProjectWorkerWireTest(same_worker.OrdinaryNoWriteWorkerWireTest):
             'binding': binding, 'evidence_sha256': evidence,
         }), {'binding': binding, 'evidence_sha256': evidence})
         self.assertEqual(self.remote.project_scope(alias, key.issue_id, source), scope)
-        self.exchange('@grant-fixture', {'request_id': 'grant-native-ordinary-fixture',
+        receipt = self.exchange('@grant-fixture', {'request_id': 'grant-native-ordinary-fixture',
             'previous_sha256': None, 'grant': {'scope': asdict(scope), 'source': asdict(source),
                 'sessions': [self.remote.identity.session_id], 'attempt_ids': [attempt],
                 'reconstruction_sha256': grant.reconstruction_sha256,
                 'valid_until': int(same_worker.NOW.timestamp()) + 300, 'allow_comments': False,
-                'allow_uploads': False, 'allow_provider': True, 'review_of': {}}})
+                'allow_uploads': False, 'allow_provider': True, 'review_of': {},
+                'result_retention': {'max_response_bytes': 65536, 'max_retained_results': 1,
+                    'readers': [self.remote.identity.session_id, 'control-session'],
+                    'evidence_sha256': evidence}}})
+        grant = replace(grant, expected_grant_sha256=receipt['grant_sha256'])
         claim = self.remote.acquire(grant, attempt, project=alias)
         self.assertEqual(claim.project, alias)
         self.assertEqual(claim.lease.fence.scope, scope)

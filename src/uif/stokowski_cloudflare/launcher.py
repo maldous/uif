@@ -257,6 +257,20 @@ async def _start_with_shutdown(owner, start):
 from ..provider_discovery import NormalProviderDiscovery
 
 
+def native_project_configuration(scheduler, policy_projects):
+    """Read the configured roster without starting or pausing any owner."""
+    policy_projects = frozenset(policy_projects)
+    if scheduler.config is None:
+        return {'workflow': 'unavailable', 'projects': {}}
+    workflow = {project.name: project for project in scheduler.config.projects}
+    return {'workflow': 'loaded', 'projects': {
+        name: ('workflow_unconfigured' if name not in workflow else
+               'paused' if workflow[name].paused or scheduler.pool.is_paused(name) else
+               'policy_disabled' if name not in policy_projects else 'configured')
+        for name in sorted(workflow.keys() | policy_projects)
+    }}
+
+
 def configure(runner, orchestration, publication, *, policy: Path, database: Path,
               read_account_recovery=None, read_account_usage=None,
               open_fenced_connection=None, allows_native_dispatch=None, authority_lifecycle=None,
@@ -425,7 +439,10 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     def explicit_admissions(current, owner, issue):
         stages = current['admissions'].get(issue.id)
         if not stages:
-            return {}
+            provisioned = getattr(authority_lifecycle, 'ordinary_admissions', None)
+            if not (managed_only and owner.project_name in projects and callable(provisioned)):
+                return {}
+            return provisioned(owner.project_name, issue.id, publication.scope(issue))
         scope = publication.scope(issue)
         return {state: record for state, record in stages.items()
                 if record.get('project') == owner.project_name and record.get('scope_sha256') == scope}
@@ -1338,6 +1355,9 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     orchestration.Orchestrator._run_worker = worker
 
     async def start(owner):
+        if managed_only and hasattr(owner, 'config') and hasattr(owner, 'pool'):
+            logger.info('Stokowski native project configuration: %s',
+                        native_project_configuration(owner, projects))
         if provider_discovery is None:
             return await _start_with_shutdown(owner, original_start)
         # The advisory hook exists only in this configured service lifecycle.

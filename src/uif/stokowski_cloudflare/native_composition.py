@@ -468,7 +468,44 @@ class NativeComposition:
                 and record['workspace_id'] == self.remote.workspace_id
                 and record['project_id'] == self.remote.project_id
                 and record['repository_id'] == self.remote.repository_id, 'authority_installation_changed')
+        from .stock_codex import StockCodexBinding
+        if type(getattr(self, 'managed_codex', None)) is StockCodexBinding:
+            from .native_provisioned_assignments import AssignmentView, owner_record_ids
+            from .ordinary_provisioning import PROVISIONING_ROOT
+            record['assignments'] = AssignmentView(record['assignments'],
+                lambda issue: self._provisioned_record(issue, record['coordinator_epoch'], record['workspace_id']),
+                lambda: owner_record_ids(PROVISIONING_ROOT))
         return record
+
+    def _provisioned_record(self, issue_id, epoch, workspace_id):
+        from .native_provisioned_assignments import owner_record
+        from .ordinary_provisioning import PROVISIONING_LIMIT, PROVISIONING_ROOT, PROVISIONING_SCHEMA
+        selected = owner_record(PROVISIONING_ROOT, issue_id, schema=PROVISIONING_SCHEMA,
+            limit=PROVISIONING_LIMIT, identity=self.remote.identity, epoch=epoch,
+            workspace_id=workspace_id, status=self.remote.status)
+        if selected is None:
+            return None
+        try:
+            source = SourcePin(**selected['assignment']['source'])
+            scope = self.remote.project_scope(selected['project'], issue_id, source)
+            if asdict(scope) != selected['scope']:
+                return None
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+            return None
+        return selected
+
+    def ordinary_admissions(self, project, issue_id, scope_sha):
+        from .stock_codex import StockCodexBinding
+        if type(getattr(self, 'managed_codex', None)) is not StockCodexBinding:
+            return {}
+        record = self.installation()
+        if issue_id in record['assignments']:
+            return {}  # The already commissioned static original wins.
+        selected = self._provisioned_record(issue_id, record['coordinator_epoch'], record['workspace_id'])
+        if (selected is None or selected['project'] != project
+                or selected['assignment']['scope_sha256'] != scope_sha):
+            return {}
+        return selected['admissions']
 
     def startup(self, unit, stage):
         """Fresh TLS receipt for one exact launcher challenge, never a lease."""
@@ -481,6 +518,9 @@ class NativeComposition:
 
     def assignment(self, project, issue_id, scope_sha):
         installation = self.installation()
+        return self._ordinary_assignment(project, issue_id, scope_sha, installation)
+
+    def _ordinary_assignment(self, project, issue_id, scope_sha, installation):
         data = installation['assignments'].get(issue_id)
         if data is None or data.get('project', 'OffMenu') != project or data['scope_sha256'] != scope_sha:
             return None
@@ -494,7 +534,30 @@ class NativeComposition:
         if 'recipient_original' in data or 'original_transition' in data.get('workspace_binding', {}):
             # Initial-claim dispatch and its local journal use a different original.
             return None
-        return self._assignment_grant(issue_id, scope_sha, installation, data)
+        grant = self._assignment_grant(issue_id, scope_sha, installation, data)
+        if issue_id not in installation['assignments']:
+            from dataclasses import replace
+            selected = self._provisioned_record(issue_id, installation['coordinator_epoch'],
+                                                installation['workspace_id'])
+            if selected is None or selected['assignment'] != data:
+                return None
+            grant = replace(grant, expected_grant_sha256=selected['grant_sha256'])
+        return grant
+
+    def observe_candidate_assignment(self, project, issue, scope_sha, attempt):
+        """Explicit release diagnostic, not a selector or a source of grants."""
+        # The candidate is only a query key. Local installation evidence supplies
+        # project, workspace, source, epoch and attempt.
+        installation = self.installation()
+        item = installation['assignments'].get(issue.id)
+        if item is None or item.get('project', 'OffMenu') != project:
+            return {'state': 'missing_verified_assignment'}
+        if item['scope_sha256'] != scope_sha or attempt not in item['attempts']:
+            return {'state': 'assignment_mismatch'}
+        grant = self._ordinary_assignment(project, issue.id, scope_sha, installation)
+        if grant is None or grant.first_intent_sha256 is not None:
+            return {'state': 'requires_original_reconciliation'}
+        return self.remote.observe_native_assignment(grant, attempt)
 
     def _assignment_grant(self, issue_id, scope_sha, installation, data):
         source = SourcePin(**data['source'])

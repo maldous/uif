@@ -302,6 +302,37 @@ for (const fresh of [false, true]) test(fresh
       attempt_id: attempt,
       reconstruction_sha256: grant.reconstruction_sha256,
     };
+    const lookup = {...claim};
+    delete lookup.request_id;
+    const inspect = (role, body = lookup) =>
+      call(tokens[role], 'native/assignment/read', body);
+    const refusal = async (role, error, body = lookup) =>
+      assert.deepEqual(await (await inspect(role, body)).json(), {error});
+    await refusal('morgan', 'peer_role_not_granted');
+    await refusal('control', 'peer_role_not_granted');
+    assert.equal((await call(badsig.join('.'), 'native/assignment/read', lookup)).status, 401);
+    await refusal('native', 'scope_or_source_unbound',
+      {...lookup, scope:{...scope, repository_id:'unbound'}});
+    await refusal('native', 'issue_grant_missing',
+      {...lookup, scope:{...scope, key:{...scope.key, issue_id:crypto.randomUUID()}}});
+    await refusal('native', 'issue_grant_not_current',
+      {...lookup, source:{...source, head:'9'.repeat(40)}});
+    await refusal('native', 'admission_stopped_or_epoch_changed',
+      {...lookup, expected_coordinator_epoch:1});
+    const observedStatus = await (await call(tokens.native,'status')).json();
+    if (fresh) {
+      await refusal('native', 'native_assignment_original_unverified');
+    } else {
+      const observation = {authority:identity(c, peers[clients[0]]),
+        installation_sha256:observedStatus.installation_sha256,
+        coordinator_epoch:2, state:'unclaimed'};
+      assert.deepEqual(await (await inspect('native')).json(), observation);
+      assert.deepEqual(await (await call(tokens.native,'claim/read', {
+        project:'OffMenu', identifier:scope.key.issue_id, by_attempt:false,
+      })).json(), {error:'claim_absent'});
+      await refusal('native', 'native_assignment_original_unverified',
+        {...lookup, reconstruction_sha256:'9'.repeat(64)});
+    }
     // Separate Linear issue; no native call after the initial claim.
     const recoveryScope = { ...scope, key: { ...scope.key, issue_id: crypto.randomUUID() } };
     const priorRole = fresh ? 'morgan' : 'native', recipient = fresh ? 'native' : 'morgan';
@@ -314,6 +345,12 @@ for (const fresh of [false, true]) test(fresh
       scope: recoveryScope, attempt_id: 'unstarted' });
     assert.equal(claimResponse.status, 200);
     const { lease: current } = await claimResponse.json();
+    const recoveryLookup = {...lookup, scope:recoveryScope, attempt_id:'unstarted'};
+    if (priorRole === 'native')
+      assert.equal((await (await inspect('native', recoveryLookup)).json()).state, 'owned');
+    else
+      await refusal('native', 'owner_not_current', recoveryLookup);
+
     const revoke = { request_id: 'revoke-unstarted', fence: current.fence, unstarted_attempt_id: 'unstarted' };
     assert.equal((await call(tokens.morgan, 'revoke', revoke)).status, 403);
     assert.equal((await call(tokens.control, 'revoke', revoke)).status, 200);

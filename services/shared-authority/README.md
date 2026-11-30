@@ -276,3 +276,26 @@ bound. The public requests-per-minute ceiling and a single daily counter
 cannot establish sole custody or outside unsettled liability. Keep the current
 Foo service and route admission unchanged until these bindings and proofs are
 verified on the existing OffMenu authority.
+
+### Exact ordinary native assignment observation
+
+An authenticated native peer may POST `/v1/native/assignment/read` with
+`scope`, `source`, `reconstruction_sha256`, `attempt_id`, and
+`expected_coordinator_epoch` from an independently verified, provisioned
+candidate. The authority checks the enrolled project/repository binding,
+current installation and grant, exact source/reconstruction/attempt, and
+current coordinator epoch. The response contains the authenticated `authority`,
+`installation_sha256`, `coordinator_epoch`, and `state` (`unclaimed` or
+`owned`). `owned` requires the caller's live current fence for that exact
+attempt. An unavailable grant, conflicting claim, or uncertain original is
+not reported as `unclaimed`.
+
+This endpoint only observes authority state. It is not a candidate list,
+project enablement decision, grant issuer, verified workspace assignment, or
+claim receipt. Project enrollment alone does not enable processing; the
+launcher still enforces the explicit processing configuration and existing
+candidate and workspace checks. Do not substitute Linear labels or peer
+credentials for the Control owner's reviewed admission original. Missing grant
+or workspace custody is repaired at its existing authorized source, not via
+this read. Existing claim CAS remains the only admission action for an
+ordinary initial issue.
