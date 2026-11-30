@@ -681,6 +681,22 @@
         ],
         "required_live": "Exact recurring occurrence, target and original run readback."
       }
+    },
+    {
+      "id": "ADM-06",
+      "from_state": "OwnerOriginalBound",
+      "to_state": "OwnerOriginalBound",
+      "context": "The enrolled Control owner reserved initial provisioning, then lost its grant response or restarted.",
+      "action": "Select the retained scope and attempt in the existing protected journal; observe the exact authority grant receipt without recomputing or resending.",
+      "response": "Verified grant is a distinct fact, not protected assignment or current shared claim. Unavailable original remains unknown; independent Morgan and Foo work continues.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_owner_dispatch.py",
+          "tests/delivery/test_ordinary_grant_caller.py",
+          "services/shared-authority/test/authority.test.mjs"
+        ],
+        "required_live": "Same original, grant digest and authenticated Control read under the exact installed scope; separate assignment/claim and disjoint peer evidence."
+      }
     }
   ],
   "invariants": [
@@ -688,6 +704,7 @@
     "A known test is not production evidence; missing live ports stay held.",
     "A scoped hold does not create a duplicate claim or suspend disjoint eligible work.",
     "White-room reconciliation reuses existing startup and recovery controls; it is not a new approval or a per-poll gate.",
-    "Qualification states describe evidence, not runtime admission or an added production gate."
+    "Qualification states describe evidence, not runtime admission or an added production gate.",
+    "Foo-local notifications are not a dependency for hosted Morgan. Native and Morgan use one shared claim store, with at most one current owner of the same immutable issue."
   ]
 }

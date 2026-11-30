@@ -163,6 +163,25 @@ observe the same owner original and authoritative receipt. An authenticated
 missing marker and a changed or inaccessible marker are different outcomes.
 No new claim, scheduler, review queue or grant is introduced by this lookup.
 
+### Preserve one original across restart and both peers
+
+The owner transport is a notification, not a durable queue. Linear remains
+the issue intake, and the shared authority remains the only cross-peer claim
+store. A Foo-local listener must never be required for Morgan's hosted
+intake, ownership observation or other authorized work. Use qualified
+independent hosted wake/observe for Morgan and the same authority for both
+peers. A race for the same immutable issue has one winner; disjoint current
+claims remain independent when either peer is unavailable.
+
+If initial provisioning reserved a grant before a crash or lost reply, use
+the installed Control owner’s `mount_provisioning_observer` on the exact
+retained scope and attempt. It verifies the journal-bound request and reads
+the original authority receipt without reconstructing an approval, selecting
+a new issue, resending the grant or publishing the assignment. A verified
+receipt does not itself prove assignment, shared claim or safe refill.
+Continue the existing owner procedure only from the exact current evidence;
+retain a missing or uncertain original and continue independent work.
+
 ### Diagnose before calling the next action
 
 - **Fresh no-write turn:** Prove first entry from an issue with no retained

@@ -87,6 +87,49 @@ class WorkspaceDispatchTest(unittest.TestCase):
         self.assertEqual(seen, [hint, hint, other])
 
 
+class ProvisioningObservationTest(unittest.TestCase):
+    def test_restart_reads_existing_grant_without_resolving_new_inputs_or_publishing(self):
+        from dataclasses import asdict
+        from uif.handoff_store import wire
+        from uif.stokowski_cloudflare.remote_authority import AccessTransport, AuthorityUnavailable
+        import test_ordinary_provisioning as fixtures
+
+        case = fixtures.OrdinaryProvisioningTest()
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        grant = case.original
+        transport = AccessTransport('https://example.com', '/unused')
+        transport.request = case.request
+        reviewed = caller.ReviewedOrdinaryProvisioning(case.plan, grant, wire(case.observed),
+            digest({'plan':asdict(case.plan), 'grant':grant.body(), 'workspace':case.observed}))
+        common = dict(root=case.journal, transport=transport, control_identity=case.control,
+                      installation_sha256=case.realm)
+        action = dispatch.mount_provisioning_owner(**common,
+            workspace_roots={'UIF':str(case.workspace)}, workspace_uid=case.path.stat().st_uid,
+            identity=case.native, resolve_reviewed=lambda: reviewed)
+        observe = dispatch.mount_provisioning_observer(**common,
+            resolve_retained=lambda: dispatch.RetainedOrdinaryProvisioning(grant.scope, grant.attempt_id))
+        with self.assertRaisesRegex(Hold, 'provisioning_missing'):
+            observe()
+
+        def lose():
+            raise AuthorityUnavailable('lost grant reply')
+        case.submit = lose
+        with patch.object(dispatch.OrdinaryProvisioner, '__call__',
+                side_effect=lambda plan, original, _: dispatch.FixedOrdinaryGrantCaller(
+                    transport, control_identity=case.control, installation_sha256=case.realm,
+                    original_directory=case.journal / digest(dispatch.RetainedOrdinaryProvisioning(
+                        grant.scope, grant.attempt_id).key()))(original)):
+            with self.assertRaises(AuthorityUnavailable):
+                action()
+        with self.assertRaises(AuthorityUnavailable):
+            observe()
+        case.known = {'grant_sha256':digest(grant.body()['grant'])}
+        self.assertEqual(observe(), case.known)
+        self.assertEqual(case.calls.count('/v1/grant'), 1)
+        self.assertFalse(case.filename.exists())
+
+
 class CompletionDispatchTest(unittest.TestCase):
     def test_standing_completion_requires_matching_independent_review(self):
         from uif.stokowski_cloudflare.native_composition import OrdinaryCompletionSignal
