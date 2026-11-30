@@ -487,6 +487,30 @@
         ],
         "required_live": "A mounted receiver and independent outcome; show original notification and authenticated completion readback, including lost reply and separate next issue."
       }
+    },
+    {
+      "id": "PROM-01",
+      "from_state": "QualifiedSource",
+      "to_state": "MergedSource",
+      "context": "A reviewed pull request merges into develop.",
+      "action": "Read back the canonical commit, ancestry and tree; qualify a changed tree and pin any reproducible candidate inputs.",
+      "response": "Source integration is not production selection or a completed release.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Canonical merge readback, exact tested source/tree and reproducible artifact digests; no live acceptance inferred."
+      }
+    },
+    {
+      "id": "PROM-02",
+      "from_state": "MergedSource",
+      "to_state": "ReleaseEvidencePrepared",
+      "context": "The existing release owner prepares an exact qualified paired release for controlled promotion to main.",
+      "action": "Resolve approved workspace/roster and owner bindings; bind exact accepted Foo and authority artifacts to the existing original and retain the selected predecessor.",
+      "response": "A missing release input stays explicitly blocked. A built wheel or source archive does not substitute for protected pairing or promotion.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Approved workspace/roster, pinned artifacts with custody locator, accepted paired original and predecessor rollback evidence; existing effective-selection checks remain separate."
+      }
     }
   ],
   "invariants": [

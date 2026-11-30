@@ -109,6 +109,18 @@ occurrence and dispatch identity, exact durable target and original platform run
   scope and missing mounts distinct. Do not replay a write, change eligibility
   or extend permissions because a status report is stale or incomplete.
 
+### Follow release evidence from develop to main
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| A reviewed PR is merged into `develop` | Read back the canonical merge commit and verify its tree and ancestry against the qualified candidate. If the tree differs, qualify the actual merged tree. Build candidate artifacts from the exact selected source and record their digests. | Source integrated and possibly built; production has not changed. A wheel or Worker source archive is an input, not an accepted paired release. | Merge and current `develop` readback; exact source/tree, test results and reproducible artifact digests. |
+| The release owner is preparing a production promotion to `main` | Resolve the approved project/workspace roster and protected owner actions, bind the exact Foo archive and authority build to the existing paired installer, and preserve the selected predecessor and rollback original. Promote the qualified release, not a moving branch or a rebuilt substitute. | A missing approved owner binding, accepted pair or original is an explicit blocker. Do not guess a workspace, borrow a publisher, or treat the merged baseline as a deployment receipt. | Approved roster and mounts, exact archive pin and locator, authority version, paired registration and predecessor original; after selection, independent installed-runtime readback, per-project polling and real end-to-end receipts. |
+
+A local qualification runner that cannot create a Unix socket does not
+demonstrate a product failure or a pass. Preserve the error and run the same
+test against the exact tree in the normal qualified environment. Do not
+silence the test merely to make a release result green.
+
 ### Diagnose before calling the next action
 
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
