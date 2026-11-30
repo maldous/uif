@@ -378,6 +378,13 @@ same-original recovery and rollback action. The available implementation is:
 
 Use the [owner-wiring runbook](protected-project-polling.md#supply-evidence-from-the-existing-owner-runtimes)
 for the role-owned listener, page limit, and same-original behavior.
+For a reviewed host launcher, use `load_enrolled_assembly` to read its
+independently pinned root-protected role manifest and
+`activate_enrolled_assembly` under that installed role. Bind its
+`make_ports` to the role's fixed, reviewed source adapter, not a callable
+or module name supplied by the manifest. The enrolled host runner must
+drive the returned listeners separately and run the bounded recovery tick;
+constructing this assembly alone does not start a service or a timer.
 If a launcher, unit or tick is missing, build and qualify that executable
 integration under the retained role; do not substitute an automation that
 only checks status. If the role's authoritative input is absent, build the
