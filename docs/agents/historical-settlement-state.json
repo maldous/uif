@@ -1,0 +1,58 @@
+{
+  "schema": "uif.historical-settlement-state/1",
+  "directive": "SET-H01",
+  "states": [
+    "ResultRetained",
+    "CurrentGrantRefused",
+    "HistoricalProofOnly",
+    "HistoricalCompletionHeld",
+    "LocallySettled",
+    "Released",
+    "NextIssueClaimed"
+  ],
+  "edges": [
+    {
+      "from": "ResultRetained",
+      "to": "CurrentGrantRefused",
+      "action": "Observe current claim authoritatively"
+    },
+    {
+      "from": "CurrentGrantRefused",
+      "to": "HistoricalProofOnly",
+      "action": "Enrolled Control reads exact historical no-write proof"
+    },
+    {
+      "from": "HistoricalProofOnly",
+      "to": "HistoricalCompletionHeld",
+      "action": "No qualified owner-bound action exists"
+    },
+    {
+      "from": "HistoricalCompletionHeld",
+      "to": "HistoricalProofOnly",
+      "action": "Recheck only when the enrolled action or evidence changes"
+    },
+    {
+      "from": "HistoricalProofOnly",
+      "to": "LocallySettled",
+      "action": "Original holder verifies acceptance and durable no-write disposition"
+    },
+    {
+      "from": "LocallySettled",
+      "to": "Released",
+      "action": "Reconcile the exact original release"
+    },
+    {
+      "from": "Released",
+      "to": "NextIssueClaimed",
+      "action": "Observe autonomous pickup of another eligible item"
+    }
+  ],
+  "invariants": [
+    "do not renew or issue a replacement grant to complete a retained turn",
+    "historical proof is not terminal permission",
+    "no release before local durability",
+    "historical release requires the commissioned private workspace identity, including on cold resume",
+    "never infer inference from Settling",
+    "scoped holds do not stop disjoint eligible work"
+  ]
+}

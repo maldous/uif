@@ -319,3 +319,9 @@ for original-operation recovery. Report the observed role, scope, exact original
 receipt and remaining dependency without credentials. Report a missing mounted
 scheduler or authenticated transition input as missing; do not claim installed
 failover or unattended refill from this playbook.
+
+## Historical no-write settlement
+
+When the original read-only result survives but its grant is no longer current,
+apply [SET-H01](historical-settlement.md). A restored Settling entry does not
+indicate an active model turn or imply release.

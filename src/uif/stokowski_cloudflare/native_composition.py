@@ -43,7 +43,8 @@ from .client import MODEL_RESERVATIONS
 from . import client as workers_ai_client
 from .assessment_readiness import parse_assessment_report
 from .native import _native_report
-from .remote_authority import AccessTransport, AuthorityUnavailable, NativeAssignment, RemoteAuthority, protected_record
+from .remote_authority import (AccessTransport, AuthorityUnavailable, HistoricalClaimRequired,
+                               NativeAssignment, RemoteAuthority, protected_record)
 from .intake import intake_identity
 from .shared_admission import AccountReservationSnapshot, AccountUsageReceipt, NativeClaim
 from .remote_source import SourceTools, pinned_members, review_diff
@@ -56,6 +57,10 @@ _LINEAR_READS = frozenset({'fetch_candidate_issues', 'fetch_issue', 'fetch_issue
 _PUBLICATION_COMMENTS_QUERY_SHA256 = '74cbcfc005ced889591a1e7c2d0f289c759a0ce1e2824cbfdd7ce4a5de36b795'
 # Native method text from the exact postimage of the reviewed assessment patch.
 _VERIFIED_ASSESSMENT_REPORT_SINK_SHA256 = '1061be06c90156bf06f2cc9aafb8dfab6301c8f9560e0d1b5d0f61649630c28e'
+
+
+class _HistoricalSettlementRequired(Hold):
+    """The restored original, not a running ordinary settlement, lost current custody."""
 
 
 def _preserve(directory, filename, content):
@@ -1140,7 +1145,10 @@ class NativeComposition:
         if pair is None:
             grant = self.assignment(owner.project_name, issue.id, record.get('scope_sha256'))
             require(grant is not None and attempt.session_id in grant.attempts, 'authority_recovery_grant')
-            claim = self.remote.read_claim(owner.project_name, attempt.session_id, True)
+            try:
+                claim = self.remote.read_claim(owner.project_name, attempt.session_id, True)
+            except HistoricalClaimRequired:
+                raise _HistoricalSettlementRequired('authority_historical_original_required') from None
             require(claim is not None and claim.lease.fence.scope == grant.scope
                     and claim.lease.fence.source == grant.source
                     and claim.lease.fence.coordinator_epoch == grant.expected_coordinator_epoch,
@@ -1904,7 +1912,13 @@ class NativeComposition:
         directory = path / '.git/uif-original-effects'
         pending = directory / (key + '.settled')
         complete = directory / (key + '.released')
-        if not pending.is_file() or complete.exists():
+        if complete.exists():
+            return
+        historical = directory / (key + '.historical-read-only-completion')
+        if historical.exists() or historical.is_symlink():
+            require(not pending.exists() and not pending.is_symlink(), 'authority_historical_marker_conflict')
+            return self._try_release_historical(grant, path, key)
+        if not pending.is_file():
             return
         receipt = directory / (key + '.received')
         receiving = directory / (key + '.receiving')
@@ -2191,26 +2205,203 @@ class NativeComposition:
         original = digest({'kind': 'uif.native-codex-turn/1', 'issue_id': issue_id, 'attempt_id': attempt_id})
         return workspace / '.git/uif-original-effects', original
 
-    def ordinary_read_only_context(self, owner, issue, attempt):
+    def _ordinary_read_only_candidate(self, owner, issue, attempt):
         """Select a local ordinary worker only; never turn a publish stage into no-write."""
         from .stock_codex import StockCodexBinding
 
+        if (type(self.managed_codex) is not StockCodexBinding
+                or attempt.state_name != 'investigate' or self._recipient_execution.get() is not None
+                or self._fresh_assessment.get() is not None):
+            return False
+        item = self.installation()['assignments'].get(issue.id)
+        state = owner._states_for(issue).get(attempt.state_name)
+        return bool(item and state is not None and not state.publication and not state.admission_review
+                    and not item.get('fresh_assessment') and not item.get('write_roots')
+                    and not item.get('source_overlays') and not item.get('review_of', {}).get(attempt.session_id)
+                    and self.managed_codex_original_retained(issue.id, attempt.session_id))
+
+    def ordinary_read_only_context(self, owner, issue, attempt):
         pair = self._running.get()
-        if (pair is None or type(self.managed_codex) is not StockCodexBinding
-                or attempt.state_name != 'investigate' or self._recipient_execution.get() is not None or self._fresh_assessment.get() is not None):
+        if pair is None or not self._ordinary_read_only_candidate(owner, issue, attempt):
             return None
         grant, original = pair
-        item = self.installation()['assignments'][issue.id]
-        state = owner._states_for(issue).get(attempt.state_name)
-        if (state is None or state.publication or state.admission_review or item.get('fresh_assessment')
-                or item.get('write_roots') or item.get('source_overlays')
-                or item.get('review_of', {}).get(attempt.session_id)
-                or not self.managed_codex_original_retained(issue.id, attempt.session_id)):
-            return None
         require(grant.scope.key.issue_id == issue.id and original.attempt_id == attempt.session_id
                 and owner.running.get(issue.id) is attempt,
                 'authority_read_only_owner')
         return grant, original
+
+    def _historical_no_write_fence(self, grant, fence):
+        identity = self.remote.identity
+        require(fence.scope == grant.scope and fence.source == grant.source
+                and fence.coordinator_epoch == grant.expected_coordinator_epoch
+                and (fence.owner_session, fence.authority_id, fence.deployment_sha256, fence.policy_sha256)
+                 == (identity.session_id, identity.authority_id, identity.deployment_sha256, identity.policy_sha256),
+                'authority_historical_fence_changed')
+
+    def _historical_no_write_read(self, grant, fence, attempt_id):
+        self._historical_no_write_fence(grant, fence)
+        require(attempt_id in grant.attempts, 'authority_historical_attempt_changed')
+        key = grant.claim(self.remote.identity).request_id
+        raw = self.remote.transport.request('/v1/completion/historical/read',
+            {'fence': asdict(fence), 'attempt_id': attempt_id, 'claim_request_id': key}, allow_absent=True)
+        if raw is None:
+            return None
+        require(type(raw) is dict and raw.keys() == {'lease', 'completion', 'control_epoch'}
+                and type(raw['control_epoch']) is int and raw['control_epoch'] >= fence.coordinator_epoch,
+                'authority_historical_completion_shape')
+        lease = _lease(raw['lease'])
+        require(raw['lease'] == asdict(lease) and lease.fence == fence,
+                'authority_historical_lease_changed')
+        return lease, raw['completion'], raw['control_epoch']
+
+    def _historical_no_write_inputs(self, owner, issue, attempt):
+        from ..shared_issue_coordinator import _fence
+        from .read_only_settlement import accepted_completion
+
+        record = getattr(attempt, 'settlement_record', None)
+        require(self._running.get() is None and owner.running.get(issue.id) is attempt
+                and type(record) is dict and record.get('issue_id') == issue.id
+                and record.get('state') == attempt.state_name and record.get('session_id') == attempt.session_id
+                and record.get('run') == owner._issue_state_runs.get(issue.id, 1)
+                and record.get('phase') == 'report-unknown' and self._ordinary_read_only_candidate(owner, issue, attempt),
+                'authority_historical_original_unverified')
+        grant = self.assignment(owner.project_name, issue.id, record.get('scope_sha256'))
+        item = self.installation()['assignments'][issue.id]
+        require(grant is not None and attempt.session_id in grant.attempts and grant.previous is None
+                and not any(item.get(key) for key in ('publisher', 'publisher_target', 'recipient_original')),
+                'authority_historical_assignment_unverified')
+        path = self.verify_workspace(owner, issue, grant)
+        directory, original_id = self._managed_codex_original(issue.id, attempt.session_id)
+        require(directory == path / '.git/uif-original-effects', 'authority_read_only_workspace')
+        with _handoff_directory(directory) as fd:
+            intent = decode(_retained_handoff_bytes(fd, original_id + '.codex-intent', 8192), limit=8192)
+        fence = _fence(intent['fence'])
+        observed = self._historical_no_write_read(grant, fence, attempt.session_id)
+        if observed is None:
+            return None
+        lease, attested, control_epoch = observed
+        checked, expected = self.read_only_completion_inputs(owner, issue, attempt, grant,
+            NativeClaim(owner.project_name, attempt.session_id, lease))
+        require(checked == path and accepted_completion(attested, fence, expected),
+                'authority_historical_completion_changed')
+        status = self.remote.status()
+        realm = pinned_sha(status.get('installation_sha256'))
+        require(status.get('commissioned_sha256') == realm and status.get('stopped') is False
+                and status.get('coordinator_epoch') == control_epoch,
+                'authority_historical_completion_epoch_changed')
+        return grant, path, lease, expected, control_epoch
+
+    async def settle_historical_read_only(self, owner, issue, attempt, logger):
+        """Finish bookkeeping, never invoke the model or a report/publish transition."""
+        record = attempt.settlement_record
+        state = wire(record)
+        observed = await asyncio.to_thread(self._historical_no_write_inputs, owner, issue, attempt)
+        if observed is None:
+            attempt.error = 'Historical result awaits exact independent acceptance; no model replay'
+            return False
+        require(await asyncio.to_thread(self._historical_no_write_inputs, owner, issue, attempt) == observed
+                and owner.running.get(issue.id) is attempt and attempt.settlement_record is record
+                and wire(record) == state, 'authority_historical_settlement_owner_changed')
+        grant, path, lease, expected, control_epoch = observed
+        key = grant.claim(self.remote.identity).request_id
+        completion = Completion(lease.fence, True, expected)
+        marker = {'lease': asdict(lease), 'attempt_id': attempt.session_id,
+                  'completion': asdict(completion), 'control_epoch': control_epoch}
+        _retain_handoff_original(path / '.git/uif-original-effects', key + '.historical-read-only-completion',
+                                 wire(marker), 8192)
+        record.update(phase='complete', no_write_completion_sha256=expected, historical_no_write=True)
+        try:
+            owner._save_settlement(issue, record)
+        except Exception:
+            record.pop('no_write_completion_sha256', None)
+            record.pop('historical_no_write', None)
+            record['phase'] = 'report-unknown'
+            raise
+        attempt.error = None
+        attempt.status = 'succeeded'
+        owner._finish_worker_bookkeeping(issue, attempt)
+        try:
+            await asyncio.to_thread(self.try_release, grant, path)
+        except (Hold, OSError, ValueError, KeyError):
+            logger.warning('Historical original settled; shared release pending for %s', issue.identifier)
+        return True
+
+    def _try_release_historical(self, grant, path, key):
+        from .read_only_settlement import accepted_completion
+
+        # A cold retry can bypass fresh workspace verification. Require the
+        # commissioned private directory before reading its local evidence.
+        binding = self.installation()['assignments'][grant.scope.key.issue_id]['workspace_binding']
+        info = path.stat()
+        require(path.resolve(strict=True) == path and path.is_dir() and not info.st_mode & 0o077
+                and binding == {'original_claim_id': key, 'path': str(path),
+                                'device': info.st_dev, 'inode': info.st_ino},
+                'authority_historical_workspace_binding')
+        directory = path / '.git/uif-original-effects'
+        with _handoff_directory(directory) as fd:
+            saved = _retained_handoff_bytes(fd, key + '.historical-read-only-completion', 8192)
+        marker = decode(saved, limit=8192)
+        require(saved == wire(marker) and type(marker) is dict
+                and marker.keys() == {'lease', 'attempt_id', 'completion', 'control_epoch'}, 'authority_historical_marker')
+        lease = _lease(marker['lease'])
+        expected = pinned_sha(marker['completion']['receipt_sha256'])
+        require(marker['lease'] == asdict(lease) and accepted_completion(marker['completion'], lease.fence, expected)
+                and marker['attempt_id'] in grant.attempts and type(marker['control_epoch']) is int
+                and marker['control_epoch'] >= lease.fence.coordinator_epoch, 'authority_historical_marker')
+        self._historical_no_write_fence(grant, lease.fence)
+        settlement = path / '.stokowski/settlement.json'
+        if not settlement.is_file():
+            return
+        require(settlement.resolve(strict=True) == settlement, 'authority_historical_settlement_path')
+        with settlement.open('rb') as stream:
+            record = decode(stream.read(512 * 1024 + 1), limit=512 * 1024)
+        if (type(record) is not dict or record.get('phase') != 'complete'
+                or record.get('historical_no_write') is not True
+                or record.get('kind') != 'worker' or record.get('state') != 'investigate'
+                or record.get('report_posted') is not False or record.get('publication_event')
+                or record.get('issue_id') != grant.scope.key.issue_id
+                or record.get('scope_sha256') != grant.scope_sha256
+                or record.get('session_id') != marker['attempt_id']
+                or record.get('no_write_completion_sha256') != expected):
+            return  # A journaled proof alone, including a crash before local commit, does not authorize release.
+
+        request = self.remote.historical_release_request(Completion(lease.fence, True, expected))
+        intent_name = key + '.historical-release-intent'
+        def intent(realm):
+            return {'installation_sha256': pinned_sha(realm), 'request': asdict(request),
+                    'control_epoch': marker['control_epoch']}
+
+        def observe_frozen():
+            with _handoff_directory(directory) as fd:
+                preimage = _retained_handoff_bytes(fd, intent_name, 8192)
+            frozen = decode(preimage, limit=8192)
+            realm = pinned_sha(frozen['installation_sha256'])
+            require(preimage == wire(intent(realm)), 'authority_historical_release_intent_changed')
+            return self.remote.observe_release_in_realm(request, realm)
+
+        try:
+            receipt = observe_frozen()
+        except FileNotFoundError:
+            # Only creator of the immutable send intent may transmit once. An
+            # uncertain (or crashed) original thereafter can only be observed.
+            observed = self._historical_no_write_read(grant, lease.fence, marker['attempt_id'])
+            require(observed is not None and observed[0] == lease
+                    and accepted_completion(observed[1], lease.fence, expected)
+                    and observed[2] == marker['control_epoch'], 'authority_historical_completion_changed')
+            status = self.remote.status()
+            realm = pinned_sha(status.get('installation_sha256'))
+            require(status.get('commissioned_sha256') == realm and status.get('stopped') is False
+                    and status.get('coordinator_epoch') == marker['control_epoch'],
+                    'authority_historical_release_realm')
+            receipt = self.remote.observe_release_in_realm(request, realm)
+            if receipt is None:
+                journal = _retain_handoff_original(directory, intent_name, wire(intent(realm)), 8192)
+                if journal.created:
+                    receipt = self.remote.submit_journaled_historical_release(request, realm)
+                else:
+                    receipt = observe_frozen()
+        if receipt is not None:
+            _retain_handoff_original(directory, key + '.released', wire(asdict(receipt)), 8192)
 
     def current_no_write(self, claim):
         result = self.remote.transport.request('/v1/claim/no-write',
@@ -3087,7 +3278,10 @@ def install_sinks(orchestration, composition):
     @wraps(original_settle)
     async def settle(native_owner, issue, attempt):
         try:
-            return await settle_bound(native_owner, issue, attempt)
+            try:
+                return await settle_bound(native_owner, issue, attempt)
+            except _HistoricalSettlementRequired:
+                return await composition.settle_historical_read_only(native_owner, issue, attempt, orchestration.logger)
         except (Hold, OSError, KeyError, ValueError) as error:
             attempt.error = 'Original shared settlement awaiting reconciliation: ' + type(error).__name__
             orchestration.logger.warning('Original shared settlement held for %s (%s)', issue.identifier, type(error).__name__)
