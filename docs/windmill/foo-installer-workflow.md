@@ -511,10 +511,18 @@ upgrade using synthetic fixtures in a disposable, current checkout:
 )
 ```
 
-The fixtures check custody modes. A group-writable developer umask such as
-`0002` makes some otherwise-valid fixtures fail as unprotected. Use the
-subshell above for the fixture run; do not change permissions on Foo to make
-a test pass.
+**CARE: protected installer fixture fails as unprotected.** Context: the
+developer or CI umask may make synthetic input files group-writable, even
+when the fixture simulates the production owner. Action: record `id -u`
+and `umask`, then rerun in the disposable checkout with `umask 022` in the
+same subshell. For the full suite use
+`(umask 022; PYTHONPATH=src python -m unittest discover -s tests/delivery -v)`.
+Do this before requesting root, probing mapped-root namespaces, or altering
+permissions. Response: if the failure clears, classify it as fixture setup;
+if it persists, identify the exact failed custody check. Evidence: record the
+candidate revision, umask, test results, and any capability skips. This is
+offline evidence, not proof of deployed owner custody or live installer
+execution. Do not change permissions on Foo to make a test pass.
 
 Report which of the following was actually observed:
 
