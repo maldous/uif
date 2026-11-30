@@ -168,6 +168,16 @@ Fixture listeners cannot establish production custody.
   existing native custodian, using `read_only_completion_inputs` with the
   exact retained signal. Keep private files under the native identity.
   Read the original owner receipt after an uncertain attestation.
+  Connect each enrolled owner's existing tick to the separate
+  `bind_reviewer_completion_recovery` and `bind_control_completion_recovery`
+  actions. Read retained originals from
+  `bind_native_completion_recovery_source` over the Native page inlet/client
+  (`bind_native_completion_page_ingress` and `bind_native_completion_page_client`).
+  Use one inlet per enrolled peer, a request page limit no greater than
+  `COMPLETION_READ_LIMIT`, and carry the returned cursor. This limits a
+  transport reply, not the agent pool. A held row stays held; the same
+  attempt can be observed without replaying its notification, starting
+  another evaluator run, or reissuing a reserved Control effect.
 
 Verify the approved native mount and effective project workspace root before
 preparation. A prepare ACK is transport only: Control must consume the
