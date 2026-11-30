@@ -38,7 +38,7 @@ class FixedOrdinaryCompletionCaller:
         self._directory = Path(original_directory)
         self._resolve = resolve_reviewed_original
 
-    def __call__(self):
+    def __call__(self, *, expected_retained=None):
         identity = asdict(self._control)
 
         def record(body):
@@ -78,6 +78,9 @@ class FixedOrdinaryCompletionCaller:
             return None
 
         prior = retained()
+        if expected_retained is not None:
+            require(type(expected_retained) is bytes and prior == expected_retained,
+                    'ordinary_completion_retained_original_changed')
         if prior is not None:
             # The live workspace may already be settled. No new review or
             # mutable result input is needed to reconcile a reserved original.

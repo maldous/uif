@@ -445,6 +445,48 @@
         ],
         "required_live": "Real observed per-project poll and operation evidence, with missing observations marked unknown."
       }
+    },
+    {
+      "id": "REL-03",
+      "from_state": "OutcomeHeld",
+      "to_state": "Reviewed",
+      "context": "An independent completion acknowledgement was lost, and the existing owner can select the retained completion in the same installed realm.",
+      "action": "Observe that exact retained scope, claim original and attempt through the protected completion reader without consulting the current review queue.",
+      "response": "Only the independently verified existing completion can resume settlement. Missing or mismatched evidence stays held; no replacement request and no new journal. A different eligible issue remains independent.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_owner_dispatch.py"
+        ],
+        "required_live": "Existing authenticated owner selection with issue A's retained completion, no available live review material, and distinct issue B queued; original A readback without a second completion effect."
+      }
+    },
+    {
+      "id": "ADM-05",
+      "from_state": "Candidate",
+      "to_state": "Candidate",
+      "context": "A fresh eligible ordinary scheduler snapshot has no protected admission yet, and an authenticated owner port is configured.",
+      "action": "Notify the enrolled owner of only the exact project, issue UUID and scope digest. Re-read the existing protected admission before claiming.",
+      "response": "A notification or response is not permission. No unverified grant or arbitrary workspace path can be consumed; a held issue stays scoped.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_ordinary_owner_port.py"
+        ],
+        "required_live": "Exact selected runtime, separately authenticated owner event and protected workspace/grant record for the same fresh issue."
+      }
+    },
+    {
+      "id": "REV-02",
+      "from_state": "ResultRetained",
+      "to_state": "ResultRetained",
+      "context": "An exact ordinary no-write result is retained but authenticated independent completion has not been observed.",
+      "action": "Notify the separately mounted completion owner of the same immutable result identity once under retained original custody. Observe the existing authenticated completion.",
+      "response": "A transport response cannot settle and an uncertain notification is not resent. Continue only the verified original; existing uninjected and historical paths are unchanged.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_ordinary_completion_signal.py"
+        ],
+        "required_live": "A mounted receiver and independent outcome; show original notification and authenticated completion readback, including lost reply and separate next issue."
+      }
     }
   ],
   "invariants": [

@@ -1,12 +1,18 @@
 """Once-mounted owner-side routing to the existing per-original journals."""
-from dataclasses import asdict
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
 import os
 import stat
 from pathlib import Path
 
-from ..handoff_store import digest, require
-from .native_composition import _handoff_directory
-from .ordinary_completion_caller import FixedOrdinaryCompletionCaller, ReviewedOrdinaryCompletion
+from ..effect_authority import Scope
+from ..handoff_store import decode, digest, require, wire
+from ..quota_handoff import token
+from ..shared_issue_coordinator import _fence
+from .native_composition import _handoff_directory, _retained_handoff_bytes
+from .ordinary_completion_caller import (
+    FixedOrdinaryCompletionCaller, ReviewedOrdinaryCompletion, _LIMIT, _NAME,
+)
 from .ordinary_grant_caller import FixedOrdinaryGrantCaller
 from .ordinary_provisioning import OrdinaryProvisioner
 from .ordinary_provisioning_caller import (
@@ -31,16 +37,7 @@ class _OwnerDispatch:
         reviewed = self._resolve()
         key, preimage = self._resolve_key(reviewed)
         segment = digest(key)
-        require(self._root == self._root.resolve(strict=True), 'ordinary_dispatch_root')
-        def identity(info):
-            # Siblings may create other originals concurrently; link count is
-            # not part of the identity of this intentionally mutable root.
-            return info.st_dev, info.st_ino, info.st_uid, info.st_mode
-        root_fd = os.open(self._root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
-        try:
-            before = os.fstat(root_fd)
-            require(stat.S_IMODE(before.st_mode) == 0o700 and before.st_uid == os.geteuid()
-                    and identity(before) == identity(self._root.lstat()), 'ordinary_dispatch_root')
+        with _dispatch_root(self._root) as root_fd:
             try:
                 os.mkdir(segment, mode=0o700, dir_fd=root_fd)
             except FileExistsError:
@@ -49,10 +46,26 @@ class _OwnerDispatch:
                 _retain(directory_fd, 'ordinary-dispatch.original',
                         {'key': key, 'preimage_sha256': digest(preimage)})
             os.fsync(root_fd)
-            require(identity(before) == identity(self._root.lstat()), 'ordinary_dispatch_root_changed')
-            return self._action(self._root / segment, lambda: reviewed)()
-        finally:
-            os.close(root_fd)
+        return self._action(self._root / segment, lambda: reviewed)()
+
+
+@contextmanager
+def _dispatch_root(root):
+    require(root == root.resolve(strict=True), 'ordinary_dispatch_root')
+
+    def identity(info):
+        # Siblings may create originals concurrently; link count can change.
+        return info.st_dev, info.st_ino, info.st_uid, info.st_mode
+
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        before = os.fstat(fd)
+        require(stat.S_IMODE(before.st_mode) == 0o700 and before.st_uid == os.geteuid()
+                and identity(before) == identity(root.lstat()), 'ordinary_dispatch_root')
+        yield fd
+        require(identity(before) == identity(root.lstat()), 'ordinary_dispatch_root_changed')
+    finally:
+        os.close(fd)
 
 
 def _plan_key(stage, plan):
@@ -102,10 +115,63 @@ def mount_completion_owner(*, root, transport, control_identity,
     def key(inputs):
         require(type(inputs) is ReviewedOrdinaryCompletion, 'ordinary_dispatch_completion')
         body, _ = inputs.request()
-        return ({'stage': 'completion', 'scope': asdict(inputs.fence.scope),
-                 'original': inputs.claim_request_id, 'attempt': inputs.attempt_id}, body)
+        return RetainedOrdinaryCompletion(inputs.fence.scope, inputs.claim_request_id,
+                                          inputs.attempt_id).key(), body
 
     return _OwnerDispatch(root, resolve_reviewed, lambda directory, resolve:
         FixedOrdinaryCompletionCaller(transport, control_identity=control_identity,
             installation_sha256=installation_sha256, original_directory=directory,
             resolve_reviewed_original=resolve), key)
+
+
+@dataclass(frozen=True)
+class RetainedOrdinaryCompletion:
+    """Protected owner event identifying an existing completion, not review or admission."""
+
+    scope: Scope
+    claim_request_id: str
+    attempt_id: str
+
+    def key(self):
+        require(type(self.scope) is Scope, 'ordinary_dispatch_retained_completion_scope')
+        return {'stage': 'completion', 'scope': asdict(self.scope),
+                'original': token(self.claim_request_id), 'attempt': token(self.attempt_id)}
+
+
+def mount_completion_observer(*, root, transport, control_identity,
+                              installation_sha256, resolve_retained):
+    """Observe the exact owner-selected original, never choose intake or send."""
+    require(isinstance(root, Path) and root.is_absolute() and '..' not in root.parts
+            and callable(resolve_retained), 'ordinary_dispatch_mount')
+
+    def missing():
+        require(False, 'ordinary_dispatch_retained_completion_missing')
+
+    def observe():
+        selector = resolve_retained()
+        require(type(selector) is RetainedOrdinaryCompletion,
+                'ordinary_dispatch_retained_completion_selector')
+        key = selector.key()
+        directory = root / digest(key)
+        try:
+            with _dispatch_root(root), _handoff_directory(directory) as fd:
+                marker = _retained_handoff_bytes(fd, 'ordinary-dispatch.original', _LIMIT)
+                retained = _retained_handoff_bytes(fd, _NAME, _LIMIT)
+                body = decode(retained, limit=_LIMIT)['body']
+                require(_fence(body['fence']).scope == selector.scope
+                        and body['claim_request_id'] == selector.claim_request_id
+                        and body['attempt_id'] == selector.attempt_id
+                        and marker == wire({'key': key, 'preimage_sha256': digest(body)}),
+                        'ordinary_dispatch_retained_completion_changed')
+        except FileNotFoundError:
+            missing()
+        # The one-original caller's retained branch only observes. Even if
+        # the journal is removed between these checks, missing() cannot send.
+        try:
+            return FixedOrdinaryCompletionCaller(transport, control_identity=control_identity,
+                installation_sha256=installation_sha256, original_directory=directory,
+                resolve_reviewed_original=missing)(expected_retained=retained)
+        except FileNotFoundError:
+            missing()
+
+    return observe

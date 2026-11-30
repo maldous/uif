@@ -79,8 +79,23 @@ occurrence and dispatch identity, exact durable target and original platform run
   reviewer decision, or destination. Resolve only the work authorized for
   that phase: do not require a lease to prepare the inputs for its own
   initial grant. A later call for an uncertain result observes the same
-  original; it must not ask the queue to choose a replacement. Another
-  eligible issue uses a different journal and the same service installation.
+  original; it must not ask the queue to choose a replacement. The
+  completion observer takes the retained scope, claim original, and attempt
+  from the existing authenticated owner selector. It reads an existing journal
+  only, uses no live reviewed checkout, and never sends a completion. A
+  missing or mismatched original stays held. Another eligible issue uses a
+  different journal and the same service installation.
+- **Separate scheduler hints from authority.** The optional
+  `ordinary_owner_admission` port sees only the typed project, issue UUID and
+  scope digest from a fresh ordinary scheduler observation. The mounted owner
+  resolves its own exact original and publishes a protected record; return
+  values cannot admit a turn. The optional `ordinary_completion_signal`
+  notifies a separately mounted completion owner of the exact retained
+  result, with an immutable original identity and no workspace bytes,
+  paths or credentials. Notification is not review or acceptance. The
+  original authenticated completion readback alone permits settlement; an
+  unknown notification is not resent. An absent port does not enable any
+  new effect.
 - **Keep one release record.** Collect the tested source and tree, approved
   roster, archive and authority build, and exact predecessor/rollback original
   from existing evidence. Append effective startup and per-project poll

@@ -3242,8 +3242,38 @@ _COMMENT_SLOTS = (
 )
 
 
-def install_sinks(orchestration, composition):
-    """Install before native start, on the reviewed pinned classes only."""
+@dataclass(frozen=True)
+class OrdinaryCompletionSignal:
+    """Evidence locator for the independent owner; never an accepted verdict."""
+
+    project: str
+    fence: ClaimFence
+    attempt_id: str
+    claim_request_id: str
+    grant_sha256: str
+    scope_sha256: str
+    run: int
+    completion_sha256: str
+
+
+def _signal_ordinary_completion(path, signal, port):
+    # A transport failure and a crash after reservation are observe-only.
+    # The recipient independently loads and reviews the protected original.
+    kept = _retain_handoff_original(path / '.git/uif-original-effects',
+        signal.claim_request_id + '.ordinary-completion-signal', wire(asdict(signal)), 8192)
+    if kept.created:
+        port(signal)
+
+
+def install_sinks(orchestration, composition, *, ordinary_completion_signal=None):
+    """Install on pinned native classes before startup.
+
+    Optional signal is injected only by protected deployment wiring. It must
+    use a bounded independently authenticated owner transport. Its result is
+    ignored; it must not perform acceptance under the native identity.
+    """
+    require(ordinary_completion_signal is None or callable(ordinary_completion_signal),
+            'authority_ordinary_completion_signal_port')
     advancing_review = ContextVar('verified_local_review_continuation', default=None)
     from .review_checkpoint import install_checkpoint_reuse
     if hasattr(orchestration.publication_mod, 'source_free_checkpoint'):
@@ -3726,6 +3756,29 @@ def install_sinks(orchestration, composition):
             {'current': asdict(original.lease)}, allow_absent=True)
         if not accepted_completion(attested, original.lease.fence, expected):
             attempt.error = 'Read-only result awaits exact independent acceptance; no model replay'
+            if (attested is None and ordinary_completion_signal is not None
+                    and grant.expected_grant_sha256 is not None and original.project == owner.project_name
+                    and original.attempt_id == attempt.session_id and grant.attempts == (original.attempt_id,)):
+                run = record['run']
+                signal = OrdinaryCompletionSignal(owner.project_name, original.lease.fence,
+                    original.attempt_id, grant.claim(composition.remote.identity).request_id,
+                    grant.expected_grant_sha256, grant.scope_sha256, run, expected)
+
+                def submit_signal():
+                    require((path, expected) == composition.read_only_completion_inputs(
+                                owner, issue, attempt, grant, original)
+                            and composition.current_no_write(original)
+                            and owner.running.get(issue.id) is attempt and attempt.settlement_record is record
+                            and record.get('run') == run,
+                            'authority_ordinary_completion_signal_original_changed')
+                    _signal_ordinary_completion(path, signal, ordinary_completion_signal)
+
+                try:
+                    await asyncio.to_thread(submit_signal)
+                except Exception:
+                    # No retry or exception details from the external port.
+                    # Only authoritative completion readback can settle later.
+                    orchestration.logger.warning('Ordinary completion signal unavailable for %s', issue.identifier)
             return False
         require((path, expected) == await asyncio.to_thread(
                     composition.read_only_completion_inputs, owner, issue, attempt, grant, original)

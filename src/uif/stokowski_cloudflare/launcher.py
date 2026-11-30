@@ -6,7 +6,7 @@ from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
-from inspect import getclosurevars, getsource
+from inspect import getclosurevars, getsource, iscoroutinefunction
 import json
 import os
 from pathlib import Path
@@ -19,7 +19,9 @@ import stat
 import subprocess
 import time
 
+from ..effect_authority import pinned_sha
 from ..handoff_store import decode, digest, require
+from ..quota_handoff import token
 from .account_admission import FreeRoute
 from .budget import BudgetRefused, PAID_ACCOUNT, PROJECTS, ProjectAccountRouter
 from .client import MODEL, WorkersAIClient
@@ -271,11 +273,33 @@ def native_project_configuration(scheduler, policy_projects):
     }}
 
 
+@dataclass(frozen=True)
+class OrdinaryAdmissionCandidate:
+    """A hint to the enrolled owner, not approval or workspace authority."""
+
+    project: str
+    issue_id: str
+    scope_sha256: str
+
+    def __post_init__(self):
+        token(self.project)
+        require(type(self.issue_id) is str and re.fullmatch(
+            r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', self.issue_id),
+            'authority_ordinary_candidate_identity')
+        pinned_sha(self.scope_sha256)
+
+
 def configure(runner, orchestration, publication, *, policy: Path, database: Path,
               read_account_recovery=None, read_account_usage=None,
               open_fenced_connection=None, allows_native_dispatch=None, authority_lifecycle=None,
-              provider_discovery=None):
-    """Bind native custody and an optional trusted, cached account evidence reader."""
+              provider_discovery=None, ordinary_owner_admission=None):
+    """Bind existing native ports from the protected launch composition.
+
+    The optional asynchronous ordinary-admission port selects the enrolled
+    owner action out of process; it must honor its original journal and
+    transport deadline. The worker has no owner credentials and consumes
+    only the protected native admission record, never the port's response.
+    """
     if provider_discovery is not None and type(provider_discovery) is not NormalProviderDiscovery:
         raise ValueError('Expected installed normal provider discovery')
     if read_account_recovery is not None and not callable(read_account_recovery):
@@ -285,6 +309,12 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     if mode not in {'cloudflare', 'codex', 'both'}:
         raise ValueError('Unknown Stokowski provider mode')
     managed_only = authority_lifecycle is not None and mode == 'codex'
+    if ordinary_owner_admission is not None:
+        from .stock_codex import StockCodexBinding
+        if (not managed_only or type(authority_lifecycle.managed_codex) is not StockCodexBinding
+                or not (iscoroutinefunction(ordinary_owner_admission)
+                        or iscoroutinefunction(getattr(ordinary_owner_admission, '__call__', None)))):
+            raise ValueError('Expected a trusted async ordinary owner admission port for stock Codex')
     accounts = config['accounts']
     projects = frozenset(config['projects'])
     if (not projects or (not managed_only and (not projects <= PROJECTS or not projects <= accounts.keys()))):
@@ -1370,6 +1400,59 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     orchestration.Orchestrator._dispatch = dispatch
     orchestration.Orchestrator._is_eligible = eligible
     orchestration.Orchestrator._run_worker = worker
+
+    if ordinary_owner_admission is not None:
+        owner_type = orchestration.Orchestrator
+        original_refresh = owner_type._refresh_management_holds
+        original_tick = owner_type._tick
+        if not all(map(iscoroutinefunction, (original_refresh, original_tick))):
+            raise ValueError('Expected the installed native polling and hold readers')
+        polling = ContextVar('ordinary_owner_candidate_poll', default=None)
+
+        async def tick(owner):
+            saved = polling.set((owner, asyncio.current_task(), set()))
+            try:
+                return await original_tick(owner)
+            finally:
+                polling.reset(saved)
+
+        async def refresh(owner, candidates, *, snapshots=None):
+            await original_refresh(owner, candidates, snapshots=snapshots)
+            bound = polling.get()
+            if (bound is None or bound[0] is not owner or bound[1] is not asyncio.current_task()
+                    or len(candidates) != 1 or not snapshots):
+                return
+            issue = candidates[0]
+            snapshot = snapshots.get(issue.id)
+            if snapshot is None or snapshot[0] is not issue or issue.id in bound[2]:
+                return
+            try:
+                if (owner.project_name not in projects or owner.pool is None
+                        or owner.pool.is_paused(owner.project_name)
+                        or not owner._has_slot()[0] or not native_allowed(owner, issue, selecting=True)
+                        or not original_eligible(owner, issue)
+                        or issue.id in owner._input_hold_repairs
+                        or orchestration.state_key(issue.state) not in {'todo', 'ready', 'active', 'inprogress'}
+                        or owner._issue_state_runs.get(issue.id, 1) != 1
+                        or owner._entry_state_for(issue) != 'investigate' or admissions(owner, issue)):
+                    return
+                state, stage = dispatch_stage(owner, issue)
+                if (state != 'investigate' or stage is None or stage.type != 'agent'
+                        or stage.session != 'fresh' or stage.admission_review
+                        or getattr(stage.hooks, 'on_stage_enter', None)
+                        or not codex_stage(state, stage, {'write_roots': []}, None)):
+                    return
+                hint = OrdinaryAdmissionCandidate(owner.project_name, issue.id, publication.scope(issue))
+                bound[2].add(issue.id)
+                # This is a request to independently verify/observe the
+                # owner's original. It is not a claim or an inline owner role.
+                await ordinary_owner_admission(hint)
+            except (OSError, ValueError, KeyError, RuntimeError) as error:
+                logger.warning('Ordinary owner admission held for %s (%s)',
+                               issue.identifier, type(error).__name__)
+
+        owner_type._refresh_management_holds = refresh
+        owner_type._tick = tick
 
     async def start(owner):
         if managed_only and hasattr(owner, 'config') and hasattr(owner, 'pool'):
