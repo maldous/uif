@@ -38,9 +38,14 @@ class AuthorityUnavailable(Hold):
     """Safe to log. Neither raw service responses nor credentials appear here."""
 
 
+class HistoricalClaimRequired(Hold):
+    """Exact claim lookup refusal eligible only for original-holder settlement."""
+
+
 _ABSENT = {'/v1/source/receipt': 'original_source_write_absent', '/v1/claim/read': 'claim_absent', '/v1/claim/observe': 'original_claim_not_found',
            '/v1/reclaim/observe': 'original_reclaim_absent', '/v1/linear/receipt': 'original_absent', '/v1/completion/read': 'original_completion_absent',
-           '/v1/transition/original': 'original_transition_absent'}
+           '/v1/transition/original': 'original_transition_absent',
+           '/v1/completion/historical/read': 'original_historical_completion_absent'}
 
 
 def protected_record(path, *, secret=False):
@@ -166,6 +171,16 @@ class AccessTransport:
                         == 'application/json' and decode(reply.read(1025), limit=1024) == {'error': expected},
                         'authority_absence_not_authenticated')
                 return None
+            if path == '/v1/claim/read' and reply.status in (403, 409):
+                media = reply.getheader('Content-Type', '').split(';')[0].lower()
+                if media == 'application/json':
+                    raw_refusal = reply.read(1025)
+                    expected = (('issue_grant_not_current', 'issue_grant_missing') if reply.status == 403
+                                else ('stopped_expired_or_superseded', 'owner_not_current'))
+                    # Match only exact receiver errors. A generic Access or
+                    # intermediary refusal must never choose a recovery route.
+                    if any(raw_refusal == wire({'error': reason}) for reason in expected):
+                        raise HistoricalClaimRequired('authority_historical_original_required')
             require(reply.status == 200, f'authority_http_{reply.status}')
             require(reply.getheader('Content-Type', '').split(';')[0].lower() == 'application/json',
                     'authority_response_media')
@@ -702,11 +717,39 @@ class RemoteAuthority:
         realm = status.get('installation_sha256')
         pinned_sha(realm)
         require(status.get('commissioned_sha256') == realm, 'authority_release_realm')
+        return self.observe_release_in_realm(request, realm)
+
+    def observe_release_in_realm(self, request, realm):
+        pinned_sha(realm)
+        require(type(request) is ReleaseRequest and request.authority == self.identity,
+                'authority_release_owner')
         raw = self.transport.request('/v1/transition/original',
             {'installation_sha256': realm, 'session_id': self.identity.session_id,
              'request_id': request.request_id}, allow_absent=True)
         if raw is None:
             return None
+        return self._validated_release(request, raw)
+
+    def historical_release_request(self, completion):
+        require(type(completion) is Completion and completion.accepted is True
+                and completion.fence.owner_session == self.identity.session_id,
+                'authority_release_owner')
+        return ReleaseRequest(self.identity, completion, digest({'release': asdict(completion)}))
+
+    def submit_journaled_historical_release(self, request, realm):
+        """Only called by the creator of this release's durable send-intent."""
+        require(type(request) is ReleaseRequest and request.authority == self.identity
+                and request == self.historical_release_request(request.completion),
+                'authority_release_owner')
+        try:
+            raw = self.transport.request('/v1/release', _mutation_body(request))
+        except AuthorityUnavailable as uncertain:
+            try:
+                previous = self.observe_release_in_realm(request, realm)
+                require(previous is not None, 'authority_release_original_unknown')
+                return previous
+            except (Hold, KeyError, TypeError, ValueError):
+                raise uncertain from None
         return self._validated_release(request, raw)
 
     @staticmethod
