@@ -13,14 +13,18 @@ from .native_composition import (
 from .remote_authority import AuthorityUnavailable
 
 _LIMIT = 8192
+_V1_GRANT_FIELDS = (
+    'scope', 'source', 'reconstruction_sha256', 'scope_sha256',
+    'expected_coordinator_epoch', 'attempts', 'previous', 'previous_completion_sha256',
+)
 
 
 def _first_dispatch_intent(grant, request, issue, run, previous, successor, item):
+    # Never let new Python-side binding fields change the retained v1 preimage.
     inputs = asdict(grant)
-    # The installed mark commits to this preimage. Preserve the original format.
-    del inputs['first_intent_sha256']
+    grant_sha256 = digest({key: inputs[key] for key in _V1_GRANT_FIELDS})
     return {'schema': 'uif.fresh-assessment-first-dispatch/1',
-              'grant_sha256': digest(inputs), 'claim': asdict(request),
+              'grant_sha256': grant_sha256, 'claim': asdict(request),
               'issue_identifier': issue.identifier, 'run': run,
               'previous': previous, 'successor': successor,
               'workspace_binding': dict(item['workspace_binding']),

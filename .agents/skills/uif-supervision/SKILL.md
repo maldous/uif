@@ -151,3 +151,9 @@ their original scope and cannot be rewritten as evidence of later installation.
 For a restored read-only result shown as Settling with no current grant, use
 [SET-H01](../../../docs/agents/historical-settlement.md) to distinguish historical
 proof, durable local completion, exact release and future eligible pickup.
+
+For an enabled project that polls but never starts a fresh issue, use the
+[ordinary pickup directions](../../../docs/agents/ordinary-issue-pickup.md)
+and their linked transition catalogue. Verify the mounted workflow, exact
+current grant and protected assignment separately; source fixtures do not
+prove ordinary publication or a recurring hosted wake.

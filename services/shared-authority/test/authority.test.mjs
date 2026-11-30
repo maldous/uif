@@ -4142,3 +4142,50 @@ test('a protected ordinary claim cannot consume a writable grant even with a mat
   await assert.rejects(ctx.call('native','claim/observe',{...req, expected_grant_sha256:await digest(g)}),
     /original_claim_not_found/);
 });
+
+test('ordinary no-write attestation checks the exact current claim and preserves its original receipt', async () => {
+  for (const suppress of [false, true]) {
+    const { ctx, original, attest, completion, status } = await historicalCompletionFixture({}, suppress);
+    const post = (body = attest) => ctx.call('control', 'completion/ordinary/attest', body);
+    await assert.rejects(ctx.call('native', 'completion/ordinary/attest', attest), /peer_role_not_granted/);
+    await assert.rejects(post({...attest, attempt_id: 'different-attempt', report_operation:null}),
+      /ordinary_completion_original_changed/);
+    await assert.rejects(post({...attest, grant_sha256: hex('f')}), /ordinary_completion_original_changed/);
+    await assert.rejects(post({...attest, claim_request_id: 'different-original'}), /ordinary_completion_original_changed/);
+    assert.deepEqual(await post(), {completion});
+    assert.deepEqual(await ctx.call('native', 'completion/read', {current: original.lease}), completion);
+    ctx.a = ctx.restart();
+    await ctx.call('native', 'release', {request_id:'ordinary-release', completion});
+    assert.deepEqual(await post(), {completion});
+    assert.deepEqual(await ctx.call('control','transition/original',{installation_sha256:status.installation_sha256,
+      session_id:ctx.peers.control.session_id,request_id:attest.request_id}), {completion});
+    await assert.rejects(post({...attest,result_sha256:hex('e')}), /original_request_changed/);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM historical_completions').n, 0);
+  }
+});
+
+test('ordinary no-write attestation rejects expiry, replacement, and ambiguous or known report effects', async () => {
+  {
+    const {ctx,attest} = await historicalCompletionFixture();
+    ctx.setTime(start + 101);
+    await assert.rejects(ctx.call('control','completion/ordinary/attest',attest),
+      /issue_grant_not_current|stopped_expired_or_superseded/);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
+  }
+  {
+    const {ctx,attest} = await historicalCompletionFixture();
+    const grant = JSON.parse(ctx.a.row('SELECT body FROM grants').body);
+    await ctx.call('control','grant',{request_id:'ordinary-grant-replaced',previous_sha256:attest.grant_sha256,
+      grant:{...grant,allow_comments:true}});
+    await assert.rejects(ctx.call('control','completion/ordinary/attest',attest), /owner_not_current/);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
+  }
+  for (const state of ['sending','verified']) {
+    const {ctx,attest,reportId} = await historicalCompletionFixture();
+    ctx.a.put('INSERT INTO effects VALUES (?,?,?,?,?,?,?,?,?)',reportId,
+      scope.key.workspace_id + ':' + scope.key.issue_id,canonical(attest.report_operation), attest.attempt_id, null, 0, state, null, null);
+    await assert.rejects(ctx.call('control','completion/ordinary/attest',attest),
+      /uncertain_original_effect|ordinary_report_outcome_not_absent/);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
+  }
+});
