@@ -727,6 +727,18 @@
         ],
         "required_live": "Authenticated native current no-write proof and independent approved exact original, joined to the exact Control attestation receipt."
       }
+    },
+    {
+      "id": "QA-03",
+      "from_state": "Qualifying",
+      "to_state": "EvidenceUnverified",
+      "context": "A rebuilt wheel has the expected member contents but a different archive digest.",
+      "action": "Compare the exact source, toolchain, epoch, build mask and ZIP member metadata against the original. Rebuild in a private parent with the original recipe.",
+      "response": "A digest mismatch is not interchangeable packaging. Keep the original pin and separate staged-component custody from verified owner binding and paired selection.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Expected and actual hashes, per-member metadata comparison, pinned recipe, bounded build diagnostic and exact verified staged bytes."
+      }
     }
   ],
   "invariants": [

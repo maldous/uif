@@ -440,6 +440,15 @@ also uses `ctypes` for atomic no-replace publication. Do not substitute
 If the retained component cannot be transferred through its supported
 custody route, use the verified distributable and its pinned build inputs to
 rebuild it. Do not repeat an unavailable transfer through another channel.
+When reproducing an existing digest, retain the exact source tree, toolchain
+versions, `SOURCE_DATE_EPOCH`, and the original extraction and build umasks
+in the artifact recipe. Reproduce those inputs explicitly inside a private
+0700 parent. The parent and delivery-copy permissions are separate from the
+permission bits written into the wheel. Identical member contents do not
+prove a matching wheel; ZIP permissions can alter the digest. If it differs,
+compare member bytes and ZIP metadata with the retained original, record
+expected and actual digests and a bounded build error, and keep the mismatch
+out of release custody. Never change the required pin to accept drift.
 The release owner supplies the verified component bytes in their original
 custody; the existing independent reviewer qualifies the complete package.
 The installation owner prepares the current stage preimage and staged
