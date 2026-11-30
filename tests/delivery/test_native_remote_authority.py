@@ -3,6 +3,7 @@ import asyncio
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
+import errno
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -668,8 +669,13 @@ class NativeRemoteTest(unittest.TestCase):
         self.assertIn('checking normal admission', last)
 
     def test_managed_idle_reports_hold_to_supervisor_and_stops_on_sigterm(self):
-        with tempfile.TemporaryDirectory() as directory, socket.socket(
-                socket.AF_UNIX, socket.SOCK_DGRAM) as notify:
+        try:
+            notify_socket = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        except OSError as exc:
+            if exc.errno not in (errno.EPERM, errno.EACCES):
+                raise
+            self.skipTest('sandbox forbids AF_UNIX datagram socket creation')
+        with notify_socket as notify, tempfile.TemporaryDirectory() as directory:
             address = str(Path(directory) / 'notify')
             notify.bind(address)
             notify.settimeout(5)
