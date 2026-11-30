@@ -147,3 +147,7 @@ Treat this skill as workflow guidance, not credentials or installed capabilities
 Follow the user's latest directions and applicable platform requirements. Current
 policy requirements supersede dated rollout limits, while historical receipts retain
 their original scope and cannot be rewritten as evidence of later installation.
+
+For a restored read-only result shown as Settling with no current grant, use
+[SET-H01](../../../docs/agents/historical-settlement.md) to distinguish historical
+proof, durable local completion, exact release and future eligible pickup.
