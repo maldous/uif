@@ -1,0 +1,51 @@
+from errno import EACCES, EPERM
+import os
+from pathlib import Path
+import socket
+from tempfile import TemporaryDirectory
+import unittest
+
+from uif.handoff_store import Hold
+from uif.stokowski_cloudflare import ordinary_role_listener as mount
+from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _peer_equals
+
+
+class EnrolledListenerTest(unittest.TestCase):
+    def test_wrong_process_uid_does_not_open_listener(self):
+        with self.assertRaisesRegex(Hold, 'listener_identity'):
+            with mount.open_enrolled_listener(endpoint=OwnerEndpoint(Path('/fixture/wrong.sock'), os.geteuid()+1),
+                                              group_id=os.getegid()):
+                self.fail('foreign role')
+
+    def test_kernel_peer_and_owned_inode_without_replacing_stale_path(self):
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM):
+                pass
+        except OSError as exc:
+            if exc.errno in (EACCES, EPERM):
+                self.skipTest('environment denies Unix sockets; verify on Foo')
+            raise
+        with TemporaryDirectory(dir=Path.home()) as temp:
+            parent = Path(temp)
+            parent.chmod(0o750)
+            if parent.stat().st_gid != os.getegid():
+                self.skipTest('home fixture inherits a different group')
+            endpoint = OwnerEndpoint(parent/'role.sock', os.geteuid())
+            endpoint.path.write_bytes(b'occupied original')
+            with self.assertRaises(OSError):
+                with mount.open_enrolled_listener(endpoint=endpoint, group_id=os.getegid()):
+                    self.fail('occupied')
+            self.assertEqual(endpoint.path.read_bytes(), b'occupied original')
+            endpoint.path.unlink()
+            mask = os.umask(0o007)
+            try:
+                with mount.open_enrolled_listener(endpoint=endpoint, group_id=os.getegid()) as listener:
+                    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                        client.connect(str(endpoint.path))
+                        _peer_equals(client, endpoint.uid)
+                        conn, _ = listener.accept()
+                        with conn:
+                            _peer_equals(conn, endpoint.uid)
+            finally:
+                os.umask(mask)
+            self.assertFalse(endpoint.path.exists())
