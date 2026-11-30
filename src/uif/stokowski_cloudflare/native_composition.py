@@ -2268,6 +2268,44 @@ class NativeComposition:
         original = digest({'kind': 'uif.native-codex-turn/1', 'issue_id': issue_id, 'attempt_id': attempt_id})
         return workspace / '.git/uif-original-effects', original
 
+    async def announce_protected_ordinary_start(self, owner, issue, state, run):
+        """Keep first no-write investigation tracking in its original's custody."""
+        pair = self._running.get()
+        if (pair is None or pair[0].expected_grant_sha256 is None or state != 'investigate'
+                or self._recipient_execution.get() is not None or self._fresh_assessment.get() is not None):
+            return False
+        grant, claim = pair
+        attempt = owner.running.get(issue.id)
+        task = asyncio.current_task()
+        stage = owner._states_for(issue).get(state)
+        from .stock_codex import StockCodexBinding
+
+        def same_owner():
+            return (type(self.managed_codex) is StockCodexBinding
+                    and claim.project == owner.project_name and grant.scope.key.issue_id == issue.id
+                    and stage is not None and stage.type == 'agent' and stage.runner == 'codex'
+                    and stage.permission_mode == 'plan' and not stage.publication and not stage.admission_review
+                    and attempt is not None and attempt.state_name == state
+                    and attempt.attempt in (None, 0) and attempt.session_id in (None, claim.attempt_id)
+                    and owner.running.get(issue.id) is attempt and owner._tasks.get(issue.id) is task
+                    and owner._issue_state_runs.get(issue.id, 1) == run)
+
+        require(same_owner(), 'authority_ordinary_start_owner')
+        require(await asyncio.to_thread(self.current_no_write, claim)
+                and same_owner(), 'authority_ordinary_start_no_write')
+        current = await asyncio.to_thread(self.current, issue.id)
+        require(current.lease.fence == claim.lease.fence and current.attempt_id == claim.attempt_id
+                and same_owner(), 'authority_ordinary_start_owner_changed')
+        path = await asyncio.to_thread(self.verify_workspace, owner, issue, grant)
+        require(same_owner(), 'authority_ordinary_start_owner_changed')
+        original_id = grant.claim(self.remote.identity).request_id
+        receipt = {'schema': 'uif.native-ordinary-start/1', 'fence': asdict(claim.lease.fence),
+                   'attempt_id': claim.attempt_id, 'state': state, 'run': run}
+        _retain_handoff_original(path / '.git/uif-original-effects', original_id + '.ordinary-start',
+                                 wire(receipt), 8192)
+        # This is deliberately not a Linear comment or an announcement-cache hit.
+        return True
+
     def _ordinary_read_only_candidate(self, owner, issue, attempt):
         """Select a local ordinary worker only; never turn a publish stage into no-write."""
         from .stock_codex import StockCodexBinding
@@ -3279,6 +3317,10 @@ def install_sinks(orchestration, composition):
                         return await publish_fresh(native, execution, *args, **kwargs)
                     if name == '_announce_state':
                         return await announce_fresh(native, execution, *args, **kwargs)
+                if name == '_announce_state' and len(args) == 4 and not kwargs:
+                    native_owner, issue, state, run = args
+                    if await composition.announce_protected_ordinary_start(native_owner, issue, state, run):
+                        return None
                 if name == '_publish_run_report' and len(args) == 5 and not kwargs:
                     owner, issue, attempt, workspace, state = args
                     context = composition.ordinary_read_only_context(owner, issue, attempt)

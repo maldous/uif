@@ -1224,6 +1224,23 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 selected = (author_source(workspace, record, establish=True) if attempt.state_name == 'investigate'
                             else checkout_source(workspace, record))
 
+        if (managed_only and selected_recipient is None and attempt.state_name == 'investigate'
+                and record.keys() == {'project', 'scope_sha256', 'attempt', 'read_paths', 'write_roots'}):
+            grant = authority_lifecycle.assignment(owner.project_name, issue.id, record['scope_sha256'])
+            require(getattr(grant, 'expected_grant_sha256', None) is not None
+                    and record == {'project': owner.project_name, 'scope_sha256': grant.scope_sha256,
+                                   'attempt': grant.attempts[0], 'read_paths': [], 'write_roots': []}
+                    and authority_lifecycle.verify_workspace(owner, issue, grant) == workspace,
+                    'authority_protected_ordinary_turn_binding')
+            # The canonical provision record authorizes the exact issue scope,
+            # never a free-form owner prompt or a second source pin.
+            selected = dict(record, source_head=grant.source.head, branch=grant.source.branch,
+                prompt=('Investigate this exact approved issue in the verified checkout. '
+                        'This is read-only: do not change files, external state or publish. '
+                        'Report findings with evidence and identify any unresolved prerequisites.\n'
+                        + json.dumps({'title': issue.title, 'description': issue.description},
+                                     ensure_ascii=False)))
+
         def git(*args):
             return subprocess.check_output(['git', '-C', str(workspace), *args], timeout=10, text=True)
 
@@ -1254,7 +1271,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         paths = tuple(selected['read_paths'])
         if not set(paths) <= tracked:
             raise ValueError('Workers AI read scope includes an untracked file')
-        prompt = _native_source_prompt(record['prompt'], head, branch, review_binding)
+        prompt = _native_source_prompt(selected['prompt'], head, branch, review_binding)
         if attempt.state_name == 'assess':
             routing = {
                 'issue': issue.identifier, 'state': attempt.state_name,
