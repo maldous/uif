@@ -29,6 +29,27 @@ granted GitHub publication path, and a one-shot conversational continuation
 does not exercise the enrolled recurring Morgan wake. Keep those gaps
 explicit rather than inheriting proof from a different workflow.
 
+### Startup and recovery: apply the existing white-room contract
+
+On fresh startup (including activation of a replacement release), restart,
+quota restoration, reassignment or interruption recovery, follow the
+[white-room startup and recovery contract](../white-room/startup-and-recovery.md)
+and its [reconstruction guidance](../white-room/README.md). For ordinary
+polls on an unchanged, already reconciled runtime, use the ordinary loop;
+do not rerun the white room on every poll or introduce another approval.
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| Stokowski starts or recovers on Foo | Reconcile accepted release and rollback identity, effective manager selection, launcher, mounted roster/workflow and enabled-project policy; check private workspace, ledger, listener and owner-action bindings. Recover existing claims and operations from their originals before resuming. | Resume only work authorized for the reconciled selection. Record scoped drift or uncertainty without replay or widening the enabled set. | Actual installed revision, effective manager and mount readback, retained originals and independent native poll evidence for each enabled project. |
+| Morgan starts, is replaced or recovers in its hosted environment | Reconstruct from current GitHub, Linear and compatible protected checkpoints. Verify the existing durable target, managed roster, hosted submit/observe binding and shared claim authority in that environment. Do not borrow Foo state or credentials. | Resume supported work under the current ownership epoch; retain an explicit hold if a dependency or original remains uncertain. | Same-target hosted occurrence and original run receipt, current authority/claim readback and current roster. A diagnostic message or Foo health reading does not prove this path. |
+
+For either destination, record the expected revision or binding, the actual
+readback, and whether the check passed, failed, is blocked, or remains unknown.
+A mismatch holds only affected work under the existing policy. Correct drift
+through the existing authorized release or reconciliation path and verify the
+actual destination again. Do not equate documentation, source tests, or a
+running service with an installed and configured workflow.
+
 ### Diagnose before calling the next action
 
 - **Fresh no-write turn:** Prove first entry from an issue with no retained

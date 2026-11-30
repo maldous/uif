@@ -2,6 +2,54 @@
   "schema": "uif.ordinary-issue-pickup-state/1",
   "transitions": [
     {
+      "id": "WR-01",
+      "from_state": "StartupRecovery",
+      "to_state": "Configured",
+      "context": "Stokowski starts a selected release or resumes after restart, quota restoration, reassignment or interruption.",
+      "action": "Apply the existing Foo white-room contract: reconcile the accepted release, effective manager, configuration and mounts, and retained claims and operations.",
+      "response": "Retain a verified configuration for enabled projects; scope mismatched or uncertain evidence to dependent work and do not replay.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Independent effective Foo release and mount readback, original custody and claim reconciliation, then POLL-01 for each enabled project."
+      }
+    },
+    {
+      "id": "WR-02",
+      "from_state": "StartupRecovery",
+      "to_state": "Configured",
+      "context": "Morgan starts or reconstructs its durable hosted coordinator after replacement, reassignment or interruption.",
+      "action": "Apply the existing cloud white-room contract: reconcile current GitHub/Linear, compatible checkpoints, enrolled target, roster, hosted port and current shared ownership.",
+      "response": "Retain the same authorized logical target; continue independently of Foo where supported and do not substitute another session or replay.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Actual hosted binding and authority/roster readback; use MOR-01 to verify the recurring original on that target."
+      }
+    },
+    {
+      "id": "WR-03",
+      "from_state": "StartupRecovery",
+      "to_state": "OutcomeHeld",
+      "context": "An applicable white-room check has failed or its destination evidence or original outcome is unknown.",
+      "action": "Record the expected and observed binding, owner and original; correct drift through the existing authorized path and re-observe.",
+      "response": "Hold only dependent effects; unrelated eligible work can continue. No replacement operation while the original is uncertain.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Scoped drift disposition or same-original receipt with explicit follow-up evidence."
+      }
+    },
+    {
+      "id": "WR-04",
+      "from_state": "OutcomeHeld",
+      "to_state": "StartupRecovery",
+      "context": "Authoritative new evidence resolves the specific white-room hold.",
+      "action": "Re-enter reconciliation for the affected destination and verify the corrected installation or original receipt.",
+      "response": "Resume through the normal configured transitions only when existing controls permit; retain all other holds.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Corrected effective destination readback or same-original terminal result; retained fence and current scope."
+      }
+    },
+    {
       "id": "POLL-01",
       "from_state": "Configured",
       "to_state": "Polling",
@@ -277,6 +325,7 @@
   "invariants": [
     "Configuration, polling, eligibility, grant, claim, result and publication are distinct.",
     "A known test is not production evidence; missing live ports stay held.",
-    "A scoped hold does not create a duplicate claim or suspend disjoint eligible work."
+    "A scoped hold does not create a duplicate claim or suspend disjoint eligible work.",
+    "White-room reconciliation reuses existing startup and recovery controls; it is not a new approval or a per-poll gate."
   ]
 }
