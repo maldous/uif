@@ -127,6 +127,18 @@ fixture listeners cannot establish production custody.
   exact retained signal. Keep private files under the native identity.
   Read the original owner receipt after an uncertain attestation.
 
+Verify the approved native mount and effective project workspace root before
+preparation. A prepare ACK is transport only: Control must consume the
+authenticated exact custody receipt from the native observation action,
+bound to source, issue, attempt and workspace identity. A retained local
+result notice likewise does not show delivery to an independent reviewer.
+Recover the original notice and result without resending, and read back a
+late verdict only from the distinct enrolled reviewer. Verify distinct
+effective OS principals and protected custody; role aliases under the same
+principal cannot qualify independence. Apply the same proof distinctions to
+the existing hosted owner interfaces without depending on Foo-local
+transport. See [handoff evidence](../agents/ordinary-issue-pickup.md#distinguish-handoff-evidence-and-independent-verdict).
+
 The installed providers must have explicit custody and scope readbacks.
 Adapter construction, a working socket and a test result do not authorize
 an issue, certify a result or prove that the production providers are bound.

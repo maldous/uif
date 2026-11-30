@@ -114,11 +114,26 @@ class OrdinaryAdmissionEvidence:
         """Return the exact existing native workspace caller's accepted inputs."""
         return self._approved(hint)[1]
 
+    def workspace_for_mount(self, hint, workspace_roots):
+        selected, reviewed = self._approved(hint)
+        mounted = workspace_roots.get(hint.project)
+        require(isinstance(mounted, (str, Path)) and Path(mounted) == selected.workspace_root,
+                'ordinary_admission_evidence_mounted_root_changed')
+        return reviewed
+
     def provisioning(self, hint):
         """Join an original authenticated workspace receipt, never invoke it."""
         selected, reviewed = self._approved(hint)
+        return self._bound_provisioning(selected, reviewed, self._observe_workspace(hint))
+
+    def provisioning_from_observation(self, hint, native_receipt):
+        """Control consumes the existing authenticated custodian observation."""
+        selected, reviewed = self._approved(hint)
+        return self._bound_provisioning(selected, reviewed, native_receipt)
+
+    @staticmethod
+    def _bound_provisioning(selected, reviewed, original):
         plan, grant = reviewed.plan, selected.grant
-        original = self._observe_workspace(hint)
         require(type(original) is AuthenticatedOrdinaryWorkspace and original.plan == plan
                 and original.worker_session == grant.worker_session
                 and original.installation_sha256 == selected.installation_sha256

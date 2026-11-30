@@ -727,6 +727,66 @@
         ],
         "required_live": "Authenticated native current no-write proof and independent approved exact original, joined to the exact Control attestation receipt."
       }
+    },
+    {
+      "id": "OWN-10",
+      "from_state": "StandingRouteBound",
+      "to_state": "WorkspacePrepareAcknowledged",
+      "context": "A native preparation operation is requested or its transport acknowledges receipt.",
+      "action": "Check the effective native mount and private root against approved project custody and plan before invoking preparation.",
+      "response": "Do not prepare on a mismatched root. A transport acknowledgement does not attest a prepared workspace or authorize Control.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Mounted project root and custodian identity, exact request and prepare acknowledgement if observed."
+      }
+    },
+    {
+      "id": "OWN-11",
+      "from_state": "WorkspacePrepareAcknowledged",
+      "to_state": "WorkspaceReceiptVerified",
+      "context": "The authorized custodian can independently observe the exact prepared original.",
+      "action": "Read and verify the authenticated custody receipt against source, issue, attempt and workspace device/inode before existing Control provisioning.",
+      "response": "Only exact receipt evidence supports the ordinary provisioning action; retain unknown or changed originals without replacement.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Authenticated same-original workspace receipt and exact Control input/readback."
+      }
+    },
+    {
+      "id": "REV-07",
+      "from_state": "CompletionNoticeRetained",
+      "to_state": "CompletionDeliveryUnverified",
+      "context": "The persisted notice has not been shown delivered to the enrolled reviewer.",
+      "action": "Use the existing native custody observation to read the same notice and result. Recover independent review or its late verdict without resending the notice.",
+      "response": "Reservation is not delivery or a verdict. Keep only dependent effects held when evidence is missing.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact retained notice/result and delivery readback or missing/uncertain disposition."
+      }
+    },
+    {
+      "id": "REV-08",
+      "from_state": "CompletionDeliveryUnverified",
+      "to_state": "Reviewed",
+      "context": "A late independent verdict exists for the exact recovered original.",
+      "action": "Verify the distinct enrolled reviewer, protected custody and matching verdict; continue existing Control attestation and observe the same outcome.",
+      "response": "A verified verdict can advance; it is not itself settlement, release or permission to replay.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Original identity, reviewer principal and exact authenticated verdict, then distinct Control attestation."
+      }
+    },
+    {
+      "id": "REV-09",
+      "from_state": "CompletionNoticeRetained",
+      "to_state": "ReviewIndependenceUnverified",
+      "context": "Native and reviewer roles resolve to the same effective OS principal or do not have distinct protected custody.",
+      "action": "Compare existing authenticated role enrollment and actual principal and custody; use only the already enrolled distinct reviewer.",
+      "response": "Aliases under one principal cannot supply independence. Hold dependent acceptance only.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Effective principals, enrollment and distinct protected verdict custody; no inference from labels, aliases or transport."
+      }
     }
   ],
   "invariants": [
