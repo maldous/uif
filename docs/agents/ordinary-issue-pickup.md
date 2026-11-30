@@ -161,6 +161,30 @@ continue the existing paired install and confirm real independent verdicts,
 settlement and refill after selection. This correction describes existing
 authority and evidence, not an additional approval or runtime gate.
 
+### Resolve the authoritative commissioning inputs
+
+Use the current protected release handoff to identify the exact candidate,
+existing role enrollment, and independent source of every pin. Do not use
+a ticket, model output, synthetic record, or another role to supply the
+production facts for that role.
+
+| Input | Authoritative producer and callable | If absent or mismatched |
+| --- | --- | --- |
+| Native tracker and workspace receipt | The enrolled native custodian resolves the approved roster and repository scope, reads the issue with the installed native tracker client through `NativeScopeReadback`, and observes the exact workspace original through the protected workspace observer. | Restore the existing enrolled read binding against the current approved tracker and workspace row. Do not use a different project's client, reuse a historical digest, or infer eligibility. |
+| Fresh Control original and evidence | The existing admission approval source supplies the reviewed exact issue/source/worker/attempt and reconstruction; the enrolled Control owner consumes the native scope and workspace receipts and the independently pinned typed original. Use the fixed bootstrap launcher `register` and then `verify` under the existing protected carrier. | If only the action is absent, prepare the bounded bootstrap. If the reviewed assignment or pin is missing, send that exact missing input to the enrolled assignment authority; do not mint or replay a grant. |
+| Reviewer profile and independent observation | The existing enrolled reviewer and protected commissioning maintainer use the current role record for the pinned guard, dropper, runtime and policy. The approved no-write configuration supplies its independently retained canonical fingerprint. Run `review_profile_bootstrap register` and then `verify`; mount the guarded same-original observer under the reviewer's existing custody. | If the profile is missing, derive a candidate from the approved role policy and separately obtain its exact review pin. If the observer is missing, bind the authenticated runner observation; a process exit, profile verify, historical written report, or copied credential is not a receipt. |
+
+Track each role as matched, absent/historical-only, mismatch, or unknown/denied.
+Only authenticated absence advances to an already authorized bootstrap.
+Unknown or denied reads require resolving the exact permission or evidence,
+not another install. Record the operation kind, role, candidate and pins with
+each original. Commissioning success still needs independent role readback.
+Only an authoritative no-effect outcome with unchanged readback permits a
+new operation; conflict holds that exact scope. A final release TAR digest
+is not the pre-existing owner/source/roster binding digest. Assemble and
+register the pair through the existing installer after verifying the role
+bindings, then observe the production verdict and refill separately.
+
 ### Recover a confirmed unbound route before cutover
 
 Keep the predecessor selected when detached qualification passes but the
@@ -174,7 +198,7 @@ carry credentials, owner decisions or protected paths.
 | Context | Action | Response | Evidence |
 | --- | --- | --- | --- |
 | **OwnerRouteUnbound** or **HistoricalOnly** | Locate the supported owner-side installer in the [protected release handoff](../windmill/foo-installer-workflow.md#admit-the-first-ordinary-issue-independently-of-startup); reconcile any recorded installation original once. Do not invoke the old grant. | **OwnerInstallRouteUnverified** until the installer and enrolled scope are verified. Keep the predecessor selected. | Effective absence or historical scope, exact candidate, and protected handoff reference. |
-| **OwnerInstallRouteUnverified** | Match the callable installer, enrolled owner and existing authorization to the exact role, scope and candidate. If unavailable, record the specific missing capability in the handoff for the enrolled owner. | **OwnerInstallRouteVerified** when matched; otherwise remain unverified. A generic host runner is not owner authority. | Protected invocation locator, installed owner identity and approved scope, or scoped evidence of the blocker. |
+| **OwnerInstallRouteUnverified** | Match the callable installer to the enrolled role, exact scope and candidate. Send authenticated absence to COM-01; record exact mismatch, unknown or denied separately. | **OwnerInstallRouteVerified** on an exact match. Generic host access is not owner authority. | Protected invocation locator, installed owner identity and approved scope, or scoped evidence of the blocker. |
 | **OwnerInstallRouteVerified** or **OwnerInstallOutcomeUnknown** | The enrolled owner installs through the verified path. If submission is uncertain, retain its original identity and inspect the same receipt and effective binding; do not submit another installation while uncertain. | **StandingRouteBound** only on an exact installation receipt and independent effective readback. Return to the installer path only after authoritative proof the prior original had no effect. An absent receipt is not that proof. | Original installation receipt and independent readback of the exact scoped receiver, or terminal no-effect proof and unchanged binding. |
 | **StandingRouteBound** (qualification) | Exercise the actual generated launcher against the exact proposed authority build through the attached owner actions. Verify scoped grant and assignment, single claim and independent same-original completion observation. | Installation does not prove grant, claim or readiness. Do not infer release qualification from callbacks, fixtures or CI. | Candidate source/tree, approved roster, launcher/client and authority pins, and separate grant, claim and completion evidence. |
 | **StandingRouteBound** | Prepare and register the exact archive and authority pair with its predecessor and rollback through the existing paired installer. | **ReleaseEvidencePrepared**; registration is not selection or live acceptance. | Accepted archive digest, exact authority version, registered upgrade original and verified rollback. |

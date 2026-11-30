@@ -586,7 +586,7 @@
       "id": "OWN-13",
       "from_state": "OwnerInstallRouteUnverified",
       "to_state": "OwnerInstallRouteUnverified",
-      "context": "The installer locator, identity or scope is absent, inaccessible or unverified.",
+      "context": "The installer locator, identity or scope is inaccessible, denied, or not yet verified; authenticated absence is handled by COM-01.",
       "action": "Record the exact missing capability and owning role in the handoff; reconcile through the established owner channel.",
       "response": "Retain the predecessor; do not substitute generic host access. Continue independent authorized work.",
       "evidence": {
@@ -610,7 +610,7 @@
       "id": "COM-02",
       "from_state": "BootstrapRouteUnavailable",
       "to_state": "CommissioningActionAbsent",
-      "context": "Claim absence and missing routine intake are established; there is no usable existing commissioning action.",
+      "context": "Claim absence and missing routine intake are established, effective readback confirms the maintenance action is absent or historical-only, and scoped bootstrap authorization is verified.",
       "action": "Use the authorized, bounded maintenance bootstrap; separate source preparation from protected installation and only apply the original within the exact approved role scope.",
       "response": "Bootstrap does not itself confer Control or native authority. Do not replay a previous grant.",
       "evidence": {
@@ -645,9 +645,9 @@
     {
       "id": "COM-05",
       "from_state": "CommissioningInputsPrepared",
-      "to_state": "OwnerInstallOutcomeUnknown",
+      "to_state": "CommissioningOutcomeUnknown",
       "context": "A commissioning write was submitted and delivery or outcome is uncertain.",
-      "action": "Retain the same immutable original and observe its receipts and effective custody; never submit another original until the previous one is reconciled.",
+      "action": "Retain the role, candidate, pins and exact commissioning original. Observe its receipts and effective custody; never substitute an install or review original.",
       "response": "No duplicate registration or activation.",
       "evidence": {
         "fixture": [],
@@ -658,8 +658,8 @@
       "id": "COM-06",
       "from_state": "CommissionedActionsUnverified",
       "to_state": "OwnerInstallRouteVerified",
-      "context": "The three installed role actions have terminal create-only registration receipts.",
-      "action": "Independently run the native scope read, verify-only Control binding and reviewer profile/observer verification. Reconcile scoped failures before continuing through the existing installer.",
+      "context": "The native, Control and reviewer actions have terminal create-only registration receipts for the same candidate; all three independently observed role bindings match.",
+      "action": "Compare native exact tracker/workspace readback, Control verify-only current binding, and reviewer profile plus authenticated observer connection to the same exact candidate. A partial join cannot advance.",
       "response": "The action can be called. This is not a live grant, independent result verdict, claim, or cutover.",
       "evidence": {
         "fixture": [],
@@ -668,7 +668,7 @@
     },
     {
       "id": "COM-07",
-      "from_state": "OwnerInstallOutcomeUnknown",
+      "from_state": "CommissioningOutcomeUnknown",
       "to_state": "CommissionedActionsUnverified",
       "context": "The exact same commissioning original is authoritatively reconciled as complete.",
       "action": "Use its immutable receipts and recheck the installed role bindings independently before using them.",
@@ -676,6 +676,54 @@
       "evidence": {
         "fixture": [],
         "required_live": "Matching terminal commissioning receipts and exact effective installed role bindings."
+      }
+    },
+    {
+      "id": "COM-08",
+      "from_state": "CommissioningOutcomeUnknown",
+      "to_state": "CommissioningInputsPrepared",
+      "context": "The commissioning original has a terminal no-effect receipt and exact unchanged role readback.",
+      "action": "Document the no-effect result and return to the reviewed inputs for this role.",
+      "response": "Only then may the normal procedure prepare a new original.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Authoritative no-effect receipt and matching unchanged candidate/role."
+      }
+    },
+    {
+      "id": "COM-09",
+      "from_state": "CommissioningOutcomeUnknown",
+      "to_state": "OutcomeHeld",
+      "context": "Reconciliation shows a foreign, conflicting or mismatched effective role binding.",
+      "action": "Preserve the original and affected evidence; require the enrolled owner to reconcile the specific conflict.",
+      "response": "Hold only the affected role. Do not overwrite its record or submit a replacement.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Same-original conflict and exact mismatched role/candidate evidence."
+      }
+    },
+    {
+      "id": "COM-10",
+      "from_state": "CommissioningOutcomeUnknown",
+      "to_state": "CommissioningOutcomeUnknown",
+      "context": "There is no conclusive outcome and no verified conflict for the same commissioning original.",
+      "action": "Continue observing the retained original through the authorized readback only.",
+      "response": "Do not retry, switch or advance to a verified role.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Same-original pending/unknown observation."
+      }
+    },
+    {
+      "id": "COM-11",
+      "from_state": "CommissionedActionsUnverified",
+      "to_state": "CommissionedActionsUnverified",
+      "context": "At least one role readback is absent, mismatched, denied or unobserved.",
+      "action": "Record the distinct role and outcome; restore its scoped binding or read access without changing the other roles.",
+      "response": "Do not treat a partial match or registration alone as a verified join.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact role disposition and the missing or mismatched candidate evidence."
       }
     },
     {
@@ -1007,15 +1055,16 @@
       "id": "REV-14",
       "from_state": "ReviewPrincipalPresent",
       "to_state": "ReviewerBindingVerified",
-      "context": "The distinct enrolled reviewer and existing guarded runner are present, but their registered evaluator accepts only a written report.",
+      "context": "The separate no-write profile and authenticated same-original observation connection are independently verified under the enrolled reviewer; the historical written-report action is not reused.",
       "action": "Keep the historical profile intact, read the independently pinned no-write profile in enrolled reviewer custody and bind the existing guarded read-only runner to the exact original and authenticated observer.",
       "response": "Role readback and exact evaluator receipt qualify the standing binding without reusing historical authorization or treating a runner return as a verdict.",
       "evidence": {
         "fixture": [
           "tests/delivery/test_ordinary_guarded_evaluator.py",
-          "tests/delivery/test_ordinary_review_worker.py"
+          "tests/delivery/test_ordinary_review_worker.py",
+          "tests/delivery/test_review_profile_bootstrap.py"
         ],
-        "required_live": "Exact registered no-write evaluator profile, existing reviewer and guard pins, authenticated original evaluation and its matching run receipt."
+        "required_live": "Exact independently pinned profile registration, installed reviewer and guard pins, and authenticated same-original observer binding. The eventual real verdict has a separate authenticated evaluation receipt."
       }
     },
     {
@@ -1036,7 +1085,7 @@
       "id": "BST-02",
       "from_state": "BootstrapRouteUnavailable",
       "to_state": "ControlBootstrapRegistered",
-      "context": "The existing Control owner can use its authorized maintenance action with a fresh independently reviewed and pinned original.",
+      "context": "An existing or newly commissioned and independently verified Control maintenance callable matches the exact fresh independently reviewed and pinned original.",
       "action": "Register the pinned launcher and exact original once in new private custody. If interrupted, reconcile the same registration before making it callable.",
       "response": "No grant, claim, selector or service change from registration.",
       "evidence": {
