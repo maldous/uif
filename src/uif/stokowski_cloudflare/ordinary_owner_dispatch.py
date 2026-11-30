@@ -89,8 +89,8 @@ def mount_workspace_owner(*, root, workspace_roots, resolve_reviewed):
                                      resolve_verified_workspace=resolve), key)
 
 
-def mount_workspace_observer(*, root, workspace_roots, resolve_reviewed):
-    """Native-role readback for the exact already prepared original."""
+def mount_workspace_observer(*, root, workspace_roots, resolve_reviewed, classify_absence=False):
+    """Read the exact native original or explicitly classify novel admission."""
     roots = dict(workspace_roots)
     require(isinstance(root, Path) and root.is_absolute() and '..' not in root.parts
             and callable(resolve_reviewed), 'ordinary_dispatch_mount')
@@ -108,11 +108,30 @@ def mount_workspace_observer(*, root, workspace_roots, resolve_reviewed):
                 'ordinary_dispatch_intake_scope_changed')
         key = _plan_key('workspace', plan)
         directory = root / digest(key)
-        try:
-            with _dispatch_root(root), _handoff_directory(directory) as fd:
-                marker = _retained_handoff_bytes(fd, 'ordinary-dispatch.original', _LIMIT)
-        except FileNotFoundError:
-            return None
+        with _dispatch_root(root) as root_fd:
+            try:
+                os.stat(directory.name, dir_fd=root_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                if not classify_absence:
+                    return None
+                # The existing writer creates the original directory before
+                # any stage, so an absent directory and target are the only
+                # novel disposition. Its no-replace locks still arbitrate a
+                # race after this observation.
+                with _dispatch_root(roots[hint.project]) as workspace_fd:
+                    try:
+                        os.stat(plan.issue_identifier, dir_fd=workspace_fd,
+                                follow_symlinks=False)
+                    except FileNotFoundError:
+                        from .ordinary_admission_reconcile import WorkspaceAbsent
+                        return WorkspaceAbsent(hint, reviewed.approved_workspace_sha256)
+                require(False, 'ordinary_dispatch_workspace_target_occupied')
+            try:
+                with _handoff_directory(directory) as fd:
+                    marker = _retained_handoff_bytes(fd, 'ordinary-dispatch.original', _LIMIT)
+            except FileNotFoundError:
+                # A created-but-incomplete original is not absence.
+                return None
         require(marker == wire({'key':key, 'preimage_sha256':digest(reviewed.preimage())}),
                 'ordinary_dispatch_retained_workspace_changed')
         return FixedOrdinaryWorkspaceCaller(original_directory=directory, workspace_roots=roots,

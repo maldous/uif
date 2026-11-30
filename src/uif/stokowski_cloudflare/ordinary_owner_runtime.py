@@ -81,10 +81,10 @@ def bind_evidenced_workspace(*, evidence, **binding):
                                  workspace_roots=roots, **binding)
 
 
-def bind_evidenced_workspace_observer(*, evidence, root, workspace_roots):
+def bind_evidenced_workspace_observer(*, evidence, root, workspace_roots, classify_absence=False):
     require(type(evidence) is OrdinaryAdmissionEvidence, 'ordinary_owner_runtime_evidence_binding')
     roots = dict(workspace_roots)
-    return mount_workspace_observer(root=root, workspace_roots=roots,
+    return mount_workspace_observer(root=root, workspace_roots=roots, classify_absence=classify_absence,
                                     resolve_reviewed=lambda hint: evidence.workspace_for_mount(hint, roots))
 
 
