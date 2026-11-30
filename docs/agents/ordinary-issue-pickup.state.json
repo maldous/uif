@@ -743,7 +743,7 @@
       "from_state": "ProducerBuildOnly",
       "to_state": "CommissioningInputsPrepared",
       "context": "The enrolled role and existing maintenance scope are verified and an exact candidate-bound host assembly and authoritative inputs are available.",
-      "action": "Record actual launcher and role bindings, exact create and verify invocations, counterpart peer, current authority input, recovery tick and original. Use COM-04 to commission.",
+      "action": "Record the actual installed command calling the role driver with a fixed reviewed source adapter, exact create and verify invocations, counterpart peer, current authority input, recovery cadence and original. Use COM-04 to commission; a binder returning callbacks is not an executable launcher.",
       "response": "Host assembly is not installed readback, selection, grant, or evaluation.",
       "evidence": {
         "fixture": [],
