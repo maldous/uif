@@ -312,8 +312,18 @@ separate scoped `grant()` call can issue a grant; use `observe()` to
 reconcile a lost reply without reissuing. Use the existing worker claim
 protocol separately and verify ownership. This does not open author,
 publication or general dispatch permissions, or replace the permanent receiver.
-The library does not itself enroll an operator or install the owner
-maintenance carrier; verify that route separately before any live use.
+The [fixed launcher](../../src/uif/stokowski_cloudflare/control_bootstrap_launcher.py)
+is available in the verified owner wheel. Invoke it in the enrolled runtime
+with `-I -m uif.stokowski_cloudflare.control_bootstrap_launcher`, one of
+`register`, `verify`, `grant` or `observe`, and the owner-controlled
+`--config` and independent canonical `--config-sha256` operands.
+The protected configuration schema `uif.control-bootstrap-carrier/1`
+binds the existing HTTPS authority and credential-file reference, exact
+private directory and UID, reviewed registration pin and original. It
+contains no credential values. Pin the installed launcher source bytes
+in the reviewed original rather than attempting to embed a self-hash in
+the launcher. The launcher does not enroll an operator or install the
+owner maintenance carrier; verify that route separately before live use.
 
 
 ### Fix forward from an existing normal selection
