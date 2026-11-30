@@ -49,6 +49,36 @@ role are independent of Foo's enabled set and health.
    A source test or a matching workflow checksum does not prove production
    selection, authorized writers, or a completed turn.
 
+### Bind the existing owner actions
+
+When the candidate parses correctly but its generated launcher has unbound
+optional ports, follow the [owner-binding CARE](../agents/ordinary-issue-pickup.md#recover-from-a-missing-runtime-owner-binding).
+This is the existing ownership requirement applied to the actual artifact,
+not a new approval or a check to run on every poll.
+
+1. At the exact candidate digest, read back how the launcher supplies
+   `ordinary_owner_admission` and `ordinary_completion_signal`. A caller
+   defined in source, separately tested helper or previous one-shot
+   `verify`/`grant` command is not mounted runtime wiring.
+2. Use the enrolled native workspace custodian and Control owner to resolve
+   the trusted project/issue/scope event to the exact retained original and
+   protected workspace/grant record. Bind completion to an independent
+   owner receiving only the exact retained result identity, with observe-only
+   recovery for an uncertain original. The worker does not run under Control
+   identity or accept a caller-supplied path, credential or grant.
+3. Qualify the reviewed launch and owner wiring against the exact release:
+   a new eligible original reaches protected intake, an independently
+   verified receipt settles its retained result, and a different original
+   can continue. Use the existing same-original read when a reply is lost;
+   do not send a replacement. When a required owner interface is absent or
+   unverified, retain the candidate and name the missing role, exact input
+   and readback in the release handoff. Do not substitute a broad carrier or
+   infer unattended delivery from polling only.
+4. Bind the exact accepted Foo archive and compatible authority version to
+   the existing paired installer and reconcile the retained predecessor.
+   Keep the disk, Control activation, native startup, polling, publication
+   and refill receipts separate.
+
 For live acceptance, observe the existing release authority and same native
 runtime. Prove an authorized source-bound admission and shared claim for each
 enabled project, not just candidate discovery. Missing private assignment or

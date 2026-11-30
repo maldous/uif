@@ -109,6 +109,35 @@ occurrence and dispatch identity, exact durable target and original platform run
   scope and missing mounts distinct. Do not replay a write, change eligibility
   or extend permissions because a status report is stale or incomplete.
 
+### Follow release evidence from develop to main
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| A reviewed PR is merged into `develop` | Read back the canonical merge commit and verify its tree and ancestry against the qualified candidate. If the tree differs, qualify the actual merged tree. Build candidate artifacts from the exact selected source and record their digests. | Source integrated and possibly built; production has not changed. A wheel or Worker source archive is an input, not an accepted paired release. | Merge and current `develop` readback; exact source/tree, test results and reproducible artifact digests. |
+| The release owner is preparing a production promotion to `main` | Resolve the approved project/workspace roster and protected owner actions, bind the exact Foo archive and authority build to the existing paired installer, and preserve the selected predecessor and rollback original. Promote the qualified release, not a moving branch or a rebuilt substitute. | A missing approved owner binding, accepted pair or original is an explicit blocker. Do not guess a workspace, borrow a publisher, or treat the merged baseline as a deployment receipt. | Approved roster and mounts, exact archive pin and locator, authority version, paired registration and predecessor original; after selection, independent installed-runtime readback, per-project polling and real end-to-end receipts. |
+
+A local qualification runner that cannot create a Unix socket does not
+demonstrate a product failure or a pass. Preserve the error and run the same
+test against the exact tree in the normal qualified environment. Do not
+silence the test merely to make a release result green.
+
+### Reuse staged workspace and release inputs
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| Enrolling several projects or preparing another release | Read the current service owner identity, verified per-project roots and effective roster separately. Reuse each suitable private root; create only a missing, expressly authorized root. Keep the selected workspace for an active predecessor and preserve existing issue checkouts. | Workspace custody is established without enabling polling or granting any project. Foo's paused projects must not start; the independently authorized Morgan roster is not derived from Foo's enabled set. | Same-original host readback of ownership, permissions and distinct directories, approved project identity and rendered activation state. Missing approval or a conflicting existing root stays visible. |
+| The launcher, roster and authority modules build successfully, but are still detached | Verify the existing launcher preimage, retained ledger and prompt pins, render against exact source, and parse using the pinned native runtime. Separately qualify the authority entry/module closure. Keep tested artifact digests and intended bindings in the existing handoff. | Repeatable staging is not installation. Source hooks and standalone callbacks do not prove the generated launch binds authenticated owners; an authority module archive is not an uploaded or deployed Worker version. | Exact tree, archive and member pins, effective candidate parse, independently observed owner mount and exact authority version when available. |
+| The staged candidate has not wired its existing owner actions | Treat the candidate as a staging input, not a ready release. Bind admission and independent completion under their existing authenticated owners and verify the same-original behavior before claiming the paired release is complete. | Preserve the staged inputs and current service. Do not substitute a generic runner, issue a replacement original, or infer unattended delivery from polling. | Exact bound launch composition and protected receipt, accepted paired archive and authority version, then distinct live pickup, completion and refill evidence. |
+
+### Recover from a missing runtime owner binding
+
+Use the [Foo release runbook's owner-action procedure](../windmill/protected-project-polling.md#bind-the-existing-owner-actions) when the staged launcher and archive inputs verify but release ownership does not. Record each required action as **bound**, **unbound**, or **unknown**, with a receipt for that exact candidate. Do not collapse evidence about a retained single-operation grant into evidence that the runtime can call its intake and independent completion owners.
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| Launcher has optional hooks but no verified route, or the only mounted action is a retained one-shot grant | Inspect the effective launch call sites and owner-side action contracts. Identify the first unbound admission, completion or original-observation route. Preserve the exact staged inputs and active predecessor. | A release for unattended operation remains incomplete. A matching historical hash or generic root runner cannot stand in for a reusable owner action. | Exact candidate source/launch digest and role-scoped endpoint/selector readback; record absent or uncertain proof explicitly. |
+| The authorized owners provide the exact missing routes | Mount or reuse the existing native workspace and Control action roles, bind both ports in the reviewed launch, and qualify a distinct second original plus same-original observation without resending. Keep result attestation independent of the scheduler. | Continue the existing paired release procedure only from reconciled evidence. Callback replies alone do not admit or settle work. | Owner-side source/artifact, role, installation and original identities; one scoped protected admission and independently authenticated completion receipt, not a synthetic status or a historical grant. |
+
 ### Diagnose before calling the next action
 
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
