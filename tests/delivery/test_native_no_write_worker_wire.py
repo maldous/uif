@@ -38,6 +38,8 @@ class OrdinaryNoWriteWorkerWireTest(unittest.IsolatedAsyncioTestCase):
         self.claim = replace(self.claim, lease=_lease(original['original']['lease']))
         self.c._running.set((self.grant, self.claim))
         self.replace_demo_journal()
+        self.stop_after_acceptance = False
+        self.lose_release_ack = False
 
         class Reply(BytesIO):
             def __init__(self, value):
@@ -55,6 +57,13 @@ class OrdinaryNoWriteWorkerWireTest(unittest.IsolatedAsyncioTestCase):
             def request(method, path, *, body, headers):
                 self.worker.calls.append((path, body, None))
                 value = self.exchange(path, decode(body) if body else None)
+                if self.stop_after_acceptance and path == '/v1/completion/read' and value['status'] == 200:
+                    self.stop_after_acceptance = False
+                    self.exchange('@stop')
+                if self.lose_release_ack and path == '/v1/release' and value['status'] == 200:
+                    self.lose_release_ack = False
+                    self.exchange('@restart')
+                    raise OSError('synthetic reply loss after the exact Worker release committed')
                 connection.getresponse.return_value = Reply(value)
 
             connection.request.side_effect = request
@@ -89,14 +98,19 @@ class OrdinaryNoWriteWorkerWireTest(unittest.IsolatedAsyncioTestCase):
         self.bridge.stdin.flush()
         return json.loads(self.bridge.stdout.readline())
 
-    async def test_exact_worker_control_attestation_releases_once_after_reopen(self):
-        self.freeze_existing_report()
-        self.assertFalse(await self.native._resume_settlement(self.issue, self.attempt))
+    def attest_current_read_only_result(self):
         _, expected = self.c.read_only_completion_inputs(self.native, self.issue, self.attempt,
                                                          self.grant, self.claim)
         completion = Completion(self.claim.lease.fence, True, expected)
         self.exchange('@attest-completion', {'request_id': 'review-verified-exact-stock-result',
             'fact': {'kind': 'completion', 'completion': asdict(completion)}})
+        return expected
+
+    async def test_exact_worker_control_attestation_releases_once_after_reopen(self):
+        self.freeze_existing_report()
+        self.assertFalse(await self.native._resume_settlement(self.issue, self.attempt))
+        expected = self.attest_current_read_only_result()
+        self.lose_release_ack = True
         self.exchange('@restart')
         self.c._running.set(None)
         self.assertTrue(await self.native._resume_settlement(self.issue, self.attempt))
@@ -113,6 +127,17 @@ class OrdinaryNoWriteWorkerWireTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.native._resume_settlement(self.issue, self.attempt))
         self.assertEqual(self.record['phase'], 'report-unknown')
         self.assertIn('/v1/claim/no-write', [path for path, _, _ in self.worker.calls])
+        self.assertEqual(self.exchange('@inspect'), {'out': [], 'effects': 0})
+        self.assertFalse(any(path == '/v1/release' for path, _, _ in self.worker.calls))
+
+    async def test_stop_after_attestation_read_cannot_retire_native_original(self):
+        self.freeze_existing_report()
+        self.attest_current_read_only_result()
+        self.stop_after_acceptance = True
+        self.assertFalse(await self.native._resume_settlement(self.issue, self.attempt))
+        self.assertFalse(self.stop_after_acceptance)
+        self.assertEqual(self.record['phase'], 'report-unknown')
+        self.assertEqual(self.native.finished, 0)
         self.assertEqual(self.exchange('@inspect'), {'out': [], 'effects': 0})
         self.assertFalse(any(path == '/v1/release' for path, _, _ in self.worker.calls))
 
