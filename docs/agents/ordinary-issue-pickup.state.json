@@ -727,6 +727,78 @@
       }
     },
     {
+      "id": "COM-12",
+      "from_state": "CommissioningActionAbsent",
+      "to_state": "ProducerBuildOnly",
+      "context": "Reviewed producer sources and artifact exist but the enrolled host has no candidate-bound caller, source route or recovery tick.",
+      "action": "Follow the create-and-commission runbook. Assemble an executable role launcher and exact protected handoff rather than copying or rebuilding the same package.",
+      "response": "Retain the predecessor and continue role-by-role assembly under existing maintenance authority.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Candidate and target authority pins; scoped absence, known historical-only result or exact unbound role readback."
+      }
+    },
+    {
+      "id": "COM-13",
+      "from_state": "ProducerBuildOnly",
+      "to_state": "CommissioningInputsPrepared",
+      "context": "The enrolled role and existing maintenance scope are verified and an exact candidate-bound host assembly and authoritative inputs are available.",
+      "action": "Record actual launcher and role bindings, exact create and verify invocations, counterpart peer, current authority input, recovery tick and original. Use COM-04 to commission.",
+      "response": "Host assembly is not installed readback, selection, grant, or evaluation.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Protected role manifest and command locator with pins, operator authority and same-original plan."
+      }
+    },
+    {
+      "id": "COM-14",
+      "from_state": "ProducerBuildOnly",
+      "to_state": "CommissioningAuthorityInputUnverified",
+      "context": "The code or callable can be assembled but an authoritative current input cannot be read or has no approved decision for the exact scope.",
+      "action": "Name the input and existing enrolled producer; restore that precise authenticated read route or obtain the actual authorized record. Continue independent assembly without regenerating the input from the request.",
+      "response": "Hold only dependent effects; keep prior roles and the predecessor. A new endpoint does not manufacture authority.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Scope, owning producer, and exact missing, denied or unmatched input observation."
+      }
+    },
+    {
+      "id": "COM-15",
+      "from_state": "CommissioningAuthorityInputUnverified",
+      "to_state": "CommissioningInputsPrepared",
+      "context": "The missing enrolled input is independently visible and matches the same prepared candidate, scope and owner.",
+      "action": "Bind the authenticated native/Control input, reviewer decision source or recovery source to the actual enrolled launcher and reconcile the original.",
+      "response": "Resume existing COM-04/COM-06 without reenrolling unrelated roles or replaying old outcomes.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact input and current producer readback matched to the candidate and role manifest."
+      }
+    },
+    {
+      "id": "COM-16",
+      "from_state": "Polling",
+      "to_state": "FirstLiveEvidencePending",
+      "context": "A verified paired selection is polling correctly but the authority has no fresh eligible unclaimed original.",
+      "action": "Report selection and empty eligibility separately. Observe current enrollment and claim readbacks; wait for or qualify a fresh authorized original under ordinary admission.",
+      "response": "No replay, manufactured approval, or forced mutation. First-live settlement and refill remain unproved.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Effective pair and project poll receipts plus current exact eligibility disposition."
+      }
+    },
+    {
+      "id": "COM-17",
+      "from_state": "FirstLiveEvidencePending",
+      "to_state": "Candidate",
+      "context": "A fresh candidate becomes eligible within the selected approved project and enrolled authority scope.",
+      "action": "Recheck scope, current source and claim disposition, then resume existing ordinary admission.",
+      "response": "No reuse of historical work or proof until the actual new result settles and capacity refills.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "New issue/scope and original identity with authoritative eligibility and matching live polling evidence."
+      }
+    },
+    {
       "id": "OWN-14",
       "from_state": "OwnerInstallRouteVerified",
       "to_state": "OwnerInstallOutcomeUnknown",

@@ -353,6 +353,52 @@ use the final TAR digest as the input to its own rendered owner member.
    needed to resume. Continue unrelated authorized work. This records the
    existing maintenance and verification sequence, not a new deployment gate.
 
+### Commission built producers when there is no existing live service
+
+**Context.** The exact candidate contains reviewed producer code, but an
+enrolled role has no installed caller, actual source binding, or recovery
+tick. This is **ProducerBuildOnly**, not a live binding or a reason to keep
+searching for a pre-existing endpoint. A historical-only action is a
+different observation from missing access. Do not restage identical wheels
+while the blocked transition is host commissioning.
+
+**Action.** Use the existing approved owner-maintenance path to create a
+side-by-side, candidate-bound commissioning original. Assemble the actual
+enrolled launcher, protected config and non-secret invocation locator for
+the missing role, not just another library function. For each role record
+the effective principal, candidate/authority, artifact and config pins,
+the authoritative input reference, exact create/verify invocation, and the
+same-original recovery and rollback action. The available implementation is:
+
+| Role | Connect under the enrolled role | Verify without selecting the pair |
+| --- | --- | --- |
+| Native | `bind_evidenced_native_workspace_read`, the existing native tracker and workspace journal, and `bind_native_completion_recovery_source` over a separately authenticated inlet for each enrolled reader. | Exact enabled roster and project root, kernel peer on the actual listener, and read-only disposition for an original or a bounded empty read. |
+| Control | `bind_refreshing_protected_control_admission` with the enrolled approval authority's durable current head, independently pinned plan envelope, current authority issue/source readers and the authenticated Native observer. Attach same-original claimed-grant observation and the Control recovery tick to the enrolled service. | Matching installation and authority epoch, approved head and enrolled peer, and running readback of the real tick. No live grant is needed to prove the connection. |
+| Reviewer | `bind_commissioned_independent_review` with the approved no-write profile, independent reviewer identity, and `bind_guarded_no_write_runtime` under the enrolled evaluator. Bind the actual guarded reservation and terminal-decision readers and authenticated Native page reader; attach the reviewer recovery tick. | Exact profile and guarded execution scope, real peer roles and invocation, authenticated reservation and terminal-source route, and effective tick readback. A test verdict and the legacy report reader cannot prove this. |
+
+Use the [owner-wiring runbook](protected-project-polling.md#supply-evidence-from-the-existing-owner-runtimes)
+for the role-owned listener, page limit, and same-original behavior.
+If a launcher, unit or tick is missing, build and qualify that executable
+integration under the retained role; do not substitute an automation that
+only checks status. If the role's authoritative input is absent, build the
+connector but obtain the actual input from its enrolled authority. If it
+has no approved current decision, do not manufacture one. Record exactly
+which input, its authority, tested action and what can proceed meanwhile.
+
+**Response.** Create or mount only the independently authorized, exact
+candidate bindings alongside the predecessor. If a write is uncertain,
+observe the same commissioning original and its effective binding before
+retry. When the role readbacks match, continue the existing paired installer
+and independent activation readback. No eligible issue is not missing
+commissioning and must not trigger reuse of a settled issue. If the normal
+cutover acceptance permits idle operation, report cutover and empty work
+separately; the first-live and refill evidence stays pending until a fresh
+eligible original exists. Do not widen project or effect scope to force a result.
+
+**Evidence.** Report source qualification, candidate-bound host assembly,
+mutual authenticated role readback, pair selection, and fresh-issue operation
+separately. These are descriptions of the existing controls, not new gates.
+
 ### Recover a registered reviewer with no live verdict connection
 
 Use this existing commissioning path when the independent role is enrolled but
