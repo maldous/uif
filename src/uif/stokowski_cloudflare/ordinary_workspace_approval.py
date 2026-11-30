@@ -1,9 +1,14 @@
 """Join an authenticated native placement read with independent Control policy."""
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+import os
+from pathlib import Path
 
-from ..effect_authority import pinned_sha
+from ..effect_authority import AuthorityIdentity, pinned_sha
 from ..handoff_store import decode, digest, require, wire
 from .launcher import OrdinaryAdmissionCandidate
+from .native_composition import _retain_handoff_original
+from .ordinary_owner_dispatch import _dispatch_root
+from .remote_authority import AccessTransport
 from .ordinary_admission_evidence import ApprovedOrdinaryAdmission, AuthenticatedOrdinaryWorkspace
 from .ordinary_admission_reconcile import WorkspaceAbsent
 from .ordinary_provisioning_caller import ReviewedOrdinaryProvisioning, ReviewedOrdinaryWorkspace
@@ -25,7 +30,13 @@ def bind_workspace_approval(*, resolve_authorized_plan, observe_native, read_pol
     The Control reader returns an already approved exact preimage digest; this
     bridge never generates approval or sends a placement/grant action.
     """
-    require(all(map(callable, (resolve_authorized_plan, observe_native, read_policy_approval))),
+    require(callable(read_policy_approval), 'ordinary_workspace_approval_ports')
+    return _bind(resolve_authorized_plan, observe_native,
+                 lambda hint, authorized, workspace, receipt: read_policy_approval(hint, receipt))
+
+
+def _bind(resolve_authorized_plan, observe_native, decide):
+    require(all(map(callable, (resolve_authorized_plan, observe_native, decide))),
             'ordinary_workspace_approval_ports')
 
     def observe(hint, reviewed):
@@ -62,7 +73,7 @@ def bind_workspace_approval(*, resolve_authorized_plan, observe_native, read_pol
         pinned_sha(value['git_config_sha256'])
         pinned_sha(value['prepared_tree_sha256'])
 
-        approved = read_policy_approval(hint, receipt)
+        approved = decide(hint, authorized, value, receipt)
         if approved is None:
             return None
         require(type(approved) is ApprovedPlacedWorkspace and approved.workspace_receipt_sha256 == receipt,
@@ -74,3 +85,49 @@ def bind_workspace_approval(*, resolve_authorized_plan, observe_native, read_pol
             pinned_sha(authorized.installation_sha256), raw, receipt, approved.approved_provisioning_sha256)
 
     return observe
+
+
+def bind_control_workspace_decision(*, resolve_authorized_plan, observe_native, root,
+                                    control_identity, native_uid, control_uid,
+                                    installation_sha256, transport):
+    """Record the exact placement decision under the existing Control policy.
+
+    resolve_authorized_plan must be the installed evidence resolver's current
+    approved-plan/claim/source check. observe_native is the installed, mutually
+    authenticated native observer. Neither may be derived from the hint.
+    This action persists a decision for the existing immutable approved plan,
+    never writes a workspace or sends a grant, and cannot widen the plan.
+    """
+    require(type(control_identity) is AuthorityIdentity and type(transport) is AccessTransport
+            and isinstance(root, Path) and root.is_absolute() and root != Path('/')
+            and all(type(uid) is int and 0 <= uid < 2**32-1 for uid in (native_uid, control_uid))
+            and native_uid != control_uid and os.geteuid() == control_uid,
+            'ordinary_workspace_decision_custody')
+    installation = pinned_sha(installation_sha256)
+    identity = asdict(control_identity)
+
+    def decide(hint, authorized, workspace, receipt):
+        plan, grant = authorized.plan, authorized.grant
+        status = transport.request('/v1/status')
+        require(type(status) is dict and status.get('role') == 'control'
+                and status.get('stopped') is False
+                and all(status.get(key) == value for key, value in identity.items())
+                and status.get('installation_sha256') == status.get('commissioned_sha256')
+                    == authorized.installation_sha256 == installation
+                and type(status.get('coordinator_epoch')) is int
+                and status['coordinator_epoch'] == plan.attempt.expected_coordinator_epoch
+                and grant.worker_session != control_identity.session_id,
+                'ordinary_workspace_decision_control_status')
+        current = resolve_authorized_plan(hint)
+        require(type(current) is ApprovedOrdinaryAdmission and current == authorized,
+                'ordinary_workspace_decision_authorization_changed')
+        approval = digest({'plan': asdict(plan), 'grant': grant.body(), 'workspace': workspace})
+        key = digest({'scope': asdict(plan.attempt.scope), 'attempt': grant.attempt_id})
+        record = wire({'schema': 'uif.ordinary-placement-decision/1', 'control': identity,
+                       'installation_sha256': installation, 'original': key,
+                       'workspace_receipt_sha256': receipt, 'approved_provisioning_sha256': approval})
+        with _dispatch_root(root):
+            _retain_handoff_original(root, key + '.placement-decision', record, _LIMIT)
+        return ApprovedPlacedWorkspace(receipt, approval)
+
+    return _bind(resolve_authorized_plan, observe_native, decide)
