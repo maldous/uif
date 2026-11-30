@@ -299,6 +299,19 @@ use the final TAR digest as the input to its own rendered owner member.
    historical receipt, filesystem root, socket name, or generic Foo carrier
    is not a callable for the new scope. Classify an inaccessible record or
    denied read as unknown/denied, not absence.
+   - If the pinned owner registration points to an owner-managed runtime
+     catalogue, check its declared runtime root, owner, custody and file type
+     before reading it. Use the coordinator's read-only interface, or a
+     bounded read as that runtime account when the installation exposes no
+     such interface. A root-owned configuration check rejecting an
+     owner-managed file calls for the runtime read, not weaker protection on
+     the configuration or a new install.
+   - A work catalogue describes jobs and can point to historical receipts.
+     It is not the registry of enrolled commissioning actions. A catalogue
+     without an exact callable cannot prove the action absent. Resolve that
+     from the protected role handoff or effective binding readback keyed to
+     the candidate and purpose. Record which authority is missing if neither
+     source establishes it.
 2. **Create if confirmed absent or historical-only.** Under the existing
    scoped maintenance authorization, use a fresh private operation and
    independently pinned envelope. The generic host carrier may place
