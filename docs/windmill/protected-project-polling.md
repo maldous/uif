@@ -210,7 +210,15 @@ privilege dropper, runtime and resource controls. Use the fixed
 canonical reviewed bytes and separately retained approved fingerprint. The
 action creates no role, performs no evaluation and does not replace a prior
 profile; reconcile an interrupted invocation with the same bytes and pin.
-Independently use `read_registered_guarded_profile` to confirm it. Bind the existing host
+Independently use `read_registered_guarded_profile` to confirm it. For a fixed
+carrier, invoke `python -I -m uif.stokowski_cloudflare.review_profile_bootstrap`
+with `register` or `verify` and the owner-controlled `--config` and
+`--config-sha256`. The protected `uif.review-profile-bootstrap/1` envelope
+binds the enrolled reviewer identity and UID, distinct native UID, private
+review custody directory, canonical profile and profile pin. The carrier
+pins the configuration separately; no issue or notification supplies it.
+This action writes or confirms only the profile and does not run a provider
+or produce an evaluation receipt. Bind the existing host
 runner in `read-only` mode through
 `bind_registered_guarded_review_worker`. It reads the canonical
 `ordinary-no-write-profile.json` from the existing private reviewer custody
