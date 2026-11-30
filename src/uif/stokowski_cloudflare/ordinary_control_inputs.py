@@ -1,6 +1,7 @@
 """Protected approved-plan provider for the existing installed Control runtime."""
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
+from threading import Lock
 
 from ..effect_authority import Scope, SourcePin, pinned_sha
 from ..handoff_store import Hold, digest, require, wire
@@ -57,24 +58,83 @@ def bind_approved_policy_reader(*, policy_path, policy_sha256, installation_sha2
     pin, installation = pinned_sha(policy_sha256), pinned_sha(installation_sha256)
 
     def read(hint):
+        return _read_policy(protected_record(path), hint, pin, installation)
+
+    return read
+
+
+def _read_policy(envelope, hint, pin, installation, projects=None):
+    require(type(hint) is OrdinaryAdmissionCandidate, 'ordinary_policy_hint')
+    scope_sha256 = pinned_sha(hint.scope_sha256)
+    require(type(envelope) is dict and envelope.keys() == {'schema', 'installation_sha256', 'entries'}
+            and envelope['schema'] == _SCHEMA and envelope['installation_sha256'] == installation
+            and type(envelope['entries']) is list and digest(envelope) == pin,
+            'ordinary_policy_envelope_changed')
+    scoped = {}
+    for raw in envelope['entries']:
+        entry = _plan(raw)
+        key = (entry.plan.project, entry.plan.attempt.scope.key.issue_id)
+        require(key not in scoped and entry.installation_sha256 == installation
+                and (projects is None or entry.plan.project in projects),
+                'ordinary_policy_scope_conflict')
+        scoped[key] = entry
+    entry = scoped.get((hint.project, hint.issue_id))
+    if entry is not None:
+        require(entry.plan.attempt.scope_sha256 == scope_sha256, 'ordinary_policy_scope_changed')
+    return entry
+
+
+@dataclass(frozen=True)
+class ApprovedPolicyHead:
+    """Exact current revision from a separately authenticated approval owner."""
+    installation_sha256: str
+    generation: int
+    policy_sha256: str
+
+    def __post_init__(self):
+        pinned_sha(self.installation_sha256)
+        pinned_sha(self.policy_sha256)
+        require(type(self.generation) is int and 0 < self.generation <= (1 << 53) - 1,
+                'ordinary_policy_generation')
+
+
+def bind_refreshing_policy_reader(*, policy_path, baseline, projects, observe_approved_head):
+    """Read refreshed immutable approvals; never generate them or fall back.
+
+    The installed resolver must freshly read the rollback-protected current
+    head from the authenticated approval owner's original store, not derive it
+    from the envelope or a cached request. The pinned baseline is the restart
+    floor; in-process monotonicity alone does not protect same-installation
+    restart against an older but above-floor head from a replaying source.
+    """
+    require(isinstance(policy_path, Path) and type(baseline) is ApprovedPolicyHead
+            and callable(observe_approved_head) and not isinstance(projects, str),
+            'ordinary_policy_refresh_binding')
+    path = _absolute(str(policy_path))
+    allowed = frozenset(projects)
+    require(bool(allowed) and all(type(p) is str and bool(p) for p in allowed),
+            'ordinary_policy_refresh_binding')
+    latest = baseline
+    lock = Lock()
+
+    def read(hint):
+        nonlocal latest
         require(type(hint) is OrdinaryAdmissionCandidate, 'ordinary_policy_hint')
-        scope_sha256 = pinned_sha(hint.scope_sha256)
-        envelope = protected_record(path)
-        require(type(envelope) is dict and envelope.keys() == {'schema', 'installation_sha256', 'entries'}
-                and envelope['schema'] == _SCHEMA and envelope['installation_sha256'] == installation
-                and type(envelope['entries']) is list and digest(envelope) == pin,
-                'ordinary_policy_envelope_changed')
-        scoped = {}
-        for raw in envelope['entries']:
-            entry = _plan(raw)
-            key = (entry.plan.project, entry.plan.attempt.scope.key.issue_id)
-            require(key not in scoped and entry.installation_sha256 == installation,
-                    'ordinary_policy_scope_conflict')
-            scoped[key] = entry
-        entry = scoped.get((hint.project, hint.issue_id))
-        if entry is not None:
-            require(entry.plan.attempt.scope_sha256 == scope_sha256, 'ordinary_policy_scope_changed')
-        return entry
+        if hint.project not in allowed:
+            return None
+        with lock:
+            head = observe_approved_head()
+            require(type(head) is ApprovedPolicyHead
+                    and head.installation_sha256 == baseline.installation_sha256
+                    and (head.generation > latest.generation or head == latest),
+                    'ordinary_policy_head_unverified')
+            # A valid newer authority head prevents falling back even if its
+            # corresponding protected envelope has not become available yet.
+            latest = head
+            entry = _read_policy(protected_record(path), hint, head.policy_sha256,
+                                 head.installation_sha256, allowed)
+            require(observe_approved_head() == head, 'ordinary_policy_head_changed')
+            return entry
 
     return read
 
@@ -87,9 +147,25 @@ def bind_control_inputs(*, policy_path, policy_sha256, installation_sha256, obse
     observe_native must authenticate the installed native socket peer; this
     adapter validates its semantics, not the transport's credentials or ACLs.
     """
-    require(callable(observe_native), 'ordinary_control_native_observer')
     authorization = bind_approved_policy_reader(policy_path=policy_path, policy_sha256=policy_sha256,
                                                installation_sha256=installation_sha256)
+    return _bind_from_authorization(authorization, observe_native, observe_native_scope,
+                                    observe_authority_issue, observe_source)
+
+
+def bind_refreshing_control_inputs(*, policy_path, baseline, projects, observe_approved_head,
+                                   observe_native, observe_native_scope, observe_authority_issue,
+                                   observe_source):
+    """Construct the same Control input ports using the authenticated policy head."""
+    authorization = bind_refreshing_policy_reader(policy_path=policy_path, baseline=baseline,
+        projects=projects, observe_approved_head=observe_approved_head)
+    return _bind_from_authorization(authorization, observe_native, observe_native_scope,
+                                    observe_authority_issue, observe_source)
+
+
+def _bind_from_authorization(authorization, observe_native, observe_native_scope, observe_authority_issue,
+                             observe_source):
+    require(callable(observe_native), 'ordinary_control_native_observer')
     # Workspace evidence enters via the separately bound, two-argument observer.
     evidence = OrdinaryAdmissionEvidence.from_owner_observations(authorization=authorization,
         observe_native_scope=observe_native_scope, observe_authority_issue=observe_authority_issue,
