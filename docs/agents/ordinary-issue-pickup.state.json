@@ -549,25 +549,97 @@
     {
       "id": "OWN-06",
       "from_state": "OwnerRouteUnbound",
-      "to_state": "StandingRouteBound",
+      "to_state": "OwnerInstallRouteUnverified",
       "context": "Exact source qualifies but effective readback confirms the standing route is absent; predecessor remains selected.",
-      "action": "Reuse the native selection, review and authority interfaces. The release writer coordinates the native custodian, Control issuer and independent reviewer to connect or implement only the missing authenticated owner transport and resolution.",
-      "response": "Keep the predecessor selected until the exact generated launcher and proposed authority build have a verified callable attachment.",
+      "action": "Reconcile the current protected release handoff and any retained original receipt once. Locate the enrolled owner's supported installer and check its scope; do not invoke a historical action.",
+      "response": "Keep the predecessor selected and preserve independent work. A missing receiver cannot authorize its own installation.",
       "evidence": {
         "fixture": [],
-        "required_live": "Exact source/tree, approved roster, launcher/client and authority pins, authenticated owner and receiver readback, protected assignment/grant, scoped claim and independently observed same-original completion."
+        "required_live": "Exact candidate and effective negative binding readback or the authenticated fixed-original scope; protected handoff reference."
       }
     },
     {
       "id": "OWN-07",
       "from_state": "HistoricalOnly",
-      "to_state": "StandingRouteBound",
+      "to_state": "OwnerInstallRouteUnverified",
       "context": "Only a historical fixed-original action is verified; the new scope has no standing owner route.",
-      "action": "Keep the historical original intact and qualify the missing release-bound resolution and authenticated transport through the existing owners.",
-      "response": "Advance only on verified reusable attachment for the exact candidate; do not invoke the historical original.",
+      "action": "Reconcile the current protected release handoff and any retained original receipt once. Locate the enrolled owner's supported installer and check its scope; do not invoke a historical action.",
+      "response": "Keep the predecessor selected and preserve independent work. A missing receiver cannot authorize its own installation.",
       "evidence": {
         "fixture": [],
-        "required_live": "Exact historical custody and independently verified generated-launcher-to-owner evidence for the new pair, including scoped claim and same-original completion."
+        "required_live": "Exact candidate and effective negative binding readback or the authenticated fixed-original scope; protected handoff reference."
+      }
+    },
+    {
+      "id": "OWN-12",
+      "from_state": "OwnerInstallRouteUnverified",
+      "to_state": "OwnerInstallRouteVerified",
+      "context": "The current protected handoff identifies a callable installer for the enrolled owner and exact candidate.",
+      "action": "Match the installed identity, route and existing authorized scope, and reconcile any prior installation original.",
+      "response": "Use the existing owner path only. Installer verification is not installation.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Protected handoff, callable locator, enrolled role, authorized scope and exact candidate."
+      }
+    },
+    {
+      "id": "OWN-13",
+      "from_state": "OwnerInstallRouteUnverified",
+      "to_state": "OwnerInstallRouteUnverified",
+      "context": "The installer locator, identity or scope is absent, inaccessible or unverified.",
+      "action": "Record the exact missing capability and owning role in the handoff; reconcile through the established owner channel.",
+      "response": "Retain the predecessor; do not substitute generic host access. Continue independent authorized work.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Scoped absence or access result and reference to the existing owner handoff."
+      }
+    },
+    {
+      "id": "OWN-14",
+      "from_state": "OwnerInstallRouteVerified",
+      "to_state": "OwnerInstallOutcomeUnknown",
+      "context": "Installation was submitted but its outcome is ambiguous.",
+      "action": "Retain and inspect the same installation original and read back the effective binding.",
+      "response": "Do not resubmit or allocate a replacement while the original is uncertain.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Original installation identifier, recorded uncertainty and effective binding observation."
+      }
+    },
+    {
+      "id": "OWN-15",
+      "from_state": "OwnerInstallRouteVerified",
+      "to_state": "StandingRouteBound",
+      "context": "The enrolled owner completed installation for the exact scoped receiver.",
+      "action": "Verify the original installation receipt and independently read back the effective callable binding.",
+      "response": "Binding is not a grant or claim. Verify those separately through the existing intake path.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Original installation receipt and independent effective identity, scope and candidate binding."
+      }
+    },
+    {
+      "id": "OWN-16",
+      "from_state": "OwnerInstallOutcomeUnknown",
+      "to_state": "StandingRouteBound",
+      "context": "The same installation original is independently reconciled as completed.",
+      "action": "Match the original receipt and independently observed effective binding for the exact scoped receiver.",
+      "response": "Resume from the verified binding without replay. A grant and a claim remain separate.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Same-original success receipt and independent effective identity, scope and candidate binding."
+      }
+    },
+    {
+      "id": "OWN-17",
+      "from_state": "OwnerInstallOutcomeUnknown",
+      "to_state": "OwnerInstallRouteVerified",
+      "context": "Authoritative reconciliation conclusively proves the original did not install the receiver.",
+      "action": "Verify the terminal original receipt and the unchanged effective binding; return to the existing owner procedure.",
+      "response": "An absent receipt alone is not proof of no effect. Keep the predecessor selected.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Terminal no-effect receipt and independently verified unchanged binding."
       }
     },
     {
