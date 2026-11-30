@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from ..effect_authority import AuthorityIdentity, Scope, SourcePin, pinned_sha, wire_seconds
-from ..handoff_store import Hold, digest, require, wire
+from ..handoff_store import Hold, decode, digest, require, wire
 from ..quota_handoff import token
 from .native_composition import (
     _handoff_directory, _publish_private_original, _retained_handoff_bytes,
@@ -97,6 +97,38 @@ class FixedOrdinaryGrantCaller:
             'request_id': original.request_id,
         }, allow_absent=True)
         return None if reply is None else self._receipt(original, reply)
+
+    def observe_retained(self, *, request_id, expected_grant_sha256):
+        """Resolve one owner-selected reservation after restart, without sending.
+
+        Both selectors come from protected owner custody. An unavailable
+        receipt stays unknown; the method cannot reserve or issue a grant.
+        """
+        request_id = token(request_id)
+        expected = {'grant_sha256': pinned_sha(expected_grant_sha256)}
+        with _handoff_directory(self._directory) as fd:
+            try:
+                raw = _retained_handoff_bytes(fd, _NAME, _LIMIT)
+            except FileNotFoundError:
+                raise Hold('ordinary_grant_original_unretained') from None
+        record = decode(raw, limit=_LIMIT)
+        require(type(record) is dict and record.keys() == {'body', 'control', 'installation_sha256'}
+                and raw == wire(record) and record['control'] == asdict(self._control)
+                and record['installation_sha256'] == self._installation,
+                'ordinary_grant_original_changed')
+        body = record['body']
+        require(type(body) is dict and body.keys() == {'request_id', 'previous_sha256', 'grant'}
+                and body['request_id'] == request_id and body['previous_sha256'] is None
+                and type(body['grant']) is dict and digest(body['grant']) == expected['grant_sha256'],
+                'ordinary_grant_original_changed')
+        reply = self._transport.request('/v1/transition/original', {
+            'installation_sha256': self._installation, 'session_id': self._control.session_id,
+            'request_id': request_id,
+        }, allow_absent=True)
+        if reply is None:
+            raise AuthorityUnavailable('ordinary_grant_original_outcome_unknown')
+        require(reply == expected, 'ordinary_grant_receipt_unverified')
+        return reply
 
     def _after_reservation(self, original):
         reply = self._observe(original)

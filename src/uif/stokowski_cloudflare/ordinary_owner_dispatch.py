@@ -17,7 +17,7 @@ from .ordinary_grant_caller import FixedOrdinaryGrantCaller
 from .ordinary_provisioning import OrdinaryProvisioner
 from .ordinary_provisioning_caller import (
     FixedOrdinaryProvisioningCaller, FixedOrdinaryWorkspaceCaller,
-    ReviewedOrdinaryProvisioning, ReviewedOrdinaryWorkspace, _retain,
+    ReviewedOrdinaryProvisioning, ReviewedOrdinaryWorkspace, _PUBLISH_INTENT, _retain,
 )
 
 
@@ -188,6 +188,56 @@ def mount_completion_intake(*, root, transport, control_identity, installation_s
             installation_sha256=installation_sha256, resolve_reviewed=lambda: reviewed)()
 
     return receive
+
+
+@dataclass(frozen=True)
+class RetainedOrdinaryProvisioning:
+    """Exact scope and attempt from the installed owner's original selector."""
+
+    scope: Scope
+    attempt_id: str
+
+    def key(self):
+        require(type(self.scope) is Scope, 'ordinary_dispatch_retained_provisioning_scope')
+        return {'stage': 'provision', 'scope': asdict(self.scope), 'attempt': token(self.attempt_id)}
+
+
+def mount_provisioning_observer(*, root, transport, control_identity,
+                                installation_sha256, resolve_retained):
+    """Read the exact prior grant after restart, without selection or publication."""
+    require(isinstance(root, Path) and root.is_absolute() and '..' not in root.parts
+            and callable(resolve_retained), 'ordinary_dispatch_mount')
+
+    def observe():
+        selector = resolve_retained()
+        require(type(selector) is RetainedOrdinaryProvisioning,
+                'ordinary_dispatch_retained_provisioning_selector')
+        key = selector.key()
+        directory = root / digest(key)
+        try:
+            with _dispatch_root(root), _handoff_directory(directory) as fd:
+                marker = _retained_handoff_bytes(fd, 'ordinary-dispatch.original', _LIMIT)
+                retained = _retained_handoff_bytes(fd, _PUBLISH_INTENT, _LIMIT)
+        except FileNotFoundError:
+            require(False, 'ordinary_dispatch_retained_provisioning_missing')
+        original = decode(retained, limit=_LIMIT)
+        try:
+            require(type(original) is dict and original.keys() == {'plan', 'grant', 'workspace'}
+                    and retained == wire(original)
+                    and marker == wire({'key': key, 'preimage_sha256': digest(original)}),
+                    'ordinary_dispatch_retained_provisioning_changed')
+            body = original['grant']
+            grant = body['grant']
+            require(grant['scope'] == key['scope'] and grant['attempt_ids'] == [key['attempt']],
+                    'ordinary_dispatch_retained_provisioning_changed')
+            request_id = token(body['request_id'])
+        except (TypeError, KeyError, ValueError):
+            require(False, 'ordinary_dispatch_retained_provisioning_changed')
+        return FixedOrdinaryGrantCaller(transport, control_identity=control_identity,
+            installation_sha256=installation_sha256, original_directory=directory).observe_retained(
+                request_id=request_id, expected_grant_sha256=digest(grant))
+
+    return observe
 
 
 @dataclass(frozen=True)
