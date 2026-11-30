@@ -938,7 +938,7 @@
       "from_state": "StandingRouteBound",
       "to_state": "WorkspacePrepareAcknowledged",
       "context": "A native preparation operation is requested or its transport acknowledges receipt.",
-      "action": "Check the effective native mount and private root against approved project custody and plan before invoking preparation.",
+      "action": "Check the effective native mount and private root against approved project custody and plan. Prepare only on typed absence from the enrolled observer: both the exact journal and target are absent. A partial original or missing reply is unresolved, not absence.",
       "response": "Do not prepare on a mismatched root. A transport acknowledgement does not attest a prepared workspace or authorize Control.",
       "evidence": {
         "fixture": [],
@@ -950,7 +950,7 @@
       "from_state": "WorkspacePrepareAcknowledged",
       "to_state": "WorkspaceReceiptVerified",
       "context": "The authorized custodian can independently observe the exact prepared original.",
-      "action": "Read and verify the authenticated custody receipt against source, issue, attempt and workspace device/inode before existing Control provisioning.",
+      "action": "Read and verify the authenticated custody receipt against source, issue, attempt and workspace device/inode. The enrolled Control policy binds its independently approved provisioning preimage to that post-placement identity before provisioning.",
       "response": "Only exact receipt evidence supports the ordinary provisioning action; retain unknown or changed originals without replacement.",
       "evidence": {
         "fixture": [],
