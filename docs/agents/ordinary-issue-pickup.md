@@ -109,6 +109,24 @@ occurrence and dispatch identity, exact durable target and original platform run
   scope and missing mounts distinct. Do not replay a write, change eligibility
   or extend permissions because a status report is stale or incomplete.
 
+### Reconcile claim and owner route before staging
+
+Claim readback and owner-route readback are independent. Read the exact enrolled
+project, immutable issue and scope through the existing authority. Use the
+current release handoff to identify the owner route and reconcile any known
+original once before staging. Classify the evidence without changing policy:
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| Authenticated authority confirms there is no current claim | Route the eligible candidate through the documented enrolled Control intake when that route is verified for this scope. | **ClaimAbsent** is not an engineering claim, a dispatch permission, or an alternative grant. | Authenticated absence for the exact project, issue and scope, with current role and epoch. |
+| Claim read is denied, unavailable or inconclusive | Preserve the exact failure and reconcile through the existing authority; do not assume no owner. | **ClaimUnknown**; hold dependent effects without affecting independent authorized work. | Scoped read failure or unsatisfied proof, not an empty queue or a Linear status. |
+| Reusable owner invocation is not verified, or effective configuration shows it is not mounted | Record the missing enrolled role, scoped action or input and expected readback; do not treat a runner or staged launcher as the owner port. | **OwnerRouteUnverified** when unclear; **OwnerRouteUnbound** only when effective configuration confirms no mount for this scope. | Candidate and installation identity, role/route readback, and the exact absent or unverified binding. |
+| An authenticated one-shot action exists for a different original | Read its retained scope and original without invoking it. Preserve the receipt; do not substitute it for standing intake. | **HistoricalOnly** is custody evidence, not a reusable route for the new candidate. No replay. | Exact original and action receipt, installation and scope, and the actual supported invocation. |
+| The enrolled owner's standing route is bound to this candidate | Use the reviewed release-bound selector with the existing native workspace custodian and enrolled Control receiver. Read the protected assignment and current authority separately; reconcile the same original if a reply is uncertain. | **StandingRouteBound** is not a claim or delivery proof. Advance on the distinct receipts for grant, claim, execution, independent completion and refill. | Actual invocation locator, current commissioned role and enabled roster, and exact grant/assignment, claim, completion and distinct next pickup when observed. |
+
+These outcomes describe the existing intake and recovery proofs, not an extra
+approval, production gate, or reason to repeat an already settled operation.
+
 ### Diagnose before calling the next action
 
 - **Fresh no-write turn:** Prove first entry from an issue with no retained

@@ -475,6 +475,78 @@
       }
     },
     {
+      "id": "CLM-05",
+      "from_state": "Candidate",
+      "to_state": "ClaimAbsent",
+      "context": "Authenticated current authority read confirms absence for the exact enrolled project, immutable issue and scope.",
+      "action": "Route through existing enrolled Control intake when its standing binding is verified for the candidate.",
+      "response": "Absence is not a claim, permission to engineer or dispatch, or authority for a substitute grant.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Current role and epoch, exact scope and authenticated explicit absence."
+      }
+    },
+    {
+      "id": "CLM-06",
+      "from_state": "Candidate",
+      "to_state": "ClaimUnknown",
+      "context": "Exact claim read is denied, unavailable or inconclusive.",
+      "action": "Record the scoped failure; reconcile through the existing authority, preserving any retained original.",
+      "response": "Hold dependent effects; do not infer absence or block unrelated authorized work.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact failed read and its scope or named unavailable proof."
+      }
+    },
+    {
+      "id": "OWN-01",
+      "from_state": "Candidate",
+      "to_state": "OwnerRouteUnverified",
+      "context": "No verified reusable enrolled owner invocation is available for the candidate.",
+      "action": "Read existing release handoff and reconcile the original once before staging; record the missing role, action, input and readback.",
+      "response": "Do not infer a mount from a runner, staged launcher or historical receipt.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Candidate and effective installation identity, owner role and unavailable binding evidence."
+      }
+    },
+    {
+      "id": "OWN-02",
+      "from_state": "OwnerRouteUnverified",
+      "to_state": "OwnerRouteUnbound",
+      "context": "Effective configuration confirms the reusable owner action is not mounted for the candidate.",
+      "action": "Record the exact absent binding and continue independent authorized work.",
+      "response": "No substitute action or new grant; this is narrower than an inconclusive read.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Effective configuration and scoped negative binding readback."
+      }
+    },
+    {
+      "id": "OWN-03",
+      "from_state": "Candidate",
+      "to_state": "HistoricalOnly",
+      "context": "Authenticated one-shot owner action is verified only for a different retained original.",
+      "action": "Read the retained scope and receipt without invoking the old action; preserve custody.",
+      "response": "The receipt is not a standing intake route or a new grant; do not replay.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact original, role, action, scope and installation pins."
+      }
+    },
+    {
+      "id": "OWN-04",
+      "from_state": "Candidate",
+      "to_state": "StandingRouteBound",
+      "context": "Existing enrolled reusable owner route is verified and bound to this exact candidate.",
+      "action": "Use the existing release-bound selector, native custodian and Control receiver; read protected assignment and current claim separately. Reconcile uncertain replies by exact original.",
+      "response": "The route is callable but does not prove grant, claim, completion or refill.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Actual invocation locator, current commissioned role and roster, then exact grant/assignment, claim, independent completion and different-item pickup when observed."
+      }
+    },
+    {
       "id": "REV-02",
       "from_state": "ResultRetained",
       "to_state": "ResultRetained",

@@ -110,6 +110,44 @@ def mount_provisioning_owner(*, root, workspace_roots, workspace_uid, identity,
     return _OwnerDispatch(root, resolve_reviewed, action, key)
 
 
+def _ordinary_intake(workspace_roots, resolve_reviewed, reviewed_type, mount):
+    """Restrict a role's standing receiver to its own exact authorized input."""
+    from .launcher import OrdinaryAdmissionCandidate
+
+    roots = dict(workspace_roots)
+    require(bool(roots) and callable(resolve_reviewed), 'ordinary_dispatch_intake_mount')
+
+    def receive(hint):
+        require(type(hint) is OrdinaryAdmissionCandidate and hint.project in roots,
+                'ordinary_dispatch_intake_hint')
+        reviewed = resolve_reviewed(hint)
+        require(type(reviewed) is reviewed_type, 'ordinary_dispatch_intake_unresolved')
+        plan = reviewed.plan
+        require(plan.project == hint.project and plan.attempt.scope.key.issue_id == hint.issue_id
+                and plan.attempt.scope_sha256 == hint.scope_sha256,
+                'ordinary_dispatch_intake_scope_changed')
+        # The resolver selected once. Per-original journalling and authority
+        # checks remain in the established owner action, not in this receiver.
+        return mount(workspace_roots=roots, resolve_reviewed=lambda: reviewed)()
+
+    return receive
+
+
+def mount_workspace_intake(*, root, workspace_roots, resolve_reviewed):
+    """Use only inside the installed native workspace custodian boundary."""
+    return _ordinary_intake(workspace_roots, resolve_reviewed, ReviewedOrdinaryWorkspace,
+                            lambda **kwargs: mount_workspace_owner(root=root, **kwargs))
+
+
+def mount_provisioning_intake(*, root, workspace_roots, workspace_uid, identity,
+                              transport, control_identity, installation_sha256, resolve_reviewed):
+    """Use only inside the installed Control boundary with an authenticated ingress."""
+    return _ordinary_intake(workspace_roots, resolve_reviewed, ReviewedOrdinaryProvisioning,
+        lambda **kwargs: mount_provisioning_owner(root=root, workspace_uid=workspace_uid,
+            identity=identity, transport=transport, control_identity=control_identity,
+            installation_sha256=installation_sha256, **kwargs))
+
+
 def mount_completion_owner(*, root, transport, control_identity,
                            installation_sha256, resolve_reviewed):
     def key(inputs):
@@ -122,6 +160,34 @@ def mount_completion_owner(*, root, transport, control_identity,
         FixedOrdinaryCompletionCaller(transport, control_identity=control_identity,
             installation_sha256=installation_sha256, original_directory=directory,
             resolve_reviewed_original=resolve), key)
+
+
+def mount_completion_intake(*, root, transport, control_identity, installation_sha256,
+                            projects, resolve_reviewed):
+    """Bind an independent review to the exact native completion notification."""
+    from .native_composition import OrdinaryCompletionSignal
+
+    enabled = frozenset(token(project) for project in projects)
+    require(bool(enabled) and callable(resolve_reviewed), 'ordinary_dispatch_completion_mount')
+
+    def receive(signal):
+        require(type(signal) is OrdinaryCompletionSignal and signal.project in enabled,
+                'ordinary_dispatch_completion_signal')
+        selected = resolve_reviewed(signal)
+        require(type(selected) is tuple and len(selected) == 3,
+                'ordinary_dispatch_completion_unresolved')
+        project, scope_sha256, reviewed = selected
+        require(project == signal.project and scope_sha256 == signal.scope_sha256
+                and type(reviewed) is ReviewedOrdinaryCompletion and reviewed.fence == signal.fence
+                and (reviewed.attempt_id, reviewed.claim_request_id, reviewed.grant_sha256,
+                     reviewed.run) == (signal.attempt_id, signal.claim_request_id,
+                                       signal.grant_sha256, signal.run)
+                and reviewed.request()[1] == signal.completion_sha256,
+                'ordinary_dispatch_completion_original_changed')
+        return mount_completion_owner(root=root, transport=transport, control_identity=control_identity,
+            installation_sha256=installation_sha256, resolve_reviewed=lambda: reviewed)()
+
+    return receive
 
 
 @dataclass(frozen=True)

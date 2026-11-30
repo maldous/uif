@@ -7,6 +7,8 @@ from pathlib import Path
 import stat
 import sys
 from tempfile import TemporaryDirectory
+from textwrap import dedent
+from types import ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -98,6 +100,77 @@ class ForwardPollingPackageCLITest(unittest.TestCase):
             self.cli(one, self.options)
         self.assertEqual(first, package(one))
 
+    def test_standing_ports_are_pinned_and_passed_into_the_actual_native_calls(self):
+        module = b"""def build_ports(*, unit, stage):
+    async def admit(hint):
+        return None
+    def complete(signal):
+        return None
+    return admit, complete
+"""
+        path = self.dir / 'reviewed-client.py'
+        path.write_bytes(module)
+        opts = [*self.options, '--ordinary-owner-ports', str(path),
+                '--ordinary-owner-ports-sha256', digest(module)]
+        package = self.dir / 'bound'
+        self.cli(package, opts)
+        member = package / forward.ORDINARY_PORTS_MEMBER
+        self.assertEqual(member.read_bytes(), module)
+        self.assertEqual(stat.S_IMODE(member.stat().st_mode), 0o444)
+        raw = (package / 'launch.py').read_bytes()
+        self.assertIn(digest(module).encode(), raw)
+        self.assertIn(b'ordinary_owner_admission=_ordinary_admit', raw)
+        self.assertIn(b'ordinary_completion_signal=_ordinary_complete', raw)
+        self.assertLess(raw.index(b'def _BuildOrdinaryPorts'), raw.index(b'guarded_staged_entry(**_StartupArgs)'))
+        path.write_bytes(module + b'# changed')
+        with self.assertRaisesRegex(ValueError, 'digest differs'):
+            self.cli(self.dir / 'unreviewed', opts)
+        self.assertFalse((self.dir / 'unreviewed').exists())
+
+    def test_rendered_port_loader_rejects_changed_bytes_before_execution(self):
+        module = b"""def build_ports(*, unit, stage):
+    async def admit(hint):
+        return (unit, stage, hint)
+    def complete(signal):
+        return (unit, stage, signal)
+    return admit, complete
+"""
+        path = self.dir / 'reviewed-client.py'
+        path.write_bytes(module)
+        package = self.dir / 'loader'
+        self.cli(package, [*self.options, '--ordinary-owner-ports', str(path),
+                           '--ordinary-owner-ports-sha256', digest(module)])
+        launch = (package / 'launch.py').read_text()
+        loader = dedent(launch[launch.index('    def _BuildOrdinaryPorts'):launch.index(
+            '    guarded_staged_entry(**_StartupArgs)')])
+        modules = {}
+        read = []
+        def read_pinned(request, limit):
+            read.append((request, limit))
+            return path.read_bytes()
+        env = {'_GuardedPath':Path, '_CRaw':read_pinned,
+               '_StartupHash':SimpleNamespace(sha256=sha256), '_StartupModule':ModuleType,
+               '_StartupSys':SimpleNamespace(modules=modules, stderr=StringIO()),
+               '_GuardedStartUnit':'fixture.service'}
+        exec(loader, env)
+        admit, complete = env['_BuildOrdinaryPorts']()
+        self.assertTrue(callable(admit))
+        self.assertEqual(complete('sample'), ('fixture.service', Path(workflow.STAGE).name, 'sample'))
+        self.assertEqual(read, [(Path(workflow.STAGE) / forward.ORDINARY_PORTS_MEMBER, 4*1024*1024)])
+        modules.clear()
+        path.write_bytes(b'raise AssertionError("untrusted bytes executed")')
+        with self.assertRaises(SystemExit) as raised:
+            env['_BuildOrdinaryPorts']()
+        self.assertEqual(raised.exception.code, 78)
+        self.assertFalse(modules)
+
+    def test_standing_ports_cli_cannot_bypass_the_reviewed_polling_scope(self):
+        target = self.dir / 'not-bound'
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            self.cli(target, ['--ordinary-owner-ports', 'irrelevant',
+                              '--ordinary-owner-ports-sha256', '0'*64])
+        self.assertFalse(target.exists())
+
     def test_enabled_projects_are_exactly_the_reviewed_set(self):
         self.value['enabled'] = ['UIF']
         output = self.dir / 'only'
@@ -105,6 +178,23 @@ class ForwardPollingPackageCLITest(unittest.TestCase):
         rows = json.loads((output / forward.WORKFLOW_MEMBER).read_bytes())['projects']
         self.assertEqual({row['name'] for row in rows if not row['paused']}, {'UIF'})
         self.assertIn(b"('UIF',)", (output / 'launch.py').read_bytes())
+
+    def test_reviewed_capacity_overrides_only_the_shared_agent_ceiling(self):
+        baseline = self.dir / 'baseline'
+        self.cli(baseline, self.options)
+        previous = json.loads((baseline / forward.WORKFLOW_MEMBER).read_bytes())
+        self.assertEqual(previous['agent']['max_concurrent_agents'], 6)
+        self.value['max_concurrent_agents'] = 64
+        output = self.dir / 'capacity'
+        self.cli(output, self.write_manifest())
+        updated = json.loads((output / forward.WORKFLOW_MEMBER).read_bytes())
+        previous['agent']['max_concurrent_agents'] = 64
+        self.assertEqual(previous, updated)
+        for invalid in (True, None, -1, 65):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.value['max_concurrent_agents'] = invalid
+                self.cli(self.dir / 'invalid-capacity', self.write_manifest())
+        self.assertFalse((self.dir / 'invalid-capacity').exists())
 
     def test_production_selection_path_is_not_a_detached_output(self):
         with self.assertRaisesRegex(ValueError, 'private detached output parent'):

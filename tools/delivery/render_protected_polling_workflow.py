@@ -35,7 +35,7 @@ def identifiers(names):
     return frozenset(names)
 
 
-def render_polling_members(baseline, roster, enabled, prompts):
+def render_polling_members(baseline, roster, enabled, prompts, *, max_concurrent_agents=None):
     """Supply already verified native project blocks, not inferred scopes or roots.
 
     The baseline and roster are strict JSON (the pinned YAML parser accepts it).
@@ -50,6 +50,10 @@ def render_polling_members(baseline, roster, enabled, prompts):
     if (len(previous) != len(before['projects']) or not previous.keys() <= rows.keys()
             or type(before.get('agent')) is not dict or type(before.get('states')) is not dict):
         raise ValueError('baseline project roster or defaults cannot be reproduced')
+    if max_concurrent_agents is not None:
+        if type(max_concurrent_agents) is not int or not 1 <= max_concurrent_agents <= 64:
+            raise ValueError('expected reviewed agent capacity within the existing Foo policy ceiling')
+        before['agent']['max_concurrent_agents'] = max_concurrent_agents
     projects, slugs, roots = [], set(), set()
     references = set()
 
