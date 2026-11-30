@@ -24,7 +24,12 @@ role are independent of Foo's enabled set and health.
    paths through the existing package review, including the immutable
    prompt closure. This renderer supports the installed inline-state and
    Markdown-prompt format, not a new workflow directory or source format.
-   Keep the existing project declarations and global/per-project capacities.
+   Keep the existing project declarations and capacities unless the release
+   explicitly changes capacity. The pinned polling manifest can set
+   `max_concurrent_agents` for Foo's shared pool, within its existing
+   64-session ceiling. It does not confer provider capacity, bypass shared
+   host limits or change per-project limits. Morgan's ChatGPT collaborative
+   subtask ceiling is six and is separate from this workflow setting.
    Every project outside the enabled set is configured paused.
 3. Include precisely the returned immutable `workflow/` members in the
    existing detached archive; don't copy unreviewed sibling files. Pass
@@ -48,6 +53,29 @@ role are independent of Foo's enabled set and health.
    selection keeps the original workflow resolver and same persistent ledger.
    A source test or a matching workflow checksum does not prove production
    selection, authorized writers, or a completed turn.
+
+### Connect standing owner actions
+
+Reuse the existing protected release review and paired installer. Provide
+the reviewed client-only `ordinary_owner_ports.py` member through
+`--ordinary-owner-ports` and `--ordinary-owner-ports-sha256` alongside the
+protected polling inputs. Its `build_ports(unit=..., stage=...)` returns the
+async admission notification and synchronous completion notification clients
+for that exact release. The native launcher verifies the installed member
+before executing it. Leave Control credentials and privileged owners outside
+this member; it sends typed hints, not grants, workspace paths or decisions.
+The legacy rendering path remains unchanged when no member is supplied.
+
+Mount the existing role-side workspace, provisioning and completion actions
+behind the respective already authorized receiver interfaces. Resolve inputs
+from protected owner evidence rather than accepting them from native. A
+missing or mismatched resolution cannot substitute another issue. A
+completion notification is not independent review or an acceptance receipt;
+after a lost reply, reconcile the exact retained signal and original with
+the existing observe-only completion action. Do not resubmit to recover it.
+If the current owner handoff has no verified receiver or resolver, record
+that missing interface; do not present a client-only archive as deployable
+unattended intake or substitute a generic host command.
 
 For live acceptance, observe the existing release authority and same native
 runtime. Prove an authorized source-bound admission and shared claim for each

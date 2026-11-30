@@ -61,7 +61,59 @@ class WorkspaceDispatchTest(unittest.TestCase):
         self.assertEqual(len(list(self.case.journal.iterdir())), 1)
 
 
+    def test_standing_workspace_intake_matches_hint_to_the_independent_resolution(self):
+        from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+
+        seen = []
+        first, second = self.first.plan, self.second.plan
+        def resolve(hint):
+            seen.append(hint)
+            return self.first if len(seen) == 1 else self.second
+        receive = dispatch.mount_workspace_intake(root=self.case.journal,
+            workspace_roots={first.project: self.case.target.parent,
+                             second.project: self.case.target.parent.parent / 'third-root'},
+            resolve_reviewed=resolve)
+        hint = OrdinaryAdmissionCandidate(first.project, first.attempt.scope.key.issue_id,
+                                          first.attempt.scope_sha256)
+        original = receive(hint)
+        with self.assertRaisesRegex(Hold, 'intake_scope_changed'):
+            receive(hint)
+        self.assertEqual(len(list(self.case.journal.iterdir())), 1)
+        other = OrdinaryAdmissionCandidate(second.project, second.attempt.scope.key.issue_id,
+                                           second.attempt.scope_sha256)
+        self.assertNotEqual(original['workspace']['inode'], receive(other)['workspace']['inode'])
+        with self.assertRaisesRegex(Hold, 'intake_hint'):
+            receive(replace(hint, project='Paused'))
+        self.assertEqual(seen, [hint, hint, other])
+
+
 class CompletionDispatchTest(unittest.TestCase):
+    def test_standing_completion_requires_matching_independent_review(self):
+        from uif.stokowski_cloudflare.native_composition import OrdinaryCompletionSignal
+        import test_ordinary_completion_caller as completion_fixture
+
+        case = completion_fixture.FixedOrdinaryCompletionTest()
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        original = case.original
+        scope = 'a'*64
+        signal = OrdinaryCompletionSignal('UIF', original.fence, original.attempt_id,
+            original.claim_request_id, original.grant_sha256, scope, original.run, original.request()[1])
+        action = dispatch.mount_completion_intake(root=case.directory, transport=case.transport,
+            control_identity=case.identity, installation_sha256=case.installation, projects=['UIF'],
+            resolve_reviewed=lambda _: ('UIF', scope, original))
+        with patch.object(dispatch, 'mount_completion_owner') as mount:
+            with self.assertRaisesRegex(Hold, 'completion_original_changed'):
+                action(replace(signal, completion_sha256='b'*64))
+            with self.assertRaisesRegex(Hold, 'completion_original_changed'):
+                action(replace(signal, scope_sha256='c'*64))
+            with self.assertRaisesRegex(Hold, 'completion_signal'):
+                action(replace(signal, project='Paused'))
+            mount.assert_not_called()
+            action(signal)
+            self.assertIs(mount.call_args.kwargs['resolve_reviewed'](), original)
+            mount.return_value.assert_called_once_with()
+
     def test_restart_without_review_observes_a_while_b_remains_independent(self):
         from uif.handoff_store import wire, decode
         from uif.stokowski_cloudflare.remote_authority import AuthorityUnavailable
