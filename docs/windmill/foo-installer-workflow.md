@@ -471,6 +471,42 @@ admission pass. Preserve the known-good predecessor as the rollback target.
 No new approval or production condition is introduced; this uses the existing
 end-to-end verification against the actual bytes before a known-bad cutover.
 
+### Keep the effective workflow and its state in the release handoff
+
+Trace the real launcher’s working directory, native workflow argument and
+default resolver before deriving a configuration target. An exact sidecar
+tested offline is not selected by an installer that only commits the archive,
+selector and drop-in. If the existing owner has no separately supported
+workflow apply and reversal, do not patch the globally resolved workflow
+in place. Use an immutable release member and the pinned native parser's
+explicit positional path, after the existing startup authorization. Verify
+the selected workflow and prompt dependencies as members of the same
+release. Preserve legacy declaration order: until the entry is explicitly
+configured, sorting state keys can change where an ordinary issue starts.
+
+Resolve path-relative configuration and persistent state independently.
+Include the exact referenced prompts, supported workflow-relative files and
+any sibling workflows that the installed parser uses. Keep issue journals
+and the writable run/decision ledger in their verified existing custody.
+The native default ledger follows the workflow's parent, so changing only
+the workflow path can silently start a new ledger. Any targeted override
+must apply only to the selected workflow and preserve explicit overrides and
+other callers. Do not make the immutable stage writable for the ledger or
+Studio. Test effective source, default entry, read-only admission and ledger
+continuity using the actual candidate, without sending a provider turn.
+Verify that rollback restores the prior workflow resolver while leaving the
+same persistent evidence accessible. This is the existing release outcome,
+not an extra approval gate.
+
+For a stock Codex listener, validate the installed unit, current invocation,
+private socket and no-turn account readback separately from Stokowski
+selection. A stock socket alias can resolve into an owner-private rendezvous
+directory. Verify the real Unix socket, directory ownership/privacy and the
+listening process in the expected unit; do not infer failure or readiness
+from the alias pathname alone. Use bounded account readback with credential
+refresh disabled and report only the match, not identity values. Preserve a
+verified running listener rather than restarting it to obtain another receipt.
+
 ### Retain the inputs for the next recovery
 
 Keep the complete accepted release and its canonical manifest at a stable
