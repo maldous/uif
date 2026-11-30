@@ -550,6 +550,34 @@
         "fixture": [],
         "required_live": "Exact installed-owner readback and accepted paired release evidence. Observe actual startup/polling/delivery separately."
       }
+    },
+    {
+      "id": "BIND-01",
+      "from_state": "ReleaseInputsStaged",
+      "to_state": "OwnerBindingUnverified",
+      "context": "The candidate renders, but a required owner route is unbound or only a historical one-operation grant is found.",
+      "action": "Inspect actual candidate injection and protected owner role/action contracts; retain exact staged inputs and name the missing or uncertain route.",
+      "response": "Do not represent a staged package as an unattended release or reuse a one-shot grant as intake or completion.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact launch and role/route readback with each needed action classified as bound, unbound or unknown."
+      }
+    },
+    {
+      "id": "BIND-02",
+      "from_state": "OwnerBindingUnverified",
+      "to_state": "ReleaseInputsStaged",
+      "context": "The existing native and independent Control owners can supply authenticated evidence for the exact candidate.",
+      "action": "Bind and qualify existing owner actions, then recheck the same staged release inputs under the existing installer procedure.",
+      "response": "Same original resumes only on its protected receipt; held originals do not become replacement effects. A different eligible original remains independent.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_ordinary_owner_port.py",
+          "tests/delivery/test_native_ordinary_completion_signal.py",
+          "tests/delivery/test_ordinary_owner_dispatch.py"
+        ],
+        "required_live": "Exact bound candidate and scoped owner records, lost-reply readback and different-original proof; keep approval, pairing and live outcome separate."
+      }
     }
   ],
   "invariants": [
