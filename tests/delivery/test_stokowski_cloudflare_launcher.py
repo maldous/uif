@@ -24,6 +24,33 @@ class LauncherTests(unittest.TestCase):
             which.return_value = None
             self.assertFalse(_codex_is_ready('2026-11-23T01:03:00Z', now))
 
+    def test_managed_codex_route_accepts_project_outside_cloudflare_account_roster(self):
+        from uif.stokowski_cloudflare.native_composition import NativeComposition
+
+        class Owner:
+            project_name = 'NotCommissioned'
+            _is_eligible = Mock(side_effect=AssertionError('Out-of-policy eligibility reached native'))
+            _dispatch = Mock()
+            _run_worker = AsyncMock()
+
+        remote = SimpleNamespace(routes={})
+        lifecycle = NativeComposition(remote, '/unused', managed_codex=None)
+        lifecycle.managed_codex = object()  # Startup checks sender presence, composition validates its type.
+        accounts = dict(zip(('UIF', 'OffMenu', 'ANQR', 'CIX', 'CQ'), (x * 32 for x in 'abcde')))
+        config = dict(provider_mode='codex', accounts=accounts,
+                      projects=['OffMenu', 'Third-Fixture'], admissions={})
+        orchestration = SimpleNamespace(Orchestrator=Owner,
+            MultiOrchestrator=type('Multi', (), {'start': AsyncMock()}), logger=Mock())
+        with (TemporaryDirectory() as scratch,
+              patch('uif.stokowski_cloudflare.launcher._protected_json', return_value=config),
+              patch('uif.stokowski_cloudflare.launcher.WorkersAIClient',
+                    side_effect=AssertionError('Codex policy instantiated a Workers AI client')),
+              patch('uif.stokowski_cloudflare.launcher.install_native_runner')):
+            configure(SimpleNamespace(), orchestration, SimpleNamespace(),
+                policy=Path('/etc/owner.json'), database=Path(scratch) / 'budget.sqlite',
+                authority_lifecycle=lifecycle)
+            self.assertFalse(Owner()._is_eligible(SimpleNamespace(id='non-admitted')))
+
     def test_installs_cloudflare_only_and_holds_unadmitted_issue_before_native_dispatch(self):
         class Owner:
             project_name = 'OffMenu'

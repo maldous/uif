@@ -475,26 +475,37 @@ class NativeComposition:
                                           self.remote.clock, self.startup)
 
     def assignment(self, project, issue_id, scope_sha):
-        if project != 'OffMenu':
-            return None
         installation = self.installation()
         data = installation['assignments'].get(issue_id)
-        if data is None or data['scope_sha256'] != scope_sha:
+        if data is None or data.get('project', 'OffMenu') != project or data['scope_sha256'] != scope_sha:
             return None
+        if project != 'OffMenu':
+            from .stock_codex import StockCodexBinding
+            if (type(self.managed_codex) is not StockCodexBinding or self.remote.routes
+                    or any(key in data for key in ('fresh_assessment', 'recipient_original',
+                                                   'source_overlays', 'publisher', 'publisher_target'))
+                    or data.get('review_of')):
+                return None
         if 'recipient_original' in data or 'original_transition' in data.get('workspace_binding', {}):
             # Initial-claim dispatch and its local journal use a different original.
             return None
         return self._assignment_grant(issue_id, scope_sha, installation, data)
 
     def _assignment_grant(self, issue_id, scope_sha, installation, data):
-        key = LinearKey(self.remote.workspace_id, self.remote.project_id, issue_id)
+        source = SourcePin(**data['source'])
+        project = data.get('project', 'OffMenu')
+        if project == 'OffMenu':
+            key = LinearKey(self.remote.workspace_id, self.remote.project_id, issue_id)
+            scope = Scope(self.remote.repository_id, key)
+        else:
+            scope = self.remote.project_scope(project, issue_id, source)
         mark = data.get('fresh_assessment')
         if 'fresh_assessment' in data:
             require(type(mark) is dict and mark.keys() == {'attempt_id', 'first_intent_sha256'}
                     and data['attempts'] and mark['attempt_id'] == data['attempts'][0],
                     'authority_dispatch_installation_scope')
             pinned_sha(mark['first_intent_sha256'])
-        return NativeAssignment(Scope(self.remote.repository_id, key), SourcePin(**data['source']),
+        return NativeAssignment(scope, source,
              data['reconstruction_sha256'], scope_sha, installation['coordinator_epoch'], tuple(data['attempts']),
              _lease(data['previous']) if data.get('previous') else None, data.get('previous_completion_sha256'),
              mark['first_intent_sha256'] if mark is not None else None)
@@ -829,10 +840,14 @@ class NativeComposition:
         # Only a per-original private clone is writable. A shared checkout or a
         # linked worktree could mutate another owner's Git index or refs.
         claim_id = grant.claim(self.remote.identity).request_id
-        require(root == Path(self.installation()['workspace_root']), 'authority_isolated_claim_workspace')
+        installation = self.installation()
+        item = installation['assignments'][issue.id]
+        project = getattr(owner, 'project_name', 'OffMenu')
+        require(project == item.get('project', 'OffMenu')
+                and root == Path(installation['workspace_root'] if project == 'OffMenu'
+                                 else item['workspace_root']), 'authority_isolated_claim_workspace')
         path = root / issue.identifier
         require(path.parent == root and path.resolve(strict=True) == path, 'authority_workspace_identity')
-        item = self.installation()['assignments'][issue.id]
         info = path.stat()
         require(item['workspace_binding'] == {'original_claim_id': claim_id, 'path': str(path),
                         'device': info.st_dev, 'inode': info.st_ino} and not info.st_mode & 0o077,
@@ -1031,7 +1046,13 @@ class NativeComposition:
                 verify_first_dispatch_applicability=verify_installed,
                 expected_intent_sha256=fresh['first_intent_sha256'])
         else:
-            claim = self.remote.acquire(grant, record['attempt'])
+            if owner.project_name == 'OffMenu':
+                claim = self.remote.acquire(grant, record['attempt'])
+            else:
+                require(stage not in {'assess', 'independent-review', 'publish'}
+                        and not record.get('write_roots') and not record.get('project_intake'),
+                        'authority_native_codex_only_project')
+                claim = self.remote.acquire(grant, record['attempt'], project=owner.project_name)
         @contextmanager
         def bound_claim():
             self._seen_fences[issue.id] = claim.lease.fence
@@ -1938,8 +1959,7 @@ class NativeComposition:
             _retain_handoff_original(directory, complete.name, wire(asdict(receipt)), 8192)
 
     def receive_late_completions(self, native_owner):
-        if native_owner.project_name != 'OffMenu':
-            return
+        project = native_owner.project_name
         # Called from the existing native reconciliation tick. A controller
         # completion fact can arrive after the worker has already settled.
         # The native issue selector remains the only allocator.
@@ -1948,11 +1968,12 @@ class NativeComposition:
             if issue_id in native_owner.running:
                 continue
             try:
-                grant = self.assignment('OffMenu', issue_id, item['scope_sha256'])
+                grant = self.assignment(project, issue_id, item['scope_sha256'])
                 if grant is None:
                     continue
                 candidate = Path(item['workspace_binding']['path'])
-                require(candidate.parent == Path(config['workspace_root']) and candidate == candidate.resolve(),
+                root = config['workspace_root'] if project == 'OffMenu' else item['workspace_root']
+                require(candidate.parent == Path(root) and candidate == candidate.resolve(),
                         'authority_completion_workspace')
                 self.try_release(grant, candidate)
             except (OSError, ValueError, KeyError, RuntimeError):
@@ -1964,12 +1985,12 @@ class NativeComposition:
         grant, original = pair
         recipient = self._recipient_execution.get()
         if recipient is None:
-            require(self.assignment('OffMenu', issue_id, grant.scope_sha256) == grant,
+            require(self.assignment(original.project, issue_id, grant.scope_sha256) == grant,
                     'authority_native_grant_changed')
         else:
             recipient.require_actor()
             require(original == recipient.claim, 'authority_recovery_selected_original_changed')
-        claim = self.remote.read_claim('OffMenu', original.attempt_id, True)
+        claim = self.remote.read_claim(original.project, original.attempt_id, True)
         require(claim is not None and claim.lease.fence == original.lease.fence
                 and (recipient is None or claim.attempt_id == original.attempt_id)
                 and self.remote.clock().timestamp() < claim.lease.expires_at, 'authority_original_lease_changed')
@@ -1987,7 +2008,7 @@ class NativeComposition:
             except Hold:
                 # A short but valid lease can already end at its registered
                 # grant's maximum. Only a fresh authenticated read gives use.
-                claim = self.remote.read_claim('OffMenu', original.attempt_id, True)
+                claim = self.remote.read_claim(original.project, original.attempt_id, True)
                 require(claim is not None and claim.lease.fence == original.lease.fence
                         and self.remote.clock().timestamp() < claim.lease.expires_at,
                         'authority_renewal_unavailable')
@@ -2269,7 +2290,8 @@ class NativeComposition:
         claim = self.current(issue.id)
         require(claim.lease.fence == original.lease.fence
                 and claim.attempt_id == original.attempt_id == attempt_id
-                and grant.source.repository == 'maldous/offmenu'
+                and claim.project == original.project
+                and claim.lease.fence.source == grant.source and claim.lease.fence.scope == grant.scope
                 and self.attempt_account(grant, claim.attempt_id) == 'OffMenu',
                 'authority_managed_codex_claim_changed')
         directory, original_id = self._managed_codex_original(issue.id, attempt_id)
