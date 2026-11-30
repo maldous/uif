@@ -137,7 +137,7 @@ const call = (role, path, body, permit) => authority.handle('/v1/' + path, body,
 await call('control', 'control', { request_id: 'resume', expected_coordinator_epoch: 1, stopped: false });
 const grant = { scope, source, sessions: ['native-session', 'morgan-session'], attempt_ids: [attempt],
   reconstruction_sha256: seed.reconstruction, valid_until: now + 600,
-  allow_provider: true, allow_comments: true, allow_uploads: false, review_of: {},
+  allow_provider: true, allow_comments: !seed.no_write, allow_uploads: false, review_of: {},
   result_retention: { max_response_bytes: 65536, max_retained_results: 16,
     readers: ['native-session', 'morgan-session', 'control-session'], evidence_sha256: h('e') } };
 if (seed.marked) {
