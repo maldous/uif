@@ -50,7 +50,7 @@ class WorkspaceTransportTest(unittest.TestCase):
 
     def test_retained_native_receipt_returns_under_exact_request(self):
         self.assertEqual(self.egress(self.ingress(self.request)), self.raw)
-        self.observe.assert_called_once_with(self.hint)
+        self.observe.assert_called_once_with(self.hint, expected_workspace_sha256=self.pin)
 
     def test_missing_reply_is_not_typed_absence(self):
         self.observe.return_value = None

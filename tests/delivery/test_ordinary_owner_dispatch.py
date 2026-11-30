@@ -99,6 +99,8 @@ class WorkspaceDispatchTest(unittest.TestCase):
         self.assertIsNone(dispatch.mount_workspace_observer(**options)(hint))
         observe = dispatch.mount_workspace_observer(**options, classify_absence=True)
         self.assertEqual(observe(hint), WorkspaceAbsent(hint, self.first.approved_workspace_sha256))
+        with self.assertRaisesRegex(Hold, 'observation_plan_changed'):
+            observe(hint, expected_workspace_sha256='1'*64)
         self.assertEqual(list(self.case.journal.iterdir()), [])
         self.case.target.symlink_to(self.case.target.with_name('missing'))
         with self.assertRaisesRegex(Hold, 'target_occupied'):

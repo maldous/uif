@@ -95,12 +95,15 @@ def mount_workspace_observer(*, root, workspace_roots, resolve_reviewed, classif
     require(isinstance(root, Path) and root.is_absolute() and '..' not in root.parts
             and callable(resolve_reviewed), 'ordinary_dispatch_mount')
 
-    def observe(hint):
+    def observe(hint, *, expected_workspace_sha256=None):
         from .launcher import OrdinaryAdmissionCandidate
         require(type(hint) is OrdinaryAdmissionCandidate and hint.project in roots,
                 'ordinary_dispatch_intake_hint')
         reviewed = resolve_reviewed(hint)
         require(type(reviewed) is ReviewedOrdinaryWorkspace, 'ordinary_dispatch_intake_unresolved')
+        require(expected_workspace_sha256 is None or
+                reviewed.approved_workspace_sha256 == expected_workspace_sha256,
+                'ordinary_dispatch_observation_plan_changed')
         plan = reviewed.plan
         require((plan.project, plan.attempt.scope.key.issue_id, plan.attempt.scope_sha256) ==
                     (hint.project, hint.issue_id, hint.scope_sha256)

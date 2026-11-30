@@ -100,7 +100,7 @@ def bind_native_workspace_read_ingress(*, native_uid, control_uid, release_sha25
             hint = _hint(wire(record['hint']), _ADMISSION, release)
             pin = _validated_review(hint, resolve_reviewed(hint))
             require(raw == _request(release, hint, pin), 'ordinary_workspace_transport_scope')
-            sock.sendall(_response(raw, hint, pin, observe_native(hint)))
+            sock.sendall(_response(raw, hint, pin, observe_native(hint, expected_workspace_sha256=pin)))
 
     return serve
 
