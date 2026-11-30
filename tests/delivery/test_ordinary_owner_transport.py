@@ -7,6 +7,7 @@ import socket
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
+from unittest.mock import patch
 
 from uif.handoff_store import Hold, decode, wire
 from uif.stokowski_cloudflare import ordinary_owner_transport as ports
@@ -44,6 +45,22 @@ class OwnerTransportTest(unittest.TestCase):
             with self.assertRaises(Hold):
                 ports._hint(ports._packet(ports._COMPLETION, self.release, invalid),
                             ports._COMPLETION, self.release)
+
+    def test_independent_review_notice_has_distinct_peer_and_never_replaces_control(self):
+        admission = ports.OwnerEndpoint(Path('/fixture/admit.sock'), 900)
+        completion = ports.OwnerEndpoint(Path('/fixture/control.sock'), 900)
+        reviewer = ports.OwnerEndpoint(Path('/fixture/review.sock'), 901)
+        options = dict(admission=admission, completion=completion, release_sha256=self.release)
+        with self.assertRaisesRegex(Hold, 'review_independence'):
+            ports.native_owner_ports(**options, reviewer=replace(reviewer, uid=900))
+        _, send = ports.native_owner_ports(**options, reviewer=reviewer)
+        with patch.object(ports, '_notify', side_effect=[OSError('no reply'), None]) as notify:
+            with self.assertRaises(OSError):
+                send('retained-signal')
+        self.assertEqual([c.args for c in notify.call_args_list], [
+            (reviewer, self.release, ports._REVIEW, 'retained-signal', 5),
+            (completion, self.release, ports._COMPLETION, 'retained-signal', 5),
+        ])
 
     def test_linux_peer_identity_and_release_bound_delivery(self):
         try:

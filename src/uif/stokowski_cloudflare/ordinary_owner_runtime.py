@@ -13,11 +13,11 @@ from .ordinary_owner_dispatch import (
     mount_completion_intake, mount_provisioning_intake, mount_workspace_intake, mount_workspace_observer,
 )
 from .ordinary_owner_transport import (
-    OwnerEndpoint, _ADMISSION, _COMPLETION, native_owner_ports, owner_ingress,
+    OwnerEndpoint, _ADMISSION, _COMPLETION, _REVIEW, native_owner_ports, owner_ingress,
 )
 
 
-def render_native_client_member(*, unit, stage, release_binding_sha256, admission, completion):
+def render_native_client_member(*, unit, stage, release_binding_sha256, admission, completion, reviewer=None):
     """Render the exact pinned client member from the reviewed owner record.
 
     The binding digest identifies the already approved owner/source/roster
@@ -29,6 +29,12 @@ def render_native_client_member(*, unit, stage, release_binding_sha256, admissio
             and type(admission) is type(completion) is OwnerEndpoint
             and admission.path != completion.path, 'ordinary_owner_runtime_release_binding')
     release = pinned_sha(release_binding_sha256)
+    require(reviewer is None or (type(reviewer) is OwnerEndpoint
+            and reviewer.path not in (admission.path, completion.path)
+            and reviewer.uid not in (admission.uid, completion.uid)),
+            'ordinary_owner_runtime_review_independence')
+    reviewer_arg = (f', reviewer=OwnerEndpoint(Path({str(reviewer.path)!r}), {reviewer.uid!r})'
+                    if reviewer is not None else '')
     rendered = f'''"""Generated from the reviewed standing owner binding."""
 from pathlib import Path
 from uif.handoff_store import require
@@ -38,7 +44,7 @@ def build_ports(*, unit, stage):
     require((unit, stage) == ({unit!r}, {stage!r}), "ordinary_owner_runtime_release_binding")
     return native_owner_ports(admission=OwnerEndpoint(Path({str(admission.path)!r}), {admission.uid!r}),
         completion=OwnerEndpoint(Path({str(completion.path)!r}), {completion.uid!r}),
-        release_sha256={release!r})
+        release_sha256={release!r}{reviewer_arg})
 '''.encode()
     compile(rendered, 'ordinary_owner_ports.py', 'exec')
     return rendered
@@ -72,6 +78,41 @@ def bind_control_completion(*, release_binding_sha256, native_uid, root, project
         installation_sha256=installation_sha256, projects=projects, resolve_reviewed=resolve_reviewed_result)
     return owner_ingress(kind=_COMPLETION, native_uid=native_uid,
                          release_sha256=release_binding_sha256, receive=action)
+
+
+def bind_independent_review_ingress(*, release_binding_sha256, native_uid, custody, review):
+    """Receive one native hint under the separately enrolled reviewer identity."""
+    require(type(custody) is ReviewCustody and custody.native_uid == native_uid
+            and callable(review), 'ordinary_owner_runtime_review_independence')
+
+    def receive(signal):
+        require(os.geteuid() == custody.reviewer_uid, 'ordinary_owner_runtime_review_role')
+        review(signal)
+
+    return owner_ingress(kind=_REVIEW, native_uid=native_uid,
+                         release_sha256=release_binding_sha256, receive=receive)
+
+
+def bind_commissioned_independent_review(*, release_binding_sha256, native_uid, control_uid, custody,
+                                          profile_sha256, evaluator_uid, resolve_reserved,
+                                          host_runner, prepare_guarded, resolve_current,
+                                          stop, resource_check):
+    """Compose the review role's separate native notice and evaluator receipt inlets."""
+    from .ordinary_evaluator_receipts import bind_guarded_evaluator_receipts
+    from .ordinary_guarded_evaluator import bind_registered_guarded_review_worker
+
+    require(type(custody) is ReviewCustody and custody.native_uid == native_uid
+            and type(control_uid) is int and 0 <= control_uid < 2**32-1
+            and control_uid not in (custody.reviewer_uid, evaluator_uid),
+            'ordinary_owner_runtime_review_independence')
+    receipt_ingress, observe = bind_guarded_evaluator_receipts(
+        custody=custody, profile_sha256=profile_sha256, binding_sha256=release_binding_sha256,
+        evaluator_uid=evaluator_uid, resolve_reserved=resolve_reserved)
+    review = bind_registered_guarded_review_worker(custody=custody, profile_sha256=profile_sha256,
+        host_runner=host_runner, prepare_guarded=prepare_guarded, observe_guarded=observe,
+        resolve_current=resolve_current, stop=stop, resource_check=resource_check)
+    return bind_independent_review_ingress(release_binding_sha256=release_binding_sha256,
+        native_uid=native_uid, custody=custody, review=review), receipt_ingress
 
 
 def bind_evidenced_workspace(*, evidence, **binding):
@@ -158,6 +199,21 @@ def bind_enrolled_reconciling_admission(*, evidence, observe_native, read_policy
             'ordinary_owner_runtime_evidence_binding')
     observer = bind_workspace_approval(resolve_authorized_plan=evidence.authorized_plan,
         observe_native=observe_native, read_policy_approval=read_policy_approval)
+    return bind_reconciling_admission(evidence=evidence, observe_workspace=observer,
+        prepare_workspace=prepare_workspace, **binding)
+
+
+def bind_commissioned_control_admission(*, evidence, observe_native, prepare_workspace,
+                                       decision_root, control_uid, **binding):
+    """Connect the enrolled Control decision producer to ordinary reconciliation."""
+    from .ordinary_workspace_approval import bind_control_workspace_decision
+
+    require(type(evidence) is OrdinaryAdmissionEvidence,
+            'ordinary_owner_runtime_evidence_binding')
+    observer = bind_control_workspace_decision(resolve_authorized_plan=evidence.authorized_plan,
+        observe_native=observe_native, root=decision_root, control_uid=control_uid,
+        native_uid=binding['native_uid'], control_identity=binding['control_identity'],
+        transport=binding['transport'], installation_sha256=binding['installation_sha256'])
     return bind_reconciling_admission(evidence=evidence, observe_workspace=observer,
         prepare_workspace=prepare_workspace, **binding)
 

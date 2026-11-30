@@ -36,6 +36,50 @@ class OrdinaryOwnerRuntimeTest(unittest.TestCase):
             mount.assert_called_once_with(admission=self.admission, completion=self.completion,
                                           release_sha256=self.release)
 
+    def test_review_ingress_invokes_only_under_distinct_enrolled_uid(self):
+        from uif.effect_authority import AuthorityIdentity
+        from uif.stokowski_cloudflare.ordinary_review_journal import ReviewCustody
+        reviewer = AuthorityIdentity('fixture', 'a'*64, 'b'*64, 'reviewer')
+        custody = ReviewCustody(Path('/private/reviewer'), reviewer, 883, 1000)
+        review = Mock()
+        with patch.object(runtime, 'owner_ingress') as mount:
+            runtime.bind_independent_review_ingress(release_binding_sha256=self.release,
+                native_uid=1000, custody=custody, review=review)
+        self.assertEqual(mount.call_args.kwargs['kind'], 'ordinary-independent-review')
+        self.assertEqual(mount.call_args.kwargs['native_uid'], 1000)
+        receive = mount.call_args.kwargs['receive']
+        with patch.object(runtime.os, 'geteuid', return_value=1000), self.assertRaises(Hold):
+            receive('fixture-signal')
+        review.assert_not_called()
+        with patch.object(runtime.os, 'geteuid', return_value=883):
+            self.assertIsNone(receive('fixture-signal'))
+        review.assert_called_once_with('fixture-signal')
+
+    def test_commissioned_review_connects_authenticated_observer_not_native_ack(self):
+        prefix = 'uif.stokowski_cloudflare.'
+        received, observe = Mock(), Mock()
+        from uif.effect_authority import AuthorityIdentity
+        from uif.stokowski_cloudflare.ordinary_review_journal import ReviewCustody
+        custody = ReviewCustody(Path('/private/reviewer'),
+            AuthorityIdentity('fixture', 'a'*64, 'b'*64, 'reviewer'), 883, 1000)
+        args = dict(release_binding_sha256=self.release, native_uid=1000, control_uid=0, custody=custody,
+                    profile_sha256='b'*64, evaluator_uid=883, resolve_reserved=Mock(),
+                    host_runner=Mock(), prepare_guarded=Mock(), resolve_current=Mock(),
+                    stop=Mock(), resource_check=Mock())
+        with patch(prefix+'ordinary_evaluator_receipts.bind_guarded_evaluator_receipts',
+                   return_value=(received, observe)) as receipts, \
+             patch(prefix+'ordinary_guarded_evaluator.bind_registered_guarded_review_worker') as worker, \
+             patch.object(runtime, 'bind_independent_review_ingress') as ingress:
+            with self.assertRaisesRegex(Hold, 'review_independence'):
+                runtime.bind_commissioned_independent_review(**{**args, 'control_uid':883})
+            receipts.assert_not_called()
+            self.assertEqual(runtime.bind_commissioned_independent_review(**args),
+                             (ingress.return_value, received))
+            self.assertIs(worker.call_args.kwargs['observe_guarded'], observe)
+            self.assertIs(ingress.call_args.kwargs['review'], worker.return_value)
+            self.assertIs(receipts.call_args.kwargs['resolve_reserved'], args['resolve_reserved'])
+            observe.assert_not_called()
+
     def test_role_bindings_reuse_existing_typed_owner_actions(self):
         resolver = Mock()
         release = {'release_binding_sha256':self.release, 'root':Path('/private/fixture')}
