@@ -66,6 +66,18 @@ before executing it. Leave Control credentials and privileged owners outside
 this member; it sends typed hints, not grants, workspace paths or decisions.
 The legacy rendering path remains unchanged when no member is supplied.
 
+Where the existing authenticated route between same-host owners is a Linux
+Unix socket, the client member can call `native_owner_ports` with the
+approved admission and completion endpoints and an independently retained
+release binding digest. Use separate listeners and the existing role-owned
+resolver for each action. The server's `owner_ingress` only decodes the typed
+notification after checking the native peer identity and matching release.
+The client checks the server's expected identity. Use a protected listener
+location from the current owner record, not a path read from Linear. The
+transport acknowledgement is not grant, review or completion evidence; the
+existing protected records and authority remain authoritative. A loopback
+fixture does not verify that a production listener or resolver is installed.
+
 Mount the existing role-side workspace, provisioning and completion actions
 behind the respective already authorized receiver interfaces. Resolve inputs
 from protected owner evidence rather than accepting them from native. A
@@ -76,6 +88,24 @@ the existing observe-only completion action. Do not resubmit to recover it.
 If the current owner handoff has no verified receiver or resolver, record
 that missing interface; do not present a client-only archive as deployable
 unattended intake or substitute a generic host command.
+
+When effective readback confirms no standing attachment, or identifies only
+a historical one-shot, keep the predecessor selected and follow
+[owner-route recovery](../agents/ordinary-issue-pickup.md#recover-a-confirmed-unbound-route-before-cutover).
+The existing release writer coordinates the native custodian, Control issuer
+and independent reviewer to complete only the missing release-bound resolver
+and authenticated receiver. Qualify the generated launcher and the exact
+proposed authority build together: verify the approved roster and pins, the
+owner identity and callable receiver, the exact protected assignment and
+grant, the single scoped claim and independent same-original completion
+observation without a new send.
+
+Record route qualification before treating the pair as ready. Use the
+existing paired registration and upgrade for the accepted archive digest and
+authority build, retaining exact predecessor, upgrade original and verified
+rollback. Keep detached source qualification, attached route qualification,
+pair registration, effective selection and live acceptance separate. This
+reuses existing controls and adds no approval or per-poll gate.
 
 For live acceptance, observe the existing release authority and same native
 runtime. Prove an authorized source-bound admission and shared claim for each

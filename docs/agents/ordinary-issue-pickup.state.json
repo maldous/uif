@@ -547,6 +547,42 @@
       }
     },
     {
+      "id": "OWN-06",
+      "from_state": "OwnerRouteUnbound",
+      "to_state": "StandingRouteBound",
+      "context": "Exact source qualifies but effective readback confirms the standing route is absent; predecessor remains selected.",
+      "action": "Reuse the native selection, review and authority interfaces. The release writer coordinates the native custodian, Control issuer and independent reviewer to connect or implement only the missing authenticated owner transport and resolution.",
+      "response": "Keep the predecessor selected until the exact generated launcher and proposed authority build have a verified callable attachment.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact source/tree, approved roster, launcher/client and authority pins, authenticated owner and receiver readback, protected assignment/grant, scoped claim and independently observed same-original completion."
+      }
+    },
+    {
+      "id": "OWN-07",
+      "from_state": "HistoricalOnly",
+      "to_state": "StandingRouteBound",
+      "context": "Only a historical fixed-original action is verified; the new scope has no standing owner route.",
+      "action": "Keep the historical original intact and qualify the missing release-bound resolution and authenticated transport through the existing owners.",
+      "response": "Advance only on verified reusable attachment for the exact candidate; do not invoke the historical original.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact historical custody and independently verified generated-launcher-to-owner evidence for the new pair, including scoped claim and same-original completion."
+      }
+    },
+    {
+      "id": "OWN-08",
+      "from_state": "StandingRouteBound",
+      "to_state": "ReleaseEvidencePrepared",
+      "context": "The standing owner route and exact candidate have been qualified together.",
+      "action": "Record the accepted archive and authority pairing and use the established paired registration and upgrade with verified predecessor and rollback.",
+      "response": "Prepared or registered is not selected or live-accepted. No new approval or per-poll gate.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Accepted archive digest, exact authority version, registered upgrade original and verified rollback; OPS-03 joins later active-pair and per-project readback."
+      }
+    },
+    {
       "id": "REV-02",
       "from_state": "ResultRetained",
       "to_state": "ResultRetained",

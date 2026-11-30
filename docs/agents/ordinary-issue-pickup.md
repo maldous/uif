@@ -127,6 +127,22 @@ original once before staging. Classify the evidence without changing policy:
 These outcomes describe the existing intake and recovery proofs, not an extra
 approval, production gate, or reason to repeat an already settled operation.
 
+### Recover a confirmed unbound route before cutover
+
+Keep the predecessor selected when detached qualification passes but the
+standing owner route is confirmed unbound or only a historical one-shot is
+verified. The release writer coordinates the existing native custodian,
+enrolled Control issuer and independent reviewer. Reuse native selection,
+review and authority interfaces first; implement or connect only the missing
+owner-side resolution and authenticated transport. Scheduler hints never
+carry credentials, owner decisions or protected paths.
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| **OwnerRouteUnbound** or **HistoricalOnly** | Exercise the actual generated launcher against the exact proposed authority build, through the authenticated attached owner actions. Verify exact scoped grant and assignment, single claim and independent completion observation after an uncertain reply. | **StandingRouteBound** only after the callable binding is verified. Do not route a new issue through the old original or infer a mount from client callbacks or CI. | Candidate source/tree, approved roster, launcher/client and authority pins, authenticated owner role and receiver readback, exact assignment/grant and same-original completion. |
+| **StandingRouteBound** | Prepare and register the exact archive and authority pair with its predecessor and rollback through the existing paired installer. | **ReleaseEvidencePrepared**; registration is not selection or live acceptance. | Accepted archive digest, exact authority version, registered upgrade original and verified rollback. |
+| Registered pair selected through the existing upgrade | Independently read back both active sides and each enabled project's real poll. Observe a distinct eligible issue through claim, completion, settlement and release, then a different eligible pickup. | Report selected and live-accepted scope separately. No broadened permissions, replay or added approval. | Effective installed identities and recognized original receipts for live polling, completion, release and distinct refill. |
+
 ### Reuse native and hosted interfaces before adding an adapter
 
 Use the selected runtime to verify that the existing interface covers the
