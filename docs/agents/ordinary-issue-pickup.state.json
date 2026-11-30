@@ -511,6 +511,45 @@
         "fixture": [],
         "required_live": "Approved workspace/roster, pinned artifacts with custody locator, accepted paired original and predecessor rollback evidence; existing effective-selection checks remain separate."
       }
+    },
+    {
+      "id": "STG-01",
+      "from_state": "MergedSource",
+      "to_state": "WorkspaceCustodyVerified",
+      "context": "A project roster is being enrolled or reused by the port owner.",
+      "action": "Read the service UID/GID, exact per-project private roots and approved identities; create only missing authorized roots.",
+      "response": "Verified paths are reusable. Directories alone do not enable polling, enroll authority or replace existing work.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Protected live host readback with ownership/mode/distinct custody and preserved existing roots."
+      }
+    },
+    {
+      "id": "STG-02",
+      "from_state": "WorkspaceCustodyVerified",
+      "to_state": "ReleaseInputsStaged",
+      "context": "Exact verified roots, source and predecessor inputs are available.",
+      "action": "Render and validate the detached workflow and launcher with pinned inputs; package and qualify the exact authority entry/module closure independently.",
+      "response": "Staged and reproducible is not selected, uploaded, or activated. Keep the actual owner bindings explicitly unverified if not observed.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_forward_polling_package_cli.py",
+          "tests/delivery/test_normal_release_evidence.py"
+        ],
+        "required_live": "Exact build/tree and pins, candidate parser readback and independent runtime mounts/approved Worker version when present."
+      }
+    },
+    {
+      "id": "STG-03",
+      "from_state": "ReleaseInputsStaged",
+      "to_state": "ReleaseEvidencePrepared",
+      "context": "The existing authorized owner actions can be bound to a tested candidate and its paired authority build.",
+      "action": "Qualify authenticated admission/completion, same-original recovery and exact selected-release inputs; retain the known predecessor.",
+      "response": "If owner bindings are missing, the staging evidence remains valid but no completed pair or unattended delivery is inferred.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact installed-owner readback and accepted paired release evidence. Observe actual startup/polling/delivery separately."
+      }
     }
   ],
   "invariants": [

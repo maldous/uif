@@ -121,6 +121,14 @@ demonstrate a product failure or a pass. Preserve the error and run the same
 test against the exact tree in the normal qualified environment. Do not
 silence the test merely to make a release result green.
 
+### Reuse staged workspace and release inputs
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| Enrolling several projects or preparing another release | Read the current service owner identity, verified per-project roots and effective roster separately. Reuse each suitable private root; create only a missing, expressly authorized root. Keep the selected workspace for an active predecessor and preserve existing issue checkouts. | Workspace custody is established without enabling polling or granting any project. Foo's paused projects must not start; the independently authorized Morgan roster is not derived from Foo's enabled set. | Same-original host readback of ownership, permissions and distinct directories, approved project identity and rendered activation state. Missing approval or a conflicting existing root stays visible. |
+| The launcher, roster and authority modules build successfully, but are still detached | Verify the existing launcher preimage, retained ledger and prompt pins, render against exact source, and parse using the pinned native runtime. Separately qualify the authority entry/module closure. Keep tested artifact digests and intended bindings in the existing handoff. | Repeatable staging is not installation. Source hooks and standalone callbacks do not prove the generated launch binds authenticated owners; an authority module archive is not an uploaded or deployed Worker version. | Exact tree, archive and member pins, effective candidate parse, independently observed owner mount and exact authority version when available. |
+| The staged candidate has not wired its existing owner actions | Treat the candidate as a staging input, not a ready release. Bind admission and independent completion under their existing authenticated owners and verify the same-original behavior before claiming the paired release is complete. | Preserve the staged inputs and current service. Do not substitute a generic runner, issue a replacement original, or infer unattended delivery from polling. | Exact bound launch composition and protected receipt, accepted paired archive and authority version, then distinct live pickup, completion and refill evidence. |
+
 ### Diagnose before calling the next action
 
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
