@@ -1,15 +1,18 @@
 """Ordinary native no-write completion uses exact originals and one release."""
 from dataclasses import asdict, replace
 from pathlib import Path
+from shutil import copytree
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, Mock
+from io import BytesIO
+from unittest.mock import AsyncMock, Mock, patch
 
 import test_native_remote_authority as fixture
 from uif.effect_authority import Completion
-from uif.handoff_store import Hold, wire
+from uif.handoff_store import Hold, decode, wire
 from uif.stokowski_cloudflare.native_composition import NativeComposition, _COMMENT_SLOTS, _retain_handoff_original, install_sinks
+from uif.stokowski_cloudflare.remote_authority import AccessTransport, AuthorityUnavailable, HistoricalClaimRequired
 from uif.stokowski_cloudflare.stock_codex import StockCodexBinding
 
 
@@ -17,7 +20,8 @@ class OrdinaryReadOnlySettlementTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.path = Path(tmp.name)
+        self.path = Path(tmp.name) / 'original'
+        self.path.mkdir(mode=0o700)
         self.journal = self.path / '.git/uif-original-effects'
         self.journal.mkdir(mode=0o700, parents=True)
         (self.path / '.stokowski').mkdir()
@@ -49,8 +53,12 @@ class OrdinaryReadOnlySettlementTest(unittest.IsolatedAsyncioTestCase):
         self.worker.request = request
         self.c = NativeComposition(self.remote, '/fixture',
                                    managed_codex=object.__new__(StockCodexBinding))
-        self.c.installation = lambda: {'assignments': {fixture.ISSUE: {
-            'workspace_binding': {'path': str(self.path)}, 'write_roots': [], 'source_overlays': {}}}}
+        info = self.path.stat()
+        self.c.installation = lambda: {'workspace_root': str(self.path.parent),
+            'assignments': {fixture.ISSUE: {'scope_sha256': self.grant.scope_sha256,
+                'workspace_binding': {'path': str(self.path), 'original_claim_id': req.request_id,
+                                      'device': info.st_dev, 'inode': info.st_ino},
+                'write_roots': [], 'source_overlays': {}}}}
         self.c.assignment = lambda *args: self.grant
         self.c.verify_workspace = Mock(return_value=self.path)
         self.c._first_workspace = Mock()
@@ -180,3 +188,159 @@ class OrdinaryReadOnlySettlementTest(unittest.IsolatedAsyncioTestCase):
         self.native_report.assert_awaited_once()
         self.assertFalse(await self.native._resume_settlement(self.issue, self.attempt))
         self.native_resume.assert_awaited_once()
+
+
+    def historical(self, *, refusal=None):
+        self.freeze_existing_report()
+        expected = self.accept()
+        self.c._running.set(None)
+        self.history = {'lease': asdict(self.claim.lease), 'completion': asdict(self.worker.completion),
+                        'control_epoch': self.claim.lease.fence.coordinator_epoch}
+        self.claim_refusal = refusal or HistoricalClaimRequired('authority_historical_original_required')
+        self.release_calls = []
+        self.release_fault = None
+        self.release_after_commit = False
+        old = self.worker.request
+        def request(path, data=None, **kwargs):
+            if path == '/v1/claim/read':
+                raise self.claim_refusal
+            if path == '/v1/completion/historical/read':
+                self.assertEqual(data, {'fence': asdict(self.claim.lease.fence), 'attempt_id': self.claim.attempt_id,
+                    'claim_request_id': self.grant.claim(fixture.OWNER).request_id})
+                self.assertTrue(kwargs['allow_absent'])
+                return self.history
+            if path == '/v1/release':
+                self.release_calls.append(data)
+                self.assertIn(b'"phase":"complete"', self.file.read_bytes())
+                if self.release_fault is not None and not self.release_after_commit:
+                    raise self.release_fault
+                result = old(path, data, **kwargs)
+                if self.release_fault is not None:
+                    raise self.release_fault
+                return result
+            return old(path, data, **kwargs)
+        self.worker.request = request
+        return expected
+
+    async def test_historical_settlement_releases_once_after_local_commit(self):
+        expected = self.historical()
+        self.assertTrue(await self.native._resume_settlement(self.issue, self.attempt))
+        self.assertEqual(self.record['no_write_completion_sha256'], expected)
+        self.assertIs(self.record['historical_no_write'], True)
+        self.assertIs(self.record['report_posted'], False)
+        self.assertEqual(self.native.finished, 1)
+        self.c.try_release(self.grant, self.path)
+        self.assertEqual(len(self.release_calls), 1)
+        self.native_report.assert_not_awaited()
+        self.native_resume.assert_not_awaited()
+
+    async def test_generic_access_denial_never_selects_historical(self):
+        self.historical(refusal=Hold('authority_http_403'))
+        self.assertFalse(await self.native._resume_settlement(self.issue, self.attempt))
+        self.assertEqual(self.record['phase'], 'report-unknown')
+        self.assertFalse(self.release_calls)
+        self.assertFalse(any(self.journal.glob('*.historical-*')))
+
+    async def test_historical_missing_or_wrong_receipt_and_unresolved_report_stay_held(self):
+        self.historical()
+        good = self.history
+        for bad in (None, {**good, 'lease': {**good['lease'], 'expires_at': True}},
+                    {**good, 'completion': {**good['completion'], 'receipt_sha256': 'e' * 64}}):
+            self.history = bad
+            self.assertFalse(await self.native._resume_settlement(self.issue, self.attempt))
+        self.history = good
+        for ambiguous in (Hold('authority_http_409'), {'id': 'posted'}):
+            self.worker.receipt = ambiguous
+            self.assertFalse(await self.native._resume_settlement(self.issue, self.attempt))
+        self.assertEqual(self.record['phase'], 'report-unknown')
+        self.assertFalse(self.release_calls)
+        self.assertFalse(any(self.journal.glob('*.historical-*')))
+
+    async def test_historical_crash_before_local_commit_does_not_release(self):
+        self.historical()
+        save = self.native._save_settlement
+        self.native._save_settlement = Mock(side_effect=OSError('interrupt local durability'))
+        self.assertFalse(await self.native._resume_settlement(self.issue, self.attempt))
+        self.c.try_release(self.grant, self.path)
+        self.assertTrue(any(self.journal.glob('*.historical-read-only-completion')))
+        self.assertFalse(self.release_calls)
+        self.native._save_settlement = save
+        self.assertTrue(await self.native._resume_settlement(self.issue, self.attempt))
+        self.assertEqual(len(self.release_calls), 1)
+
+    async def test_historical_unknown_release_never_sends_again(self):
+        self.historical()
+        self.release_fault = AuthorityUnavailable('authority_transport_outcome_unknown')
+        self.assertTrue(await self.native._resume_settlement(self.issue, self.attempt))
+        self.assertTrue(any(self.journal.glob('*.historical-release-intent')))
+        self.history = None  # The original lookup remains legal without a current claim.
+        restarted = NativeComposition(self.remote, '/fixture')
+        restarted.installation = self.c.installation
+        restarted.try_release(self.grant, self.path)
+        self.assertFalse(any(self.journal.glob('*.released')))
+        self.assertEqual(len(self.release_calls), 1)
+
+    async def test_cold_historical_release_requires_commissioned_workspace_identity(self):
+        self.historical()
+        # Crash after committing the local terminal record, before release.
+        with patch.object(self.c, 'try_release', side_effect=OSError('interrupt before release')):
+            self.assertTrue(await self.native._resume_settlement(self.issue, self.attempt))
+        self.assertEqual(decode(self.file.read_bytes())['phase'], 'complete')
+        self.assertFalse(self.release_calls)
+
+        retained = self.path.with_name('retained')
+        self.path.rename(retained)
+        copytree(retained, self.path)
+        replacement = self.path.with_name('replacement')
+        restarted = NativeComposition(self.remote, '/fixture')
+        restarted.installation = self.c.installation
+        restarted.assignment = self.c.assignment
+        native = SimpleNamespace(project_name='OffMenu', running={})
+        restarted.receive_late_completions(native)
+        self.assertFalse(self.release_calls)
+        self.assertFalse(any(self.journal.glob('*.historical-release-intent')))
+
+        self.path.rename(replacement)
+        retained.rename(self.path)
+        restarted.receive_late_completions(native)
+        self.assertEqual(len(self.release_calls), 1)
+        self.assertTrue(any(self.journal.glob('*.released')))
+
+    async def test_historical_lost_release_ack_reconciles_original(self):
+        self.historical()
+        self.release_fault = AuthorityUnavailable('authority_transport_outcome_unknown')
+        self.release_after_commit = True
+        self.assertTrue(await self.native._resume_settlement(self.issue, self.attempt))
+        self.assertTrue(any(self.journal.glob('*.released')))
+        self.c.try_release(self.grant, self.path)
+        self.assertEqual(len(self.release_calls), 1)
+
+    async def test_historical_release_checks_attested_control_epoch(self):
+        self.historical()
+        self.history['control_epoch'] += 1  # not the currently commissioned control epoch
+        self.assertFalse(await self.native._resume_settlement(self.issue, self.attempt))
+        self.assertEqual(self.record['phase'], 'report-unknown')
+        self.assertFalse(self.release_calls)
+        self.assertFalse(any(self.journal.glob('*.historical-release-intent')))
+
+
+class HistoricalClaimTransportTest(unittest.TestCase):
+    def test_only_exact_typed_receiver_errors_choose_historical_recovery(self):
+        cases = ((403, 'application/json', b'{"error":"issue_grant_not_current"}', HistoricalClaimRequired),
+                 (409, 'application/json', b'{"error":"stopped_expired_or_superseded"}', HistoricalClaimRequired),
+                 (403, 'application/json', b'{"error":"peer_role_not_granted"}', Hold),
+                 (403, 'text/html', b'{"error":"issue_grant_not_current"}', Hold),
+                 (403, 'application/json', b'{"error":"issue_grant_not_current","other":true}', Hold),
+                 (409, 'application/json', b'{"error":"claim_fence_changed"}', Hold))
+        t = AccessTransport('https://authority.example.test', '/fixture')
+        for status, media, body, expected in cases:
+            with self.subTest(status=status, media=media, body=body), \
+                    patch('uif.stokowski_cloudflare.remote_authority.protected_record',
+                          return_value={'client_id': 'fixture', 'client_secret': 'fixture'}), \
+                    patch('uif.stokowski_cloudflare.remote_authority.HTTPSConnection') as connect:
+                response = SimpleNamespace(status=status, read=BytesIO(body).read,
+                                           getheader=lambda *args: media)
+                connect.return_value.getresponse.return_value = response
+                with self.assertRaises(expected) as caught:
+                    t.request('/v1/claim/read', {})
+                self.assertIs(type(caught.exception), expected)
