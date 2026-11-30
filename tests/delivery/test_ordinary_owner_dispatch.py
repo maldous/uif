@@ -155,6 +155,35 @@ class ProvisioningObservationTest(unittest.TestCase):
         self.assertEqual(case.calls.count('/v1/grant'), 1)
         self.assertFalse(case.filename.exists())
 
+        from uif.effect_authority import ClaimFence
+        from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+        hint = OrdinaryAdmissionCandidate(case.plan.project, grant.scope.key.issue_id,
+                                          case.plan.attempt.scope_sha256)
+        fence = ClaimFence(grant.scope, grant.source, case.native.session_id, 2, 1, 'lease',
+                           case.native.authority_id, case.native.deployment_sha256,
+                           case.native.policy_sha256)
+        current = dispatch.ClaimedOrdinaryGrant(hint.project, hint.scope_sha256, case.realm,
+                                                fence, grant.attempt_id, grant)
+        claim_observe = dispatch.mount_claimed_provisioning_observer(
+            **common, resolve_claimed=lambda _: current)
+        # Exact already-owned work after a lost grant reply: observer only.
+        before = len(case.calls)
+        self.assertEqual(claim_observe(hint), case.known)
+        self.assertEqual(case.calls[before:], ['/v1/transition/original'])
+        for invalid in (
+            None, replace(current, fence=replace(fence, owner_session='foreign')),
+            replace(current, grant=replace(grant, request_id='different')),
+            replace(current, installation_sha256='1'*64),
+        ):
+            current_before = current
+            current = invalid
+            with self.assertRaises(Hold):
+                claim_observe(hint)
+            current = current_before
+        self.assertEqual(case.calls[before:], ['/v1/transition/original'])
+        self.assertFalse(case.filename.exists())
+
+
 
 class CompletionDispatchTest(unittest.TestCase):
     def test_standing_completion_requires_matching_independent_review(self):

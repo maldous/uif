@@ -101,6 +101,29 @@ class OrdinaryOwnerRuntimeTest(unittest.TestCase):
             self.assertIs(mounted.call_args.kwargs['observe_native'], observer)
             self.assertIs(mounted.call_args.kwargs['evidence'], evidence)
 
+    def test_refreshing_control_binds_policy_head_to_the_selected_installation(self):
+        from uif.stokowski_cloudflare.ordinary_control_inputs import ApprovedPolicyHead
+        prefix = 'uif.stokowski_cloudflare.'
+        evidence, observer = Mock(), Mock()
+        args = dict(policy_path=Path('/private/policy'), baseline=ApprovedPolicyHead('5'*64, 2, 'c'*64),
+                    projects=('UIF','OffMenu'), observe_approved_head=Mock(),
+                    native_endpoint=OwnerEndpoint(Path('/run/fixture/native-read.sock'), 1000),
+                    native_uid=1000, control_uid=0, release_binding_sha256=self.release,
+                    installation_sha256='5'*64, observe_native_scope=Mock(),
+                    observe_authority_issue=Mock(), observe_source=Mock(), prepare_workspace=Mock(),
+                    decision_root=Path('/private/decisions'))
+        with patch(prefix+'ordinary_workspace_transport.bind_native_workspace_read_client') as native, \
+             patch(prefix+'ordinary_control_inputs.bind_refreshing_control_inputs',
+                   return_value=(evidence, observer)) as refresh, \
+             patch.object(runtime, 'bind_commissioned_control_admission') as mounted:
+            with self.assertRaises(Hold):
+                runtime.bind_refreshing_protected_control_admission(**{**args, 'installation_sha256':'6'*64})
+            native.assert_not_called()
+            self.assertIs(runtime.bind_refreshing_protected_control_admission(**args), mounted.return_value)
+            self.assertIs(refresh.call_args.kwargs['observe_approved_head'], args['observe_approved_head'])
+            self.assertIs(refresh.call_args.kwargs['observe_native'], native.return_value)
+            self.assertIs(mounted.call_args.kwargs['observe_native'], observer)
+
     def test_role_bindings_reuse_existing_typed_owner_actions(self):
         resolver = Mock()
         release = {'release_binding_sha256':self.release, 'root':Path('/private/fixture')}

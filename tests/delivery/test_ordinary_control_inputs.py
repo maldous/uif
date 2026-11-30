@@ -63,3 +63,49 @@ class OrdinaryControlInputsTest(unittest.TestCase):
         native.return_value['workspace']['inode'] = 42
         with self.assertRaises(Hold):
             observe(h, w)
+
+
+class RefreshingPolicyTest(OrdinaryControlInputsTest):
+    def setUp(self):
+        super().setUp()
+        from uif.stokowski_cloudflare.ordinary_control_inputs import ApprovedPolicyHead, bind_refreshing_policy_reader
+
+        self.baseline = ApprovedPolicyHead(self.kwargs['installation_sha256'], 1, self.kwargs['policy_sha256'])
+        self.head = Mock(return_value=self.baseline)
+        self.bind_refresh = bind_refreshing_policy_reader
+        self.inputs = dict(policy_path=self.kwargs['policy_path'], baseline=self.baseline,
+                           projects=(self.case.hint.project,), observe_approved_head=self.head)
+        self.read = self.bind_refresh(**self.inputs)
+
+    def test_refresh_revokes_and_never_reuses_old_head(self):
+        self.assertEqual(self.read(self.case.hint), self.case.approved)
+        old_record = self.policy.return_value
+        self.policy.return_value = {**old_record, 'entries': []}
+        current = replace(self.baseline, generation=2, policy_sha256=digest(self.policy.return_value))
+        self.head.return_value = current
+        self.assertIsNone(self.read(self.case.hint))
+        self.head.return_value = self.baseline
+        self.policy.return_value = old_record
+        with self.assertRaisesRegex(Hold, 'head_unverified'):
+            self.read(self.case.hint)
+        # A restarted reader must obtain the durable authenticated current
+        # head, or use a new independently pinned minimum rather than gen 1.
+        restart = self.bind_refresh(**{**self.inputs, 'baseline': current})
+        with self.assertRaisesRegex(Hold, 'head_unverified'):
+            restart(self.case.hint)
+
+    def test_head_drift_holds_and_out_of_scope_does_not_read(self):
+        successor = replace(self.baseline, generation=2, policy_sha256='3' * 64)
+        self.head.side_effect = [self.baseline, successor]
+        self.assertIsNone(self.read(replace(self.case.hint, project='Other')))
+        self.head.assert_not_called()
+        with self.assertRaisesRegex(Hold, 'head_changed'):
+            self.read(self.case.hint)
+
+    def test_new_head_with_old_file_holds_without_fallback(self):
+        self.head.return_value = replace(self.baseline, generation=2, policy_sha256='9' * 64)
+        with self.assertRaisesRegex(Hold, 'envelope_changed'):
+            self.read(self.case.hint)
+        self.head.return_value = self.baseline
+        with self.assertRaisesRegex(Hold, 'head_unverified'):
+            self.read(self.case.hint)

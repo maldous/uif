@@ -238,6 +238,30 @@ def bind_protected_control_admission(*, policy_path, policy_sha256, native_endpo
         control_uid=control_uid, **binding)
 
 
+def bind_refreshing_protected_control_admission(*, policy_path, baseline, projects,
+                                                  observe_approved_head, native_endpoint,
+                                                  observe_native_scope, observe_authority_issue,
+                                                  observe_source, prepare_workspace, decision_root,
+                                                  control_uid, **binding):
+    """Use the enrolled authority's current policy head, preserving exact scope."""
+    from .ordinary_control_inputs import ApprovedPolicyHead, bind_refreshing_control_inputs
+    from .ordinary_workspace_transport import bind_native_workspace_read_client
+
+    require(type(baseline) is ApprovedPolicyHead
+            and baseline.installation_sha256 == binding['installation_sha256']
+            and type(native_endpoint) is OwnerEndpoint and native_endpoint.uid == binding['native_uid'],
+            'ordinary_owner_runtime_evidence_binding')
+    native = bind_native_workspace_read_client(endpoint=native_endpoint, control_uid=control_uid,
+        release_sha256=binding['release_binding_sha256'])
+    evidence, observe = bind_refreshing_control_inputs(policy_path=policy_path, baseline=baseline,
+        projects=projects, observe_approved_head=observe_approved_head, observe_native=native,
+        observe_native_scope=observe_native_scope, observe_authority_issue=observe_authority_issue,
+        observe_source=observe_source)
+    return bind_commissioned_control_admission(evidence=evidence, observe_native=observe,
+        prepare_workspace=prepare_workspace, decision_root=decision_root,
+        control_uid=control_uid, **binding)
+
+
 def serve_inherited_connection(ingress, fd=0):
     """Use one already accepted Unix socket supplied by the owner runtime."""
     require(callable(ingress) and type(fd) is int and fd >= 0, 'ordinary_owner_runtime_ingress')

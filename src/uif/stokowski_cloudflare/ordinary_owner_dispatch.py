@@ -5,7 +5,7 @@ import os
 import stat
 from pathlib import Path
 
-from ..effect_authority import Scope
+from ..effect_authority import ClaimFence, Scope, pinned_sha
 from ..handoff_store import decode, digest, require, wire
 from ..quota_handoff import token
 from ..shared_issue_coordinator import _fence
@@ -13,7 +13,7 @@ from .native_composition import _handoff_directory, _retained_handoff_bytes
 from .ordinary_completion_caller import (
     FixedOrdinaryCompletionCaller, ReviewedOrdinaryCompletion, _LIMIT, _NAME,
 )
-from .ordinary_grant_caller import FixedOrdinaryGrantCaller
+from .ordinary_grant_caller import FirstOrdinaryGrant, FixedOrdinaryGrantCaller
 from .ordinary_provisioning import OrdinaryProvisioner
 from .ordinary_provisioning_caller import (
     FixedOrdinaryProvisioningCaller, FixedOrdinaryWorkspaceCaller,
@@ -251,6 +251,9 @@ class RetainedOrdinaryProvisioning:
     scope: Scope
     attempt_id: str
 
+    effective_grant_sha256: str | None = None
+    request_id: str | None = None
+
     def key(self):
         require(type(self.scope) is Scope, 'ordinary_dispatch_retained_provisioning_scope')
         return {'stage': 'provision', 'scope': asdict(self.scope), 'attempt': token(self.attempt_id)}
@@ -285,11 +288,65 @@ def mount_provisioning_observer(*, root, transport, control_identity,
             require(grant['scope'] == key['scope'] and grant['attempt_ids'] == [key['attempt']],
                     'ordinary_dispatch_retained_provisioning_changed')
             request_id = token(body['request_id'])
+            grant_sha256 = digest(grant)
+            require((selector.effective_grant_sha256 is None
+                     or grant_sha256 == pinned_sha(selector.effective_grant_sha256))
+                    and (selector.request_id is None or request_id == token(selector.request_id)),
+                    'ordinary_dispatch_retained_provisioning_changed')
         except (TypeError, KeyError, ValueError):
             require(False, 'ordinary_dispatch_retained_provisioning_changed')
         return FixedOrdinaryGrantCaller(transport, control_identity=control_identity,
             installation_sha256=installation_sha256, original_directory=directory).observe_retained(
-                request_id=request_id, expected_grant_sha256=digest(grant))
+                request_id=request_id, expected_grant_sha256=grant_sha256)
+
+    return observe
+
+
+@dataclass(frozen=True)
+class ClaimedOrdinaryGrant:
+    """Current same-original claim+grant from the installed authenticated owner reader."""
+    project: str
+    scope_sha256: str
+    installation_sha256: str
+    fence: ClaimFence
+    attempt_id: str
+    grant: FirstOrdinaryGrant
+
+
+def mount_claimed_provisioning_observer(*, root, transport, control_identity,
+                                       installation_sha256, resolve_claimed):
+    """Recover an already-claimed grant by readback, not fresh admission.
+
+    resolve_claimed(hint) must read the exact current claim plus its bound
+    grant and attempt from the enrolled source. Foreign, expired, uncertain
+    or missing originals must not be returned as ClaimedOrdinaryGrant.
+    """
+    from .launcher import OrdinaryAdmissionCandidate
+
+    require(callable(resolve_claimed), 'ordinary_dispatch_claimed_observer_mount')
+    installation = pinned_sha(installation_sha256)
+
+    def observe(hint):
+        require(type(hint) is OrdinaryAdmissionCandidate, 'ordinary_dispatch_claimed_hint')
+        current = resolve_claimed(hint)
+        require(type(current) is ClaimedOrdinaryGrant and type(current.fence) is ClaimFence
+                and type(current.grant) is FirstOrdinaryGrant,
+                'ordinary_dispatch_claimed_original_unverified')
+        fence, grant = current.fence, current.grant
+        require((current.project, fence.scope.key.issue_id, pinned_sha(current.scope_sha256),
+                 pinned_sha(current.installation_sha256))
+                == (hint.project, hint.issue_id, pinned_sha(hint.scope_sha256), installation)
+                and (fence.scope, fence.source, fence.owner_session, current.attempt_id)
+                == (grant.scope, grant.source, grant.worker_session, grant.attempt_id)
+                and (fence.authority_id, fence.deployment_sha256, fence.policy_sha256)
+                == (control_identity.authority_id, control_identity.deployment_sha256,
+                    control_identity.policy_sha256)
+                and fence.owner_session != control_identity.session_id,
+                'ordinary_dispatch_claimed_original_changed')
+        retained = RetainedOrdinaryProvisioning(grant.scope, grant.attempt_id,
+            digest(grant.body()['grant']), grant.request_id)
+        return mount_provisioning_observer(root=root, transport=transport, control_identity=control_identity,
+            installation_sha256=installation, resolve_retained=lambda: retained)()
 
     return observe
 

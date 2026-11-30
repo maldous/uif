@@ -134,15 +134,28 @@ reuses existing controls and adds no approval or per-poll gate.
 Render the client member with `render_native_client_member` from the
 reviewed owner/roster/source binding. The digest binds that record (not
 the self-referential digest of the final archive). Use the existing owner
-listener and `serve_inherited_connection` for an accepted connection;
-fixture listeners cannot establish production custody.
+listener and `serve_inherited_connection` for an accepted connection only
+where live kernel peer credentials already match the enrolled role. A
+socket path owner is not the listener's kernel identity. Where the existing
+owner process opens the listener itself, use `open_enrolled_listener` inside
+that role, with the protected directory, enrolled group and private process
+umask supplied by its host owner. Do not replace stale or foreign sockets.
+Fixture listeners cannot establish production custody.
 
 - Native custodian: `bind_evidenced_workspace` uses the approved source and
   exact current Linear/authority scope. `bind_evidenced_workspace_observer`
   returns original workspace evidence without preparing a second checkout.
-- Control admission: `bind_evidenced_admission` consumes that authenticated
-  native evidence together with independently approved source, scope and
-  current claim disposition. The transport reply is not assignment evidence.
+- Control admission: `bind_refreshing_protected_control_admission` consumes
+  authenticated Native evidence together with the current approved policy
+  head, scope and claim disposition. Refresh must use the enrolled approval
+  authority's durable, rollback-protected head, not a digest calculated from
+  the file being admitted. Retain the installed baseline floor across
+  restart. A missing head or plan stays unapproved; never mint approval from
+  a tracker state or fall back to an older envelope. The transport reply is
+  not assignment evidence. For a lost grant response followed by an exact
+  live claim, use `mount_claimed_provisioning_observer` in the existing
+  enrolled Control recovery path to verify that original without fresh
+  admission, grant or publication.
   Use `OrdinaryAdmissionEvidence.from_owner_observations` to join the
   authenticated native scope receipt to the independent current authority
   issue observation. The reader's digest cannot supply eligibility, the
@@ -155,6 +168,16 @@ fixture listeners cannot establish production custody.
   existing native custodian, using `read_only_completion_inputs` with the
   exact retained signal. Keep private files under the native identity.
   Read the original owner receipt after an uncertain attestation.
+  Connect each enrolled owner's existing tick to the separate
+  `bind_reviewer_completion_recovery` and `bind_control_completion_recovery`
+  actions. Read retained originals from
+  `bind_native_completion_recovery_source` over the Native page inlet/client
+  (`bind_native_completion_page_ingress` and `bind_native_completion_page_client`).
+  Use one inlet per enrolled peer, a request page limit no greater than
+  `COMPLETION_READ_LIMIT`, and carry the returned cursor. This limits a
+  transport reply, not the agent pool. A held row stays held; the same
+  attempt can be observed without replaying its notification, starting
+  another evaluator run, or reissuing a reserved Control effect.
 
 Verify the approved native mount and effective project workspace root before
 preparation. A prepare ACK is transport only: Control must consume the
