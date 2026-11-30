@@ -181,6 +181,21 @@ def bind_enrolled_reconciling_admission(*, evidence, observe_native, read_policy
         prepare_workspace=prepare_workspace, **binding)
 
 
+def bind_commissioned_control_admission(*, evidence, observe_native, prepare_workspace,
+                                       decision_root, control_uid, **binding):
+    """Connect the enrolled Control decision producer to ordinary reconciliation."""
+    from .ordinary_workspace_approval import bind_control_workspace_decision
+
+    require(type(evidence) is OrdinaryAdmissionEvidence,
+            'ordinary_owner_runtime_evidence_binding')
+    observer = bind_control_workspace_decision(resolve_authorized_plan=evidence.authorized_plan,
+        observe_native=observe_native, root=decision_root, control_uid=control_uid,
+        native_uid=binding['native_uid'], control_identity=binding['control_identity'],
+        transport=binding['transport'], installation_sha256=binding['installation_sha256'])
+    return bind_reconciling_admission(evidence=evidence, observe_workspace=observer,
+        prepare_workspace=prepare_workspace, **binding)
+
+
 def serve_inherited_connection(ingress, fd=0):
     """Use one already accepted Unix socket supplied by the owner runtime."""
     require(callable(ingress) and type(fd) is int and fd >= 0, 'ordinary_owner_runtime_ingress')
