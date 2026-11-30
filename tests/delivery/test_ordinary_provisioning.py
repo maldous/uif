@@ -1,0 +1,148 @@
+"""Offline exact grant and protected publication tests; no live transport."""
+from contextlib import contextmanager
+from dataclasses import asdict, replace
+import os
+from pathlib import Path
+import stat
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from uif.effect_authority import AuthorityIdentity, Scope, SourcePin
+from uif.handoff_store import Hold, decode, digest
+from uif.quota_handoff import LinearKey
+from uif.stokowski_cloudflare import ordinary_provisioning as module
+from uif.stokowski_cloudflare.ordinary_grant_caller import FirstOrdinaryGrant, FixedOrdinaryGrantCaller
+from uif.stokowski_cloudflare.remote_authority import AccessTransport, AuthorityUnavailable, NativeAssignment
+
+
+class OrdinaryProvisioningTest(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        directory = Path(tmp.name)
+        self.journal = directory / 'journal'
+        self.journal.mkdir(mode=0o700)
+        self.records = directory / 'records'
+        self.records.mkdir(mode=0o755)
+        self.workspace = directory / 'workspace'
+        self.workspace.mkdir(mode=0o700)
+        self.path = self.workspace / 'UIF-1'
+        self.path.mkdir(mode=0o700)
+        self.observed = {'path':str(self.path), 'device':self.path.stat().st_dev,
+                         'inode':self.path.stat().st_ino, 'git_config_sha256':'1'*64,
+                         'prepared_tree_sha256':'2'*64}
+        self.native = AuthorityIdentity('authority','a'*64,'b'*64,'native')
+        self.control = replace(self.native, session_id='control')
+        self.realm = 'c'*64
+        scope = Scope('uif-repo', LinearKey(*(f'00000000-0000-0000-0000-00000000000{i}' for i in range(1,4))))
+        source = SourcePin('maldous/uif','develop','a'*40,'b'*40,'c'*40)
+        self.plan = module.OrdinaryPlan('UIF','UIF-1','investigate',
+            NativeAssignment(scope, source, 'd'*64, 'e'*64, 2, ('attempt',)), ('docs/guide.md',))
+        self.original = FirstOrdinaryGrant('grant-1', scope, source, 'native', 'attempt',
+            'd'*64, 1800000000, 'f'*64, 16384)
+        self.filename = self.records / (scope.key.issue_id + '.json')
+        self.binding = {'project':'UIF','workspace_id':scope.key.workspace_id,
+                        'project_id':scope.key.project_id,'repository_id':scope.repository_id,
+                        'repository':source.repository}
+        self.known = None
+        self.calls = []
+        self.submit = lambda: {'grant_sha256':digest(self.original.body()['grant'])}
+        transport = AccessTransport('https://example.com','/unused')
+        transport.request = self.request
+        caller = FixedOrdinaryGrantCaller(transport, control_identity=self.control,
+            original_directory=self.journal, installation_sha256=self.realm)
+        self.writer = module.OrdinaryProvisioner(caller, identity=self.native, installation_sha256=self.realm,
+            workspace_roots={'UIF':str(self.workspace)}, workspace_uid=os.geteuid())
+
+        @contextmanager
+        def isolated_directory(path, uid):
+            self.assertEqual(path, module.PROVISIONING_ROOT)
+            self.assertEqual(uid, 0)
+            fd = os.open(self.records, os.O_DIRECTORY | os.O_RDONLY)
+            try:
+                yield fd
+            finally:
+                os.close(fd)
+
+        raw_read, raw_publish = module._read_record_at, module._publish_at
+        for name, replacement in [
+            ('_protected_directory', isolated_directory),
+            ('_read_record_at', lambda fd, name, uid: raw_read(fd, name, os.geteuid())),
+            ('_publish_at', lambda fd, name, raw, uid: raw_publish(fd, name, raw, os.geteuid())),
+        ]:
+            patcher = patch.object(module, name, replacement)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def request(self,path,body=None,**kwargs):
+        self.calls.append(path)
+        if path == '/v1/status':
+            return {**asdict(self.control), 'role':'control', 'installation_sha256':self.realm,
+                    'commissioned_sha256':self.realm, 'stopped':False, 'coordinator_epoch':2}
+        if path == '/v1/project/read':
+            self.assertEqual(body, {'project':'UIF'})
+            return {'binding':self.binding,'evidence_sha256':'f'*64}
+        if path == '/v1/transition/original':
+            return self.known
+        self.assertEqual(path, '/v1/grant')
+        self.assertEqual(body, self.original.body())
+        self.assertIsNone(body['previous_sha256'])
+        self.assertFalse(body['grant']['allow_comments'])
+        self.assertFalse(body['grant']['allow_uploads'])
+        return self.submit()
+
+    def publish(self):
+        return self.writer(self.plan, self.original, self.observed)
+
+    def test_exact_envelope_write_and_idempotent_repeat_without_new_grant(self):
+        result = self.publish()
+        self.assertTrue(result['created'])
+        self.assertEqual(stat.S_IMODE(self.filename.stat().st_mode), 0o444)
+        retained = decode(self.filename.read_bytes())
+        self.assertEqual(result['provisioning_sha256'], digest(retained))
+        self.assertEqual(retained['scope'], asdict(self.plan.attempt.scope))
+        self.assertEqual(retained['authority'], asdict(self.native))
+        self.assertEqual(retained['assignment']['workspace_binding']['original_claim_id'],
+                         self.plan.attempt.claim(self.native).request_id)
+        self.assertEqual(retained['assignment']['project'], 'UIF')
+        self.assertEqual(retained['admissions']['investigate']['write_roots'], [])
+        self.assertEqual(self.publish(), {**result, 'created':False})
+        self.assertEqual(self.calls.count('/v1/grant'), 1)
+        with self.assertRaisesRegex(Hold, 'ordinary_provisioning_original_changed'):
+            self.writer(replace(self.plan, read_paths=()), self.original, self.observed)
+        self.assertEqual(self.calls.count('/v1/grant'), 1)
+
+    def test_unknown_grant_cannot_publish_and_retry_only_observes(self):
+        def lost():
+            raise AuthorityUnavailable('lost')
+        self.submit = lost
+        for _ in range(2):
+            with self.assertRaisesRegex(AuthorityUnavailable, 'ordinary_grant_original_outcome_unknown'):
+                self.publish()
+        self.assertFalse(self.filename.exists())
+        self.assertEqual(self.calls.count('/v1/grant'), 1)
+        self.known = {'grant_sha256':digest(self.original.body()['grant'])}
+        self.assertTrue(self.publish()['created'])
+        self.assertEqual(self.calls.count('/v1/grant'), 1)
+
+    def test_wrong_repo_wrong_inode_and_write_like_paths_fail(self):
+        with self.assertRaisesRegex(Hold, 'ordinary_provisioning_plan'):
+            replace(self.plan, read_paths=('../private',))
+        with self.assertRaisesRegex(Hold, 'ordinary_provisioning_workspace_custody'):
+            self.writer(self.plan, self.original, {**self.observed,'inode':self.observed['inode'] + 1})
+        self.assertEqual(self.calls, [])
+        self.binding['repository'] = 'owner/other'
+        with self.assertRaisesRegex(Hold, 'ordinary_grant_project_binding_changed'):
+            self.publish()
+        self.assertNotIn('/v1/grant', self.calls)
+        self.assertFalse(self.filename.exists())
+
+    def test_existing_symlink_cannot_publish_or_grant(self):
+        target = self.records / 'unrelated'
+        target.write_text('preserve')
+        self.filename.symlink_to(target)
+        with self.assertRaises(OSError):
+            self.publish()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(target.read_text(), 'preserve')

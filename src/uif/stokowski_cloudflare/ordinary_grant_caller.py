@@ -70,6 +70,22 @@ class FixedOrdinaryGrantCaller:
         self._installation = pinned_sha(installation_sha256)
         self._directory = Path(original_directory)
 
+    def verify_enrolled_project(self, project, scope, source, coordinator_epoch):
+        """Re-read exact enrollment from the existing authenticated Control runtime."""
+        status = self._transport.request('/v1/status')
+        require(type(status) is dict and status.get('role') == 'control'
+                and all(status.get(k) == v for k, v in asdict(self._control).items())
+                and status.get('installation_sha256') == status.get('commissioned_sha256') == self._installation
+                and status.get('coordinator_epoch') == coordinator_epoch and status.get('stopped') is False,
+                'ordinary_grant_control_status_changed')
+        result = self._transport.request('/v1/project/read', {'project': project})
+        require(type(result) is dict and result.keys() == {'binding', 'evidence_sha256'}
+                and result['binding'] == {'project': project, 'workspace_id': scope.key.workspace_id,
+                    'project_id': scope.key.project_id, 'repository_id': scope.repository_id,
+                    'repository': source.repository}, 'ordinary_grant_project_binding_changed')
+        if project != 'OffMenu' or result['evidence_sha256'] is not None:
+            pinned_sha(result['evidence_sha256'])
+
     def _receipt(self, original, reply):
         require(reply == {'grant_sha256': digest(original.body()['grant'])},
                 'ordinary_grant_receipt_unverified')
