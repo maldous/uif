@@ -3,8 +3,10 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from uif.effect_authority import Completion
-from uif.handoff_store import wire
-from uif.stokowski_cloudflare.native_composition import OrdinaryCompletionSignal, install_sinks
+from uif.handoff_store import Hold, wire
+from uif.stokowski_cloudflare.native_composition import (
+    OrdinaryCompletionSignal, install_sinks, observe_ordinary_completion_signal,
+)
 from uif.stokowski_cloudflare.remote_authority import HistoricalClaimRequired
 
 import test_native_read_only_settlement as fixture
@@ -59,6 +61,23 @@ class OrdinaryCompletionSignalTest(unittest.IsolatedAsyncioTestCase):
         c.accept()
         self.assertTrue(await c.native._resume_settlement(c.issue,c.attempt))
         self.port.assert_called_once()
+
+    async def test_native_observer_recovers_retained_notice_without_sending(self):
+        c = self.core
+        path, expected = c.c.read_only_completion_inputs(c.native, c.issue, c.attempt, c.grant, c.claim)
+        signal = OrdinaryCompletionSignal(c.native.project_name, c.claim.lease.fence,
+            c.claim.attempt_id, c.grant.claim(c.remote.identity).request_id,
+            c.grant.expected_grant_sha256, c.grant.scope_sha256, 1, expected)
+        self.assertIsNone(observe_ordinary_completion_signal(path, signal))
+        self.port.side_effect = OSError('lost before recipient')
+        self.assertFalse(await c.native._resume_settlement(c.issue, c.attempt))
+        self.assertEqual(observe_ordinary_completion_signal(path, signal), signal)
+        self.assertEqual(c.record['phase'], 'report-unknown')
+        with self.assertRaisesRegex(Hold, 'signal_original_changed'):
+            observe_ordinary_completion_signal(path, replace(signal, completion_sha256='f'*64))
+        with self.assertRaises(Hold):
+            observe_ordinary_completion_signal(path, replace(signal, claim_request_id='../outside'))
+        self.port.assert_called_once_with(signal)
 
     async def test_already_accepted_remote_completion_never_signals(self):
         c = self.core

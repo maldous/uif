@@ -3256,11 +3256,36 @@ class OrdinaryCompletionSignal:
     completion_sha256: str
 
 
+_ORDINARY_COMPLETION_SIGNAL_LIMIT = 8192
+
+
+def _ordinary_completion_signal_member(signal):
+    require(type(signal) is OrdinaryCompletionSignal, 'authority_ordinary_completion_signal_identity')
+    return pinned_sha(signal.claim_request_id) + '.ordinary-completion-signal'
+
+
+def observe_ordinary_completion_signal(path, expected):
+    """Read the native owner's retained notice for a verified exact workspace.
+
+    The caller resolves the workspace and expected current original within
+    the existing native custody. Neither is request-provided authority.
+    A notice proves reservation of notification, not delivery or review.
+    """
+    name = _ordinary_completion_signal_member(expected)
+    with _handoff_directory(path / '.git/uif-original-effects') as fd:
+        try:
+            raw = _retained_handoff_bytes(fd, name, _ORDINARY_COMPLETION_SIGNAL_LIMIT)
+        except FileNotFoundError:
+            return None
+    require(raw == wire(asdict(expected)), 'authority_ordinary_completion_signal_original_changed')
+    return expected
+
+
 def _signal_ordinary_completion(path, signal, port):
     # A transport failure and a crash after reservation are observe-only.
     # The recipient independently loads and reviews the protected original.
     kept = _retain_handoff_original(path / '.git/uif-original-effects',
-        signal.claim_request_id + '.ordinary-completion-signal', wire(asdict(signal)), 8192)
+        _ordinary_completion_signal_member(signal), wire(asdict(signal)), _ORDINARY_COMPLETION_SIGNAL_LIMIT)
     if kept.created:
         port(signal)
 
