@@ -87,6 +87,30 @@ class WorkspaceDispatchTest(unittest.TestCase):
         self.assertEqual(seen, [hint, hint, other])
 
 
+    def test_standing_workspace_observer_distinguishes_absence_from_partial_original(self):
+        from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+        from uif.stokowski_cloudflare.ordinary_admission_reconcile import WorkspaceAbsent
+
+        first = self.first.plan
+        hint = OrdinaryAdmissionCandidate(first.project, first.attempt.scope.key.issue_id,
+                                          first.attempt.scope_sha256)
+        options = dict(root=self.case.journal, workspace_roots={first.project: self.case.target.parent},
+                       resolve_reviewed=lambda _: self.first)
+        self.assertIsNone(dispatch.mount_workspace_observer(**options)(hint))
+        observe = dispatch.mount_workspace_observer(**options, classify_absence=True)
+        self.assertEqual(observe(hint), WorkspaceAbsent(hint, self.first.approved_workspace_sha256))
+        self.assertEqual(list(self.case.journal.iterdir()), [])
+        self.case.target.symlink_to(self.case.target.with_name('missing'))
+        with self.assertRaisesRegex(Hold, 'target_occupied'):
+            observe(hint)
+        self.case.target.unlink()
+        original = self.case.journal / digest(dispatch._plan_key('workspace', first))
+        original.mkdir(mode=0o700)
+        self.assertIsNone(observe(hint))
+        original.rmdir()
+        self.assertEqual(self.action(), observe(hint))
+
+
 class ProvisioningObservationTest(unittest.TestCase):
     def test_restart_reads_existing_grant_without_resolving_new_inputs_or_publishing(self):
         from dataclasses import asdict
