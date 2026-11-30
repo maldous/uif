@@ -3831,6 +3831,36 @@ test('additive live enrollment preserves commissioned originals and admits only 
   }), { project: 'UIF', attempt_id: uifRequest.attempt_id, lease: uifClaim.lease });
 });
 
+test('native assignment observation separates enrollment, grant, owned claim, and held original', async () => {
+  const ctx = fixture();
+  await ctx.resume();
+  const uif = projectFixture('UIF', 'maldous/uif');
+  const third = projectFixture('Third-Fixture', 'example/third-fixture');
+  const attempt_id = 'uif-ordinary';
+  const lookup = {scope:uif.issue, source:uif.pin, attempt_id,
+    reconstruction_sha256:hex('c'), expected_coordinator_epoch:2};
+  const observe = (body = lookup) => ctx.call('native', 'native/assignment/read', body);
+  await assert.rejects(observe(), /scope_or_source_unbound/);
+  await ctx.call('control', 'project/enroll', projectEnrollment(uif.binding));
+  await ctx.call('control', 'project/enroll', projectEnrollment(third.binding));
+  await assert.rejects(observe(), /issue_grant_missing/);
+  await assert.rejects(observe({...lookup, scope:third.issue, source:third.pin}), /issue_grant_missing/);
+
+  const req = await ctx.addGrant(uif.issue, attempt_id, undefined, {}, undefined, undefined, uif.pin);
+  await assert.rejects(observe({...lookup, scope:{...third.issue, key:{...third.issue.key,
+    issue_id:uif.issue.key.issue_id}}, source:third.pin}), /issue_grant_not_current/);
+  assert.equal((await observe()).state, 'unclaimed');
+  await ctx.call('native', 'claim', req);
+  assert.equal((await observe()).state, 'owned');
+  const id = uif.issue.key.workspace_id + ':' + uif.issue.key.issue_id;
+  ctx.a.put("INSERT INTO effects VALUES (?,?,?, ?,NULL,0,'sending',NULL,NULL)",
+    'pending-fixture', id, '{}', attempt_id);
+  await assert.rejects(observe(), /uncertain_original_effect/);
+  ctx.a.put("UPDATE effects SET state='verified' WHERE id='pending-fixture'");
+  ctx.setTime(start + 301);
+  await assert.rejects(observe(), /stopped_expired_or_superseded/);
+});
+
 test('claim no-write observes only the exact live lease holder, attempt and current grant', async () => {
   const ctx = fixture();
   await ctx.resume();
