@@ -273,8 +273,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     managed_only = authority_lifecycle is not None and mode == 'codex'
     accounts = config['accounts']
     projects = frozenset(config['projects'])
-    if not projects <= PROJECTS or not projects <= accounts.keys():
-        raise ValueError('Unknown native project in Workers AI policy')
+    if (not projects or (not managed_only and (not projects <= PROJECTS or not projects <= accounts.keys()))):
+        raise ValueError('Unknown native project in provider policy')
     credentials = Path(config['credentials']) if not managed_only else None
     if credentials is not None and not credentials.is_absolute():
         raise ValueError('Expected absolute Workers AI credentials directory')
@@ -330,8 +330,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
 
     if authority_lifecycle is not None:
         from .native_composition import NativeComposition
-        if type(authority_lifecycle) is not NativeComposition or projects != {'OffMenu'}:
-            raise ValueError('Remote authority requires the protected OffMenu project')
+        if type(authority_lifecycle) is not NativeComposition or (not managed_only and projects != {'OffMenu'}):
+            raise ValueError('Workers AI remote authority requires the protected OffMenu project')
         if managed_only:
             if authority_lifecycle.remote.routes or authority_lifecycle.managed_codex is None:
                 raise ValueError('Codex-only authority requires the installed managed sender')
@@ -344,6 +344,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 current = _protected_json(policy)
                 return (current.get('provider_mode') == mode and current.get('accounts') == accounts
                         and current.get('projects') == config['projects']
+                        and owner.project_name in projects
                         and 'workers_ai_strict_free_routes' not in current
                         and (selecting or authority_lifecycle.current(issue.id) is not None))
             except (OSError, ValueError, KeyError, RuntimeError):
