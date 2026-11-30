@@ -325,6 +325,21 @@ in the reviewed original rather than attempting to embed a self-hash in
 the launcher. The launcher does not enroll an operator or install the
 owner maintenance carrier; verify that route separately before live use.
 
+If preparing the fresh original needs the exact native issue scope, the
+enrolled native owner may bind
+[`NativeScopeReadback`](../../src/uif/stokowski_cloudflare/native_scope_readback.py)
+to the protected issue UUID, identifier, tracker project and its existing
+authenticated `fetch_issue` method. The resulting callable accepts no request
+parameters and returns only the issue identity and the installed runtime's
+`stokowski.publication.scope` digest. A missing or mismatched issue is a hold.
+Retain the authenticated native receipt and compare the digest with the
+reviewed assignment and reconstruction; a connector-rendered issue or a
+fixture response is not that receipt. The reader does not prove eligibility,
+approve an assignment, register a Control action or grant a claim. The
+native runtime owner must expose and verify the callable in its existing
+protected execution path; this source adapter does not mount it.
+
+
 
 ### Fix forward from an existing normal selection
 
