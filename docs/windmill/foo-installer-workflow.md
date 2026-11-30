@@ -226,27 +226,58 @@ revision and reconstruction. The native runtime must also have the existing
 matching explicit ordinary plan admission with no write roots. The activation
 caller and the typed Windmill job dispatcher do not issue issue grants.
 
-Mount [the first ordinary grant action](../../src/uif/stokowski_cloudflare/ordinary_grant_caller.py)
-in the existing Control runtime, using its authenticated `AccessTransport`,
-verified Control identity, current installation digest and one private 0700
-directory for the operation. Do not copy its credential into the launcher,
-Windmill, or a peer session. The owner supplies an immutable
-`FirstOrdinaryGrant` from reviewed admission evidence, including the authorized
-worker, attempt, expiry and result-retention evidence. Call
-`FixedOrdinaryGrantCaller(original)`; it only creates an initial grant, with
-one worker and attempt, bounded result retention, and no comment or upload
-permission. The shared authority validates source scope and refuses a change
-over an existing grant. Do not use this action for renewals or replacements.
+Start from the current release handoff, not a machine inventory. The Control
+owner records the supported invocation locator and bound package revision,
+the role/commissioned installation readback, the private original directory
+locator, and the original receipt locator when issued. Record references,
+never credentials or private request contents. The Foo release writer records
+the accepted archive and digest, supported installer action, and effective
+service and listener readback in the same handoff. Use the existing owners
+and receipts; this is not an additional approval or deployment gate.
 
-Retain the original and matching `grant_sha256`. A lost or uncertain reply is
-observed by the same original in the same directory; never replace the ID or
-remove the reservation to retry. The grant receipt is not a claim. Read the
-current native ownership separately through the shared authority, then match
-the actual mounted route to that exact attempt before dispatch. If Control
-cannot invoke the action, restore the binding using the enrolled identity
-rather than changing Access policy or replaying activation. Keep release work
-moving while the admission is reconciled. Neither source tests nor the
-presence of a Control role prove that the action is mounted.
+[The first ordinary grant action](../../src/uif/stokowski_cloudflare/ordinary_grant_caller.py)
+is a library, not a CLI. Inside the existing Control runtime, bind the already
+authenticated `AccessTransport`, verified Control identity, commissioned
+installation digest, and one existing private 0700 operation directory. The
+owner supplies an immutable `FirstOrdinaryGrant` from reviewed admission
+evidence, including the authorized worker, attempt, expiry and result
+retention. The owner-side invocation is:
+
+```python
+from uif.stokowski_cloudflare.ordinary_grant_caller import FixedOrdinaryGrantCaller
+
+call_grant = FixedOrdinaryGrantCaller(
+    control_transport,
+    control_identity=control_identity,
+    installation_sha256=installation_sha256,
+    original_directory=original_directory,
+)
+receipt = call_grant(original)
+```
+
+This caller only creates an initial grant for one worker and attempt, with
+bounded result retention and no comment or upload permission. The authority
+validates source scope and refuses to overwrite an existing grant. Do not use
+this action for renewals or replacements. Do not move Control credentials
+into Windmill, the native launcher, or a peer session.
+
+Retain the original and matching `grant_sha256`. After a durable reservation,
+an absent receipt is not proof that no request was sent; observe the same
+original in the same directory, including after runtime replacement. Never
+remove the reservation or mint another ID to retry. The grant receipt is not
+a claim. Separately read the current native ownership through the shared
+authority and match the mounted route to that exact attempt before dispatch.
+
+If the handoff provides source, a package, or a historical activation but no
+callable Control binding, reconcile the original receipt and its recorded
+runtime once. A vanished transient activation is not an invocation locator.
+If no supported mount is verified, record **Control action unmounted** and
+the missing owner-bound invocation in the existing handoff. The corrective
+action is for the enrolled Control owner to mount and verify the action with
+the retained transport and durable original directory. Resume from its live
+identity and package readback. Do not keep scanning for administrative
+details, replay activation, or assume root access is Control authority.
+Continue independent release preparation and listener verification in parallel.
 
 ### Fix forward from an existing normal selection
 
