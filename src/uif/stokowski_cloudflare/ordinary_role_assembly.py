@@ -1,0 +1,78 @@
+"""Candidate-bound launcher contract for enrolled owner-side processes."""
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
+import os
+from pathlib import Path
+
+from ..effect_authority import pinned_sha
+from ..handoff_store import digest, require
+from .ordinary_completion_recovery_transport import COMPLETION_READ_LIMIT
+from .ordinary_owner_transport import OwnerEndpoint
+from .ordinary_role_listener import open_enrolled_listener
+from .remote_authority import protected_record
+
+_SCHEMA = 'uif.ordinary-role-assembly/1'
+_PORTS = {
+    'native': {'workspace', 'workspace-read', 'review-read', 'control-read'},
+    'control': {'admission', 'completion'},
+    'reviewer': {'review', 'terminal-receipt'},
+}
+
+
+@dataclass(frozen=True)
+class EnrolledAssembly:
+    role: str
+    uid: int
+    gid: int
+    release_sha256: str
+    installation_sha256: str
+    endpoints: tuple
+
+
+def load_enrolled_assembly(path, *, expected_sha256):
+    """Read a separately approved assembly under the exact enrolled role."""
+    record = protected_record(path)
+    require(type(record) is dict and record.keys() == {
+        'schema', 'role', 'uid', 'gid', 'release_sha256', 'installation_sha256', 'endpoints'
+    } and record['schema'] == _SCHEMA and digest(record) == pinned_sha(expected_sha256),
+        'ordinary_role_assembly_pin')
+    role, uid, gid = record['role'], record['uid'], record['gid']
+    require(type(role) is str and role in _PORTS and type(uid) is int and type(gid) is int
+            and os.getuid() == os.geteuid() == uid and os.getegid() == gid,
+            'ordinary_role_assembly_identity')
+    endpoints = record['endpoints']
+    require(type(endpoints) is dict and endpoints.keys() == _PORTS[role]
+            and all(type(p) is str and p and str(Path(p)) == p for p in endpoints.values())
+            and len(set(endpoints.values())) == len(endpoints), 'ordinary_role_assembly_endpoints')
+    return EnrolledAssembly(role, uid, gid, pinned_sha(record['release_sha256']),
+        pinned_sha(record['installation_sha256']),
+        tuple((name, OwnerEndpoint(Path(value), uid)) for name, value in sorted(endpoints.items())))
+
+
+@contextmanager
+def activate_enrolled_assembly(assembly, *, make_ports):
+    """Open the exact role listeners in the current enrolled process.
+
+    make_ports is the installed role adapter, not a file or callable chosen by
+    the manifest or a caller packet. It returns candidate-bound handlers and
+    the authenticated owner tick (None for Native). The enrolled host runner
+    drives each listener independently and the tick through its own lifecycle.
+    """
+    require(type(assembly) is EnrolledAssembly and callable(make_ports)
+            and assembly.role in _PORTS and assembly.uid == os.getuid() == os.geteuid()
+            and assembly.gid == os.getegid(), 'ordinary_role_assembly_identity')
+    ports, tick = make_ports(assembly)
+    require(type(ports) is dict and ports.keys() == _PORTS[assembly.role]
+            and {key for key, _ in assembly.endpoints} == ports.keys()
+            and all(callable(port) for port in ports.values())
+            and (tick is None if assembly.role == 'native' else callable(tick)),
+            'ordinary_role_assembly_ports')
+    with ExitStack() as stack:
+        listeners = {name:(stack.enter_context(open_enrolled_listener(
+            endpoint=endpoint, group_id=assembly.gid)), ports[name])
+            for name, endpoint in assembly.endpoints}
+
+        def recover(cursor=None):
+            return tick(limit=COMPLETION_READ_LIMIT, cursor=cursor)
+
+        yield listeners, recover if tick is not None else None
