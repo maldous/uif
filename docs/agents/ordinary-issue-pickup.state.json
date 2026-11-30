@@ -775,14 +775,15 @@
       "from_state": "StandingRouteBound",
       "to_state": "OwnerOriginalBound",
       "context": "The mounted admission owner receives a typed exact candidate and has independent current source, scope and workspace evidence.",
-      "action": "Match enrolled source and claim disposition to the approved plan; verify the original native workspace receipt using the mounted owner evidence resolver.",
+      "action": "Match enrolled source and claim disposition to the approved plan; join the independently observed native issue scope to the current authority issue record, then verify the original native workspace receipt.",
       "response": "Only matching evidence can enter existing provisioning. A hint, unknown claim, receipt mismatch or changed branch cannot authorize the effect.",
       "evidence": {
         "fixture": [
           "tests/delivery/test_ordinary_admission_evidence.py",
+          "tests/delivery/test_ordinary_current_issue_observer.py",
           "tests/delivery/test_ordinary_provisioning_caller.py"
         ],
-        "required_live": "Exact approved source and canonical current source read, authenticated Linear/authority scope and original workspace receipt from the enrolled custodian."
+        "required_live": "Exact approved source and canonical current source read, authenticated native issue scope receipt matching current authority eligibility and claim disposition, and original workspace receipt from the enrolled custodian."
       }
     },
     {

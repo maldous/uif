@@ -121,6 +121,13 @@ fixture listeners cannot establish production custody.
 - Control admission: `bind_evidenced_admission` consumes that authenticated
   native evidence together with independently approved source, scope and
   current claim disposition. The transport reply is not assignment evidence.
+  Use `OrdinaryAdmissionEvidence.from_owner_observations` to join the
+  authenticated native scope receipt to the independent current authority
+  issue observation. The reader's digest cannot supply eligibility, the
+  claim disposition, or the epoch. The native callback observes a retained
+  original receipt; do not wire the async native reader into the synchronous
+  admission check or accept evidence from the notification.
+
 - Control completion: `bind_evidenced_completion` reads the independently
   authenticated reviewer verdict. Obtain the protected original from the
   existing native custodian, using `read_only_completion_inputs` with the

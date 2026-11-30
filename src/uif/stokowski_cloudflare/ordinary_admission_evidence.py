@@ -56,6 +56,32 @@ class AuthenticatedOrdinaryWorkspace:
     approved_provisioning_sha256: str
 
 
+def bind_current_issue_observer(*, observe_native_scope, observe_authority_issue):
+    """Join two authenticated owner reads without deriving eligibility from a digest.
+
+    Both callbacks are installed by the enrolled owner. The native callback
+    observes an original receipt, not the async scope-reader invocation itself.
+    """
+    require(callable(observe_native_scope) and callable(observe_authority_issue),
+            'ordinary_current_issue_observers')
+
+    def observe(hint):
+        require(type(hint) is OrdinaryAdmissionCandidate, 'ordinary_current_issue_hint')
+        current = observe_authority_issue(hint)
+        require(type(current) is CurrentOrdinaryIssue and type(current.scope) is Scope
+                and (current.project, current.scope.key.issue_id, current.scope_sha256) ==
+                (hint.project, hint.issue_id, pinned_sha(hint.scope_sha256)),
+                'ordinary_current_issue_authority_mismatch')
+        native = observe_native_scope(hint)
+        require(type(native) is dict and native.keys() == {'issue_id', 'identifier', 'scope_sha256'}
+                and (native['issue_id'], native['identifier'], native['scope_sha256']) ==
+                (current.scope.key.issue_id, current.issue_identifier, current.scope_sha256),
+                'ordinary_current_issue_native_mismatch')
+        return current
+
+    return observe
+
+
 class OrdinaryAdmissionEvidence:
     """Callable owner resolver ports are commissioned externally, not by this adapter.
 
@@ -65,6 +91,14 @@ class OrdinaryAdmissionEvidence:
     reader binds the authenticated native receipt and independent Control approval.
     These are reads, not polling, provider, credential or destination selection.
     """
+
+    @classmethod
+    def from_owner_observations(cls, *, authorization, observe_native_scope,
+                                observe_authority_issue, observe_source, observe_workspace):
+        return cls(authorization=authorization, observe_source=observe_source,
+                   observe_workspace=observe_workspace, observe_issue=bind_current_issue_observer(
+                       observe_native_scope=observe_native_scope,
+                       observe_authority_issue=observe_authority_issue))
 
     def __init__(self, *, authorization, observe_issue, observe_source, observe_workspace):
         require(all(callable(read) for read in (authorization, observe_issue, observe_source, observe_workspace)),
