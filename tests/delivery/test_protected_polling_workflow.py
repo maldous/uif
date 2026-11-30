@@ -60,6 +60,20 @@ class ProtectedPollingWorkflowTest(unittest.TestCase):
                          {'OffMenu': False, 'UIF': False, 'NewProject': True})
         self.assertTrue(all(mode == 0o444 for _, mode in first.values()))
 
+    def test_future_approved_project_is_enabled_and_paused_by_roster_only(self):
+        baseline, roster = inputs()
+        name = 'FutureTenant'
+        roster[name] = identity(name, 'future-tenant')
+        enabled = ('OffMenu', 'UIF', name)
+        on = render_polling_members(raw(baseline), raw(roster), enabled, PROMPTS)
+        off = render_polling_members(raw(baseline), raw(roster), enabled[:-1], PROMPTS)
+        effective_on = {r['name']: r for r in json.loads(on[WORKFLOW_MEMBER][0])['projects']}
+        effective_off = {r['name']: r for r in json.loads(off[WORKFLOW_MEMBER][0])['projects']}
+        self.assertEqual(effective_on[name], dict(roster[name], paused=False))
+        self.assertEqual(effective_off[name], dict(roster[name], paused=True))
+        self.assertEqual({k: v for k, v in effective_on.items() if k != name},
+                         {k: v for k, v in effective_off.items() if k != name})
+
     def test_missing_prompt_duplicate_roots_custody_drift_and_unknown_enable_reject(self):
         baseline, roster = inputs()
         for changes, selected, prompts in [

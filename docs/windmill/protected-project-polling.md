@@ -54,6 +54,28 @@ role are independent of Foo's enabled set and health.
    A source test or a matching workflow checksum does not prove production
    selection, authorized writers, or a completed turn.
 
+### Reconcile the selected parser, not just authority enrolment
+
+A project can be registered in shared authority while the selected native
+workflow still uses its legacy tracker, or the replacement can be rendered
+but unselected. Read the selected launcher's actual workflow with the
+installed native parser. Compare the effective project tracker slug,
+workspace root and paused flag against the approved roster, and record the
+selected source, workflow digest and observed project set separately from the
+staged artifact. Never borrow another project's tracker or treat its poll as
+proof for the missing project.
+
+If the selected parser omits a reviewed active project, keep that project's
+native admission unproven. Re-render the protected candidate from the
+approved roster and current enabled list, verify it with the target parser,
+then use the existing paired upgrade. Read back the effective selected
+configuration and each enabled poll after selection. Keep paused projects
+present without starting them. Future projects use the same data path: add
+their approved tracker and workspace row, set the intended activation in the
+approved configuration, and re-render. No per-project code or hard-coded list
+is needed; an unapproved project is not auto-enrolled. This clarifies existing
+package qualification and runtime evidence, not a new approval gate.
+
 ### Connect standing owner actions
 
 Reuse the existing protected release review and paired installer. Provide

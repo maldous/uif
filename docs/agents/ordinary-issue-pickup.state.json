@@ -53,7 +53,7 @@
       "id": "POLL-01",
       "from_state": "Configured",
       "to_state": "Polling",
-      "context": "Project appears in reviewed roster and is enabled for this actor.",
+      "context": "Project appears in reviewed roster and is enabled for this actor; authority enrollment and a rendered-but-unselected workflow do not establish the effective native tracker.",
       "action": "Start the selected native workflow using the same durable ledger.",
       "response": "Only enabled projects start cleanup and polling.",
       "evidence": {
@@ -61,7 +61,7 @@
           "tests/delivery/test_protected_polling_workflow.py",
           "tests/delivery/test_forward_polling_package_cli.py"
         ],
-        "required_live": "Selected effective manager plus distinct native poll readback for each enabled project. The selected package must bind the workflow and the current enabled-project policy separately."
+        "required_live": "Selected effective manager, installed native parser output matching the approved tracker/workspace/paused bindings, and distinct poll readback for each enabled project. Reconcile a missing selected row through the existing paired upgrade, not authority reenrollment or another project's tracker."
       }
     },
     {
