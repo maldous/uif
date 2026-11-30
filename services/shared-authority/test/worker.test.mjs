@@ -601,6 +601,49 @@ for (const fresh of [false, true]) test(fresh
     const candidate = await (await call(jwt, 'source/checkpoint', { ...open, revision: 1 })).json();
     assert.equal(candidate.candidate.files[0].body_base64, sourceInput.body_base64);
 
+    // Use a separate non-writing claim to exercise the new routes through
+    // signed Access ingress and durable Worker storage, without provider calls.
+    const historicalScope = { ...scope, key: { ...scope.key, issue_id: crypto.randomUUID() } };
+    const historicalAttempt = 'historical-settlement-fixture';
+    const retainedGrant = { ...grant, scope: historicalScope, sessions: ['native-s'],
+      attempt_ids: [historicalAttempt], allow_comments: false, allow_uploads: false };
+    const admitted = await call(tokens.control, 'grant', {
+      request_id: 'historical-settlement-grant', previous_sha256: null, grant: retainedGrant,
+    });
+    assert.equal(admitted.status, 200);
+    const historicalClaim = { ...claim, request_id: 'historical-settlement-claim',
+      scope: historicalScope, attempt_id: historicalAttempt };
+    const historicalClaimed = await call(tokens.native, 'claim', historicalClaim);
+    assert.equal(historicalClaimed.status, 200);
+    const { lease: retainedLease } = await historicalClaimed.json(), oldFence = retainedLease.fence;
+    const settleRead = { fence: oldFence, attempt_id: historicalAttempt,
+      claim_request_id: historicalClaim.request_id };
+    const settleAttest = { ...settleRead, grant_sha256: await digest(retainedGrant),
+      request_id: 'historical-settlement-attest', run: 1, intent_sha256: '1'.repeat(64),
+      result_sha256: '3'.repeat(64), report_operation: null };
+    const physicalBeforeRecovery = physical;
+    assert.equal((await call(tokens.control, 'completion/historical/attest', settleAttest)).status, 409);
+    assert.equal((await call(tokens.control,'revoke',{
+      request_id:'historical-settlement-revoke', fence:oldFence,
+    })).status,200);
+    const missingCompletion = await call(tokens.native,'completion/historical/read',settleRead);
+    assert.equal(missingCompletion.status,404);
+    assert.deepEqual(await missingCompletion.json(),{error:'original_historical_completion_absent'});
+    assert.equal((await call(tokens.native,'completion/historical/attest',settleAttest)).status,403);
+    const attestedCompletion = await call(tokens.control,'completion/historical/attest',settleAttest);
+    const acceptedCompletion = await attestedCompletion.json();
+    assert.equal(attestedCompletion.status,200,JSON.stringify(acceptedCompletion));
+    assert.equal((await call(tokens.morgan,'completion/historical/read',settleRead)).status,403);
+    await instance.dispose();
+    instance=make();
+    assert.deepEqual(await (await call(tokens.native,'completion/historical/read',settleRead)).json(),
+      {lease:retainedLease,completion:acceptedCompletion.completion,control_epoch:2});
+    const exactRelease = {request_id:'historical-settlement-release',completion:acceptedCompletion.completion};
+    const released = await call(tokens.native,'release',exactRelease);
+    assert.equal(released.status,200);
+    assert.deepEqual(await (await call(tokens.native,'release',exactRelease)).json(),await released.json());
+    assert.equal(physical,physicalBeforeRecovery);
+
     assert.equal(
       (
         await call(tokens.control, 'control', {
