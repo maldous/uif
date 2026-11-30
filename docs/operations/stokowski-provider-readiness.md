@@ -202,11 +202,33 @@ identity. The member is optional. A route-null profile without it keeps the
 supervised idle behavior.
 
 A Codex-only stage uses `route: null` in the protected authority record and
-`provider_mode: codex` in the existing native policy. Carry forward the owner
-assignments, workspace, and attempt ledger. The stage uses the existing mounted
-authority challenge and shared claim. It admits ordinary managed read-only
-Codex turns and holds stages that need other sender contracts. The Codex-only
-mode cannot enter the Workers AI or unbound CLI path.
+`provider_mode: codex` in the existing native policy. **Route-null is not an
+idle-record schema.** With the mounted stock sender, the launcher enters the
+full [managed composition loader](../../src/uif/stokowski_cloudflare/native_composition.py).
+Start from the approved authority and installed native identity. Bind the
+exact `repository_id`, `workspace_id`, `project_id`, `workspace_root` and
+`assignments` for that stage. Verify the shared authority's actual project
+scope. Copying the shorter idle record and renaming its stage cannot start
+managed composition.
+
+For the intended first ordinary issue, bind the exact source, reconstruction,
+attempt and private workspace to the owner assignment and the native policy's
+matching admission record. Use the actual native workflow stage with runner
+`codex`, explicit `permission_mode: plan`, and no write roots. Do not label an
+unqualified stage as plan or substitute an assessment/review/publish sender
+contract. An empty admissions map deliberately allows no work. It is not
+evidence that the intended workload is eligible. The matching Control grant
+and current claim are separate live observations.
+
+The stock App Server path uses the same private installed socket, verified
+signed-in account and effective model, server-enforced limits, and one
+original reservation before send. Keep route readiness and terminal results
+in existing readiness and original-operation reports. Recover uncertainty
+by observing the same original; do not resend or use a different route by
+guessing. Codex-only limits sender selection, not expected operation: still
+report installation, route readiness, claim, result, independent disposition,
+settlement, recovery and genuine refill separately. No Workers AI or
+unbound CLI fallback is enabled by this mode.
 
 Installation of the passive adapter needs the owner member backed by current rate availability
 attributed to the exact signed-in CLI scope and epoch, with an atomic
