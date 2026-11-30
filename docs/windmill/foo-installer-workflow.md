@@ -395,6 +395,25 @@ connector but obtain the actual input from its enrolled authority. If it
 has no approved current decision, do not manufacture one. Record exactly
 which input, its authority, tested action and what can proceed meanwhile.
 
+#### Resolve each missing piece of the commissioning handoff
+
+Work through these dispositions for each enrolled role; do not classify the
+entire candidate as waiting if an independent action remains possible.
+
+| Observed disposition | Next concrete action | Record before continuing |
+| --- | --- | --- |
+| Reviewed driver exists, site adapter absent | In the release issue, make the enrolled host launcher and its fixed site adapter the engineering deliverable. Start from the currently effective owner's protected registration and reviewed role source. Wire the calls in the role table above to the site's authenticated sources, not environment-selected imports. Qualify the real launch command in an isolated candidate installation. | Exact source and installation ref, fixed command and role, counterpart endpoints, independent verification command and how to remove only the candidate assembly. Do not qualify a driver test as a launcher test. |
+| Adapter and approved inputs exist, but the manifest or unit is absent | The enrolled installer prepares and pins the role manifest and side-by-side service invocation; run COM-04 using the existing authorized carrier. Keep the predecessor active. | Exact manifest and executable pins, fixed enrolled process identity, terminal registration result and separate peer/cadence readback. |
+| Site source exists, but authentication or verification is denied | Use the enrolled producer's supported verify/read-only operation to restore its exact permitted route. If no authorized callable is visible, submit the existing release handoff to the enrolled owner with the missing operation and the expected receipt. | Source and role, denied/unknown scope, original operation identity if one exists, and the evidence required to resume. Do not interpret denial as absence or reissue uncertain work. |
+| No independently approved plan or no authenticated result exists | Finish the adapters, side-by-side layout and read-only reachability checks without generating decisions. The assigned authority must publish the approved plan or, for review, the real guarded evaluator must generate its own terminal verdict when eligible work runs. If the live producer interface itself is absent, implement it inside that enrolled owner runtime rather than ask for a verdict on an unrun case. | The exact missing decision or source interface, owner, and unaffected work completed. Distinguish source reachability from an actual decision and empty queue from broken commissioning. |
+
+Verification should be read-only until real role inputs and the current
+maintenance original are known. A useful independent preflight checks the
+candidate artifact and the **effective host service, enrolled role and tick**
+readback for the exact release; it neither creates a signed decision nor
+starts a test issue. A bounded absence of a matching handoff returns to the
+appropriate action above, not a new wheel build or blind installer retry.
+
 **Response.** Create or mount only the independently authorized, exact
 candidate bindings alongside the predecessor. If a write is uncertain,
 observe the same commissioning original and its effective binding before
