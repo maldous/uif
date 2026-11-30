@@ -70,16 +70,12 @@ def _directory(custody):
             os.close(fd)
 
 
-def retain_review_verdict(custody, current, *, verdict):
-    """Called by the actual independent reviewer after deciding the result.
-
-    Does not assess the result or infer a verdict from transport/hint success.
-    """
+def verified_review_verdict(custody, current, *, verdict):
+    """Derive exact result pins without writing anything or conducting a review."""
     require(type(current) is ProtectedOrdinaryResult and type(verdict) is bool,
             'ordinary_review_custody_verdict')
     signal = current.retained_signal
     _same_realm(custody, signal)
-    require(os.geteuid() == custody.reviewer_uid, 'ordinary_review_custody_writer')
     native_id = token(current.native_original_id)
     require(native_id == digest({'kind':'uif.native-codex-turn/1',
                 'issue_id':signal.fence.scope.key.issue_id, 'attempt_id':signal.attempt_id}),
@@ -99,8 +95,15 @@ def retain_review_verdict(custody, current, *, verdict):
     require(completion_digest(fence=signal.fence, attempt_id=signal.attempt_id, run=signal.run,
         intent_sha256=intent, result_sha256=result, report_disposition=report) ==
             signal.completion_sha256, 'ordinary_review_custody_original')
-    approval = AuthenticatedOrdinaryReview(custody.reviewer, signal, native_id,
-                                           intent, result, digest(report), verdict)
+    return AuthenticatedOrdinaryReview(custody.reviewer, signal, native_id,
+                                       intent, result, digest(report), verdict)
+
+
+def retain_review_verdict(custody, current, *, verdict):
+    """Called by the actual independent reviewer after deciding the result."""
+    approval = verified_review_verdict(custody, current, verdict=verdict)
+    require(os.geteuid() == custody.reviewer_uid, 'ordinary_review_custody_writer')
+    signal = approval.signal
     fd = _directory(custody)
     try:
         _retain_handoff_original(custody.directory, _name(signal),

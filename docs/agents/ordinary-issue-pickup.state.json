@@ -787,6 +787,64 @@
         "fixture": [],
         "required_live": "Effective principals, enrollment and distinct protected verdict custody; no inference from labels, aliases or transport."
       }
+    },
+    {
+      "id": "REV-10",
+      "from_state": "ReviewIndependenceUnverified",
+      "to_state": "ReviewPrincipalPresent",
+      "context": "The host verifies a distinct existing reviewer principal, but no verified standing no-write evaluator or verdict route is mounted.",
+      "action": "Read the current protected role-launch record and compare permitted input, distinct effective identity, executable and private verdict custody against the no-write result contract.",
+      "response": "Account presence does not authorize invoking the historical reviewer or a written-report stage for fresh no-write results.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_review_journal.py"
+        ],
+        "required_live": "Existing reviewer and executor identities plus scoped role-launch record or exact evidence the standing route is absent."
+      }
+    },
+    {
+      "id": "REV-11",
+      "from_state": "ReviewPrincipalPresent",
+      "to_state": "ReviewerBindingVerified",
+      "context": "The existing reviewer is authorized for the standing no-write scope and the release-bound exact-result route and verdict custody are available.",
+      "action": "Bind the protected native result reader, independent evaluator and reviewer verdict journal under the existing role. Read back the separate Control consumer and test exact-original recovery in the existing lifecycle.",
+      "response": "Verified callable review binding is not an accepted verdict. If the existing role lacks authority or no supported evaluator is available, retain the precise commissioning hold without creating a new identity or approval gate.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_review_journal.py",
+          "tests/delivery/test_ordinary_completion_reconcile.py"
+        ],
+        "required_live": "Actual installed owner binding, native custody and distinct reviewer invocation proof, plus exact eligible verdict and independently verified Control receipt when exercised."
+      }
+    },
+    {
+      "id": "REV-12",
+      "from_state": "ReviewerBindingVerified",
+      "to_state": "ReviewEvaluationRetained",
+      "context": "A verified existing evaluator receives one approved no-write original from the distinct enrolled reviewer.",
+      "action": "Pin its exact protected result, evaluator profile and stable run identity; retain before first submission. Observe the same evaluator run after an uncertain response.",
+      "response": "An acknowledgement or missing receipt is not a verdict. A replacement never submits again for the retained run.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_review_worker.py"
+        ],
+        "required_live": "Bound reviewer/evaluator role and authenticated exact evaluator run and original receipt."
+      }
+    },
+    {
+      "id": "REV-13",
+      "from_state": "ReviewEvaluationRetained",
+      "to_state": "Reviewed",
+      "context": "The existing independent reviewer has an authenticated evaluator receipt matching the exact reserved run.",
+      "action": "Verify the exact evidence, evaluator profile and retained receipt before writing the immutable role-owned verdict. Recover from the retained receipt if the verdict write was interrupted.",
+      "response": "Only a verified affirmative verdict allows independent acceptance; negative or unavailable results stay held without duplicate evaluation.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_review_worker.py",
+          "tests/delivery/test_ordinary_review_journal.py"
+        ],
+        "required_live": "Exact authenticated evaluator receipt joined to the independently retained verdict, with separate Control attestation evidence."
+      }
     }
   ],
   "invariants": [

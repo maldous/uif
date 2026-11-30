@@ -144,6 +144,35 @@ Adapter construction, a working socket and a test result do not authorize
 an issue, certify a result or prove that the production providers are bound.
 Do not add another queue, approval or hosted dependency on Foo.
 
+### Commission the existing independent reviewer
+
+Finding a separate service account is not finding a standing review service.
+Read the current protected role-launch record and verify the role's permitted
+input, execution profile, effective principal, supported invocation and
+write custody. A finite historical review or a profile that requires an
+already written report is not a no-write completion route. Record a distinct
+principal with unverified or absent standing authorization separately from an
+identity that is missing, aliased, or shares the executor's write custody.
+
+Where the current owner record already permits the standing role, bind the
+existing principal to the protected exact-result reader, independent
+evaluation and immutable verdict journal. Connect the existing Control
+lifecycle to that verdict and verify the actual role and original receipt
+under the exact release binding. Reuse these same operation-scoped actions
+after restart. If the role record is historical-only or lacks required
+authority, preserve it and identify the exact unsupported input or role
+authority. Do not create another identity, widen credentials, reuse a
+historical approval, or substitute a self-review to unblock selection.
+
+Use `bind_ordinary_review_worker` within the installed independent
+reviewer. Give it the existing authenticated exact-result and evaluator
+submit/observe interfaces, pinned to the reviewed evaluator profile. It
+reserves a stable run identity before the first submission. On replacement
+it reads the same run or the retained receipt, never launches a second run.
+A verified positive or negative evaluator result is retained separately
+before the verdict writer advances. Do not bind a fixture evaluator or infer
+a positive verdict from an acknowledgement.
+
 For live acceptance, observe the existing release authority and same native
 runtime. Prove an authorized source-bound admission and shared claim for each
 enabled project, not just candidate discovery. Missing private assignment or

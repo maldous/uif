@@ -196,6 +196,17 @@ a Morgan prerequisite. These are proof and recovery distinctions for
 existing controls, not a new gate or an assertion that either route is
 installed.
 
+### Distinguish reviewer identity from commissioning
+
+A distinct OS account is necessary for local custody but does not establish
+a standing no-write review role. Read its existing protected role-launch
+record and separately verify exact-result readback, an independent
+evaluation profile, the verdict journal and the Control consumer.
+Commission the existing reviewer under its authorized profile if available;
+otherwise record the exact missing authority or interface. Do not treat
+historical-only custody, an account name or a role alias as acceptance.
+See [the reviewer commissioning steps](../windmill/protected-project-polling.md#commission-the-existing-independent-reviewer).
+
 ### Diagnose before calling the next action
 
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
