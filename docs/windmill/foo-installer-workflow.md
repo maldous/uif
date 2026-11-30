@@ -353,6 +353,31 @@ use the final TAR digest as the input to its own rendered owner member.
    needed to resume. Continue unrelated authorized work. This records the
    existing maintenance and verification sequence, not a new deployment gate.
 
+### Recover a registered reviewer with no live verdict connection
+
+Use this existing commissioning path when the independent role is enrolled but
+the installed launcher is finite or written-report-only, or the candidate
+has an evaluator adapter with no production caller. Treat registration,
+invocability, and verdict as different observations. Do not assemble the
+paired archive based on registration alone.
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| Reviewer role exists but its no-write profile is missing | Resolve the currently invoked role manifest and the approved no-write policy. Prepare canonical bytes using that one guard, dropper, runner and policy closure. The enrolled reviewer maintainer supplies the independently held profile pin; register and verify with the fixed bootstrap. | A verified profile is not an evaluation. If the approved policy or pin is unavailable, record the precise input and enrolled producer in the handoff; do not invent model or effort. | Protected profile pin and candidate-scoped enrolled register/verify receipts. |
+| Profile is verified but there is no live caller, or the launcher is historical-only | The enrolled reviewer maintainer composes the reviewed reviewer-side entry point with `bind_registered_guarded_review_worker`. Supply the enrolled guard's preparation function, the supported authenticated runner's same-original observer, and the protected current-result resolver. Reuse the existing read-only runner, role custody, limits and identity. If the installed runner does not expose a supported observer, implement and review an adapter against its authenticated run record and retain it under that same reviewer role; do not wire the historical worker as a substitute. | Verify the entry point from its enrolled runtime. A process exit, written report, self-issued pin, or fixture is not production proof. An absent capability is an owner-side engineering item with an exact named producer, not a request to search the work catalogue again. | Candidate-bound launcher and profile pins, effective reviewer identity, enrolled submit and read-only observation locators. |
+| The qualified live path receives an authorized no-write result | Resolve the native original; reserve a single evaluator run under the reviewer. Recover an uncertain response by observing that same run. Have Control consume the custodied verdict through its distinct identity; it must not issue the verdict. | Reject mismatched original or unavailable authentication. No new run while the original is unresolved. Only the authenticated exact verdict proves live review. | Native original ID; reviewer identity, same evaluator run ID, result and evidence digests, accepted or rejected verdict, and Control's matching readback. |
+
+In parallel, reconcile the fresh Control assignment from the enrolled
+admission authority, not from Linear status, the runtime work catalogue or a
+prior grant. The authority supplies the approved issue, source, worker, attempt
+and reconstruction. Native custody supplies the exact tracker and workspace
+readback. Prepare and verify the protected Control bootstrap without issuing
+a grant. A found-but-mismatched assignment holds that original; an unavailable
+producer calls for restoring its supported owner route, not creating its evidence
+with the installer. Once all three existing role connections are verified,
+resume the paired installer and verify real UIF and OffMenu polling, settlement
+and refill within the approved shared concurrency scope.
+
 ### Register the first Control bootstrap when standing intake is unavailable
 
 If the project is enrolled, the repair issue has no claim, and the standing
