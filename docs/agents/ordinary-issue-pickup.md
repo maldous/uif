@@ -50,6 +50,25 @@ through the existing authorized release or reconciliation path and verify the
 actual destination again. Do not equate documentation, source tests, or a
 running service with an installed and configured workflow.
 
+### Use the right recovery and qualification evidence
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| Selected release baseline matches a retained archive, but a project is missing from the effective roster | Reuse independently matched workflow, prompts, and ledger. For the same target release, resolve the approved project row, custody identity and private root; verify the native and Control owner actions, package/authority pair and resulting selected roster separately. | Matching baseline and authority enrollment prove neither local activation nor that a callable owner action exists. | Exact selected baseline pins, approved roster/root binding, authenticated action readback and effective selected pair. A generic runner is transport, not the missing owner action. |
+| Configured project is intentionally paused | Exercise the generated launcher wrapper with the pinned native scheduler and a retained fixture original. Compare with an unwrapped negative control; observe whether startup reaches cleanup or the polling loop. | Disabled project stays visible without entering startup or touching its retained original. | Exact generated entry and native source pins; real scheduler startup with safe leaf sentinels. A mock of the whole owner start cannot prove this. Live proof is separate. |
+| Settlement was interrupted across an installation or authority-epoch replacement | Preserve the predecessor's assignment and original, then reconcile through a supported exact-original owner action. Check whether the current reader is actually allowed to see that assignment. | A successor that cannot read it records a scoped hold; it does not copy the record forward, issue a replacement grant, resend, or release it. Independent eligible work may continue under the existing policy. | Predecessor and effective successor identities, exact original assignment and receipt, and supported same-original disposition or explicit hold. A same-installation restart fixture does not prove replacement recovery. |
+| A released issue is presented again with changed scope, generation, or receipt bytes | Check the create-only assignment by exact issue ID and read back the original. Use a supported archival or new-generation path only when verified and authorized. | Identical retained bytes can be observed; changed evidence stays held rather than overwriting an original. A different eligible issue can refill normally. | Exact current and retained source, claim and binding; observed hold or independently verified recovery. |
+| A qualification fixture changes the grant, epoch, or attempt | Seed the synthetic workspace with the actual fixture claim ID before creating the original. Compare failures against the current base under the same fixture settings. Keep negative custody checks active. | A stale fixture can fail independently of runtime behavior. Report a real baseline failure separately and do not weaken production checks, skip failures, or count them as passed. | Exact tested tree and native pin, matching fixture assignment, isolated failing and corrected result, and a release-once check after a lost reply. |
+
+An offline candidate, independent review, and an authenticated current
+publisher are different proofs. Verify the protected resolver and original
+operation carrier on the actual repository-specific receiver, plus the
+current publisher grant and canonical destination readback. A metadata-only
+helper, generic GitHub connector, or publisher for another destination is not
+that receiver. For Morgan, recovery through injected callbacks or a one-time
+message is not a recurring hosted trigger. Verify the owning principal, stable
+occurrence and dispatch identity, exact durable target and original platform run.
+
 ### Diagnose before calling the next action
 
 - **Fresh no-write turn:** Prove first entry from an issue with no retained

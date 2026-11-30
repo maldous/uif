@@ -26,6 +26,12 @@ class OrdinaryNoWriteWorkerWireTest(unittest.IsolatedAsyncioTestCase):
             self.skipTest('Worker wire fixture requires Node 24+ and SQLite')
         native_fixture.OrdinaryReadOnlySettlementTest.setUp(self)
         self.grant = replace(self.grant, expected_coordinator_epoch=2, attempts=('investigate',))
+        # Seed this fixture's protected assignment for the exact Worker grant
+        # before creating its original. The inherited mock uses a prior epoch.
+        installation = self.c.installation()
+        binding = installation['assignments'][ISSUE]['workspace_binding']
+        binding['original_claim_id'] = self.grant.claim(OWNER).request_id
+        self.c.installation = lambda: installation
         self.bridge = subprocess.Popen([node, '--input-type=module', '-e', WORKER],
             cwd=ROOT / 'services/shared-authority', stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.addCleanup(self.close_bridge)
