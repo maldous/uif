@@ -93,6 +93,28 @@ def bind_independent_review_ingress(*, release_binding_sha256, native_uid, custo
                          release_sha256=release_binding_sha256, receive=receive)
 
 
+def bind_commissioned_independent_review(*, release_binding_sha256, native_uid, control_uid, custody,
+                                          profile_sha256, evaluator_uid, resolve_reserved,
+                                          host_runner, prepare_guarded, resolve_current,
+                                          stop, resource_check):
+    """Compose the review role's separate native notice and evaluator receipt inlets."""
+    from .ordinary_evaluator_receipts import bind_guarded_evaluator_receipts
+    from .ordinary_guarded_evaluator import bind_registered_guarded_review_worker
+
+    require(type(custody) is ReviewCustody and custody.native_uid == native_uid
+            and type(control_uid) is int and 0 <= control_uid < 2**32-1
+            and control_uid not in (custody.reviewer_uid, evaluator_uid),
+            'ordinary_owner_runtime_review_independence')
+    receipt_ingress, observe = bind_guarded_evaluator_receipts(
+        custody=custody, profile_sha256=profile_sha256, binding_sha256=release_binding_sha256,
+        evaluator_uid=evaluator_uid, resolve_reserved=resolve_reserved)
+    review = bind_registered_guarded_review_worker(custody=custody, profile_sha256=profile_sha256,
+        host_runner=host_runner, prepare_guarded=prepare_guarded, observe_guarded=observe,
+        resolve_current=resolve_current, stop=stop, resource_check=resource_check)
+    return bind_independent_review_ingress(release_binding_sha256=release_binding_sha256,
+        native_uid=native_uid, custody=custody, review=review), receipt_ingress
+
+
 def bind_evidenced_workspace(*, evidence, **binding):
     require(type(evidence) is OrdinaryAdmissionEvidence, 'ordinary_owner_runtime_evidence_binding')
     roots = dict(binding.pop('workspace_roots'))
