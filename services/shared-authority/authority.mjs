@@ -1961,6 +1961,44 @@ export class Authority {
           }
         : { operation: op, state: 'unknown', terminal: null };
     }
+    if (path === '/v1/claim/historical') {
+      only(peer, 'control');
+      need(Object.values(c.peers).some((p) => p.role === 'control' &&
+        p.session_id === peer.session_id), 'peer_role_not_granted', 403);
+      fields(body, 'fence', 'attempt_id', 'claim_request_id', 'grant_sha256');
+      const { fence, attempt_id, claim_request_id, grant_sha256 } = body;
+      need(token(attempt_id) && token(claim_request_id) && sha(grant_sha256),
+        'invalid_historical_claim_lookup', 400);
+      fenceShape(c, fence, true);
+      const issue = issueKey(fence.scope);
+      const current = () => {
+        const row = this.row('SELECT state,attempt,lease FROM claims WHERE issue=?', issue);
+        need(row && ['active', 'revoked'].includes(row.state) && row.attempt === attempt_id
+          && equal(JSON.parse(row.lease).fence, fence), 'historical_claim_not_retained');
+      };
+      const readGeneration = () => this.row(
+        'SELECT record FROM claim_generations WHERE issue=? AND generation=?', issue, fence.generation)?.record;
+      current();
+      const original = readGeneration();
+      need(original, 'historical_claim_original_absent', 404);
+      const { grant, lease, request_id } = JSON.parse(original);
+      need(request_id === claim_request_id && equal(lease?.fence, fence)
+        && equal(grant?.scope, fence.scope) && equal(grant?.source, fence.source)
+        && grant?.sessions?.includes(fence.owner_session) && grant?.attempt_ids?.includes(attempt_id),
+        'historical_claim_original_changed');
+      need(await digest(grant) === grant_sha256, 'historical_claim_grant_changed');
+      need(grant.allow_comments === false && grant.allow_uploads === false,
+        'historical_claim_no_write_unverified');
+      const historical_binding_sha256 = await digest({
+        schema: 'uif.historical-no-write-claim/1', fence, attempt_id, claim_request_id, grant_sha256,
+      });
+      // Digest awaits may let another Control transition commit. Never
+      // describe a generation that was moved or released while we observed.
+      this.live(peer);
+      need(this.commissioned() && readGeneration() === original, 'historical_claim_original_changed');
+      current();
+      return { no_write: true, historical_binding_sha256 };
+    }
     if (path === '/v1/claim/no-write') {
       only(peer, ...peerRoles);
       fields(body, 'fence', 'attempt_id');
