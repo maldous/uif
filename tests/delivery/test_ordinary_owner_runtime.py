@@ -80,6 +80,27 @@ class OrdinaryOwnerRuntimeTest(unittest.TestCase):
             self.assertIs(receipts.call_args.kwargs['resolve_reserved'], args['resolve_reserved'])
             observe.assert_not_called()
 
+    def test_protected_control_mount_uses_only_the_enrolled_native_peer(self):
+        prefix = 'uif.stokowski_cloudflare.'
+        evidence, observer = Mock(), Mock()
+        args = dict(policy_path=Path('/private/policy'), policy_sha256='c'*64,
+                    native_endpoint=OwnerEndpoint(Path('/run/fixture/native-read.sock'), 1000),
+                    native_uid=1000, control_uid=0, release_binding_sha256=self.release,
+                    installation_sha256='5'*64, observe_native_scope=Mock(),
+                    observe_authority_issue=Mock(), observe_source=Mock(), prepare_workspace=Mock(),
+                    decision_root=Path('/private/decisions'))
+        with patch(prefix+'ordinary_workspace_transport.bind_native_workspace_read_client') as native, \
+             patch(prefix+'ordinary_control_inputs.bind_control_inputs',
+                   return_value=(evidence, observer)) as control_inputs, \
+             patch.object(runtime, 'bind_commissioned_control_admission') as mounted:
+            with self.assertRaises(Hold):
+                runtime.bind_protected_control_admission(**{**args, 'native_uid':999})
+            native.assert_not_called()
+            self.assertIs(runtime.bind_protected_control_admission(**args), mounted.return_value)
+            self.assertIs(control_inputs.call_args.kwargs['observe_native'], native.return_value)
+            self.assertIs(mounted.call_args.kwargs['observe_native'], observer)
+            self.assertIs(mounted.call_args.kwargs['evidence'], evidence)
+
     def test_role_bindings_reuse_existing_typed_owner_actions(self):
         resolver = Mock()
         release = {'release_binding_sha256':self.release, 'root':Path('/private/fixture')}
