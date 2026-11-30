@@ -107,6 +107,31 @@ rollback. Keep detached source qualification, attached route qualification,
 pair registration, effective selection and live acceptance separate. This
 reuses existing controls and adds no approval or per-poll gate.
 
+### Supply evidence from the existing owner runtimes
+
+Render the client member with `render_native_client_member` from the
+reviewed owner/roster/source binding. The digest binds that record (not
+the self-referential digest of the final archive). Use the existing owner
+listener and `serve_inherited_connection` for an accepted connection;
+fixture listeners cannot establish production custody.
+
+- Native custodian: `bind_evidenced_workspace` uses the approved source and
+  exact current Linear/authority scope. `bind_evidenced_workspace_observer`
+  returns original workspace evidence without preparing a second checkout.
+- Control admission: `bind_evidenced_admission` consumes that authenticated
+  native evidence together with independently approved source, scope and
+  current claim disposition. The transport reply is not assignment evidence.
+- Control completion: `bind_evidenced_completion` reads the independently
+  authenticated reviewer verdict. Obtain the protected original from the
+  existing native custodian, using `read_only_completion_inputs` with the
+  exact retained signal. Keep private files under the native identity.
+  Read the original owner receipt after an uncertain attestation.
+
+The installed providers must have explicit custody and scope readbacks.
+Adapter construction, a working socket and a test result do not authorize
+an issue, certify a result or prove that the production providers are bound.
+Do not add another queue, approval or hosted dependency on Foo.
+
 For live acceptance, observe the existing release authority and same native
 runtime. Prove an authorized source-bound admission and shared claim for each
 enabled project, not just candidate discovery. Missing private assignment or

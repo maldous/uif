@@ -164,6 +164,38 @@ class ForwardPollingPackageCLITest(unittest.TestCase):
         self.assertEqual(raised.exception.code, 78)
         self.assertFalse(modules)
 
+    def test_role_client_member_is_consumed_by_exact_detached_launcher(self):
+        from uif.stokowski_cloudflare.ordinary_owner_runtime import render_native_client_member
+        from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+
+        binding = '7'*64
+        unit, stage = 'fixture.service', Path(workflow.STAGE).name
+        owner_bytes = render_native_client_member(unit=unit, stage=stage, release_binding_sha256=binding,
+            admission=OwnerEndpoint(Path('/run/fixture/admission.sock'), 0),
+            completion=OwnerEndpoint(Path('/run/fixture/completion.sock'), 0))
+        member = self.dir / 'generated-client.py'
+        member.write_bytes(owner_bytes)
+        package = self.dir / 'real-ports'
+        self.cli(package, [*self.options, '--ordinary-owner-ports', str(member),
+                           '--ordinary-owner-ports-sha256', digest(owner_bytes)])
+        raw = (package / 'launch.py').read_text()
+        loader = dedent(raw[raw.index('    def _BuildOrdinaryPorts'):raw.index(
+            '    guarded_staged_entry(**_StartupArgs)')])
+        env = {'_GuardedPath':Path, '_CRaw':lambda _p,_l: (package / forward.ORDINARY_PORTS_MEMBER).read_bytes(),
+               '_StartupHash':SimpleNamespace(sha256=sha256), '_StartupModule':ModuleType,
+               '_StartupSys':SimpleNamespace(modules={}, stderr=StringIO()), '_GuardedStartUnit':unit}
+        exec(loader, env)
+        with patch('uif.stokowski_cloudflare.ordinary_owner_transport.native_owner_ports',
+                   wraps=__import__('uif.stokowski_cloudflare.ordinary_owner_transport',
+                                    fromlist=['native_owner_ports']).native_owner_ports) as client:
+            admission, completion = env['_BuildOrdinaryPorts']()
+            self.assertTrue(callable(admission) and callable(completion))
+            self.assertEqual(client.call_args.kwargs['release_sha256'], binding)
+            env['_GuardedStartUnit']='foreign.service'
+            with self.assertRaises(SystemExit):
+                env['_BuildOrdinaryPorts']()
+            self.assertEqual(client.call_count, 1)
+
     def test_standing_ports_cli_cannot_bypass_the_reviewed_polling_scope(self):
         target = self.dir / 'not-bound'
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
