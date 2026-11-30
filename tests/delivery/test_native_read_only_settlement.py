@@ -1,6 +1,7 @@
 """Ordinary native no-write completion uses exact originals and one release."""
 from dataclasses import asdict, replace
 from pathlib import Path
+from shutil import copytree
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -9,7 +10,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import test_native_remote_authority as fixture
 from uif.effect_authority import Completion
-from uif.handoff_store import Hold, wire
+from uif.handoff_store import Hold, decode, wire
 from uif.stokowski_cloudflare.native_composition import NativeComposition, _COMMENT_SLOTS, _retain_handoff_original, install_sinks
 from uif.stokowski_cloudflare.remote_authority import AccessTransport, AuthorityUnavailable, HistoricalClaimRequired
 from uif.stokowski_cloudflare.stock_codex import StockCodexBinding
@@ -19,7 +20,8 @@ class OrdinaryReadOnlySettlementTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.path = Path(tmp.name)
+        self.path = Path(tmp.name) / 'original'
+        self.path.mkdir(mode=0o700)
         self.journal = self.path / '.git/uif-original-effects'
         self.journal.mkdir(mode=0o700, parents=True)
         (self.path / '.stokowski').mkdir()
@@ -51,8 +53,12 @@ class OrdinaryReadOnlySettlementTest(unittest.IsolatedAsyncioTestCase):
         self.worker.request = request
         self.c = NativeComposition(self.remote, '/fixture',
                                    managed_codex=object.__new__(StockCodexBinding))
-        self.c.installation = lambda: {'assignments': {fixture.ISSUE: {
-            'workspace_binding': {'path': str(self.path)}, 'write_roots': [], 'source_overlays': {}}}}
+        info = self.path.stat()
+        self.c.installation = lambda: {'workspace_root': str(self.path.parent),
+            'assignments': {fixture.ISSUE: {'scope_sha256': self.grant.scope_sha256,
+                'workspace_binding': {'path': str(self.path), 'original_claim_id': req.request_id,
+                                      'device': info.st_dev, 'inode': info.st_ino},
+                'write_roots': [], 'source_overlays': {}}}}
         self.c.assignment = lambda *args: self.grant
         self.c.verify_workspace = Mock(return_value=self.path)
         self.c._first_workspace = Mock()
@@ -273,6 +279,32 @@ class OrdinaryReadOnlySettlementTest(unittest.IsolatedAsyncioTestCase):
         restarted.try_release(self.grant, self.path)
         self.assertFalse(any(self.journal.glob('*.released')))
         self.assertEqual(len(self.release_calls), 1)
+
+    async def test_cold_historical_release_requires_commissioned_workspace_identity(self):
+        self.historical()
+        # Crash after committing the local terminal record, before release.
+        with patch.object(self.c, 'try_release', side_effect=OSError('interrupt before release')):
+            self.assertTrue(await self.native._resume_settlement(self.issue, self.attempt))
+        self.assertEqual(decode(self.file.read_bytes())['phase'], 'complete')
+        self.assertFalse(self.release_calls)
+
+        retained = self.path.with_name('retained')
+        self.path.rename(retained)
+        copytree(retained, self.path)
+        replacement = self.path.with_name('replacement')
+        restarted = NativeComposition(self.remote, '/fixture')
+        restarted.installation = self.c.installation
+        restarted.assignment = self.c.assignment
+        native = SimpleNamespace(project_name='OffMenu', running={})
+        restarted.receive_late_completions(native)
+        self.assertFalse(self.release_calls)
+        self.assertFalse(any(self.journal.glob('*.historical-release-intent')))
+
+        self.path.rename(replacement)
+        retained.rename(self.path)
+        restarted.receive_late_completions(native)
+        self.assertEqual(len(self.release_calls), 1)
+        self.assertTrue(any(self.journal.glob('*.released')))
 
     async def test_historical_lost_release_ack_reconciles_original(self):
         self.historical()

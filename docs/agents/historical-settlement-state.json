@@ -51,6 +51,7 @@
     "do not renew or issue a replacement grant to complete a retained turn",
     "historical proof is not terminal permission",
     "no release before local durability",
+    "historical release requires the commissioned private workspace identity, including on cold resume",
     "never infer inference from Settling",
     "scoped holds do not stop disjoint eligible work"
   ]
