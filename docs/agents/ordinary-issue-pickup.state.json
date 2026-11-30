@@ -787,6 +787,35 @@
         "fixture": [],
         "required_live": "Effective principals, enrollment and distinct protected verdict custody; no inference from labels, aliases or transport."
       }
+    },
+    {
+      "id": "REV-10",
+      "from_state": "ReviewIndependenceUnverified",
+      "to_state": "ReviewPrincipalPresent",
+      "context": "The host verifies a distinct existing reviewer principal, but no verified standing no-write evaluator or verdict route is mounted.",
+      "action": "Read the current protected role-launch record and compare permitted input, distinct effective identity, executable and private verdict custody against the no-write result contract.",
+      "response": "Account presence does not authorize invoking the historical reviewer or a written-report stage for fresh no-write results.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_review_journal.py"
+        ],
+        "required_live": "Existing reviewer and executor identities plus scoped role-launch record or exact evidence the standing route is absent."
+      }
+    },
+    {
+      "id": "REV-11",
+      "from_state": "ReviewPrincipalPresent",
+      "to_state": "ReviewerBindingVerified",
+      "context": "The existing reviewer is authorized for the standing no-write scope and the release-bound exact-result route and verdict custody are available.",
+      "action": "Bind the protected native result reader, independent evaluator and reviewer verdict journal under the existing role. Read back the separate Control consumer and test exact-original recovery in the existing lifecycle.",
+      "response": "Verified callable review binding is not an accepted verdict. If the existing role lacks authority or no supported evaluator is available, retain the precise commissioning hold without creating a new identity or approval gate.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_review_journal.py",
+          "tests/delivery/test_ordinary_completion_reconcile.py"
+        ],
+        "required_live": "Actual installed owner binding, native custody and distinct reviewer invocation proof, plus exact eligible verdict and independently verified Control receipt when exercised."
+      }
     }
   ],
   "invariants": [
