@@ -225,6 +225,10 @@ eligible read-only attempt from the exact project, immutable issue, source
 revision and reconstruction. The native runtime must also have the existing
 matching explicit ordinary plan admission with no write roots. The activation
 caller and the typed Windmill job dispatcher do not issue issue grants.
+For a second project, [verify its exact authority enrollment and issue
+fence](../agents/morgan-peer-transition.md#establish-scope-and-fence-separately).
+For an ordinary grant that denies comments and uploads, [reconcile the supported no-write
+completion separately](../agents/morgan-peer-transition.md#reconcile-a-result-under-a-no-write-grant).
 
 Start from the current release handoff, not a machine inventory. The Control
 owner records the supported invocation locator and bound package revision,
