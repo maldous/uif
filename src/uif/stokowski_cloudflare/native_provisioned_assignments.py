@@ -116,13 +116,39 @@ class AssignmentView(dict):
                 yield issue, new['assignment']
 
 
-def owner_record(root, issue, *, schema, limit, identity, epoch, workspace_id, status):
+    def pending_release_items(self, project, running):
+        yield from super().items()
+
+        def pending(record):
+            if record['project'] != project:
+                return False
+            binding = record['assignment']['workspace_binding']
+            key = binding['original_claim_id']
+            directory = Path(binding['path']) / '.git/uif-original-effects'
+            if (directory / (key + '.released')).exists():
+                return False
+            historical = directory / (key + '.historical-read-only-completion')
+            return (directory / (key + '.settled')).is_file() or historical.exists() or historical.is_symlink()
+
+        for issue in self._project_issue_ids():
+            if issue in self or issue in running:
+                continue
+            candidate = self._lookup(issue, pending)
+            if candidate is not None:
+                yield issue, candidate['assignment']
+
+
+def owner_record(root, issue, *, schema, limit, identity, epoch, workspace_id, status, prefilter=None):
     if not _uuid(issue):
         return None
     try:
         raw = _read(root / (issue + '.json'), limit)
         record = verify_record(raw, issue, schema=schema, limit=limit, identity=identity,
                                epoch=epoch, workspace_id=workspace_id)
+        # Optimization only: a local marker never authorizes release. A
+        # selected original still passes the same remote and workspace checks.
+        if prefilter is not None and not prefilter(record):
+            return None
         live = status()
         require(live.get('role') == 'native' and live.get('stopped') is False
                 and live.get('coordinator_epoch') == epoch

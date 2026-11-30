@@ -194,9 +194,18 @@ class OrdinaryReadOnlySettlementTest(unittest.IsolatedAsyncioTestCase):
         self.path.rename(retained)
         copytree(retained, self.path)
         restarted = NativeComposition(self.remote, '/fixture')
-        restarted.installation = self.c.installation
+        from uif.stokowski_cloudflare.native_provisioned_assignments import AssignmentView
+        config = self.c.installation()
+        item = config['assignments'][fixture.ISSUE]
+        record = {'project':'OffMenu', 'assignment':item}
+        lookup = Mock(side_effect=lambda _, prefilter=None: record
+                      if prefilter is None or prefilter(record) else None)
+        config['assignments'] = AssignmentView({}, lookup, lambda: iter((fixture.ISSUE,)))
+        restarted.installation = lambda: config
         restarted.assignment = self.c.assignment
         native = SimpleNamespace(project_name='OffMenu', running={})
+        await restarted.receive_pending(native)
+        lookup.assert_not_called()
 
         def releases():
             return sum(path == '/v1/release' for path, _, _ in self.worker.calls)
@@ -215,7 +224,9 @@ class OrdinaryReadOnlySettlementTest(unittest.IsolatedAsyncioTestCase):
         self.file.write_bytes(original)
 
         restarted.receive_late_completions(native)
+        calls = list(self.worker.calls)
         restarted.receive_late_completions(native)
+        self.assertEqual(calls, self.worker.calls)
         self.assertEqual(releases(), 1)
         self.assertTrue(any(self.journal.glob('*.released')))
 

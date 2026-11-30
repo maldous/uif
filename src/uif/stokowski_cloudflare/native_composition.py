@@ -473,16 +473,17 @@ class NativeComposition:
             from .native_provisioned_assignments import AssignmentView, owner_record_ids
             from .ordinary_provisioning import PROVISIONING_ROOT
             record['assignments'] = AssignmentView(record['assignments'],
-                lambda issue: self._provisioned_record(issue, record['coordinator_epoch'], record['workspace_id']),
+                lambda issue, prefilter=None: self._provisioned_record(
+                    issue, record['coordinator_epoch'], record['workspace_id'], prefilter=prefilter),
                 lambda: owner_record_ids(PROVISIONING_ROOT))
         return record
 
-    def _provisioned_record(self, issue_id, epoch, workspace_id):
+    def _provisioned_record(self, issue_id, epoch, workspace_id, *, prefilter=None):
         from .native_provisioned_assignments import owner_record
         from .ordinary_provisioning import PROVISIONING_LIMIT, PROVISIONING_ROOT, PROVISIONING_SCHEMA
         selected = owner_record(PROVISIONING_ROOT, issue_id, schema=PROVISIONING_SCHEMA,
             limit=PROVISIONING_LIMIT, identity=self.remote.identity, epoch=epoch,
-            workspace_id=workspace_id, status=self.remote.status)
+            workspace_id=workspace_id, status=self.remote.status, prefilter=prefilter)
         if selected is None:
             return None
         try:
@@ -1891,8 +1892,10 @@ class NativeComposition:
     async def receive_pending(self, native_owner):
         if native_owner.project_name != 'OffMenu':
             return
-        for issue_id, item in self.installation()['assignments'].items():
-            if issue_id in native_owner.running or self._receiving_after.get(issue_id, 0) > time.monotonic():
+        # Provisioned ordinary assignments have no destination handoff.
+        for issue_id, item in dict.items(self.installation()['assignments']):
+            if (item.get('project', 'OffMenu') != 'OffMenu' or issue_id in native_owner.running
+                    or self._receiving_after.get(issue_id, 0) > time.monotonic()):
                 continue
             try:
                 grant = self.assignment('OffMenu', issue_id, item['scope_sha256'])
@@ -2057,8 +2060,11 @@ class NativeComposition:
         # completion fact can arrive after the worker has already settled.
         # The native issue selector remains the only allocator.
         config = self.installation()
-        for issue_id, item in config['assignments'].items():
-            if issue_id in native_owner.running:
+        assignments = config['assignments']
+        pending_items = getattr(assignments, 'pending_release_items', None)
+        candidates = pending_items(project, native_owner.running) if pending_items else assignments.items()
+        for issue_id, item in candidates:
+            if issue_id in native_owner.running or item.get('project', 'OffMenu') != project:
                 continue
             try:
                 grant = self.assignment(project, issue_id, item['scope_sha256'])
