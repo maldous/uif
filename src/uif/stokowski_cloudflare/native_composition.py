@@ -1985,8 +1985,19 @@ class NativeComposition:
             return
         receipt = directory / (key + '.received')
         receiving = directory / (key + '.receiving')
-        source_work = self.installation()['assignments'][grant.scope.key.issue_id].get('source_overlays')
-        publisher_handoff = source_work or receiving.exists()
+        item = self.installation()['assignments'][grant.scope.key.issue_id]
+        no_write = directory / (key + '.read-only-completion')
+        read_only = no_write.exists() or no_write.is_symlink()
+        if read_only:
+            # Cold reconciliation bypasses fresh verify_workspace(). A copy
+            # at the same path cannot inherit this original's custody.
+            binding = item['workspace_binding']
+            info = path.stat()
+            require(path.resolve(strict=True) == path and path.is_dir() and not info.st_mode & 0o077
+                    and binding == {'original_claim_id': key, 'path': str(path),
+                                    'device': info.st_dev, 'inode': info.st_ino},
+                    'authority_read_only_workspace_binding')
+        publisher_handoff = item.get('source_overlays') or receiving.exists()
         if publisher_handoff and not receipt.exists():
             return
         require(pending.resolve(strict=True) == pending and pending.stat().st_size <= 4096,
@@ -2009,8 +2020,7 @@ class NativeComposition:
                     and intent['fence'] == asdict(lease.fence)
                     and workspace_recovery_digest(path) == intent['workspace_sha256'],
                     'authority_received_handoff_changed')
-        no_write = directory / (key + '.read-only-completion')
-        if no_write.exists():
+        if read_only:
             # A restart between the two durable writes must restore the native
             # settlement first, not release a still-running local original.
             from .read_only_settlement import accepted_completion
@@ -2025,6 +2035,12 @@ class NativeComposition:
             with settlement_path.open('rb') as stream:
                 record = decode(stream.read(512 * 1024 + 1), limit=512 * 1024)
             if (type(record) is not dict or record.get('phase') != 'complete'
+                    or record.get('kind') != 'worker' or record.get('state') != 'investigate'
+                    or record.get('original_status') != 'succeeded' or record.get('report_posted') is not False
+                    or record.get('attempted') or record.get('publication_event')
+                    or record.get('issue_id') != grant.scope.key.issue_id
+                    or record.get('scope_sha256') != grant.scope_sha256
+                    or record.get('session_id') not in grant.attempts
                     or record.get('no_write_completion_sha256') != expected):
                 return
             attested = self.remote.transport.request('/v1/completion/read',
