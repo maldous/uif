@@ -598,7 +598,7 @@
       "id": "COM-01",
       "from_state": "OwnerInstallRouteUnverified",
       "to_state": "CommissioningActionAbsent",
-      "context": "The exact candidate and enrolled roles are known, and effective readback confirms the required action is missing or historical-only, not merely hidden.",
+      "context": "The exact candidate and enrolled roles are known, and protected role handoff or effective binding readback confirms the required action is missing or historical-only. A work catalogue without a matching callable is not an authority for absence.",
       "action": "Stop searching unchanged records. Open one scoped create-only commissioning original; separate native read, Control verification, and reviewer profile/observer work.",
       "response": "Keep the predecessor selected. No grant, claim, evaluation, or selector change.",
       "evidence": {
