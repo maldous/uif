@@ -660,6 +660,16 @@ for (const fresh of [false, true]) test(fresh
       result_sha256: '3'.repeat(64), report_operation: null };
     const physicalBeforeRecovery = physical;
     assert.equal((await call(tokens.control, 'completion/historical/attest', settleAttest)).status, 409);
+    const ordinaryAttest = { ...settleAttest, request_id: 'ordinary-settlement-attest' };
+    assert.equal((await call(tokens.native, 'completion/ordinary/attest', ordinaryAttest)).status, 403);
+    assert.equal((await call(tokens.control, 'completion/ordinary/attest',
+      { ...ordinaryAttest, grant_sha256: 'f'.repeat(64) })).status, 409);
+    const currentAttestation = await call(tokens.control, 'completion/ordinary/attest', ordinaryAttest);
+    assert.equal(currentAttestation.status, 200);
+    const currentAccepted = await currentAttestation.json();
+    const currentStatus = await (await call(tokens.control, 'status')).json();
+    const currentOriginal = { installation_sha256: currentStatus.installation_sha256,
+      session_id: peers[clients[2]].session_id, request_id: ordinaryAttest.request_id };
     assert.equal((await call(tokens.control,'revoke',{
       request_id:'historical-settlement-revoke', fence:oldFence,
     })).status,200);
@@ -673,6 +683,8 @@ for (const fresh of [false, true]) test(fresh
     assert.equal((await call(tokens.morgan,'completion/historical/read',settleRead)).status,403);
     await instance.dispose();
     instance=make();
+    assert.deepEqual(await (await call(tokens.control,'transition/original',currentOriginal)).json(),
+      currentAccepted);
     assert.deepEqual(await (await call(tokens.native,'completion/historical/read',settleRead)).json(),
       {lease:retainedLease,completion:acceptedCompletion.completion,control_epoch:2});
     const exactRelease = {request_id:'historical-settlement-release',completion:acceptedCompletion.completion};

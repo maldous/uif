@@ -2074,6 +2074,62 @@ export class Authority {
       current();
       return { no_write: true, historical_binding_sha256 };
     }
+    if (path === '/v1/completion/ordinary/attest') {
+      only(peer, 'control');
+      need(Object.values(c.peers).some(p => p.role === 'control' && p.session_id === peer.session_id),
+        'peer_role_not_granted', 403);
+      fields(body, 'request_id', 'fence', 'attempt_id', 'claim_request_id', 'grant_sha256',
+        'run', 'intent_sha256', 'result_sha256', 'report_operation');
+      const { fence, attempt_id, claim_request_id, grant_sha256, run, intent_sha256,
+        result_sha256, report_operation } = body;
+      need(token(attempt_id) && token(claim_request_id) && sha(grant_sha256) &&
+        sha(intent_sha256) && sha(result_sha256) && uint(run) && run > 0,
+        'invalid_ordinary_completion', 400);
+      fenceShape(c, fence);
+      need(Object.values(c.peers).some(p => p.role === 'native' && p.session_id === fence.owner_session),
+        'original_owner_required', 403);
+      const issue = issueKey(fence.scope);
+      const readGeneration = () => this.row('SELECT record FROM claim_generations WHERE issue=? AND generation=?',
+        issue, fence.generation)?.record;
+      const before = readGeneration(), generation = before === undefined ? null : JSON.parse(before);
+      const originalGrantSHA = generation === null ? null : await digest(generation.grant);
+      const reportId = await digest({ attempt: attempt_id, issue: fence.scope.key.issue_id,
+        slot: '_publish_run_report', kind: 'comment' });
+      let report = { kind: 'suppressed' };
+      if (report_operation !== null) {
+        operationShape(c, report_operation);
+        need(equal(report_operation.fence, fence) && report_operation.original_id === reportId,
+          'ordinary_report_original_changed');
+        report = { kind: 'exact-original-absent', operation_sha256: await digest(report_operation) };
+      }
+      const completion = { fence, accepted: true, receipt_sha256: await digest({
+        schema: 'uif.stock-codex-no-write-completion/1', fence, attempt_id, run,
+        intent_sha256, result_sha256, report,
+      }) };
+      const fact = { kind: 'completion', completion }, factId = await digest(fact);
+      return this.receipt(peer, body.request_id, path, body, () => {
+        const { row } = this.ownerFence(fence.owner_session, fence);
+        const current = this.grant(fence.scope, fence.source, { session_id: fence.owner_session });
+        need(row.attempt === attempt_id && generation && readGeneration() === before &&
+          generation.request_id === claim_request_id && equal(generation.lease.fence, fence) &&
+          originalGrantSHA === grant_sha256 && equal(generation.grant, current),
+          'ordinary_completion_original_changed');
+        need(current.attempt_ids.includes(attempt_id) && current.allow_comments === false &&
+          current.allow_uploads === false && !current.fresh_assessment &&
+          !Object.hasOwn(current.review_of, attempt_id), 'ordinary_completion_no_write_unverified');
+        this.reconciled(fence.scope);
+        need(!this.row('SELECT 1 FROM effects WHERE id=?', reportId) &&
+          !this.row('SELECT 1 FROM destination_results WHERE id=?', reportId),
+          'ordinary_report_outcome_not_absent');
+        const key = canonical(fence), blob = canonical(completion);
+        const previous = this.row('SELECT completion FROM completions WHERE fence=?', key);
+        need(!previous || previous.completion === blob, 'completion_already_bound');
+        this.put('INSERT OR IGNORE INTO completions VALUES (?,?)', key, blob);
+        this.put('INSERT OR IGNORE INTO facts VALUES (?,?)', factId, canonical(fact));
+        this.stamp('fact', factId);
+        return { completion };
+      });
+    }
     if (path === '/v1/completion/historical/attest') {
       only(peer, 'control');
       need(Object.values(c.peers).some(p => p.role === 'control' && p.session_id === peer.session_id),
