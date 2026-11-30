@@ -532,6 +532,18 @@ for (const fresh of [false, true]) test(fresh
     assert.equal(permission.status, 200);
     assert.deepEqual(await permission.json(), { no_write: true });
     assert.equal((await call(tokens[roles[i === 0 ? 1 : 0]], 'claim/no-write', noWrite)).status, 409);
+    const history = { ...noWrite, claim_request_id: claim.request_id, grant_sha256: await digest(grant) };
+    const historicalProof = { no_write: true, historical_binding_sha256: await digest({
+      schema: 'uif.historical-no-write-claim/1', ...history,
+    }) };
+    const historical = await call(tokens.control, 'claim/historical', history);
+    assert.equal(historical.status, 200);
+    assert.deepEqual(await historical.json(), historicalProof);
+    assert.equal((await call(jwt, 'claim/historical', history)).status, 403);
+    const wrongHistorical = await call(tokens.control, 'claim/historical',
+      { ...history, grant_sha256: '0'.repeat(64) });
+    assert.equal(wrongHistorical.status, 409);
+    assert.deepEqual(await wrongHistorical.json(), { error: 'historical_claim_grant_changed' });
     assert.deepEqual(await (await call(jwt, 'claim/observe', claim)).json(), original);
 
     const first = await call(jwt, 'send', send);
@@ -608,6 +620,7 @@ for (const fresh of [false, true]) test(fresh
     assert.equal(restoredBinding.status, 200);
     assert.deepEqual(await restoredBinding.json(), { binding, evidence_sha256: enroll.evidence_sha256 });
     assert.equal((await call(jwt, 'claim/no-write', noWrite)).status, 409);
+    assert.deepEqual(await (await call(tokens.control, 'claim/historical', history)).json(), historicalProof);
     const read = {
       fence: original.lease.fence,
       attempt_id: 'one',
