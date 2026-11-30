@@ -445,7 +445,7 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
                               (self.runner, ('run_turn',)),
                               (self.publication, ('source_free_checkpoint',)),
                               (self.orchestrator.MultiOrchestrator, ('start',)),
-                              (self.orchestrator.Orchestrator, ('_dispatch', '_is_eligible', '_run_worker', '_reconcile',
+                              (self.orchestrator.Orchestrator, ('_dispatch', '_is_eligible', '_run_worker', '_reconcile', '_prepare_project_environment',
                                 '_resume_settlement', '_publication_preflight', *fixture._COMMENT_SLOTS))):
             for name in set(names):
                 self.wiring.enter_context(patch.object(module, name, getattr(module, name)))
@@ -825,7 +825,19 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         from uif.stokowski_cloudflare.native_provisioned_assignments import AssignmentView
         from uif.stokowski_cloudflare.stock_codex import StockCodexBinding, StockCodexRoute
         self.issue.state = 'Ready'
-        self.grant = replace(self.grant, attempts=('ordinary-fixture-investigate',))
+        for name, contents in {
+            '.node-version': '24.10.0\n',
+            'package.json': '{"name":"fixture","version":"1.0.0","packageManager":"npm@11.6.0"}\n',
+            'package-lock.json': ('{"name":"fixture","version":"1.0.0","lockfileVersion":3,'
+                                  '"packages":{"":{"name":"fixture","version":"1.0.0"}}}\n'),
+        }.items():
+            (self.case.path / name).write_text(contents)
+        self.case.git('add', '.node-version', 'package.json', 'package-lock.json')
+        self.case.git('commit', '-m', 'Real pinned Node toolchain fixture')
+        head = self.case.git('rev-parse', 'HEAD')
+        source = replace(self.grant.source, head=head, base=head, tree=self.case.git('rev-parse', 'HEAD^{tree}'))
+        self.grant = replace(self.grant, source=source, attempts=('ordinary-fixture-investigate',))
+        self.case.item['prepared_tree_sha256'] = fixture.workspace_recovery_digest(self.case.path)
         self.owner._announced_states.clear()
         self.owner._issue_current_state[self.issue.id] = 'investigate'
         self.owner.workflow.config.states = {'investigate': self.config.StateConfig(
@@ -870,17 +882,27 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
                 return attempt
             return await journal(invoke=invoke, stock_thread_id='0f473a06-88e1-4d8e-9fd3-0c9f085e95cf')
 
+        prepare = self.enterContext(patch.object(self.orchestrator.bootstrap_mod, 'prepare_pinned_node',
+            side_effect=AssertionError('read-only plan entered native package bootstrap')))
         self.wire_normal(ordinary=True)
         sends = []
         self.enterContext(patch.object(StockCodexBinding, 'ready', return_value=object()))
         self.enterContext(patch.object(stock, 'dispatch', new=AsyncMock(side_effect=fake_stock_send)))
         self.assertIsNotNone(await self.dispatch(), self.calls)
         self.assertEqual(sends, list(bound_grant.attempts))
+        prepare.assert_not_called()
+        self.assertFalse((self.case.path / 'node_modules').exists())
         self.assertNotIn((self.issue.id, 'investigate', 1), self.owner._announced_states)
         evidence = self.case.path / '.git/uif-original-effects'
         self.assertEqual(len(list(evidence.glob('*.codex-result'))), 1)
         self.assertFalse(any(path.startswith('/v1/linear/') for path, _ in self.calls), self.calls)
         self.assertEqual(self.exchange('@inspect'), {'out': [], 'effects': 0})
+        # Unrelated owners/preparations retain exactly the stock call path.
+        prepare.side_effect = None
+        prepare.return_value = {'fixture': 'ordinary bootstrap path'}
+        self.assertEqual(await self.owner._prepare_project_environment(self.case.path, {}),
+                         prepare.return_value)
+        prepare.assert_called_once_with(self.case.path, {})
 
     def require_recipient_runtime(self):
         from uif.stokowski_cloudflare.native import NativeTurnBinding

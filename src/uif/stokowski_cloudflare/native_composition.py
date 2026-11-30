@@ -2268,12 +2268,12 @@ class NativeComposition:
         original = digest({'kind': 'uif.native-codex-turn/1', 'issue_id': issue_id, 'attempt_id': attempt_id})
         return workspace / '.git/uif-original-effects', original
 
-    async def announce_protected_ordinary_start(self, owner, issue, state, run):
-        """Keep first no-write investigation tracking in its original's custody."""
+    async def _verify_protected_ordinary_start(self, owner, issue, state, run):
+        """Recheck the specific protected no-write worker before its prologue."""
         pair = self._running.get()
         if (pair is None or pair[0].expected_grant_sha256 is None or state != 'investigate'
                 or self._recipient_execution.get() is not None or self._fresh_assessment.get() is not None):
-            return False
+            return None
         grant, claim = pair
         attempt = owner.running.get(issue.id)
         task = asyncio.current_task()
@@ -2285,6 +2285,7 @@ class NativeComposition:
                     and claim.project == owner.project_name and grant.scope.key.issue_id == issue.id
                     and stage is not None and stage.type == 'agent' and stage.runner == 'codex'
                     and stage.permission_mode == 'plan' and not stage.publication and not stage.admission_review
+                    and not getattr(getattr(stage, 'hooks', None), 'on_stage_enter', None)
                     and attempt is not None and attempt.state_name == state
                     and attempt.attempt in (None, 0) and attempt.session_id in (None, claim.attempt_id)
                     and owner.running.get(issue.id) is attempt and owner._tasks.get(issue.id) is task
@@ -2298,6 +2299,32 @@ class NativeComposition:
                 and same_owner(), 'authority_ordinary_start_owner_changed')
         path = await asyncio.to_thread(self.verify_workspace, owner, issue, grant)
         require(same_owner(), 'authority_ordinary_start_owner_changed')
+        return grant, claim, path
+
+    async def skip_protected_ordinary_bootstrap(self, owner, path):
+        scope = self._review_checkpoint_context.get()
+        pair = self._running.get()
+        if pair is None or pair[0].expected_grant_sha256 is None:
+            return False
+        require(scope is not None, 'authority_ordinary_bootstrap_owner')
+        selected, issue, record = scope
+        require(selected is owner and record == {
+                    'project': owner.project_name, 'scope_sha256': pair[0].scope_sha256,
+                    'attempt': pair[1].attempt_id, 'read_paths': [], 'write_roots': []},
+                'authority_ordinary_bootstrap_owner')
+        verified = await self._verify_protected_ordinary_start(
+            owner, issue, 'investigate', owner._issue_state_runs.get(issue.id, 1))
+        require(verified is not None and verified[2] == path, 'authority_ordinary_bootstrap_workspace')
+        # Source is already exact, and there is no scoped dependency operation
+        # for this read-only investigation.
+        return True
+
+    async def announce_protected_ordinary_start(self, owner, issue, state, run):
+        """Keep first no-write investigation tracking in its original's custody."""
+        verified = await self._verify_protected_ordinary_start(owner, issue, state, run)
+        if verified is None:
+            return False
+        grant, claim, path = verified
         original_id = grant.claim(self.remote.identity).request_id
         receipt = {'schema': 'uif.native-ordinary-start/1', 'fence': asdict(claim.lease.fence),
                    'attempt_id': claim.attempt_id, 'state': state, 'run': run}
@@ -3208,6 +3235,7 @@ def install_sinks(orchestration, composition):
     original_reconcile = owner._reconcile
     original_settle = owner._resume_settlement
     original_preflight = owner._publication_preflight
+    original_bootstrap = getattr(owner, '_prepare_project_environment', None)
     slots = {name: getattr(owner, name) for name in _COMMENT_SLOTS}
     require(all(asyncio.iscoroutinefunction(fn) for fn in slots.values()), 'authority_unrecognized_native_sink')
     native_report = slots['_publish_run_report']
@@ -3834,6 +3862,16 @@ def install_sinks(orchestration, composition):
         await composition.reconcile_originals(native_owner, orchestration.logger)
         return await original_reconcile(native_owner, *args, **kwargs)
 
+    if original_bootstrap is not None:
+        require(asyncio.iscoroutinefunction(original_bootstrap), 'authority_unrecognized_native_bootstrap')
+
+        @wraps(original_bootstrap)
+        async def prepare_project_environment(native_owner, path, env):
+            if await composition.skip_protected_ordinary_bootstrap(native_owner, path):
+                return env
+            return await original_bootstrap(native_owner, path, env)
+
+        owner._prepare_project_environment = prepare_project_environment
     owner._reconcile = reconcile
     slots['_publication_preflight'] = preflight
     owner._resume_settlement = settle
