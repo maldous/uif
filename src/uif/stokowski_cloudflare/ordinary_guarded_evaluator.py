@@ -1,0 +1,136 @@
+"""No-write adapter for the existing guarded host reviewer runner."""
+from dataclasses import asdict, dataclass
+import os
+from pathlib import Path
+
+from ..effect_authority import pinned_sha
+from ..handoff_store import digest, require
+from ..quota_handoff import token
+from .ordinary_review_evidence import ProtectedOrdinaryResult
+from .ordinary_review_journal import ReviewCustody, verified_review_verdict
+from .ordinary_review_worker import ReviewEvaluationReceipt, ReviewEvaluationRequest
+
+_MODE = 'read-only'
+
+
+def _absolute(raw):
+    require(type(raw) is str and Path(raw).is_absolute() and Path(raw) != Path('/')
+            and '..' not in Path(raw).parts and Path(raw).as_posix()==raw,
+            'ordinary_guarded_evaluator_path')
+    return Path(raw)
+
+
+@dataclass(frozen=True)
+class GuardedEvaluatorProfile:
+    """Accepted interpretation of the existing isolated review-role record."""
+
+    reviewer_uid: int
+    guard_sha256: str
+    dropper_sha256: str
+    runtime_sha256: str
+    runner_provenance_sha256: str
+    role_policy_sha256: str
+    workspace_root: str
+    attempt_root: str
+    model: str
+    effort: str
+
+    def __post_init__(self):
+        require(type(self.reviewer_uid) is int and 0 < self.reviewer_uid < 2**32-1,
+                'ordinary_guarded_evaluator_principal')
+        for value in (self.guard_sha256,self.dropper_sha256,self.runtime_sha256,
+                      self.runner_provenance_sha256,self.role_policy_sha256):
+            pinned_sha(value)
+        _absolute(self.workspace_root)
+        _absolute(self.attempt_root)
+        token(self.model)
+        token(self.effort)
+
+    def fingerprint(self):
+        return digest({'schema':'uif.ordinary-guarded-evaluator/1', **asdict(self)})
+
+
+@dataclass(frozen=True)
+class PreparedGuardedEvaluation:
+    """Return only from the enrolled guard's exact per-attempt preparation."""
+
+    evaluation: ReviewEvaluationRequest
+    reviewer_uid: int
+    guard_sha256: str
+    dropper_sha256: str
+    runtime_sha256: str
+    role_policy_sha256: str
+    workspace: str
+    directory: str
+    runner_request: dict
+    runner_request_sha256: str
+
+
+def bind_guarded_evaluator(*, custody, profile, host_runner, prepare_guarded, observe_guarded,
+                            stop, resource_check):
+    """Return the worker's submit/observe ports; reuse guard, runner and capacity.
+
+    prepare_guarded is the existing installed role owner's preparation adapter
+    and must return values from its protected launch record. observe_guarded
+    must authenticate the same runner receipt independently, not interpret an
+    exit code or an untrusted callback. Neither operation widens permissions.
+    """
+    require(type(custody) is ReviewCustody and type(profile) is GuardedEvaluatorProfile
+            and custody.reviewer_uid==profile.reviewer_uid
+            and all(callable(p) for p in (getattr(host_runner,'run',None),
+                getattr(host_runner,'provenance',None), prepare_guarded, observe_guarded, stop, resource_check)),
+            'ordinary_guarded_evaluator_binding')
+    pin=profile.fingerprint()
+
+    def verified_request(request):
+        require(type(request) is ReviewEvaluationRequest and request.evaluator_profile_sha256==pin
+                and request.reviewer==custody.reviewer and os.geteuid()==profile.reviewer_uid,
+                'ordinary_guarded_evaluator_binding')
+
+    def observe(request):
+        verified_request(request)
+        receipt=observe_guarded(request)
+        require(receipt is None or type(receipt) is ReviewEvaluationReceipt and receipt.request==request,
+                'ordinary_guarded_evaluator_receipt')
+        return receipt
+
+    def submit(request, current):
+        verified_request(request)
+        require(type(current) is ProtectedOrdinaryResult and current.retained_signal==request.signal,
+                'ordinary_guarded_evaluator_original')
+        pins=asdict(verified_review_verdict(custody,current,verdict=False))
+        del pins['accepted']
+        require(digest(pins)==request.evidence_sha256, 'ordinary_guarded_evaluator_original')
+        require(digest(host_runner.provenance(_MODE))==profile.runner_provenance_sha256,
+                'ordinary_guarded_evaluator_runner')
+        prepared=prepare_guarded(request,current)
+        require(type(prepared) is PreparedGuardedEvaluation and prepared.evaluation==request
+                and (prepared.reviewer_uid,prepared.guard_sha256,prepared.dropper_sha256,
+                     prepared.runtime_sha256,prepared.role_policy_sha256)==
+                    (profile.reviewer_uid,profile.guard_sha256,profile.dropper_sha256,
+                     profile.runtime_sha256,profile.role_policy_sha256)
+                and type(prepared.runner_request) is dict
+                and digest(prepared.runner_request)==pinned_sha(prepared.runner_request_sha256),
+                'ordinary_guarded_evaluator_preimage')
+        workspace,directory=_absolute(prepared.workspace),_absolute(prepared.directory)
+        require(workspace.is_relative_to(_absolute(profile.workspace_root))
+                and directory.is_relative_to(_absolute(profile.attempt_root))
+                and workspace.resolve(strict=True)==workspace and directory.resolve(strict=True)==directory,
+                'ordinary_guarded_evaluator_path')
+        # Do not interpret this return as a verdict; observe only in owner custody.
+        host_runner.run(workspace=workspace,directory=directory,request=prepared.runner_request,
+                        mode=_MODE,stop=stop,resource_check=resource_check,model=profile.model,effort=profile.effort)
+        return observe(request)
+
+    return submit,observe
+
+
+def bind_guarded_ordinary_review_worker(*, custody, profile, host_runner, prepare_guarded,
+                                          observe_guarded, resolve_current, stop, resource_check):
+    """Exact role entry point for the new no-write profile, not the historical worker."""
+    from .ordinary_review_worker import bind_ordinary_review_worker
+
+    submit,observe=bind_guarded_evaluator(custody=custody,profile=profile,host_runner=host_runner,
+        prepare_guarded=prepare_guarded,observe_guarded=observe_guarded,stop=stop,resource_check=resource_check)
+    return bind_ordinary_review_worker(custody=custody,evaluator_profile_sha256=profile.fingerprint(),
+        resolve_current=resolve_current,submit_evaluation=submit,observe_evaluation=observe)

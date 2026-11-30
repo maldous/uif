@@ -845,6 +845,21 @@
         ],
         "required_live": "Exact authenticated evaluator receipt joined to the independently retained verdict, with separate Control attestation evidence."
       }
+    },
+    {
+      "id": "REV-14",
+      "from_state": "ReviewPrincipalPresent",
+      "to_state": "ReviewerBindingVerified",
+      "context": "The distinct enrolled reviewer and existing guarded runner are present, but their registered evaluator accepts only a written report.",
+      "action": "Keep the historical profile intact and bind a separate no-write input to the existing guarded read-only runner, pinned role, exact original and authenticated run observer.",
+      "response": "Role readback and exact evaluator receipt qualify the standing binding without reusing historical authorization or treating a runner return as a verdict.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_guarded_evaluator.py",
+          "tests/delivery/test_ordinary_review_worker.py"
+        ],
+        "required_live": "Exact registered no-write evaluator profile, existing reviewer and guard pins, authenticated original evaluation and its matching run receipt."
+      }
     }
   ],
   "invariants": [

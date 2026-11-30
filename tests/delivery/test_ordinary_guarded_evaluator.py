@@ -1,0 +1,69 @@
+from dataclasses import asdict, replace
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock
+
+from uif.handoff_store import Hold, digest
+from uif.stokowski_cloudflare import ordinary_guarded_evaluator as adapter
+from uif.stokowski_cloudflare.ordinary_review_journal import ReviewCustody, verified_review_verdict
+from uif.stokowski_cloudflare.ordinary_review_worker import ReviewEvaluationReceipt, ReviewEvaluationRequest
+import test_ordinary_review_evidence as fixtures
+
+
+class GuardedEvaluatorTest(unittest.TestCase):
+    def setUp(self):
+        directory=TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root=Path(directory.name).resolve()
+        self.case=fixtures.OrdinaryReviewEvidenceTest()
+        self.case.setUp()
+        self.custody=ReviewCustody(self.root,self.case.reviewer,os.geteuid(),os.geteuid()+1)
+        self.prov={'profile':'existing-read-only-runner'}
+        self.profile=adapter.GuardedEvaluatorProfile(os.geteuid(),'a'*64,'b'*64,'c'*64,digest(self.prov),
+            'e'*64,str(self.root),str(self.root),'approved-model','medium')
+        pins=asdict(verified_review_verdict(self.custody,self.case.current,verdict=False))
+        del pins['accepted']
+        self.req=ReviewEvaluationRequest('1'*64,digest(pins),self.case.signal,self.case.reviewer,
+                                          self.profile.fingerprint())
+        packet={'review_original':self.req.original_id,'body':'guard-owned exact input'}
+        self.prepared=adapter.PreparedGuardedEvaluation(self.req,os.geteuid(),'a'*64,'b'*64,'c'*64,'e'*64,
+            str(self.root),str(self.root),packet,digest(packet))
+        self.runner=Mock()
+        self.runner.provenance.return_value=self.prov
+        self.runner.run.return_value={'accepted':True}  # Not evidence.
+        self.prepare=Mock(return_value=self.prepared)
+        self.observe=Mock(return_value=None)
+        self.stop=Mock();self.resources=Mock()
+        self.submit,self.read=adapter.bind_guarded_evaluator(custody=self.custody,profile=self.profile,
+            host_runner=self.runner,prepare_guarded=self.prepare,observe_guarded=self.observe,
+            stop=self.stop,resource_check=self.resources)
+
+    def test_keeps_existing_mode_and_requires_authenticated_receipt(self):
+        self.assertIsNone(self.submit(self.req,self.case.current))
+        self.runner.run.assert_called_once_with(workspace=self.root,directory=self.root,
+            request=self.prepared.runner_request,mode='read-only',stop=self.stop,resource_check=self.resources,
+            model=self.profile.model,effort=self.profile.effort)
+        exact=ReviewEvaluationReceipt(self.req,'run-1',True)
+        self.observe.return_value=exact
+        self.assertIs(self.read(self.req),exact)
+        self.runner.run.assert_called_once()
+
+    def test_changed_roles_guard_model_payload_or_path_never_launch(self):
+        for field,value in [('reviewer_uid',self.custody.native_uid),('guard_sha256','0'*64),
+                            ('runtime_sha256','0'*64),('dropper_sha256','0'*64),('role_policy_sha256','0'*64),
+                            ('runner_request',{'new':'injected'}),('workspace','/tmp')]:
+            with self.subTest(field=field),self.assertRaises(Hold):
+                self.prepare.return_value=replace(self.prepared,**{field:value})
+                self.submit(self.req,self.case.current)
+        self.runner.run.assert_not_called()
+
+    def test_mismatched_current_original_or_unauthenticated_receipt_is_refused(self):
+        with self.assertRaises(Hold):
+            self.submit(self.req,replace(self.case.current,result_text='altered'))
+        self.runner.run.assert_not_called()
+        self.observe.return_value=ReviewEvaluationReceipt(replace(self.req,evidence_sha256='0'*64), 'run-2',True)
+        with self.assertRaises(Hold):
+            self.read(self.req)
+        self.runner.run.assert_not_called()
