@@ -449,6 +449,28 @@ references. When a verified package and its fixed owner action are both
 available, continue that action in the same work cycle and carry its original
 receipt to the existing control handoff above.
 
+### Verify the assembled release against its intended workload
+
+Use the [provider readiness guide](../operations/stokowski-provider-readiness.md)
+for the installed sender's composition inputs. Run the existing startup and
+readiness verification against the **exact detached bundle**, not a source
+checkout, fake authority record, or independently checked wheel. Verify the
+member manifest and the actual installed composition loader with the target
+authority and policy shape; use the existing no-inference fixtures for
+external observations. A matching member digest proves bytes, not startup.
+For a managed Codex stage, a shorter idle authority record can be byte-perfect
+and still fail composition. An empty admission map can boot a complete runtime
+but cannot prove the requested workload. Record either outcome accurately.
+
+For a delivery deployment, bind the actual scoped owner assignment, private
+checkout and exact eligible ordinary plan in the candidate and verify them
+with the current claim path. The authority and policy are package members:
+when either changes, rerender the detached bundle and independently compare
+the fresh digests. Do not patch a selected stage in place to make startup or
+admission pass. Preserve the known-good predecessor as the rollback target.
+No new approval or production condition is introduced; this uses the existing
+end-to-end verification against the actual bytes before a known-bad cutover.
+
 ### Retain the inputs for the next recovery
 
 Keep the complete accepted release and its canonical manifest at a stable
