@@ -89,6 +89,38 @@ def mount_workspace_owner(*, root, workspace_roots, resolve_reviewed):
                                      resolve_verified_workspace=resolve), key)
 
 
+def mount_workspace_observer(*, root, workspace_roots, resolve_reviewed):
+    """Native-role readback for the exact already prepared original."""
+    roots = dict(workspace_roots)
+    require(isinstance(root, Path) and root.is_absolute() and '..' not in root.parts
+            and callable(resolve_reviewed), 'ordinary_dispatch_mount')
+
+    def observe(hint):
+        from .launcher import OrdinaryAdmissionCandidate
+        require(type(hint) is OrdinaryAdmissionCandidate and hint.project in roots,
+                'ordinary_dispatch_intake_hint')
+        reviewed = resolve_reviewed(hint)
+        require(type(reviewed) is ReviewedOrdinaryWorkspace, 'ordinary_dispatch_intake_unresolved')
+        plan = reviewed.plan
+        require((plan.project, plan.attempt.scope.key.issue_id, plan.attempt.scope_sha256) ==
+                    (hint.project, hint.issue_id, hint.scope_sha256)
+                and digest(reviewed.preimage()) == reviewed.approved_workspace_sha256,
+                'ordinary_dispatch_intake_scope_changed')
+        key = _plan_key('workspace', plan)
+        directory = root / digest(key)
+        try:
+            with _dispatch_root(root), _handoff_directory(directory) as fd:
+                marker = _retained_handoff_bytes(fd, 'ordinary-dispatch.original', _LIMIT)
+        except FileNotFoundError:
+            return None
+        require(marker == wire({'key':key, 'preimage_sha256':digest(reviewed.preimage())}),
+                'ordinary_dispatch_retained_workspace_changed')
+        return FixedOrdinaryWorkspaceCaller(original_directory=directory, workspace_roots=roots,
+            resolve_verified_workspace=lambda: reviewed).observe_retained()
+
+    return observe
+
+
 def mount_provisioning_owner(*, root, workspace_roots, workspace_uid, identity,
                               transport, control_identity, installation_sha256, resolve_reviewed):
     roots = dict(workspace_roots)

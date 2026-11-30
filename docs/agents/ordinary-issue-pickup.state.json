@@ -697,6 +697,36 @@
         ],
         "required_live": "Same original, grant digest and authenticated Control read under the exact installed scope; separate assignment/claim and disjoint peer evidence."
       }
+    },
+    {
+      "id": "OWN-09",
+      "from_state": "StandingRouteBound",
+      "to_state": "OwnerOriginalBound",
+      "context": "The mounted admission owner receives a typed exact candidate and has independent current source, scope and workspace evidence.",
+      "action": "Match enrolled source and claim disposition to the approved plan; verify the original native workspace receipt using the mounted owner evidence resolver.",
+      "response": "Only matching evidence can enter existing provisioning. A hint, unknown claim, receipt mismatch or changed branch cannot authorize the effect.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_admission_evidence.py",
+          "tests/delivery/test_ordinary_provisioning_caller.py"
+        ],
+        "required_live": "Exact approved source and canonical current source read, authenticated Linear/authority scope and original workspace receipt from the enrolled custodian."
+      }
+    },
+    {
+      "id": "REV-06",
+      "from_state": "CompletionNoticeRetained",
+      "to_state": "Reviewed",
+      "context": "The native custodian has verified the exact current retained result and the enrolled distinct reviewer records a verdict.",
+      "action": "Read the protected original with the native-role observer, recompute result and report-disposition evidence, and bind the distinct reviewer approval before existing Control attestation.",
+      "response": "A self-review, changed result or unknown report cannot settle. Exact existing attestation is observed after uncertainty.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_review_evidence.py",
+          "tests/delivery/test_native_ordinary_completion_signal.py"
+        ],
+        "required_live": "Authenticated native current no-write proof and independent approved exact original, joined to the exact Control attestation receipt."
+      }
     }
   ],
   "invariants": [

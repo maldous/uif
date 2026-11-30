@@ -2560,7 +2560,7 @@ class NativeComposition:
                 and type(result['no_write']) is bool, 'authority_read_only_grant_observation')
         return result['no_write']
 
-    def read_only_completion_inputs(self, owner, issue, attempt, grant, original):
+    def read_only_completion_inputs(self, owner, issue, attempt, grant, original, *, evidence_for=None):
         from .read_only_settlement import completion_digest, verified_native_result
 
         record = attempt.settlement_record
@@ -2580,6 +2580,7 @@ class NativeComposition:
             intent_sha256, result_sha256 = verified_native_result(intent_raw, result_raw, fence,
                 attempt.session_id, original_id, attempt.result_text)
             body = record.get('expected_report_body')
+            operation = None
             if body is None:
                 require(record.get('no_write_report_suppressed') is True,
                         'authority_read_only_report_disposition')
@@ -2605,8 +2606,29 @@ class NativeComposition:
                 # existing row or a transport error is not absence.
                 require(receipt is None, 'authority_read_only_report_not_absent')
                 disposition = {'kind': 'exact-original-absent', 'operation_sha256': sha256(saved).hexdigest()}
-        return path, completion_digest(fence=fence, attempt_id=attempt.session_id, run=record['run'],
+        expected = completion_digest(fence=fence, attempt_id=attempt.session_id, run=record['run'],
             intent_sha256=intent_sha256, result_sha256=result_sha256, report_disposition=disposition)
+        if evidence_for is None:
+            return path, expected
+        from .ordinary_review_evidence import ProtectedOrdinaryResult
+        require(type(evidence_for) is OrdinaryCompletionSignal
+                and (evidence_for.project, evidence_for.fence, evidence_for.attempt_id,
+                     evidence_for.claim_request_id, evidence_for.grant_sha256, evidence_for.scope_sha256,
+                     evidence_for.run, evidence_for.completion_sha256) ==
+                    (owner.project_name, fence, attempt.session_id,
+                     grant.claim(self.remote.identity).request_id, grant.expected_grant_sha256,
+                     grant.scope_sha256, record['run'], expected)
+                and original.project == owner.project_name
+                and original.attempt_id == attempt.session_id
+                and original.lease.fence.scope == grant.scope
+                and original.lease.fence.source == grant.source
+                and owner.running.get(issue.id) is attempt and attempt.settlement_record is record
+                and self.current_no_write(original),
+                'authority_ordinary_review_current_original')
+        retained = observe_ordinary_completion_signal(path, evidence_for)
+        require(retained is not None, 'authority_ordinary_review_notice_missing')
+        return ProtectedOrdinaryResult(retained, original_id, intent_raw, result_raw, attempt.result_text,
+                                       operation, disposition['kind'])
 
     def managed_codex_original_retained(self, issue_id, attempt_id):
         directory, original = self._managed_codex_original(issue_id, attempt_id)
