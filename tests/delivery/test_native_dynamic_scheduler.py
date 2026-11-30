@@ -24,10 +24,13 @@ class DynamicSchedulerAcceptance(unittest.IsolatedAsyncioTestCase):
         # fixture's local authenticated transport shim. The workers stop at
         # their confirmed claim; no provider calls or tracker writes occur.
         pinned = native.NormalLaunchAcceptance()
-        self.addCleanup(pinned.doCleanups)
+        # Both helpers are IsolatedAsyncioTestCase objects and have not been
+        # run as top-level cases. Register their cleanup on this active runner
+        # so no global patch or child process can leak into the next case.
+        pinned.addCleanup, pinned.enterContext = self.addCleanup, self.enterContext
         pinned.setUp()
         bridge = wire_fixture.DynamicProjectWorkerWireTest()
-        self.addCleanup(bridge.doCleanups)
+        bridge.addCleanup, bridge.enterContext = self.addCleanup, self.enterContext
         bridge.setUp()
         from stokowski import pool
 

@@ -23,6 +23,8 @@ class DynamicProjectWorkerWireTest(same_worker.OrdinaryNoWriteWorkerWireTest):
     test_exact_worker_control_attestation_releases_once_after_reopen = None
     test_worker_rejects_a_stopped_fence_without_any_effect = None
     test_new_literal_does_not_allow_other_malformed_paths = None
+    test_stop_after_attestation_read_cannot_retire_native_original = None
+    test_expired_grant_keeps_authentic_historical_result_but_not_current_permission = None
 
     def test_dynamic_project_ordinary_claim_uses_worker_enrollment_and_preserves_offmenu_original(self):
         alias = 'Fixture-Project'
