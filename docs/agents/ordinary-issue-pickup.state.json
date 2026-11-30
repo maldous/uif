@@ -731,7 +731,7 @@
       "from_state": "CommissioningActionAbsent",
       "to_state": "ProducerBuildOnly",
       "context": "Reviewed producer sources and artifact exist but the enrolled host has no candidate-bound caller, source route or recovery tick.",
-      "action": "Follow the create-and-commission runbook. Assemble an executable role launcher and exact protected handoff rather than copying or rebuilding the same package.",
+      "action": "Follow the create-and-commission runbook action table. Select the disposition per role: build missing site launcher/adapter, assemble an absent manifest against existing authorized inputs, restore denied authenticated read, or retain explicit missing authority input. Continue independent assembly and do not rebuild the same package.",
       "response": "Retain the predecessor and continue role-by-role assembly under existing maintenance authority.",
       "evidence": {
         "fixture": [],
