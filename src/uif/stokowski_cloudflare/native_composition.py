@@ -2329,6 +2329,14 @@ class NativeComposition:
     def _try_release_historical(self, grant, path, key):
         from .read_only_settlement import accepted_completion
 
+        # A cold retry can bypass fresh workspace verification. Require the
+        # commissioned private directory before reading its local evidence.
+        binding = self.installation()['assignments'][grant.scope.key.issue_id]['workspace_binding']
+        info = path.stat()
+        require(path.resolve(strict=True) == path and path.is_dir() and not info.st_mode & 0o077
+                and binding == {'original_claim_id': key, 'path': str(path),
+                                'device': info.st_dev, 'inode': info.st_ino},
+                'authority_historical_workspace_binding')
         directory = path / '.git/uif-original-effects'
         with _handoff_directory(directory) as fd:
             saved = _retained_handoff_bytes(fd, key + '.historical-read-only-completion', 8192)

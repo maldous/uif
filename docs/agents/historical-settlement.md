@@ -16,7 +16,11 @@ missing claim.
   The original native holder verifies the same completion, retains durable
   local terminal state, then reconciles the exact release through the existing
   authority. Use the supported historical action only when mounted for this
-  exact contract and current commissioned realm. Do not renew, regrant, post a
+  exact contract and current commissioned realm. On cold resume, verify the
+  retained workspace against the existing commissioned claim, path, device
+  and inode before release. If custody differs, preserve both workspaces and
+  reconcile the exact original binding without sending a release. Do not
+  renew, regrant, post a
   substitute report, start inference or change tracker status to obtain a
   terminal state. Unrelated eligible work may continue independently.
 - **Response:** Distinguish historical proof only, missing or rejected
@@ -43,5 +47,6 @@ same-epoch read of an unchanged journal is not a recovery.
 | Exact no-write completion acknowledged | Only the original native holder can read it; immutable intent, result and report disposition match. |
 | Existing, unknown or mismatched report; changed owner or realm | Explicit scoped hold and zero release, provider, or Linear effects. |
 | Interrupted before or after local terminal state | Terminal durability precedes release; retries inspect the same retained original. |
+| Cold resume finds a different workspace at the same path | Preserve the binding and original evidence; no release or send intent from the replacement. |
 | Release acknowledgement missing | Reconcile one immutable release; no duplicate send or newer claim mutation. |
 | Release complete | A different eligible issue starts only through normal intake and claim. |
