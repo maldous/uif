@@ -1,5 +1,5 @@
 from dataclasses import replace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import unittest
 
 import test_ordinary_admission_evidence as fixture
@@ -59,3 +59,28 @@ class WorkspaceApprovalTest(unittest.TestCase):
         self.policy.return_value = replace(self.policy.return_value, workspace_receipt_sha256=digest(new))
         with self.assertRaises(Hold):
             self.observe(self.case.hint, self.input)
+
+
+    def test_enrolled_receiver_joins_policy_and_retained_workspace_before_publishing(self):
+        from uif.stokowski_cloudflare import ordinary_owner_runtime as runtime
+        prepare = Mock()
+        options = dict(evidence=self.evidence, observe_native=self.native,
+            read_policy_approval=self.policy, prepare_workspace=prepare,
+            release_binding_sha256='3'*64, native_uid=1000,
+            root=self.case.fixture.journal,
+            workspace_roots={self.case.hint.project: self.case.ports['authorization'].return_value.workspace_root},
+            workspace_uid=1000, identity=Mock(), transport=Mock(), control_identity=Mock(),
+            installation_sha256='5'*64)
+        with patch.object(runtime, 'owner_ingress', side_effect=lambda **kw:kw['receive']), \
+             patch.object(runtime, 'mount_provisioning_intake') as publish:
+            receive = runtime.bind_enrolled_reconciling_admission(**options)
+            approval = self.policy.return_value
+            self.policy.return_value = None
+            with self.assertRaisesRegex(Hold, 'workspace_unresolved'):
+                receive(self.case.hint)
+            publish.assert_not_called()
+            self.policy.return_value = approval
+            self.assertIs(receive(self.case.hint), publish.return_value.return_value)
+            checked = publish.call_args.kwargs['resolve_reviewed'](self.case.hint)
+            self.assertEqual(checked.verified()[1], self.case.fixture.observed)
+            prepare.assert_not_called()
