@@ -438,9 +438,12 @@ bind that one fixed, enrolled writer separately with
 exact approved plan independently, reads the already-retained grant and
 verifies the Native workspace before writing the existing protected store.
 It cannot request a grant and accepts neither a caller path nor publication
-bytes. Control calls `bind_assignment_publication_hint` for the selected
-candidate; a socket ACK is not the assignment's receipt. Read the actual
-same-original file through the existing protected assignment observer.
+bytes. Use `bind_split_control_admission` for the standing non-root process. Its
+Control lane sends the enrolled grant through the existing fixed original,
+reserves one `bind_assignment_publication_hint`, and reads the actual
+same-original assignment from the protected store. A socket ACK is not an
+assignment receipt; a lost reply is resolved by observation, not another
+grant or a blind publication retry.
 Do not elevate standing Control or reuse a historical fixed grant for that
 write.
 

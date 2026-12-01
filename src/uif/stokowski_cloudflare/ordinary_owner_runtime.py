@@ -169,7 +169,8 @@ def bind_custodied_completion_reconcile(*, custody, resolve_current, **binding):
 
 def bind_reconciling_admission(*, release_binding_sha256, native_uid, evidence,
                                observe_workspace, prepare_workspace, root, workspace_roots,
-                               workspace_uid, identity, transport, control_identity, installation_sha256):
+                               workspace_uid, identity, transport, control_identity, installation_sha256,
+                               publish_owner=None):
     """Standing Control action; its native custodian ports stay authenticated and distinct."""
     from .ordinary_admission_reconcile import reconcile_ordinary_admission
     require(type(evidence) is OrdinaryAdmissionEvidence and callable(observe_workspace)
@@ -182,10 +183,12 @@ def bind_reconciling_admission(*, release_binding_sha256, native_uid, evidence,
             control_identity=control_identity, installation_sha256=installation_sha256,
             resolve_reviewed=lambda _: reviewed)(hint)
 
+    require(publish_owner is None or callable(publish_owner), 'ordinary_owner_runtime_evidence_binding')
     receive = partial(reconcile_ordinary_admission,
         verify_workspace=lambda hint: evidence.workspace_for_mount(hint, roots),
         observe_workspace=observe_workspace, prepare_workspace=prepare_workspace,
-        resolve_provisioning=evidence.provisioning_from_observation, publish_provisioning=publish)
+        resolve_provisioning=evidence.provisioning_from_observation,
+        publish_provisioning=publish if publish_owner is None else publish_owner)
     return owner_ingress(kind=_ADMISSION, native_uid=native_uid,
                          release_sha256=release_binding_sha256, receive=receive)
 
@@ -260,6 +263,20 @@ def bind_refreshing_protected_control_admission(*, policy_path, baseline, projec
     return bind_commissioned_control_admission(evidence=evidence, observe_native=observe,
         prepare_workspace=prepare_workspace, decision_root=decision_root,
         control_uid=control_uid, **binding)
+
+
+def bind_split_control_admission(*, writer_endpoint, writer_journal_root, control_uid, **binding):
+    """Mount standing non-root Control with refresh and the separate assignment writer."""
+    from .ordinary_assignment_writer import bind_assignment_publication_hint, bind_split_assignment_publication
+
+    notify = bind_assignment_publication_hint(endpoint=writer_endpoint, control_uid=control_uid,
+        release_sha256=binding['release_binding_sha256'])
+    publish = bind_split_assignment_publication(control_uid=control_uid, journal_root=writer_journal_root,
+        workspace_roots=binding['workspace_roots'], identity=binding['identity'],
+        control_identity=binding['control_identity'], installation_sha256=binding['installation_sha256'],
+        transport=binding['transport'], notify_writer=notify)
+    return bind_refreshing_protected_control_admission(control_uid=control_uid, publish_owner=publish,
+                                                      **binding)
 
 
 def serve_inherited_connection(ingress, fd=0):
