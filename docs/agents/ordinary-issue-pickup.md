@@ -90,6 +90,22 @@ PR #258 validates and renews the exact claim after the terminal event through
 the existing settlement lifecycle. It introduces no new deadline or poll-based
 delivery rule, and remains source-only until a selected Foo release readback.
 
+The reviewer-wake investigation found that Control currently observes the
+durable verdict on its recovery tick. The proposed event wakes Control after
+the reviewer commits the exact verdict. Control re-reads it through the
+enrolled endpoint and reconciles its original before it wakes Native. Native
+checks the retained signal and claim and enters the existing settlement and
+refill path. A duplicate or lost notification remains recoverable through the
+existing scan. This is a design finding with no selected implementation.
+
+Symphony's baseline keeps per-issue workspaces, reconciles before dispatch,
+and uses a bounded scheduler. UIF adds the independent reviewer and a shared
+authority fence across Morgan and Foo. Test the two peers with disjoint work
+and a competing claim for the same immutable issue. The approved Linear
+scope uses unchanged workspace identifiers. Before broadening formats that
+need sanitization, apply Symphony's deterministic collision-resistant suffix
+while preserving retained workspace custody. [Symphony specification](https://github.com/openai/symphony/blob/main/SPEC.md).
+
 UIF-1349 has a root-sealed absence packet for a prior Guard or Pool action,
 receipt `01a2332d-4f38-3462-981b-a4914f185d7c`. The packet is an input to the
 enrolled reviewer route. It is not a review run, decision, completion, release
