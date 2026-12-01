@@ -1297,6 +1297,35 @@ new predecessor-manager observation; its preceding registered original remains
 unapplied and is not reused. Successor admission/reclaim wiring for the same
 issue and genuine finish/refill remain unverified.
 
+### Circular drain observation and reopen evidence
+
+The paired installer requires an empty running, retrying, and queued set and
+zero Pool occupancy before it stops the predecessor. A successful retained
+author result can keep an issue in Settling after its lease expires. Distinguish
+that result from a retry with a retained start record and no provider intent.
+Review and release the former on its exact original. Reconcile the latter
+through its original admission and claim. An absence observation does not
+authorize a new attempt, release, or verdict.
+
+On 2 December AEDT, Foo retained three settlements and four admission retries.
+The enrolled predecessor lacked the first guarded historical-review binding
+for UIF-1349. The candidate supplied it, but paired apply could not select the
+candidate with pending work. The release owner registered the exact archive
+and serving authority v11 as pair
+`9025ee7590fcd2d0d77d605c947703716e99161c224b747fed8119ffa5f2a29e`
+and materialized it beside the predecessor. The same-original registration
+and stage checks left the effective selector and service invocation intact.
+[Registration](https://windmill.aldous.info/run/01a2337d-8584-7d33-754d-f3d5a698dce2?workspace=foo)
+· [Staging](https://windmill.aldous.info/run/01a2337e-d1b4-0cd7-4b6a-75c6593f6ef2?workspace=foo)
+
+If that dependency recurs, qualify the missing enrolled recovery path. Keep
+the original Native Pool reservation, reviewer, Control, and shared-fence
+checks in the actual recovery. Advance to apply only when the real terminal
+and release readbacks have drained the live predecessor and the existing
+preflight passes. Reconcile any uncertain action through its original. Verify
+the effective selector, authenticated startup, enabled polls, and unattended
+release/refill after activation.
+
 ## Dated verification example
 
 [OffMenu #346](https://github.com/maldous/offmenu/pull/346) merged at
