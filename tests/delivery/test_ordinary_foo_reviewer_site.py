@@ -46,6 +46,15 @@ class FooReviewerSiteTest(unittest.TestCase):
         self.assertIs(inputs['install_decision_callback'](author), author)
         self.assertIs(self.slot, author)
 
+    def test_preserves_narrow_first_guarded_binding_for_reviewer_launcher(self):
+        recovery = object()
+        sources = site.FooReviewerSources(
+            Mock(), Mock(), self.runner, Mock(), Mock(), Mock(), lambda _: None,
+            lambda: None, Mock(), first_guarded_recovery=recovery)
+        with patch.object(site, 'bind_native_completion_page_client', return_value=Mock()):
+            inputs = site.build_reviewer_inputs(material=self.material, sources=sources)
+        self.assertIs(inputs['first_guarded_recovery'], recovery)
+
     def test_rejects_noop_or_substituted_callback_slot(self):
         for registration, readback in ((lambda _: None, lambda: None),
                                        (lambda _: None, lambda: Mock())):

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 from threading import Event
 import unittest
@@ -5,7 +6,9 @@ from unittest.mock import Mock, patch
 
 from uif.handoff_store import Hold
 from uif.stokowski_cloudflare import ordinary_role_launch as launch
+from uif.stokowski_cloudflare.ordinary_completion_recovery import CompletionRecoveryPage
 from uif.stokowski_cloudflare.ordinary_role_assembly import EnrolledAssembly
+import test_ordinary_review_evidence as review_evidence
 
 
 def native_assembly(role='native', guarded=False):
@@ -65,6 +68,49 @@ class RoleLaunchTest(unittest.TestCase):
             launch.build_native_role_ports(assembly=assembly, evidence=Mock(),
                 journal_root=Path('/private/journal'), workspace_roots={'UIF':Path('/private/uif')},
                 projects=('UIF',), composition=Mock())
+
+    def test_historical_input_never_replaces_normal_pages_or_pool(self):
+        example = review_evidence.OrdinaryReviewEvidenceTest()
+        example.setUp()
+        historical = example.signal
+        normal = replace(historical, attempt_id='normal-original')
+        normal_result = Mock(side_effect=lambda notice: 'normal' if notice == normal else None)
+        normal_page = Mock(return_value=CompletionRecoveryPage((normal,)))
+        historical_page = Mock(return_value=CompletionRecoveryPage((historical,)))
+        historical_result, historical_prepare = Mock(return_value='historical'), Mock()
+        active_preparation = Mock()
+        assembly = EnrolledAssembly('native', 1000, 1000, 'a'*64, 'b'*64, (),
+            'uif.ordinary-role-assembly/5', (*native_assembly(guarded=True).peer_uids, ('review-pool', 879)))
+        profile = 'f'*64
+        with (patch.object(launch, 'bind_evidenced_workspace'),
+              patch.object(launch, 'bind_evidenced_native_workspace_read'),
+              patch.object(launch, 'bind_live_native_completion_source', return_value=normal_page),
+              patch.object(launch, 'bind_native_completion_page_ingress') as ingress,
+              patch.object(launch, 'bind_native_completion_result_ingress'),
+              patch.object(launch, 'bind_native_pool_review_ingress') as pool):
+            launch.build_native_role_ports(
+                assembly=assembly, evidence=Mock(), journal_root=Path('/private/journal'),
+                workspace_roots={'UIF':Path('/private/uif')}, projects=('UIF',),
+                composition=Mock(prepare_current_ordinary_review=active_preparation),
+                read_result=normal_result, review_pool=(profile, Mock(), Mock()),
+                historical_review={'signal':historical,'read_native':historical_page,
+                    'read_result':historical_result,'prepare':historical_prepare,'profile_sha256':profile})
+        page, read = (ingress.call_args.kwargs[key] for key in ('read_native','read_result'))
+        self.assertEqual(page(2).items, (normal,historical))
+        full = page(1)
+        self.assertEqual(full.items, (normal,))
+        self.assertEqual(page(1,full.next_cursor).items, (historical,))
+        historical_page.side_effect = Hold('stale historical custody')
+        self.assertEqual(page(2), CompletionRecoveryPage((normal,), None, 1))
+        self.assertEqual(read(normal), 'normal')
+        historical_result.assert_not_called()
+        self.assertEqual(read(historical), 'historical')
+        prepare = pool.call_args.kwargs['prepare']
+        normal_request, historical_request = Mock(signal=normal), Mock(signal=historical)
+        prepare(normal_request)
+        prepare(historical_request)
+        active_preparation.assert_called_once_with(normal, normal_request)
+        historical_prepare.assert_called_once_with(historical_request)
 
     def test_wrong_role_is_rejected_before_loading_site_code(self):
         def drive(**binding):

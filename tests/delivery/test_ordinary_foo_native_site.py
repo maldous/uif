@@ -1,8 +1,12 @@
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
+from uif.handoff_store import Hold
+from uif.stokowski_cloudflare import ordinary_foo_native_host_binding as native_host
+from uif.stokowski_cloudflare import ordinary_foo_native_pool as native_pool
 from uif.stokowski_cloudflare import ordinary_foo_native_site as site
+from uif.stokowski_cloudflare import ordinary_foo_reviewer_host_binding as reviewer_host
 from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 
 
@@ -25,3 +29,22 @@ class FooNativeSiteTest(unittest.TestCase):
         composition.install_ordinary_native_broker.assert_called_once()
         self.assertEqual(result['projects'], ('UIF',))
         self.assertTrue(callable(result['evidence_ingress']))
+
+    def test_rejects_other_historical_packet_before_exposing_any_signal(self):
+        root = reviewer_host._HISTORICAL_ROOT
+        config = {'historical_review_bootstrap': {
+            'native_input': '/protected/different-original.json',
+            'control_proof': str(root / 'control-verified-proof.json'),
+            'lease': str(root / 'native-historical-lease.json'),
+            'request': str(root / 'reviewer-verified-intent.json'),
+            'assignment': '/protected/assignment.json',
+            'first_guarded_sha256': 'f'*64}}
+        with (patch.object(native_host, '_config', return_value=config),
+              patch.object(native_host, 'load_native_host_binding', return_value=(Mock(),Mock())),
+              patch.object(site, 'build_native_inputs', return_value={}),
+              patch.object(native_pool, 'bind_foo_native_pool'),
+              patch.object(reviewer_host, 'read_foo_historical_review_packet') as read_packet):
+            with self.assertRaisesRegex(Hold,'ordinary_foo_native_historical_packet_path'):
+                site.get_inputs(assembly=Mock(schema='uif.ordinary-role-assembly/5'),
+                                stop=Mock(), composition=Mock())
+        read_packet.assert_not_called()
