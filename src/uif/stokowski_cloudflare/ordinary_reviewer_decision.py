@@ -1,0 +1,239 @@
+"""Explicit reviewer-authored decision joined to independently observed run evidence."""
+
+from dataclasses import asdict, dataclass
+import os
+import socket
+
+from ..effect_authority import pinned_sha
+from ..handoff_store import decode, digest, require, wire
+from ..quota_handoff import token
+from .native_composition import _handoff_directory, _publish_private_original, _retained_handoff_bytes
+from .ordinary_evaluator_finalizer import GuardedNoWriteDecision, GuardedNoWriteExit, GuardedNoWriteLaunch
+from .ordinary_evaluator_receipts import GuardedEvaluatorReservation, _connected
+from .ordinary_guarded_evaluator import read_registered_guarded_profile
+from .ordinary_owner_transport import _read_deadline
+from .ordinary_review_journal import ReviewCustody, _same_realm
+
+_SCHEMA = 'uif.enrolled-reviewer-authored-decision/1'
+_LIMIT = 8192
+_ACK = b'{"retained":true}'
+
+
+@dataclass(frozen=True)
+class GuardedProjectionObservation:
+    """Installed guard's independently verified same-run projection readback.
+
+    The caller obtains these from the exact trusted broker observation and
+    verified return manifest, not from candidate text or a runner exit code.
+    """
+
+    launch: GuardedNoWriteLaunch
+    stopped: GuardedNoWriteExit
+    source_projection_sha256: str
+    returned_projection_sha256: str
+    output_manifest: bytes
+    launch_record: bytes
+    terminal_record: bytes
+
+
+@dataclass(frozen=True)
+class ReviewerAuthoredDecision:
+    """One explicit decision authored by the independently enrolled reviewer."""
+
+    original_id: str
+    run_id: str
+    evidence_sha256: str
+    terminal_sha256: str
+    output_manifest_sha256: str
+    projection_sha256: str
+    evaluator_session: str
+    accepted: bool
+
+    def __post_init__(self):
+        for pin in (self.original_id, self.run_id, self.evidence_sha256,
+                    self.terminal_sha256, self.output_manifest_sha256, self.projection_sha256):
+            pinned_sha(pin)
+        token(self.evaluator_session)
+        require(type(self.accepted) is bool, 'ordinary_reviewer_authored_decision')
+
+
+def _uid(uid):
+    require(type(uid) is int and 0 < uid < 2**32 - 1, 'ordinary_reviewer_decision_role')
+    return uid
+
+
+def _wire_decision(binding_sha256, decision):
+    require(type(decision) is ReviewerAuthoredDecision, 'ordinary_reviewer_authored_decision')
+    return wire({'schema': _SCHEMA, 'binding_sha256': pinned_sha(binding_sha256),
+                 'decision': asdict(decision)})
+
+
+def publish_enrolled_reviewer_decision(connection, *, binding_sha256, reviewer_uid,
+                                       decision, timeout=5):
+    """Send one explicit decision from existing enrolled reviewer custody.
+
+    The transport authenticates the receiving enrolled role. Its ack proves
+    retention only; Control still consumes the independently verified verdict.
+    """
+    uid = _uid(reviewer_uid)
+    require(os.getuid() == os.geteuid() == uid and type(timeout) is int
+            and 1 <= timeout <= 60, 'ordinary_reviewer_decision_role')
+    raw = _wire_decision(binding_sha256, decision)
+    require(len(raw) <= _LIMIT, 'ordinary_reviewer_decision_size')
+    with connection:
+        connection.settimeout(timeout)
+        _connected(connection, uid)
+        connection.sendall(raw)
+        connection.shutdown(socket.SHUT_WR)
+        require(_read_deadline(connection, timeout) == _ACK,
+                'ordinary_reviewer_decision_not_retained')
+
+
+def bind_enrolled_reviewer_decisions(*, custody, profile_sha256, binding_sha256, control_uid,
+                                     resolve_reserved, read_projection, timeout=5, local_author=False):
+    """Mount authenticated authorship and exact same-original readback.
+
+    Both ends use the existing independent reviewer UID, distinct from Native
+    and Control. The installed guard supplies the protected reservation and
+    independently verified projection proof; the connected peer supplies an
+    explicit accept/reject. A guard, successful exit, or manifest hash alone
+    cannot create a decision. Return `author, observe_decision` when the
+    approved producer runs inside existing reviewer custody (`local_author`),
+    otherwise return its kernel-authenticated ingress and the same observer.
+    The observer matches the guarded finalizer callback. No listener is created.
+    """
+    binding = pinned_sha(binding_sha256)
+    require(type(custody) is ReviewCustody and type(control_uid) is int
+            and 0 <= control_uid < 2**32-1 and control_uid not in (custody.reviewer_uid, custody.native_uid)
+            and callable(resolve_reserved) and callable(read_projection)
+            and type(timeout) is int and 1 <= timeout <= 60
+            and type(local_author) is bool, 'ordinary_reviewer_decision_binding')
+    uid = _uid(custody.reviewer_uid)
+    profile = read_registered_guarded_profile(custody, profile_sha256)
+
+    def role():
+        require(os.getuid() == os.geteuid() == uid, 'ordinary_reviewer_decision_role')
+
+    def decode_decision(raw):
+        body = decode(raw, limit=_LIMIT)
+        require(type(body) is dict and set(body) == {'schema', 'binding_sha256', 'decision'}
+                and body['schema'] == _SCHEMA and body['binding_sha256'] == binding
+                and type(body['decision']) is dict, 'ordinary_reviewer_decision_scope')
+        try:
+            decision = ReviewerAuthoredDecision(**body['decision'])
+        except TypeError:
+            require(False, 'ordinary_reviewer_authored_decision')
+        require(raw == _wire_decision(binding, decision), 'ordinary_reviewer_authored_decision')
+        return decision
+
+    def validate(decision, selection):
+        require(type(selection) is GuardedEvaluatorReservation,
+                'ordinary_reviewer_decision_reservation')
+        request = selection.request
+        _same_realm(custody, request.signal)
+        require(request.reviewer == custody.reviewer and request.evaluator_profile_sha256 == profile.fingerprint()
+                and selection.evaluator_run_id == decision.run_id
+                and request.evidence_sha256 == decision.evidence_sha256
+                and request.original_id == decision.original_id == digest({
+                    'schema': 'uif.ordinary-review-run/1', 'signal': asdict(request.signal),
+                }), 'ordinary_reviewer_decision_reservation')
+        proof = read_projection(selection)
+        require(type(proof) is GuardedProjectionObservation and type(proof.launch) is GuardedNoWriteLaunch
+                and type(proof.stopped) is GuardedNoWriteExit
+                and proof.launch.request == request and proof.launch.run_id == selection.evaluator_run_id
+                and proof.launch.role_policy_sha256 == profile.role_policy_sha256,
+                'ordinary_reviewer_decision_guard')
+        launch, stopped = proof.launch, proof.stopped
+        require((stopped.launch_sha256, stopped.lease_id, stopped.role_policy_sha256) ==
+                (launch.launch_sha256, launch.lease_id, launch.role_policy_sha256)
+                and stopped.mode == 'read-only' and stopped.state == 'exited-clean'
+                and stopped.child_tree_gone is True and stopped.turn_completed is True
+                and stopped.no_write_scope_verified is True
+                and stopped.evaluator_session == decision.evaluator_session != request.signal.fence.owner_session
+                and stopped.terminal_sha256 == decision.terminal_sha256
+                and stopped.outputs_sha256 == decision.output_manifest_sha256
+                and proof.source_projection_sha256 == proof.returned_projection_sha256 == decision.projection_sha256,
+                'ordinary_reviewer_decision_guard')
+        # Recompute the installed helper's canonical bindings, not a
+        # caller's projection strings. Live custody and clean-stop
+        # authentication belong to the enrolled read_projection port.
+        registered = decode(proof.launch_record, limit=_LIMIT)
+        require(type(registered) is dict, 'ordinary_reviewer_decision_launch_record')
+        key = registered.get('key')
+        require(set(registered) == {
+                    'key', 'slot', 'admission_sha256', 'request_sha256',
+                    'projection_sha256', 'policy_sha256',
+                } and type(key) is dict and key.get('role') == 'review'
+                and key.get('issue_id') == request.signal.fence.scope.key.issue_id
+                and key.get('lease_id') == launch.lease_id
+                and registered['projection_sha256'] == decision.projection_sha256
+                and registered['policy_sha256'] == launch.role_policy_sha256
+                and proof.launch_record == wire(registered)
+                and digest(registered) == launch.launch_sha256,
+                'ordinary_reviewer_decision_launch_record')
+        terminal = decode(proof.terminal_record, limit=_LIMIT)
+        require(type(terminal) is dict and terminal.get('request') == launch.launch_sha256
+                and terminal.get('state') == 'exited-clean'
+                and terminal.get('output_sha256') == decision.output_manifest_sha256
+                and proof.terminal_record == wire(terminal)
+                and digest(terminal) == decision.terminal_sha256,
+                'ordinary_reviewer_decision_terminal_record')
+        # This is the installed broker's manifest format. Verify the exact
+        # bytes and projection in the manifest, never inspect its text outputs
+        # to infer acceptance or use their presence as a verdict.
+        manifest = decode(proof.output_manifest, limit=_LIMIT)
+        require(type(manifest) is dict and set(manifest) == {'workspace_sha256', 'artifacts'}
+                and manifest['workspace_sha256'] == proof.returned_projection_sha256
+                and type(manifest['artifacts']) is dict
+                and {'stdout.jsonl', 'stderr.log'} <= manifest['artifacts'].keys()
+                and manifest['artifacts'].keys() <= {'stdout.jsonl', 'stderr.log', 'final-message.txt'}
+                and proof.output_manifest == wire(manifest)
+                and digest(manifest) == decision.output_manifest_sha256,
+                'ordinary_reviewer_decision_manifest')
+        for artifact_pin in manifest['artifacts'].values():
+            pinned_sha(artifact_pin)
+        return launch, stopped
+
+    def name(original_id):
+        return pinned_sha(original_id) + '.reviewer-authored-decision'
+
+    def author(decision):
+        role()
+        raw = _wire_decision(binding, decision)
+        validate(decision, resolve_reserved(decision.original_id))
+        with _handoff_directory(custody.directory) as fd:
+            leaf = name(decision.original_id)
+            try:
+                _publish_private_original(fd, leaf, raw, prefix='.reviewer-authored-decision-')
+            except FileExistsError:
+                pass
+            require(_retained_handoff_bytes(fd, leaf, _LIMIT) == raw,
+                    'ordinary_reviewer_decision_original_changed')
+            os.fsync(fd)
+
+    def ingress(connection):
+        with connection:
+            role()
+            _connected(connection, uid)
+            author(decode_decision(_read_deadline(connection, timeout)))
+            connection.sendall(_ACK)
+
+    def observe_decision(launch, stopped):
+        role()
+        require(type(launch) is GuardedNoWriteLaunch and type(stopped) is GuardedNoWriteExit,
+                'ordinary_reviewer_decision_guard')
+        original_id = launch.request.original_id
+        with _handoff_directory(custody.directory) as fd:
+            try:
+                raw = _retained_handoff_bytes(fd, name(original_id), _LIMIT)
+            except FileNotFoundError:
+                return None
+        decision = decode_decision(raw)
+        require(launch.request.original_id == decision.original_id
+                and (launch, stopped) == validate(decision, resolve_reserved(original_id)),
+                'ordinary_reviewer_decision_original_changed')
+        return GuardedNoWriteDecision(launch.request, launch.run_id, stopped.terminal_sha256,
+            stopped.outputs_sha256, digest(decode(raw, limit=_LIMIT)), custody.reviewer,
+            stopped.evaluator_session, decision.accepted)
+
+    return (author if local_author else ingress), observe_decision
