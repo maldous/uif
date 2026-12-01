@@ -561,6 +561,32 @@ preserves state under the same trust anchor; it is not a lost-Control or
 changed-trust-anchor bootstrap. Recover the independent reviewer through
 its own enrolled profile/guard path, never by reusing Control authority.
 
+#### Provide a standing Control approval source when none is installed
+
+Use the [standing policy publisher](../../src/uif/stokowski_cloudflare/standing_policy_store.py)
+under the existing approval custodian. It publishes one atomic snapshot
+containing an installation-bound, monotonically numbered head and the exact
+independently approved envelope. The runtime can bind this file via
+`standing_policy_snapshot` rather than a separate policy file and observer.
+Never configure both sources. Use an owner-controlled root directory with
+mode 0750 and the designated read-only Control group. No other service may
+write its snapshot, lock or parent. The approved publisher is the only writer.
+
+Initialize generation one with an empty envelope for the exact installation,
+not a fabricated issue plan. Verify the head in the actual Control account;
+this is successful source commissioning with **zero approvals**, not a
+grant or evidence of eligibility. To publish a successor, the existing
+approver supplies the protected reviewed record and independently retained
+digest; the owner publishes with the expected current snapshot digest.
+Compare installation, allowed enrolled projects, exact reviewed pins and
+contiguous generation. Exact retries are idempotent; wrong scope, stale
+heads and changes in the middle of admission hold. Never promote Linear
+status into an approval or manufacture a reviewed digest from unchecked
+input. Read-back uses the current atomic snapshot, including after restart.
+Do not restore an old snapshot from backup as current: reconcile the last
+accepted generation and exact evidence under the approval custodian first.
+No deployment, new identity or credential rotation is implied by the store.
+
 #### Reuse standing commissioning between releases
 
 Do not make operator identity, credential rotation, or independent reviewer

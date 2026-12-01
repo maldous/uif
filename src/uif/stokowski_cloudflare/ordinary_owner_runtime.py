@@ -256,9 +256,10 @@ def bind_refreshing_protected_control_admission(*, policy_path, baseline, projec
                                                   observe_approved_head, native_endpoint,
                                                   observe_native_scope, observe_authority_issue,
                                                   observe_source, prepare_workspace, decision_root,
-                                                  control_uid, **binding):
+                                                  control_uid, standing_policy_snapshot=None, **binding):
     """Use the enrolled authority's current policy head, preserving exact scope."""
-    from .ordinary_control_inputs import ApprovedPolicyHead, bind_refreshing_control_inputs
+    from .ordinary_control_inputs import (ApprovedPolicyHead, bind_refreshing_control_inputs,
+                                          bind_snapshot_control_inputs)
     from .ordinary_workspace_transport import bind_native_workspace_read_client
 
     require(type(baseline) is ApprovedPolicyHead
@@ -267,10 +268,17 @@ def bind_refreshing_protected_control_admission(*, policy_path, baseline, projec
             'ordinary_owner_runtime_evidence_binding')
     native = bind_native_workspace_read_client(endpoint=native_endpoint, control_uid=control_uid,
         release_sha256=binding['release_binding_sha256'])
-    evidence, observe = bind_refreshing_control_inputs(policy_path=policy_path, baseline=baseline,
-        projects=projects, observe_approved_head=observe_approved_head, observe_native=native,
+    common = dict(baseline=baseline, projects=projects, observe_native=native,
         observe_native_scope=observe_native_scope, observe_authority_issue=observe_authority_issue,
         observe_source=observe_source)
+    if standing_policy_snapshot is None:
+        evidence, observe = bind_refreshing_control_inputs(policy_path=policy_path,
+            observe_approved_head=observe_approved_head, **common)
+    else:
+        require(policy_path is None and observe_approved_head is None,
+                'ordinary_owner_runtime_policy_source_conflict')
+        evidence, observe = bind_snapshot_control_inputs(
+            snapshot_path=standing_policy_snapshot, **common)
     return bind_commissioned_control_admission(evidence=evidence, observe_native=observe,
         prepare_workspace=prepare_workspace, decision_root=decision_root,
         control_uid=control_uid, **binding)
