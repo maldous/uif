@@ -51,3 +51,12 @@ class ControllerHostPreparedTest(unittest.TestCase):
         adapter.prepare(self.request, self.case.current)
         with self.assertRaisesRegex(Hold, 'prepared_drift'):
             adapter.prepare(self.request, self.case.current)
+
+    def test_pool_prepare_hold_emits_only_original_and_fixed_stage(self):
+        observer = Mock()
+        adapter = PreparedControllerReview(self.material,
+            Mock(side_effect=Hold('ordinary_pool_review_launch_source')),
+            hold_observer=observer)
+        with self.assertRaisesRegex(Hold, 'ordinary_pool_review_launch_source'):
+            adapter.prepare(self.request, self.case.current)
+        observer.assert_called_once_with(self.request.original_id, 'pool-prepare')

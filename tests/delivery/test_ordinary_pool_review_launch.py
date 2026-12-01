@@ -9,11 +9,13 @@ import subprocess
 import sys
 import unittest
 import fcntl
+from unittest.mock import Mock, patch
 
 from uif.effect_authority import Lease
 from uif.handoff_store import Hold, decode, digest
 from uif.stokowski_cloudflare.ordinary_guarded_evaluator import GuardedEvaluatorProfile
 from uif.stokowski_cloudflare.ordinary_native_source import NativeReviewPreparation
+from uif.stokowski_cloudflare import ordinary_pool_review_launch as pool_launch
 from uif.stokowski_cloudflare.ordinary_pool_review_launch import bind_pool_review_launch
 from uif.stokowski_cloudflare.ordinary_review_worker import ReviewEvaluationRequest
 from uif.stokowski_cloudflare.shared_admission import NativeClaim
@@ -58,6 +60,35 @@ class PoolReviewLaunchTest(unittest.TestCase):
         self.assertEqual((copied / 'approved.py').read_text(), 'answer = 42\n')
         self.assertFalse((copied / '.git').exists()); self.assertFalse((copied / '.stokowski').exists())
         self.assertEqual(prepared.runner_request['launch_sha256'], digest(launch))
+        self.assertEqual(prepared.evaluation.evaluator_profile_sha256, self.profile.fingerprint())
+        self.assertEqual(prepared.role_policy_sha256, self.profile.role_policy_sha256)
+        self.assertEqual((prepared.reviewer_uid, prepared.guard_sha256, prepared.dropper_sha256,
+                          prepared.runtime_sha256),
+                         (self.profile.reviewer_uid, self.profile.guard_sha256,
+                          self.profile.dropper_sha256, self.profile.runtime_sha256))
+
+    def test_source_listing_uses_fixed_clean_environment_without_timeout(self):
+        target = Path(self.tmp.name) / 'projection'
+        with patch.object(pool_launch.subprocess, 'run', return_value=Mock(stdout=b'approved.py\0')) as run:
+            pool_launch._copy_source(self.source, target)
+        self.assertEqual((target / 'approved.py').read_text(), 'answer = 42\n')
+        args, kwargs = run.call_args
+        self.assertEqual(args[0], ['/usr/bin/git', '--no-optional-locks', '-C', str(self.source),
+                                   'ls-files', '-z'])
+        self.assertEqual(kwargs['env'], pool_launch._GIT_ENV)
+        self.assertEqual(kwargs['env']['GIT_CONFIG_GLOBAL'], '/dev/null')
+        self.assertEqual(kwargs['env']['GIT_CONFIG_NOSYSTEM'], '1')
+        self.assertNotIn('timeout', kwargs)
+        self.assertEqual(kwargs['stdin'], subprocess.DEVNULL)
+
+    def test_failed_local_git_listing_stays_held_without_projection(self):
+        target = Path(self.tmp.name) / 'projection'
+        with patch.object(pool_launch.subprocess, 'run',
+                          side_effect=subprocess.CalledProcessError(1, '/usr/bin/git')):
+            with self.assertRaisesRegex(Hold, 'ordinary_pool_review_launch_source'):
+                pool_launch._copy_source(self.source, target)
+        self.assertFalse(target.exists())
+        self.assertFalse(target.with_name('.' + target.name + '.stage').exists())
 
     def test_false_policy_cannot_prepare_a_slot(self):
         with self.assertRaisesRegex(Hold, 'policy'):
