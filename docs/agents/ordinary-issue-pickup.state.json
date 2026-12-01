@@ -912,8 +912,8 @@
       "id": "COM-27",
       "from_state": "ControlCredentialRecoveryPending",
       "to_state": "ControlCredentialRecoveryPending",
-      "context": "Credential rotation or delivery was submitted but its outcome is uncertain, or the candidate read failed.",
-      "action": "Reconcile the same provider operation and actual store version. If needed, restore the existing binding while the previous credential is valid and verify it in-role. Use custodian recovery if expired.",
+      "context": "Credential rotation or delivery was submitted but its outcome is uncertain.",
+      "action": "Observe the same provider operation, actual protected-store version and effective role status without exposing secret values. Use COM-31 on proven failure or conflict, or COM-32 if the incumbent cannot authenticate.",
       "response": "No new rotation while the original is uncertain; a restored file alone is not recovered authentication.",
       "evidence": {
         "fixture": [],
@@ -930,6 +930,150 @@
       "evidence": {
         "fixture": [],
         "required_live": "Protected binding reference and matching candidate and predecessor role, installation and epoch receipts."
+      }
+    },
+    {
+      "id": "COM-29",
+      "from_state": "OwnerInstallRouteVerified",
+      "to_state": "OwnerInstallRouteVerified",
+      "context": "A new candidate reuses an unchanged standing enrolled role capability.",
+      "action": "Read the role in custody and compare effective installation, credential and scope pins; independently qualify only changed bindings.",
+      "response": "Do not rotate a working credential or reuse a prior decision, verdict or install receipt.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Role readback and same-vs-changed pin dispositions on the exact candidate."
+      }
+    },
+    {
+      "id": "COM-30",
+      "from_state": "ControlCredentialRecoveryPending",
+      "to_state": "ControlCredentialRecoveryPending",
+      "context": "A synthetic transfer proves transport or file access, but there is no verified production credential receipt.",
+      "action": "Record the synthetic result and reconcile the independently pinned receiver, supported protected delivery and in-role verify with the existing custodian.",
+      "response": "No live authentication, enrollment or grant is inferred.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Fixture, exact role-approved recipient and actual credential delivery evidence when present, separately."
+      }
+    },
+    {
+      "id": "COM-31",
+      "from_state": "ControlCredentialRecoveryPending",
+      "to_state": "ControlCredentialRecoveryPending",
+      "context": "Replacement authentication has failed or observed versions conflict while the previous credential may still be valid.",
+      "action": "Reconcile issuer, vault and runtime versions. Restore the previously bound reference only within verified validity and confirm authentication in that role.",
+      "response": "Do not call a file rollback restored service; use COM-32 if predecessor authentication fails.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Terminal failure or conflicting refs, verified validity, and predecessor in-role result."
+      }
+    },
+    {
+      "id": "COM-32",
+      "from_state": "ControlCredentialRecoveryPending",
+      "to_state": "ControlCustodianRecoveryRequired",
+      "context": "The previous credential expired, was revoked, or the predecessor still fails authenticated status.",
+      "action": "Use the enrolled custodian incident recovery. If inaccessible, record exact operation scope and transition to separate recovery work without an additional speculative rotation.",
+      "response": "Do not report rollback or service restoration.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Provider status, effective runtime failure, missing custodian route or terminal recovery receipt."
+      }
+    },
+    {
+      "id": "COM-33",
+      "from_state": "CommissioningAuthorityInputUnverified",
+      "to_state": "CommissioningCandidateSuperseded",
+      "context": "Candidate source, authority, roster, or a role pin changes while evidence is pending.",
+      "action": "Reconcile outstanding original effects at old scope before reusing any unchanged capability; start successor preparation with its exact pins.",
+      "response": "Do not let a late prior receipt qualify the successor, or replay an uncertain original.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Prior and successor pins, prior disposition, and changed input references."
+      }
+    },
+    {
+      "id": "COM-34",
+      "from_state": "ControlCustodianRecoveryRequired",
+      "to_state": "ControlCredentialRecoveryPending",
+      "context": "The enrolled custodian makes the exact recovery operation available or returns current credential recovery evidence.",
+      "action": "Observe the existing original; reconcile actual candidate and predecessor authentication through COM-28 or COM-31.",
+      "response": "Access to a callable is not recovery evidence.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Enrolled original and independent in-role status, or precisely scoped failure."
+      }
+    },
+    {
+      "id": "COM-35",
+      "from_state": "CommissioningCandidateSuperseded",
+      "to_state": "ProducerBuildOnly",
+      "context": "Prior candidate effects are terminal or isolated and successor source and scope are verified.",
+      "action": "Continue the successor preparation with current role ownership and preserve all old receipts at original scope.",
+      "response": "No new install original if prior effect is still uncertain.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Old operation disposition and exact successor candidate scope."
+      }
+    },
+    {
+      "id": "OPS-05",
+      "from_state": "ReleaseEvidencePrepared",
+      "to_state": "ReleaseActivationUnverified",
+      "context": "Installer selection, authority version or effective activation does not agree, or startup/poll readback is missing.",
+      "action": "Observe the same installer original; use its existing recover or rollback action and read back effective selector, authority, role authentication and per-project polling.",
+      "response": "Partial activation, authenticated idle and restored service are different. No unchanged rebuild or blind resubmission.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact original, effective pair/selector and independent manager, role and poll receipts."
+      }
+    },
+    {
+      "id": "OPS-06",
+      "from_state": "ReleaseActivationUnverified",
+      "to_state": "ReleaseEvidencePrepared",
+      "context": "The same-original recovery or verified prior reselection reaches a terminal result.",
+      "action": "Reconcile the effective pair and each independent startup/poll readback; use OPS-03 only when observations match.",
+      "response": "Do not claim the hotfix is operating if prior selection was restored instead.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Terminal original linked to known selected pair and separate authentication/poll observations."
+      }
+    },
+    {
+      "id": "REV-15",
+      "from_state": "ReviewEvaluationRetained",
+      "to_state": "ReviewOutcomeHeld",
+      "context": "The reserved evaluation has an authenticated negative terminal decision or mismatched evidence.",
+      "action": "Record the exact rejection or conflict under reviewer custody. Hold the affected original and let Control observe its disposition.",
+      "response": "No accepted verdict, replacement evaluation or settlement for this original absent the existing recovery action.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Same original, reviewed decision or mismatch, and separate Control readback."
+      }
+    },
+    {
+      "id": "REV-16",
+      "from_state": "ReviewEvaluationRetained",
+      "to_state": "ReviewEvaluationRetained",
+      "context": "The reserved run is pending or its authenticated terminal evidence is unavailable.",
+      "action": "Observe the same guarded reservation and terminal locator; restore the enrolled read route if denied.",
+      "response": "Neither timeout nor lack of a receipt authorizes a new evaluator run.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Same run locator, terminal or unavailable status and next observation trigger."
+      }
+    },
+    {
+      "id": "REV-17",
+      "from_state": "Reviewed",
+      "to_state": "Reviewed",
+      "context": "The role-owned verdict is retained but the completion consumer acknowledgement is unknown or absent.",
+      "action": "Observe the exact written verdict and the completion consumer decision independently; use the existing completion recovery path.",
+      "response": "A retained verdict does not prove consumed release; do not rerun evaluation.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Independent verdict and Control consumer receipts at the same original."
       }
     },
     {
@@ -1246,9 +1390,9 @@
       "id": "REV-13",
       "from_state": "ReviewEvaluationRetained",
       "to_state": "Reviewed",
-      "context": "The existing independent reviewer has an authenticated evaluator receipt matching the exact reserved run.",
+      "context": "The existing independent reviewer has an authenticated affirmative evaluator receipt matching the exact reserved run.",
       "action": "Verify the exact evidence, evaluator profile and retained receipt before writing the immutable role-owned verdict. Recover from the retained receipt if the verdict write was interrupted.",
-      "response": "Only a verified affirmative verdict allows independent acceptance; negative or unavailable results stay held without duplicate evaluation.",
+      "response": "Only a verified affirmative verdict allows independent acceptance. Use REV-15 for a rejection or conflict, REV-16 for an unavailable result, and REV-17 to reconcile delivery of a retained verdict.",
       "evidence": {
         "fixture": [
           "tests/delivery/test_ordinary_review_worker.py",
