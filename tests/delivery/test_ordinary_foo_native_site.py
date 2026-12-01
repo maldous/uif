@@ -42,7 +42,7 @@ class FooNativeSiteTest(unittest.TestCase):
         with (patch.object(native_host, '_config', return_value=config),
               patch.object(native_host, 'load_native_host_binding', return_value=(Mock(),Mock())),
               patch.object(site, 'build_native_inputs', return_value={}),
-              patch.object(native_pool, 'bind_foo_native_pool'),
+              patch.object(native_pool, 'bind_foo_native_pool', return_value=('a' * 64, Mock(), Mock())),
               patch.object(reviewer_host, 'read_foo_historical_review_packet') as read_packet):
             with self.assertRaisesRegex(Hold,'ordinary_foo_native_historical_packet_path'):
                 site.get_inputs(assembly=Mock(schema='uif.ordinary-role-assembly/5'),

@@ -143,3 +143,19 @@ def get_inputs(*, assembly, stop):
 
     material, sources = load_reviewer_host_binding(assembly=assembly)
     return build_reviewer_inputs(material=material, sources=sources)
+
+
+def get_historical_recovery_inputs(*, assembly, stop):
+    """Build the one-packet recovery listener from its fixed host binding.
+
+    The recovery unit has its own root-pinned configuration and sockets.  It
+    retains the ordinary reviewer's guarded decision path and can only expose
+    the sealed historical packet selected by that binding.
+    """
+    del stop
+    from .ordinary_foo_reviewer_host_binding import (
+        load_historical_recovery_reviewer_host_binding,
+    )
+
+    material, sources = load_historical_recovery_reviewer_host_binding(assembly=assembly)
+    return build_reviewer_inputs(material=material, sources=sources)

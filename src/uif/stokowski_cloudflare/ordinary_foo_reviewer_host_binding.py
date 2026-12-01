@@ -41,6 +41,9 @@ from .stock_codex import StockCodexBinding, StockCodexRoute
 
 _CONFIG = Path('/etc/uif/ordinary-uif1348/reviewer.json')
 _PIN_ENV = 'UIF_FOO_REVIEWER_CONFIG_SHA256'
+_RECOVERY_ROOT = Path('/run/uif-1353-review-recovery')
+_RECOVERY_CONFIG = Path('/etc/uif/ordinary-uif1348/recovery/reviewer.json')
+_RECOVERY_PIN_ENV = 'UIF_FOO_HISTORICAL_REVIEWER_CONFIG_SHA256'
 _SCHEMA = 'uif.ordinary-foo-reviewer-host/1'
 _REVIEW_ROOT = Path('/var/lib/uif-role-attempts/review')
 _HISTORICAL_ROOT = Path('/var/lib/uif-stokowski/ordinary-uif1348/historical-review-bootstrap-20261202')
@@ -87,9 +90,9 @@ def _assert_auth_reference(path, reviewer_uid):
             and not info.st_mode & 0o077, 'ordinary_foo_reviewer_host_auth_custody')
 
 
-def _config():
-    pin = pinned_sha(os.environ.get(_PIN_ENV, ''))
-    value = protected_record(_CONFIG)
+def _config(*, path=_CONFIG, pin_env=_PIN_ENV):
+    pin = pinned_sha(os.environ.get(pin_env, ''))
+    value = protected_record(path)
     require(type(value) is dict and value.get('schema') == _SCHEMA and digest(value) == pin,
             'ordinary_foo_reviewer_host_pin')
     return value
@@ -456,20 +459,34 @@ def _prepared_scope(broker, request, prepared):
             and directory == root / 'attempts' / f'review-{workspace.name}-{slot[:16]}')
 
 
-def load_reviewer_host_binding(*, assembly, broker=None):
-    """Build the site ports from a separately pinned config and live guard.
-
-    The installed reviewer service must pass its authenticated broker at role
-    startup.  In particular, configuration cannot replace guarded projection
-    observation with a file, a legacy result, or a callable name.
-    """
-    require(type(assembly) is EnrolledAssembly, 'ordinary_foo_reviewer_guard_broker')
-    material, stock, endpoint, provenance, historical_pin = _material(_config())
+def _load_reviewer_host_binding(*, assembly, broker, config_path, config_pin_env,
+                                recovery):
+    material, stock, endpoint, provenance, historical_pin = _material(
+        _config(path=config_path, pin_env=config_pin_env))
     require(os.getuid() == os.geteuid() == material.custody.reviewer_uid == 883
             and assembly.role == 'reviewer' and assembly.uid == material.custody.reviewer_uid
             and assembly.release_sha256 == material.release_binding_sha256
             and assembly.installation_sha256 == material.installation_sha256,
             'ordinary_foo_reviewer_host_assembly')
+    if recovery:
+        endpoints = dict(assembly.endpoints)
+        require(historical_pin is not None
+                and assembly.schema == 'uif.ordinary-role-assembly/3'
+                and dict(assembly.peer_uids) == {
+                    'review': 1000, 'terminal-receipt': 883, 'verdict-read': 983}
+                and material.native_completion_endpoint.path
+                    == _RECOVERY_ROOT / 'native/review-read.sock'
+                and endpoint.path == _RECOVERY_ROOT / 'controller/review-guard.sock'
+                and endpoints == {
+                    'review': OwnerEndpoint(_RECOVERY_ROOT / 'reviewer/review.sock', 883),
+                    'terminal-receipt': OwnerEndpoint(
+                        _RECOVERY_ROOT / 'reviewer/terminal-receipt.sock', 883),
+                    'verdict-read': OwnerEndpoint(
+                        _RECOVERY_ROOT / 'reviewer/verdict-read.sock', 883),
+                }, 'ordinary_foo_reviewer_historical_recovery_endpoints')
+        # This is deliberately the one sealed packet.  Reading validates the
+        # exact realm, profile and root custody before any listener binds.
+        read_foo_historical_review_packet(historical_pin)
     if broker is None:
         broker = _fixed_broker(material, endpoint, provenance)
     require(type(broker) is ReviewerGuardBroker, 'ordinary_foo_reviewer_guard_broker')
@@ -480,3 +497,22 @@ def load_reviewer_host_binding(*, assembly, broker=None):
         runner.install_decision_callback, runner.read_decision_callback, runner.recover_guarded,
         lambda request, prepared: _prepared_scope(broker, request, prepared),
         _historical_binding(material, historical_pin))
+
+
+def load_reviewer_host_binding(*, assembly, broker=None):
+    """Build the site ports from a separately pinned config and live guard.
+
+    The installed reviewer service must pass its authenticated broker at role
+    startup.  In particular, configuration cannot replace guarded projection
+    observation with a file, a legacy result, or a callable name.
+    """
+    require(type(assembly) is EnrolledAssembly, 'ordinary_foo_reviewer_guard_broker')
+    return _load_reviewer_host_binding(assembly=assembly, broker=broker,
+        config_path=_CONFIG, config_pin_env=_PIN_ENV, recovery=False)
+
+
+def load_historical_recovery_reviewer_host_binding(*, assembly, broker=None):
+    """Load the separately pinned, one-packet recovery reviewer."""
+    require(type(assembly) is EnrolledAssembly, 'ordinary_foo_reviewer_guard_broker')
+    return _load_reviewer_host_binding(assembly=assembly, broker=broker,
+        config_path=_RECOVERY_CONFIG, config_pin_env=_RECOVERY_PIN_ENV, recovery=True)

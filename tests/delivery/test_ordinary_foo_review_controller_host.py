@@ -7,6 +7,7 @@ from uif.handoff_store import Hold, digest
 from uif.stokowski_cloudflare.ordinary_foo_review_controller_host import (
     ControllerHostMaterial, PreparedControllerReview,
 )
+from uif.stokowski_cloudflare import ordinary_foo_review_controller_host as host
 from uif.stokowski_cloudflare.ordinary_foo_review_guard import TypedRoleHelper
 from uif.stokowski_cloudflare.ordinary_guarded_evaluator import PreparedGuardedEvaluation
 from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
@@ -60,3 +61,20 @@ class ControllerHostPreparedTest(unittest.TestCase):
         with self.assertRaisesRegex(Hold, 'ordinary_pool_review_launch_source'):
             adapter.prepare(self.request, self.case.current)
         observer.assert_called_once_with(self.request.original_id, 'pool-prepare')
+
+    def test_recovery_material_requires_the_isolated_native_and_guard_sockets(self):
+        root = host._RECOVERY_ROOT
+        material = ControllerHostMaterial(
+            'b'*64, 'c'*64, 'd'*64, 'e'*64, self.material.custody,
+            OwnerEndpoint(root / 'native/guard-source.sock', 1000), self.helper,
+            OwnerEndpoint(root / 'controller/review-guard.sock', 879),
+            pool_endpoint=OwnerEndpoint(root / 'native/review-pool.sock', 1000),
+            recovery=True)
+        self.assertTrue(material.recovery)
+        with self.assertRaisesRegex(Hold, 'host_material'):
+            ControllerHostMaterial(
+                'b'*64, 'c'*64, 'd'*64, 'e'*64, self.material.custody,
+                OwnerEndpoint(Path('/run/uif-1348-7cf1f8ae/native/guard-source.sock'), 1000),
+                self.helper, OwnerEndpoint(root / 'controller/review-guard.sock', 879),
+                pool_endpoint=OwnerEndpoint(root / 'native/review-pool.sock', 1000),
+                recovery=True)

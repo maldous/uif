@@ -106,13 +106,29 @@ class OrdinaryReviewWorkerTest(unittest.TestCase):
                 recovery.owner, request.original_id, intent.producer_sha256, request.evidence_sha256,
                 request.evaluator_profile_sha256, 'bootstrap-1', True)
 
-        recovery = self.recovery(observe_first, reserve_first)
+        recovery = replace(self.recovery(observe_first, reserve_first), original_id=request.original_id)
         self.observe.side_effect = observe_evaluation
         self.submit.side_effect = lambda candidate, current: (
             calls.append('submit') or worker.ReviewEvaluationReceipt(candidate, 'run-1', True))
         self.assertEqual(self.worker(recovery=recovery)(self.case.signal), self.case.approval)
         self.assertEqual(calls, ['evaluate-observe', 'first-observe', 'bootstrap-reserve', 'submit'])
         self.submit.assert_called_once_with(request, self.case.current)
+
+    def test_historical_launch_cannot_create_missing_intent_or_rewrite_drifted_intent(self):
+        request, intent = self.preexisting()
+        recovery = replace(self.recovery(Mock(), Mock()), original_id=request.original_id)
+        intent.path.unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.worker(recovery=recovery)(self.case.signal)
+        self.assertFalse(intent.path.exists())
+        intent.path.write_bytes(b'changed')
+        intent.path.chmod(0o600)
+        with self.assertRaisesRegex(Hold, 'historical_intent'):
+            self.worker(recovery=recovery)(self.case.signal)
+        self.assertEqual(intent.path.read_bytes(), b'changed')
+        self.submit.assert_not_called()
+        self.observe.assert_not_called()
+        recovery.observe_first_guarded.assert_not_called()
 
     def test_preexisting_intent_never_submits_on_missing_or_uncertain_first_guarded_evidence(self):
         request, intent = self.preexisting()

@@ -152,6 +152,59 @@ class ReviewerHostBindingTest(unittest.TestCase):
         self.assertEqual(bridge.call_args.kwargs['control_uid'], 879)
         self.assertNotEqual(bridge.call_args.kwargs['control_uid'], self.data['control_uid'])
 
+    def test_historical_recovery_uses_only_its_fixed_socket_tree_and_packet(self):
+        class StubStock:
+            def __init__(self, **kwargs): pass
+        packet = object()
+        data = {
+            **self.data,
+            'native_completion_endpoint': {
+                'path': '/run/uif-1353-review-recovery/native/review-read.sock',
+                'uid': 1000,
+            },
+            'controller_guard_endpoint': {
+                'path': '/run/uif-1353-review-recovery/controller/review-guard.sock',
+                'uid': 879,
+            },
+            'historical_first_guarded_sha256': 'f' * 64,
+        }
+        root = host._RECOVERY_ROOT
+        assembly = EnrolledAssembly(
+            'reviewer', 883, 883, '1' * 64, '2' * 64,
+            (
+                ('review', OwnerEndpoint(root / 'reviewer/review.sock', 883)),
+                ('terminal-receipt', OwnerEndpoint(root / 'reviewer/terminal-receipt.sock', 883)),
+                ('verdict-read', OwnerEndpoint(root / 'reviewer/verdict-read.sock', 883)),
+            ),
+            'uif.ordinary-role-assembly/3',
+            (('review', 1000), ('terminal-receipt', 883), ('verdict-read', 983)),
+        )
+        recovery = object()
+        with patch.object(host, 'protected_record', return_value=data), \
+             patch.object(host, '_assert_auth_reference'), \
+             patch.object(host, 'StockCodexBinding', StubStock), \
+             patch.object(host, 'read_foo_historical_review_packet', return_value=packet) as read_packet, \
+             patch.object(host, '_historical_binding', return_value=recovery), \
+             patch.object(host.os, 'getuid', return_value=883), \
+             patch.object(host.os, 'geteuid', return_value=883), \
+             patch.dict(os.environ, {host._RECOVERY_PIN_ENV: digest(data)}, clear=False):
+            _, sources = host.load_historical_recovery_reviewer_host_binding(
+                assembly=assembly, broker=self.broker)
+        read_packet.assert_called_once_with('f' * 64)
+        self.assertIs(sources.first_guarded_recovery, recovery)
+
+    def test_historical_recovery_refuses_a_standard_reviewer_socket(self):
+        data = {**self.data, 'historical_first_guarded_sha256': 'f' * 64}
+        with patch.object(host, 'protected_record', return_value=data), \
+             patch.object(host, '_assert_auth_reference'), \
+             patch.object(host, 'StockCodexBinding'), \
+             patch.object(host.os, 'getuid', return_value=883), \
+             patch.object(host.os, 'geteuid', return_value=883), \
+             patch.dict(os.environ, {host._RECOVERY_PIN_ENV: digest(data)}, clear=False):
+            with self.assertRaisesRegex(Hold, 'historical_recovery_endpoints'):
+                host.load_historical_recovery_reviewer_host_binding(
+                    assembly=self.assembly, broker=self.broker)
+
     def test_protected_slot_path_is_checked_even_before_the_helper_creates_it(self):
         case = fixtures.OrdinaryReviewEvidenceTest()
         case.setUp()
