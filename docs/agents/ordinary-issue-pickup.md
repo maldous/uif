@@ -409,17 +409,19 @@ evidence](https://linear.app/maldous/issue/UIF-1348#comment-030a762a-3cc7-42da-9
   UIF-1350 and UIF-1351 threads were unloaded. Enrolled Control and Native
   recorded and independently read back both operator-declined releases. An
   unloaded thread has an unknown result. Keep the local intent and start
-  journals. A successor needs a distinct authorized stage, an exact release
-  and previous-grant compare-and-set. A Todo state or an empty dashboard does
-  not provide that evidence.
+  journals and the declined completion digest. Reconstruct a distinct fresh
+  attempt for an authorized next stage, bind the exact prior release and
+  compare-and-set the previous grant. A Todo state, an empty dashboard or
+  the release alone cannot admit the successor.
 - **Retained author result.** UIF-1349 had a verified successful author result
   and a persisted evaluator intent. Native verified the original bytes and
   Control authenticated a historical no-write fence. Verify the reviewer
-  intent, Controller and guard journals, and Pool lease and event records
-  before allowing the first guarded reviewer submission. If a reservation or
-  start already exists, observe the same original through the enrolled
-  endpoints. The accepted decision must come from the enrolled reviewer and
-  bind the actual reservation, workspace projection and terminal event.
+  intent and confirm that the exact Controller/guard slot, reservation,
+  Pool lease and events, and decision receipt are all absent before first
+  submission. Reserve through the enrolled Guard and Pool, then verify the
+  lease, workspace projection and terminal event for the same reviewer
+  decision. If a reservation or start already exists, observe that original
+  through the enrolled endpoints.
   [Historical claim proof](https://windmill.aldous.info/run/01a232f3-3136-d4ca-edac-bff9191608d2?workspace=foo).
 - **Restart boundary.** The restarted Native listeners use an empty in-memory
   completion registry. For an expired original, restoring the listener is
