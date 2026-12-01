@@ -1248,6 +1248,16 @@ supported drain for dashboard-held retries. The enrolled guarded reviewer also
 has a separate 600-second maximum; audit any adjustment independently and do
 not infer a deployed behavior change.
 
+The exact event release `6f4f1d1245380ce46ca95df1569fca66e194736a` is now
+installed under protected pair
+`a3503b8d99f4b78c08ceeccfb85c6da9ae0ca180d836972834e1f81528923243`:
+installer terminal `01a230fe-f01c-b2de-ee6f-86e2b5f7827b` and activation
+original `uif1348-6f4f1d12-normal-activation-v1` terminal
+`01a23100-3850-9464-261a-4e2523d198d3`. Authority v11 remains confirmed at
+100% and unchanged. This is installed/activated evidence only; a fresh
+authenticated poll receipt remains pending. Same-issue successor tracking is
+in [UIF-1349](https://linear.app/maldous/issue/UIF-1349).
+
 ### Verified expired-claim recovery
 
 Account-authenticated App Server thread/read reports found all three exact

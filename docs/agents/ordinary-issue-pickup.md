@@ -335,6 +335,15 @@ has no supported drain for dashboard-held retries and all three exact orders
 remain unresolved. The guarded reviewer’s 600-second maximum is a separate
 read-only audit/qualification item, not changed deployed behavior.
 
+The event release `6f4f1d1245380ce46ca95df1569fca66e194736a` is installed
+and activated under protected pair
+`a3503b8d99f4b78c08ceeccfb85c6da9ae0ca180d836972834e1f81528923243`
+(installer `01a230fe-f01c-b2de-ee6f-86e2b5f7827b`; activation
+`uif1348-6f4f1d12-normal-activation-v1` terminal
+`01a23100-3850-9464-261a-4e2523d198d3`). Authority v11 is unchanged at
+100%. Treat a fresh authenticated poll as pending; same-issue successor work
+is tracked by [UIF-1349](https://linear.app/maldous/issue/UIF-1349).
+
 For expired ephemeral work, preserve the original and evidence boundary. The
 three exact App Server threads may be absent from thread/read while Native
 returns `HistoricalClaimRequired`: the persisted original's lease expired, and
