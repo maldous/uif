@@ -132,6 +132,32 @@ def _publish_at(fd, name, raw, uid):
             pass
 
 
+def provisioning_record(plan, original, observation, *, identity, installation, root):
+    """Project an exact reviewed original to the existing assignment bytes."""
+    from .ordinary_grant_caller import FirstOrdinaryGrant
+    require(type(plan) is OrdinaryPlan and type(original) is FirstOrdinaryGrant
+            and type(identity) is AuthorityIdentity
+            and isinstance(root, Path) and root.is_absolute(),
+            'ordinary_provisioning_original_required')
+    native = plan.attempt
+    require((original.scope, original.source, original.reconstruction_sha256,
+             original.worker_session, original.attempt_id) ==
+            (native.scope, native.source, native.reconstruction_sha256,
+             identity.session_id, native.attempts[0]), 'ordinary_provisioning_original_changed')
+    issue = native.scope.key.issue_id
+    assignment = decode(project_clean_assignment(native, identity, review_of={},
+        workspace_root=root, issue_identifier=plan.issue_identifier, observation=observation),
+        limit=PROVISIONING_LIMIT)[issue]
+    assignment.update(project=plan.project, workspace_root=str(root))
+    return {'schema': PROVISIONING_SCHEMA, 'installation_sha256': pinned_sha(installation),
+            'authority': asdict(identity), 'coordinator_epoch': native.expected_coordinator_epoch,
+            'project': plan.project, 'scope': asdict(native.scope), 'assignment': assignment,
+            'admissions': {plan.stage: {'project': plan.project, 'scope_sha256': native.scope_sha256,
+                                       'attempt': native.attempts[0], 'write_roots': [],
+                                       'read_paths': list(plan.read_paths)}},
+            'grant_sha256': digest(original.body()['grant'])}
+
+
 class OrdinaryProvisioner:
     """Protected publisher under the existing owner, not a peer or grant issuer.
 
@@ -166,24 +192,10 @@ class OrdinaryProvisioner:
         require(type(plan) is OrdinaryPlan and type(original) is FirstOrdinaryGrant
                 and plan.project in self._roots, 'ordinary_provisioning_original_required')
         native = plan.attempt
-        require((original.scope, original.source, original.reconstruction_sha256,
-                 original.worker_session, original.attempt_id) ==
-                (native.scope, native.source, native.reconstruction_sha256,
-                 self._identity.session_id, native.attempts[0]),
-                'ordinary_provisioning_original_changed')
         root = self._roots[plan.project]
         issue = native.scope.key.issue_id
-        assignment = decode(project_clean_assignment(native, self._identity, review_of={},
-            workspace_root=root, issue_identifier=plan.issue_identifier, observation=observation),
-            limit=PROVISIONING_LIMIT)[issue]
-        assignment.update(project=plan.project, workspace_root=str(root))
-        record = {'schema': PROVISIONING_SCHEMA, 'installation_sha256': self._installation,
-                  'authority': asdict(self._identity), 'coordinator_epoch': native.expected_coordinator_epoch,
-                  'project': plan.project, 'scope': asdict(native.scope), 'assignment': assignment,
-                  'admissions': {plan.stage: {'project': plan.project, 'scope_sha256': native.scope_sha256,
-                                               'attempt': native.attempts[0], 'write_roots': [],
-                                               'read_paths': list(plan.read_paths)}},
-                  'grant_sha256': digest(original.body()['grant'])}
+        record = provisioning_record(plan, original, observation, identity=self._identity,
+                                     installation=self._installation, root=root)
         raw = wire(record)
         named = issue + '.json'
         with _protected_directory(PROVISIONING_ROOT, 0) as fd:
