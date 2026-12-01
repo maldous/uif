@@ -56,3 +56,24 @@ class RoleAssemblyTest(unittest.TestCase):
                 self.assertIs(recover('next'),tick.return_value)
                 tick.assert_called_once_with(limit=role.COMPLETION_READ_LIMIT,cursor='next')
         self.assertEqual(released,list(reversed(submitted)))
+
+    def test_split_manifest_accepts_separate_reviewer_read_and_root_only_file_writer(self):
+        self.manifest['schema'] = role._SPLIT_SCHEMA
+        with self.assertRaisesRegex(Hold,'endpoints'):
+            role.load_enrolled_assembly(self.path, expected_sha256=digest(self.manifest))
+        self.manifest['endpoints']['verdict-read'] = '/run/fixture/verdict.sock'
+        enrolled = role.load_enrolled_assembly(self.path, expected_sha256=digest(self.manifest))
+        self.assertIn('verdict-read', dict(enrolled.endpoints))
+        self.manifest.update(role='writer', endpoints={'assignment':'/run/fixture/assignment.sock'})
+        with self.assertRaisesRegex(Hold,'identity'):
+            role.load_enrolled_assembly(self.path, expected_sha256=digest(self.manifest))
+        self.manifest.update(uid=0,gid=0)
+        with patch.object(role.os,'getuid',return_value=0), \
+             patch.object(role.os,'geteuid',return_value=0), \
+             patch.object(role.os,'getegid',return_value=0):
+            writer = role.load_enrolled_assembly(self.path, expected_sha256=digest(self.manifest))
+            with patch.object(role,'open_enrolled_listener') as opened:
+                with self.assertRaisesRegex(Hold,'ports'):
+                    with role.activate_enrolled_assembly(writer,make_ports=lambda _:({'assignment':Mock()},Mock())):
+                        self.fail('file writer must not run an authority tick')
+                opened.assert_not_called()

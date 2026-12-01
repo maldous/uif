@@ -12,11 +12,23 @@ from .ordinary_role_listener import open_enrolled_listener
 from .remote_authority import protected_record
 
 _SCHEMA = 'uif.ordinary-role-assembly/1'
+_SPLIT_SCHEMA = 'uif.ordinary-role-assembly/2'
 _PORTS = {
     'native': {'workspace', 'workspace-read', 'review-read', 'control-read'},
     'control': {'admission', 'completion'},
     'reviewer': {'review', 'terminal-receipt'},
 }
+_SPLIT_PORTS = {**_PORTS, 'reviewer': _PORTS['reviewer'] | {'verdict-read'},
+                'writer': {'assignment'}}
+_PROFILES = {_SCHEMA: _PORTS, _SPLIT_SCHEMA: _SPLIT_PORTS}
+
+
+def _role_port_names(schema, role, uid):
+    require(type(schema) is str and schema in _PROFILES and type(role) is str
+            and role in _PROFILES[schema] and type(uid) is int
+            and (schema != _SPLIT_SCHEMA or ((uid == 0) == (role == 'writer'))),
+            'ordinary_role_assembly_identity')
+    return _PROFILES[schema][role]
 
 
 @dataclass(frozen=True)
@@ -27,6 +39,7 @@ class EnrolledAssembly:
     release_sha256: str
     installation_sha256: str
     endpoints: tuple
+    schema: str = _SCHEMA
 
 
 def load_enrolled_assembly(path, *, expected_sha256):
@@ -34,19 +47,21 @@ def load_enrolled_assembly(path, *, expected_sha256):
     record = protected_record(path)
     require(type(record) is dict and record.keys() == {
         'schema', 'role', 'uid', 'gid', 'release_sha256', 'installation_sha256', 'endpoints'
-    } and record['schema'] == _SCHEMA and digest(record) == pinned_sha(expected_sha256),
+    } and type(record['schema']) is str and record['schema'] in _PROFILES
+        and digest(record) == pinned_sha(expected_sha256),
         'ordinary_role_assembly_pin')
     role, uid, gid = record['role'], record['uid'], record['gid']
-    require(type(role) is str and role in _PORTS and type(uid) is int and type(gid) is int
-            and os.getuid() == os.geteuid() == uid and os.getegid() == gid,
+    names = _role_port_names(record['schema'], role, uid)
+    require(type(gid) is int and os.getuid() == os.geteuid() == uid and os.getegid() == gid,
             'ordinary_role_assembly_identity')
     endpoints = record['endpoints']
-    require(type(endpoints) is dict and endpoints.keys() == _PORTS[role]
+    require(type(endpoints) is dict and endpoints.keys() == names
             and all(type(p) is str and p and str(Path(p)) == p for p in endpoints.values())
             and len(set(endpoints.values())) == len(endpoints), 'ordinary_role_assembly_endpoints')
     return EnrolledAssembly(role, uid, gid, pinned_sha(record['release_sha256']),
         pinned_sha(record['installation_sha256']),
-        tuple((name, OwnerEndpoint(Path(value), uid)) for name, value in sorted(endpoints.items())))
+        tuple((name, OwnerEndpoint(Path(value), uid)) for name, value in sorted(endpoints.items())),
+        record['schema'])
 
 
 @contextmanager
@@ -55,17 +70,18 @@ def activate_enrolled_assembly(assembly, *, make_ports):
 
     make_ports is the installed role adapter, not a file or callable chosen by
     the manifest or a caller packet. It returns candidate-bound handlers and
-    the authenticated owner tick (None for Native). The enrolled host runner
+    the authenticated owner tick (None for Native or the file-only writer). The enrolled host runner
     drives each listener independently and the tick through its own lifecycle.
     """
     require(type(assembly) is EnrolledAssembly and callable(make_ports)
-            and assembly.role in _PORTS and assembly.uid == os.getuid() == os.geteuid()
+            and assembly.uid == os.getuid() == os.geteuid()
             and assembly.gid == os.getegid(), 'ordinary_role_assembly_identity')
+    names = _role_port_names(assembly.schema, assembly.role, assembly.uid)
     ports, tick = make_ports(assembly)
-    require(type(ports) is dict and ports.keys() == _PORTS[assembly.role]
+    require(type(ports) is dict and ports.keys() == names
             and {key for key, _ in assembly.endpoints} == ports.keys()
             and all(callable(port) for port in ports.values())
-            and (tick is None if assembly.role == 'native' else callable(tick)),
+            and (tick is None if assembly.role in ('native','writer') else callable(tick)),
             'ordinary_role_assembly_ports')
     with ExitStack() as stack:
         listeners = {name:(stack.enter_context(open_enrolled_listener(

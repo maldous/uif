@@ -115,6 +115,17 @@ def bind_commissioned_independent_review(*, release_binding_sha256, native_uid, 
         native_uid=native_uid, custody=custody, review=review), receipt_ingress
 
 
+def bind_split_reviewer_ports(*, recovery_tick, **binding):
+    """Assemble the three independently served interfaces of the enrolled reviewer."""
+    from .ordinary_review_read_transport import bind_reviewer_verdict_read_ingress
+
+    require(callable(recovery_tick), 'ordinary_owner_runtime_evidence_binding')
+    review, terminal = bind_commissioned_independent_review(**binding)
+    read = bind_reviewer_verdict_read_ingress(custody=binding['custody'],
+        control_uid=binding['control_uid'], release_sha256=binding['release_binding_sha256'])
+    return {'review':review,'terminal-receipt':terminal,'verdict-read':read}, recovery_tick
+
+
 def bind_evidenced_workspace(*, evidence, **binding):
     require(type(evidence) is OrdinaryAdmissionEvidence, 'ordinary_owner_runtime_evidence_binding')
     roots = dict(binding.pop('workspace_roots'))
