@@ -33,7 +33,7 @@ from uif.stokowski_cloudflare.native_composition import (NativeComposition, _COM
                                                        workspace_recovery_digest)
 from uif.stokowski_cloudflare.remote_authority import AccessTransport, NativeAssignment, RemoteAuthority, _origin
 from uif.stokowski_cloudflare.shared_admission import NativeClaim
-from uif.stokowski_cloudflare.stock_codex import StockCodexBinding, StockCodexRoute
+from uif.stokowski_cloudflare.stock_codex import StockCodexBinding, StockCodexRoute, StockCodexUnresolved
 
 OWNER = AuthorityIdentity('realm', 'a'*64, 'b'*64, 'native-session')
 QUOTA = AuthorityIdentity('quota', 'a'*64, 'b'*64, 'quota-session')
@@ -355,6 +355,9 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
                     result = {'turn': {'id': 'fixture-turn'}}
                 await socket.send(json.dumps({'id': row['id'], 'result': result}))
                 if method == 'turn/start':
+                    if outcome == 'lost-after-start':
+                        await socket.close()
+                        return
                     if outcome == 'delayed-terminal':
                         await asyncio.sleep(admission_seconds + 0.05)
                     if outcome == 'lost-custody':
@@ -506,6 +509,65 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
                         await dispatch(self.composition(restarted))
                     self.assertEqual(methods.count('turn/start'), 1)
                 intent.unlink()
+                observation = intent.with_name(intent.name.removesuffix('.codex-intent') +
+                                                '.codex-observation')
+                if observation.exists():
+                    observation.unlink()
+
+    async def test_stock_codex_post_start_uncertainty_retains_only_allowlisted_observation(self):
+        for outcome, reason in (('lost-after-start', 'connection-lost'), ('untyped-failure', 'unmatched-terminal')):
+            with self.subTest(outcome=outcome):
+                async with self.stock_fixture(outcome) as (binding, _, dispatch, methods, intent, receipt):
+                    observation = intent.with_name(intent.name.removesuffix('.codex-intent') +
+                                                    '.codex-observation')
+                    with self.assertRaises(StockCodexUnresolved) as raised:
+                        await dispatch()
+                    self.assertEqual(str(raised.exception), 'authority_stock_codex_original_unresolved')
+                    self.assertEqual(raised.exception.reason, reason)
+                    self.assertEqual(json.loads(observation.read_bytes()), {
+                        'schema': 'uif.native-codex-observation/1',
+                        'intent_sha256': sha256(intent.read_bytes()).hexdigest(),
+                        'reason': reason,
+                    })
+                    self.assertFalse(receipt.exists())
+                    restarted = StockCodexBinding(auth_scope_id=binding.auth_scope_id, route=binding.route,
+                                                  socket_path=binding.socket_path, included_only=True)
+                    _, self.remote = make()
+                    with self.assertRaisesRegex(Hold, 'requires_reconciliation'):
+                        await dispatch(self.composition(restarted))
+                    self.assertEqual(methods.count('turn/start'), 1)
+                    intent.unlink()
+                    observation.unlink()
+
+    async def test_stock_codex_observation_write_failure_keeps_generic_hold_and_no_replay(self):
+        module = 'uif.stokowski_cloudflare.native_composition'
+        from uif.stokowski_cloudflare import native_composition
+
+        for failure in (OSError('fixture disk unavailable'), Hold('fixture custody hold')):
+            with self.subTest(failure=type(failure).__name__):
+                async with self.stock_fixture('lost-after-start') as (binding, _, dispatch, methods, intent, receipt):
+                    observation = intent.with_name(intent.name.removesuffix('.codex-intent') +
+                                                    '.codex-observation')
+                    retain = native_composition._retain_handoff_original
+
+                    def fail_observation(directory, name, raw, limit):
+                        if name.endswith('.codex-observation'):
+                            raise failure
+                        return retain(directory, name, raw, limit)
+
+                    with patch(module + '._retain_handoff_original', side_effect=fail_observation):
+                        with self.assertRaisesRegex(Hold, '^authority_stock_codex_original_unresolved$'):
+                            await dispatch()
+                    self.assertTrue(intent.exists())
+                    self.assertFalse(observation.exists())
+                    self.assertFalse(receipt.exists())
+                    restarted = StockCodexBinding(auth_scope_id=binding.auth_scope_id, route=binding.route,
+                                                  socket_path=binding.socket_path, included_only=True)
+                    _, self.remote = make()
+                    with self.assertRaisesRegex(Hold, 'requires_reconciliation'):
+                        await dispatch(self.composition(restarted))
+                    self.assertEqual(methods.count('turn/start'), 1)
+                    intent.unlink()
 
     async def test_intent_precedes_spawn_and_terminal_receipt_precedes_return(self):
         native = self.composition(self.binding)
