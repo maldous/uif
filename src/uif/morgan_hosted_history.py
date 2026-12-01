@@ -8,6 +8,53 @@ _MAX_PAGES = 32
 _STATES = {"queued": "queued", "inProgress": "accepted", "completed": "completed"}
 
 
+class ControlHostedStartPorts:
+    """One Control-owned delegation and history pair for an admitted start.
+
+    ``submit_delegation`` and ``read_thread`` are supplied by the existing
+    authenticated Control owner.  They are deliberately capabilities rather
+    than a generic Codex client: this module cannot select an owner, log in,
+    create a thread, or recover a missing mounted platform route.
+
+    A submit reply is not a hosted-start receipt.  The platform can accept a
+    delegation before it is visible in history, so ``submit`` immediately
+    performs the same exact-history observation as recovery.  Only that
+    observation can return a ``MorganHostedAcknowledgement`` with the
+    platform-issued run identity.
+    """
+
+    def __init__(self, *, source_thread_id, submit_delegation, read_thread):
+        token(source_thread_id)
+        require(callable(submit_delegation) and callable(read_thread),
+                "morgan_hosted_port_unavailable")
+        self._source_thread_id = source_thread_id
+        self._submit_delegation = submit_delegation
+        self._read_thread = read_thread
+
+    def submit(self, original):
+        """Issue the one exact delegation, then independently observe it.
+
+        The return value from the platform submit call is intentionally
+        ignored.  It may only be an enqueue response; accepting it as a run
+        receipt would permit a synthetic or stale response to open the Morgan
+        lifecycle.  Transport exceptions propagate to the durable reconciler,
+        which preserves the original and observes rather than resubmitting.
+        """
+        self._submit_delegation(original.target_task_id, hosted_start_input(original))
+        return self.observe(original)
+
+    def observe(self, original):
+        return observe_hosted_start(original, source_thread_id=self._source_thread_id,
+                                    read_thread=self._read_thread)
+
+
+def control_hosted_start_ports(*, source_thread_id, submit_delegation, read_thread):
+    """Bind the existing Control owner callbacks to one hosted-start port pair."""
+    return ControlHostedStartPorts(source_thread_id=source_thread_id,
+                                   submit_delegation=submit_delegation,
+                                   read_thread=read_thread)
+
+
 def hosted_start_input(original):
     """Build the exact admitted prompt for the one original start."""
     require(type(original) is MorganStartOriginal, "morgan_hosted_original_binding")

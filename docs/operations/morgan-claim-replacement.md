@@ -57,6 +57,19 @@ custody. If an original launch is uncertain before a claim commits, preserve
 the ID and reconcile without manufacturing a new attempt. After recovering a
 receipt, verify the live fence through the existing owner path before effects.
 
+Where the enrolled Control owner exposes its authenticated platform delegation
+and complete history reader as mounted callbacks, bind them with
+`control_hosted_start_ports(source_thread_id=..., submit_delegation=...,
+read_thread=...)`. Pass the resulting `submit` and `observe` methods to
+`reconcile_hosted_start`. The submit callback receives only the fixed target
+task ID and exact admitted prompt; its return value is never evidence. The
+adapter independently reads the exact Control-originated delegation from the
+target's complete history and uses that platform turn ID as the run identity.
+It does not provide a Control identity, platform endpoint, schedule, journal
+directory, or authority grant. If those callbacks are not already mounted by
+the protected owner, retain the original as unavailable rather than replacing
+it with a local scheduler, an arbitrary Codex login, or a different thread.
+
 On rollback, pause new journal-backed Morgan starts, retain the authority
 database and dispatch IDs, and reconcile in-flight originals on the existing
 claim read and observe paths. Do not drop dispatch records or replay an
