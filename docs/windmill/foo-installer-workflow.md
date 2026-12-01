@@ -383,9 +383,14 @@ installed UID/GID. It reads the independently pinned root-protected manifest,
 drives the distinct listener loops, and runs bounded recovery at the
 existing owner-approved cadence. Bind `make_ports` to the role's fixed,
 reviewed source adapter, not a callable or module supplied by the manifest.
-Wire the host's stop event and safe status callbacks. In particular,
-the reviewer notice handler may wait for a receipt, so the terminal
-receipt listener must remain independently runnable. Record the exact
+Wire the host's stop event and safe status callbacks. For the split
+Control topology use role assembly schema `uif.ordinary-role-assembly/2`:
+Native serves four endpoints, non-root Control serves two, the distinct
+reviewer uses `bind_split_reviewer_ports` for notice, terminal receipt and
+verdict read, and the privileged file-only writer serves assignment
+publication with no grant or recovery tick. In particular, the reviewer
+notice handler may wait for a receipt, so the terminal receipt listener
+must remain independently runnable. Record the exact
 installed command and in-role readback. The driver's bound notification
 does not establish the authenticity of the upstream authority inputs.
 If a launcher, unit or tick is missing, build and qualify that executable
