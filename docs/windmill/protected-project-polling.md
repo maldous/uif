@@ -131,9 +131,16 @@ reuses existing controls and adds no approval or per-poll gate.
 
 ### Supply evidence from the existing owner runtimes
 
-Render the client member with `render_native_client_member` from the
-reviewed owner/roster/source binding. The digest binds that record (not
-the self-referential digest of the final archive). Use the existing owner
+Render the Native client member from the reviewed owner/roster/source
+binding using the [owner client renderer](../../tools/delivery/render_ordinary_owner_ports.py).
+Pass the protected binding path and independently retained digest, and a
+new detached output path. The renderer returns the member pin for
+`compose_forward_normal_launch.py --ordinary-owner-ports` and
+`--ordinary-owner-ports-sha256`. The binding digest pins the record, not
+the self-referential digest of the final archive. The forward composer
+consumes its own known, separately pinned launcher preimage; do not
+substitute the selected running launcher or patch it in place. A rendered
+member is not a mounted owner listener. Use the existing owner
 listener and `serve_inherited_connection` for an accepted connection only
 where live kernel peer credentials already match the enrolled role. A
 socket path owner is not the listener's kernel identity. Where the existing
