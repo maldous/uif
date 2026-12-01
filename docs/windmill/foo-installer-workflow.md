@@ -561,6 +561,32 @@ preserves state under the same trust anchor; it is not a lost-Control or
 changed-trust-anchor bootstrap. Recover the independent reviewer through
 its own enrolled profile/guard path, never by reusing Control authority.
 
+#### Reuse standing commissioning between releases
+
+Do not make operator identity, credential rotation, or independent reviewer
+setup a routine task for every build. The release writer carries forward the
+verified standing role capabilities and reconciles only changed bindings.
+Before a rollout, use the existing handoff and active readbacks to classify
+each lane. This table routes existing operations; it adds no release gate.
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| Identity, protected credential binding, role policy and custody are unchanged | Reuse the enrolled route with fresh read-only candidate and predecessor status. Recheck only pins the new release changes (COM-29). | Reuse the capability, not an old issue approval, verdict, or install receipt. No rotation. | Exact role/installation readbacks and list of unchanged and changed pins. |
+| Transport tested only with synthetic data | Keep transport qualification separate. Have the enrolled custodian approve the exact receiver key and destination and use its protected value-delivery operation; verify actual authentication (COM-30). | A decrypted sample and correct file ownership do not prove live credentials or grant authority. | Fixture receipt, independently pinned receiver, provider original, destination version and in-role status, each at its own scope. |
+| Rotation or delivery result unknown | Observe the same provider operation and protected-store version (COM-27). Compare runtime readback without exposing values. | Unknown is not failure, no effect, or safe to retry. | Original issuer request, effective store version, candidate and predecessor status. |
+| Known replacement failure or conflicting versions | Preserve both records. If the previous secret is still valid, restore its existing reference and verify predecessor authentication (COM-31). | Restore only that binding; selecting the old software does not reverse a credential change. | Terminal failure or precise conflict, verified overlap and actual predecessor authentication. |
+| Prior credential expired or predecessor authentication fails | Invoke the enrolled custodian's incident recovery (COM-32). If unavailable, retain the exact affected scope and plan recovery separately from this release. | Report impaired service, not successful rollback. Do not repeat rotations. | Provider expiry or revoked status matched to runtime, named custodian, original and recovery disposition. |
+| Candidate, authority, roster or role pin changes mid-flight | Reconcile outstanding effects for the old candidate first, including late receipts; retain them at their old scope. Rebind only the affected inputs to the successor (COM-33). | A late old receipt never qualifies the successor; no duplicate original while the old effect is unresolved. | Exact old and new pins, prior disposition and new review references. |
+| Selection partially applied, authentication fails, or effective config differs | Observe the same install original, selected Foo stage, effective unit, authority version and per-project poll; recover or reselect using the existing installer (OPS-05). | Do not infer service recovery from a process, a selector, or an empty queue. Verify the actual restored pair, authentication and polling. | Terminal installer or recovery original, manager/authentication receipts, per-project poll and eligibility. |
+| Independent evaluator returned no usable verdict | Observe the same reserved run; distinguish pending or inaccessible evidence (REV-16) from an authenticated negative or a conflict (REV-15). Reconcile the reviewer verdict independently of Control consuming it (REV-17). | No new evaluator run because a receipt or delivery acknowledgment is missing. Only an exact affirmative verdict can settle as accepted. | Profile and reservation pins, guarded terminal result, verdict disposition and separate Control readback. |
+
+If a route exists only on paper, the work belongs to the owner-side connector
+or credential custodian, not the artifact builder. If the handoff has no
+verified recipient or callable action, record the exact missing role and
+permission once. The release writer retains the original and observes on a
+new response or the existing watch schedule. Do not rebundle unchanged
+software or repeatedly request the same authorization.
+
 **Response.** Create or mount only the independently authorized, exact
 candidate bindings alongside the predecessor. If a write is uncertain,
 observe the same commissioning original and its effective binding before
