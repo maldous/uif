@@ -139,6 +139,44 @@ def bind_refreshing_policy_reader(*, policy_path, baseline, projects, observe_ap
     return read
 
 
+def bind_snapshot_policy_reader(*, snapshot_path, baseline, projects):
+    """Consume atomic head/envelope from the enrolled owner publisher."""
+    from .standing_policy_store import bind_standing_policy_snapshot
+
+    require(type(baseline) is ApprovedPolicyHead and not isinstance(projects, str),
+            'ordinary_policy_refresh_binding')
+    allowed = frozenset(projects)
+    snapshot = bind_standing_policy_snapshot(snapshot_path=snapshot_path,
+        installation_sha256=baseline.installation_sha256, projects=allowed)
+    latest = baseline
+    lock = Lock()
+
+    def read(hint):
+        nonlocal latest
+        require(type(hint) is OrdinaryAdmissionCandidate, 'ordinary_policy_hint')
+        if hint.project not in allowed:
+            return None
+        with lock:
+            head, envelope = snapshot()
+            require(head.generation > latest.generation or head == latest,
+                    'ordinary_policy_head_unverified')
+            latest = head
+            result = _read_policy(envelope, hint, head.policy_sha256,
+                                  head.installation_sha256, allowed)
+            require(snapshot()[0] == head, 'ordinary_policy_head_changed')
+            return result
+
+    return read
+
+
+def bind_snapshot_control_inputs(*, snapshot_path, baseline, projects, observe_native,
+                                 observe_native_scope, observe_authority_issue, observe_source):
+    authorization = bind_snapshot_policy_reader(snapshot_path=snapshot_path,
+                                                baseline=baseline, projects=projects)
+    return _bind_from_authorization(authorization, observe_native, observe_native_scope,
+                                    observe_authority_issue, observe_source)
+
+
 def bind_control_inputs(*, policy_path, policy_sha256, installation_sha256, observe_native,
                         observe_native_scope, observe_authority_issue, observe_source):
     """Use the pre-pinned plan and installed mutually authenticated native port.
