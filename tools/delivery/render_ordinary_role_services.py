@@ -14,7 +14,7 @@ from commissioned_normal_service import check_normal_stage
 
 _ROLES = ('native', 'control', 'reviewer', 'writer')
 _PRINCIPALS = {'native': (1000, 1000), 'control': (983, 975),
-               'reviewer': (883, 883), 'writer': (0, 0)}
+               'reviewer': (883, 883), 'writer': (0, 0), 'controller': (879, 879)}
 _PORT_PEERS = {
     'native': {'workspace': 'control', 'workspace-read': 'control',
                'review-read': 'reviewer', 'control-read': 'control'},
@@ -34,12 +34,12 @@ def _path(value):
     return path
 
 
-def _suite_entry(stage):
+def _suite_entry(stage, *, module='ordinary_role_launch'):
     packages = stage / 'venv/lib/python3.12/site-packages'
     return (
         'import sys\n'
         f'sys.path.insert(0, {str(packages)!r})\n'
-        'from uif.stokowski_cloudflare.ordinary_role_launch import main\n'
+        f'from uif.stokowski_cloudflare.{module} import main\n'
         'main()\n'
     ).encode()
 
@@ -48,16 +48,16 @@ def _site(role):
     return f'from uif.stokowski_cloudflare.ordinary_foo_{role}_site import get_inputs\n'.encode()
 
 
-def _role_directories(socket_root):
+def _role_directories(socket_root, ports):
     def entries(path, owner, group, peers):
         users = [f'u:{uid}:--x' for uid in sorted(peers)]
         acl = ','.join(['u::rwx', *users, 'g::---', 'm::r-x', 'o::---'])
         return [f'd {path} 0750 {owner} {group} - -', f'a {path} - - - - {acl}']
 
-    lines = entries(socket_root, 0, 0, {uid for uid, _ in _PRINCIPALS.values() if uid})
-    for role in _ROLES:
+    lines = entries(socket_root, 0, 0, {_PRINCIPALS[role][0] for role in ports if _PRINCIPALS[role][0]})
+    for role in ports:
         uid, gid = _PRINCIPALS[role]
-        peers = {_PRINCIPALS[caller][0] for caller in _PORT_PEERS[role].values()} - {uid}
+        peers = {_PRINCIPALS[caller][0] for caller in ports[role].values()} - {uid}
         lines.extend(entries(socket_root / role, uid, gid, peers))
     return ('\n'.join(lines) + '\n').encode()
 
@@ -83,9 +83,19 @@ def _unit(role, interpreter, entry, manifest, manifest_pin, site, site_pin, conf
     return '\n'.join(lines).encode()
 
 
+def _review_controller_unit(stage, interpreter, config_pin):
+    return ('[Unit]\nDescription=UIF-1348 review controller\n'
+            'After=network-online.target systemd-tmpfiles-setup.service\n\n'
+            '[Service]\nType=exec\nUser=879\nGroup=879\nUMask=0007\n'
+            'Restart=on-failure\nRestartPreventExitStatus=78\n'
+            f'Environment=UIF_FOO_REVIEW_CONTROLLER_CONFIG_SHA256={config_pin}\n'
+            f'ExecStart={interpreter} -I -S -B {stage / "review-controller-entry.py"}\n\n'
+            '[Install]\nWantedBy=multi-user.target\n').encode()
+
+
 def render(plan, *, expected_sha256):
     """Return detached outputs for an independently pinned, exact owner plan."""
-    require(type(plan) is dict and plan.keys() == {
+    require(type(plan) is dict and plan.keys() - {'review_controller'} == {
         'schema', 'release_binding_sha256', 'installation_sha256', 'stage',
         'configuration_root', 'socket_root', 'control_credential', 'roles',
     } and plan['schema'] == 'uif.foo-ordinary-role-services/1'
@@ -115,20 +125,34 @@ def render(plan, *, expected_sha256):
         pinned_sha(row['config_sha256'])
     require(len(set(principals.values())) == len(_ROLES), 'ordinary_commissioning_role_separation')
 
+    ports = _PORT_PEERS
+    controller = plan.get('review_controller')
+    if 'review_controller' in plan:
+        require(type(controller) is dict and controller.keys() == {'config_sha256'},
+                'ordinary_commissioning_review_controller')
+        pinned_sha(controller['config_sha256'])
+        principals['controller'] = _PRINCIPALS['controller'][0]
+        ports = {**_PORT_PEERS, 'controller': {'review-guard': 'reviewer'},
+                 'native': {**_PORT_PEERS['native'], 'guard-source': 'controller'}}
     files = {'ordinary-role-entry.py': _suite_entry(stage),
-             'uif1348-role-directories.conf': _role_directories(sock_root)}
+             'uif1348-role-directories.conf': _role_directories(sock_root, ports)}
     interpreter = stage / 'venv/bin/python3.12'
     entry = stage / 'ordinary-role-entry.py'
+    if controller is not None:
+        files['review-controller-entry.py'] = _suite_entry(stage, module='ordinary_foo_review_controller_host')
+        files['uif1348-review-controller.service'] = _review_controller_unit(
+            stage, interpreter, controller['config_sha256'])
     for role, row in rows.items():
         manifest = config_root / (role + '-role.json')
         site = config_root / (role + '-site.py')
         raw = _site(role)
         require(sha256(raw).hexdigest() == row['site_sha256'], 'ordinary_commissioning_site_pin')
         files[site.name] = raw
-        cfg = {'schema': 'uif.ordinary-role-assembly/3', 'role': role,
+        schema = 'uif.ordinary-role-assembly/4' if role == 'native' and controller is not None else 'uif.ordinary-role-assembly/3'
+        cfg = {'schema': schema, 'role': role,
                'uid': row['uid'], 'gid': row['gid'], 'release_sha256': binding,
                'installation_sha256': installation, 'endpoints': {}}
-        for port, caller in _PORT_PEERS[role].items():
+        for port, caller in ports[role].items():
             path = sock_root / role / (port + '.sock')
             require(len(str(path).encode()) < 108, 'ordinary_commissioning_socket_path')
             cfg['endpoints'][port] = {'path': str(path), 'peer_uid': principals[caller]}

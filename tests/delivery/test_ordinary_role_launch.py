@@ -8,10 +8,13 @@ from uif.stokowski_cloudflare import ordinary_role_launch as launch
 from uif.stokowski_cloudflare.ordinary_role_assembly import EnrolledAssembly
 
 
-def native_assembly(role='native'):
+def native_assembly(role='native', guarded=False):
+    peers = (('workspace', 983), ('workspace-read', 983), ('review-read', 883),
+             ('control-read', 983))
+    if guarded:
+        peers += (('guard-source', 879),)
     return EnrolledAssembly(role, 1000, 1000, 'a' * 64, 'b' * 64, (),
-        'uif.ordinary-role-assembly/3', (('workspace', 983), ('workspace-read', 983),
-                                        ('review-read', 883), ('control-read', 983)))
+        'uif.ordinary-role-assembly/4' if guarded else 'uif.ordinary-role-assembly/3', peers)
 
 
 class RoleLaunchTest(unittest.TestCase):
@@ -35,6 +38,33 @@ class RoleLaunchTest(unittest.TestCase):
         self.assertEqual([call.kwargs['owner_uid'] for call in ingress.call_args_list], [883, 983])
         self.assertTrue(all(call.kwargs['read_native'] is read.return_value
                             for call in ingress.call_args_list))
+
+    def test_guarded_native_mounts_result_only_controller_source(self):
+        roots = {'UIF': Path('/private/uif'), 'OffMenu': Path('/private/offmenu')}
+        composition, result = Mock(), Mock()
+        composition.resolve_current_ordinary_result = result
+        with (patch.object(launch, 'bind_evidenced_workspace'),
+              patch.object(launch, 'bind_evidenced_native_workspace_read'),
+              patch.object(launch, 'bind_live_native_completion_source'),
+              patch.object(launch, 'bind_native_completion_page_ingress', side_effect=[Mock(), Mock()]),
+              patch.object(launch, 'bind_native_completion_result_ingress', return_value=Mock()) as guard):
+            ports, _ = launch.build_native_role_ports(
+                assembly=native_assembly(guarded=True), evidence=Mock(),
+                journal_root=Path('/private/journal'), workspace_roots=roots,
+                projects=('UIF', 'OffMenu'), composition=composition)
+        self.assertEqual(set(ports), {'workspace', 'workspace-read', 'review-read', 'control-read',
+                                      'guard-source'})
+        self.assertEqual(guard.call_args.kwargs['owner_uid'], 879)
+        self.assertIs(guard.call_args.kwargs['read_result'], result)
+
+    def test_guarded_native_rejects_an_unenrolled_guard_identity(self):
+        assembly = EnrolledAssembly('native', 1000, 1000, 'a'*64, 'b'*64, (),
+            'uif.ordinary-role-assembly/4', (('workspace',983), ('workspace-read',983),
+            ('review-read',883), ('control-read',983), ('guard-source',878)))
+        with self.assertRaisesRegex(Hold, 'ordinary_native_guard_source'):
+            launch.build_native_role_ports(assembly=assembly, evidence=Mock(),
+                journal_root=Path('/private/journal'), workspace_roots={'UIF':Path('/private/uif')},
+                projects=('UIF',), composition=Mock())
 
     def test_wrong_role_is_rejected_before_loading_site_code(self):
         def drive(**binding):

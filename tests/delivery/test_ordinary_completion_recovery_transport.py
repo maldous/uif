@@ -86,3 +86,34 @@ class RecoveryTransportTest(unittest.TestCase):
         with self.assertRaisesRegex(Hold, 'ordinary_owner_transport_request'):
             self.response(transport._result_request('0'*64, self.signal))
         read_result.assert_called_once_with(self.signal)
+
+    def test_guard_result_inlet_has_no_completion_page_protocol(self):
+        result = ProtectedOrdinaryResult(self.signal, 'f'*64, b'retained intent', b'retained result',
+                                         'Independent review input', None, 'suppressed')
+        read_result = Mock(return_value=result)
+        server = transport.bind_native_completion_result_ingress(
+            native_uid=1000, owner_uid=879, release_sha256=self.release, read_result=read_result)
+        request = transport._result_request(self.release, self.signal)
+        conn = MagicMock(family=socket.AF_UNIX, type=socket.SOCK_STREAM)
+        with (patch.object(transport.os, 'geteuid', return_value=1000),
+              patch.object(transport, '_read_deadline', return_value=request),
+              patch.object(transport, '_peer_equals') as peer):
+            server(conn)
+        peer.assert_called_once_with(conn, 879)
+        response = conn.sendall.call_args.args[0]
+        client = transport.bind_native_completion_result_client(
+            endpoint=OwnerEndpoint(Path('/fixture/guard-source.sock'), 1000),
+            owner_uid=879, release_sha256=self.release)
+        with (patch.object(transport.os, 'geteuid', return_value=879),
+              patch.object(transport, '_read_deadline', return_value=response),
+              patch.object(transport.socket, 'socket'), patch.object(transport, '_peer_equals')):
+            self.assertEqual(client(self.signal), result)
+        read_result.assert_called_once_with(self.signal)
+
+        page_conn = MagicMock(family=socket.AF_UNIX, type=socket.SOCK_STREAM)
+        with (patch.object(transport.os, 'geteuid', return_value=1000),
+              patch.object(transport, '_read_deadline', return_value=transport._request(self.release, 1, None)),
+              patch.object(transport, '_peer_equals')):
+            with self.assertRaisesRegex(Hold, 'ordinary_completion_result_request'):
+                server(page_conn)
+        read_result.assert_called_once_with(self.signal)

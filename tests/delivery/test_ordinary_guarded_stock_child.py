@@ -14,7 +14,7 @@ from uif.stokowski_cloudflare import ordinary_guarded_stock_child as child
 class GuardedStockChildTest(unittest.TestCase):
     def _request(self, **changes):
         value = {'schema':'uif.ordinary-guarded-stock-turn/1', 'request_sha256':'a'*64,
-                 'prompt':'review only the sealed candidate', 'model':'approved-model',
+                 'prompt':'review only the sealed candidate', 'model':'approved-model', 'effort':'medium',
                  'workspace':'/private/workspace', 'codex_home':'/private/attempt/codex-home',
                  'callback_path':'/private/attempt/decision.json', 'timeout_seconds':60,
                  'expected_user_id':'review-user', 'expected_plan_type':'plus'}

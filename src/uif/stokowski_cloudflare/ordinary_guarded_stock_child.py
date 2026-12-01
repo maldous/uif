@@ -35,13 +35,13 @@ def _path(value):
 def _request(raw, *, callback_root=None):
     value = decode(raw, limit=_LIMIT)
     require(raw == wire(value) and set(value) == {
-        'schema', 'request_sha256', 'prompt', 'model', 'workspace', 'codex_home',
+        'schema', 'request_sha256', 'prompt', 'model', 'effort', 'workspace', 'codex_home',
         'callback_path', 'timeout_seconds', 'expected_user_id', 'expected_plan_type'},
         'ordinary_guarded_stock_child_request')
     require(value['schema'] == _SCHEMA and type(value['request_sha256']) is str
             and len(value['request_sha256']) == 64 and type(value['prompt']) is str
             and bool(value['prompt'].strip()) and all(type(value[key]) is str and value[key]
-            for key in ('model', 'expected_user_id', 'expected_plan_type'))
+            for key in ('model', 'effort', 'expected_user_id', 'expected_plan_type'))
             and type(value['timeout_seconds']) is int and 1 <= value['timeout_seconds'] <= 600,
             'ordinary_guarded_stock_child_request')
     require(value['expected_plan_type'].lower() not in {'free', 'unknown', 'none'},
@@ -213,10 +213,13 @@ class _RPC:
                     'ordinary_guarded_stock_child_rpc')
             return event['result']
 
-    def turn(self, thread_id, model, prompt):
-        start = self.request('turn/start', {'threadId':thread_id,
+    def turn(self, thread_id, model, prompt, *, effort=None):
+        params = {'threadId':thread_id,
             'input':[{'type':'text','text':prompt,'textElements':[]}], 'approvalPolicy':'never',
-            'model':model, 'serviceTierForTurn':'default', 'outputSchema':_OUTPUT_SCHEMA})
+            'model':model, 'serviceTierForTurn':'default', 'outputSchema':_OUTPUT_SCHEMA}
+        if effort is not None:
+            params['effort'] = effort
+        start = self.request('turn/start', params)
         turn = start.get('turn')
         require(type(turn) is dict and type(turn.get('id')) is str and bool(turn['id']),
                 'ordinary_guarded_stock_child_turn')
@@ -298,7 +301,7 @@ def run_stream(*, reader, writer, raw, clock=time.monotonic, close_input=True,
             'ordinary_guarded_stock_child_profile')
     thread_id = str(uuid.UUID(thread['thread']['id']))
     _verify_account(rpc.request('account/read', {'refreshToken':False}), request)
-    accepted, turn_id = rpc.turn(thread_id, request['model'], request['prompt'])
+    accepted, turn_id = rpc.turn(thread_id, request['model'], request['prompt'], effort=request['effort'])
     _callback(request['callback_path'], {'schema':_CALLBACK_SCHEMA,
         'request_sha256':request['request_sha256'], 'thread_id':thread_id,
         'turn_id':turn_id, 'accepted':accepted})

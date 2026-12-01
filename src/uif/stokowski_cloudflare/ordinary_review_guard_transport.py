@@ -98,6 +98,8 @@ def bind_controller_review_guard_ingress(*, control_uid, reviewer_uid, release_s
             require(body['release_sha256'] == release_sha256 and body['profile_sha256'] == profile_sha256,
                     'ordinary_review_guard_transport_pin')
             request = _review(body['request'])
+            require(asdict(request) == body['request'] and request.evaluator_profile_sha256 == profile_sha256,
+                    'ordinary_review_guard_transport_profile')
             if body['action'] == 'prepare':
                 # Controller independently resolves the exact Native result;
                 # reviewer bytes cannot select or replace that source.

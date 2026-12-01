@@ -1,6 +1,8 @@
 """Render the ordinary reviewer extension from the effective Foo broker preimage."""
 
 from hashlib import sha256
+from pathlib import PurePosixPath
+import re
 
 
 BROKER_SHA256 = '17eeae47bb90f64bec442401264d4d491c836b067aa219d3cedf018f693670dc'
@@ -40,7 +42,7 @@ _PREPARE = '''            slot, workspace, attempt, home = _prepare(role, cfg, d
 '''
 _ORDINARY_PREPARE = '''            if "ordinary_review" in work:
                 review = cfg["ordinary_review"]
-                if (set(review) != {"profile_sha256", "dropper", "guard", "auth_reference", "model",
+                if (set(review) != {"profile_sha256", "dropper", "guard", "auth_reference", "model", "effort",
                                     "expected_user_id", "expected_plan_type"}
                         or request.key.role != "review"):
                     raise LaunchHold("ordinary_review_policy_shape")
@@ -77,7 +79,7 @@ _ORDINARY_CHILD = '''                if "ordinary_review" not in work:
                             "request_sha256": request.digest, "prompt": work["prompt"],
                             "workspace": str(workspace), "codex_home": str(home),
                             "callback_path": str(path), "timeout_seconds": work["timeout_seconds"],
-                            **{key: review[key] for key in ("model", "expected_user_id", "expected_plan_type")},
+                            **{key: review[key] for key in ("model", "effort", "expected_user_id", "expected_plan_type")},
                         }), callback_root=witness, check_live=check_review_liveness)
                         if child.wait(timeout=4) != 0 or os.fstat(err.fileno()).st_size > LOG_LIMIT:
                             raise LaunchHold("ordinary_review_child_shutdown")
@@ -111,8 +113,19 @@ _ORDINARY_OBSERVE = '''    if (action == "observe" and request.key.role == "revi
 def _policy(*, typed_only=False):
 '''
 
+_TYPED_CONFIG = '''    if typed_only:
+        from uif.supervisor import TYPED_POLICY as supervisor_policy
 
-def render_broker(raw):
+        for parent in supervisor_policy.parents:
+            _dir(parent, 0, 0o022)
+        registration = _record(supervisor_policy, 0, forbidden=0o022)["role_policy"]
+        expected = registration["sha256"]
+        if registration["path"] != str(policy) or not _sha(expected):
+            raise LaunchHold("role_launch_typed_policy")
+'''
+
+
+def render_broker(raw, *, typed_config_path=None, typed_config_sha256=None):
     """Keep the production helper preimage, adding only the pinned reviewer path."""
     if sha256(raw).hexdigest() != BROKER_SHA256:
         raise ValueError('unrecognized effective role broker')
@@ -131,5 +144,15 @@ def render_broker(raw):
         if source.count(prior) != 1:
             raise ValueError('expected unique effective broker anchors')
         source = source.replace(prior, updated)
+    if typed_config_path is not None or typed_config_sha256 is not None:
+        if (type(typed_config_path) is not str or not re.fullmatch(r'/etc/uif/ordinary-uif1348/[A-Za-z0-9._-]+\.json', typed_config_path)
+                or PurePosixPath(typed_config_path).as_posix() != typed_config_path
+                or type(typed_config_sha256) is not str or not re.fullmatch(r'[a-f0-9]{64}', typed_config_sha256)
+                or source.count(_TYPED_CONFIG) != 1
+                or source.count('TYPED_POLICY = Path("/etc/uif/typed-role-launch.json")') != 1):
+            raise ValueError('expected separately pinned ordinary typed policy')
+        source = source.replace('TYPED_POLICY = Path("/etc/uif/typed-role-launch.json")',
+                                f'TYPED_POLICY = Path({typed_config_path!r})')
+        source = source.replace(_TYPED_CONFIG, f'    if typed_only:\n        expected = {typed_config_sha256!r}\n')
     compile(source, 'role_broker.py', 'exec', dont_inherit=True)
     return source.encode()

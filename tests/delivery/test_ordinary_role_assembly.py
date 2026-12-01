@@ -104,3 +104,20 @@ class RoleAssemblyTest(unittest.TestCase):
         self.manifest['endpoints']['verdict-read']['peer_uid'] = 883
         with self.assertRaisesRegex(Hold,'peer'):
             role.load_enrolled_assembly(self.path, expected_sha256=digest(self.manifest))
+
+    def test_guard_schema_adds_native_only_result_source_listener(self):
+        self.manifest.update(schema=role._GUARD_SCHEMA, role='native', uid=1000, gid=1000,
+            endpoints={
+                'workspace': {'path':'/run/fixture/workspace.sock','peer_uid':983},
+                'workspace-read': {'path':'/run/fixture/workspace-read.sock','peer_uid':983},
+                'review-read': {'path':'/run/fixture/review-read.sock','peer_uid':883},
+                'control-read': {'path':'/run/fixture/control-read.sock','peer_uid':983},
+                'guard-source': {'path':'/run/fixture/guard-source.sock','peer_uid':879},
+            })
+        with (patch.object(role.os, 'getuid', return_value=1000),
+              patch.object(role.os, 'geteuid', return_value=1000),
+              patch.object(role.os, 'getegid', return_value=1000)):
+            loaded = role.load_enrolled_assembly(self.path, expected_sha256=digest(self.manifest))
+        self.assertEqual(loaded.schema, role._GUARD_SCHEMA)
+        self.assertEqual(dict(loaded.peer_uids)['guard-source'], 879)
+        self.assertIn('guard-source', dict(loaded.endpoints))

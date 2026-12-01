@@ -105,6 +105,35 @@ def bind_native_completion_page_ingress(*, native_uid, owner_uid, release_sha256
     return serve
 
 
+def bind_native_completion_result_ingress(*, native_uid, owner_uid, release_sha256, read_result,
+                                          timeout=5):
+    """Serve only exact retained-result reads to one independently enrolled peer.
+
+    Unlike the page inlet, this deliberately has no completion-list protocol;
+    the guard controller can obtain an exact current result but cannot use this
+    endpoint to inspect or recover other Native queue state.
+    """
+    release = pinned_sha(release_sha256)
+    require(_uid(native_uid) != _uid(owner_uid) and callable(read_result)
+            and type(timeout) is int and 1 <= timeout <= 60, 'ordinary_completion_result_binding')
+
+    def serve(sock):
+        with sock:
+            require(os.geteuid() == native_uid and sock.family == socket.AF_UNIX
+                    and sock.type == socket.SOCK_STREAM, 'ordinary_completion_result_role')
+            _peer_equals(sock, owner_uid)
+            raw = _read_deadline(sock, timeout)
+            message = decode(raw, limit=_LIMIT)
+            require(type(message) is dict and message.keys() == {'schema', 'notice'}
+                    and message.get('schema') == _RESULT_SCHEMA,
+                    'ordinary_completion_result_request')
+            signal = _hint(wire(message['notice']), _COMPLETION, release)
+            require(raw == _result_request(release, signal), 'ordinary_completion_result_request')
+            sock.sendall(_result_response(raw, signal, read_result(signal)))
+
+    return serve
+
+
 def bind_native_completion_page_client(*, endpoint, owner_uid, release_sha256, timeout=5):
     """Read retained Native notices; the reply conveys no approval or verdict."""
     release = pinned_sha(release_sha256)

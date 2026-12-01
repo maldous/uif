@@ -16,7 +16,9 @@ from ..effect_authority import pinned_sha
 from ..handoff_store import Hold, require
 from .ordinary_assignment_writer import bind_protected_assignment_writer
 from .ordinary_completion_recovery import bind_native_completion_recovery_source
-from .ordinary_completion_recovery_transport import bind_native_completion_page_ingress
+from .ordinary_completion_recovery_transport import (
+    bind_native_completion_page_ingress, bind_native_completion_result_ingress,
+)
 from .ordinary_owner_runtime import bind_evidenced_workspace
 from .ordinary_native_source import bind_live_native_completion_source
 from .ordinary_role_driver import drive_enrolled_role
@@ -35,6 +37,10 @@ def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots
     reviewer_uid = peers['review-read']
     require(control_uid != reviewer_uid and peers['workspace'] == peers['workspace-read'] == control_uid,
             'ordinary_native_launch_peers')
+    guard_uid = peers.get('guard-source')
+    require((assembly.schema != 'uif.ordinary-role-assembly/4' and guard_uid is None)
+            or (guard_uid == 879 and guard_uid not in (control_uid, reviewer_uid)),
+            'ordinary_native_guard_source')
     require(set(projects) <= workspace_roots.keys(), 'ordinary_native_launch_roster')
     roots = {project: workspace_roots[project] for project in projects}
     binding = {'native_uid': assembly.uid, 'release_sha256': assembly.release_sha256}
@@ -46,7 +52,7 @@ def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots
             native_uid=assembly.uid, projects=projects, composition=composition, read_current=read_current)
     if read_result is None:
         read_result = getattr(composition, 'resolve_current_ordinary_result', None)
-    return {
+    ports = {
         'workspace': bind_evidenced_workspace(
             evidence=evidence, release_binding_sha256=assembly.release_sha256,
             requesting_uid=control_uid, root=journal_root, workspace_roots=roots),
@@ -57,7 +63,12 @@ def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots
             owner_uid=reviewer_uid, read_native=read, read_result=read_result, **binding),
         'control-read': bind_native_completion_page_ingress(
             owner_uid=control_uid, read_native=read, read_result=read_result, **binding),
-    }, None
+    }
+    if assembly.schema == 'uif.ordinary-role-assembly/4':
+        require(callable(read_result), 'ordinary_native_guard_source')
+        ports['guard-source'] = bind_native_completion_result_ingress(
+            owner_uid=guard_uid, read_result=read_result, **binding)
+    return ports, None
 
 
 def build_writer_role_ports(*, assembly, workspace_uid, identity, workspace_roots,
@@ -114,7 +125,8 @@ def run_role(*, role, manifest, manifest_sha256, site, site_sha256, recovery_int
     require(role in _ROLES, 'ordinary_role_launch_role')
 
     def make_ports(assembly):
-        require(assembly.role == role and assembly.schema == 'uif.ordinary-role-assembly/3',
+        require(assembly.role == role and assembly.schema in (
+                    'uif.ordinary-role-assembly/3', 'uif.ordinary-role-assembly/4'),
                 'ordinary_role_launch_manifest_role')
         site_inputs = _load_site_inputs(site, site_sha256)
         if role == 'native' and native_composition is not None:

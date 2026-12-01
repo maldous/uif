@@ -54,3 +54,18 @@ class OrdinaryRoleServiceRenderingTest(unittest.TestCase):
         self.plan['roles']['reviewer']['site_sha256'] = 'd' * 64
         with self.assertRaisesRegex(Hold, 'ordinary_commissioning_site_pin'):
             render(self.plan, expected_sha256=digest(self.plan))
+
+    def test_review_controller_gets_only_its_native_result_and_reviewer_peers(self):
+        self.plan['review_controller'] = {'config_sha256': 'e' * 64}
+        files = render(self.plan, expected_sha256=digest(self.plan))
+        native = json.loads(files['native-role.json'])
+        self.assertEqual(native['schema'], 'uif.ordinary-role-assembly/4')
+        self.assertEqual(native['endpoints']['guard-source'], {
+            'path': '/run/uif-1348-7cf1f8ae/native/guard-source.sock', 'peer_uid': 879})
+        self.assertEqual(json.loads(files['control-role.json'])['schema'], 'uif.ordinary-role-assembly/3')
+        self.assertIn(b'User=879\nGroup=879\n', files['uif1348-review-controller.service'])
+        self.assertNotIn(b'LoadCredential=', files['uif1348-review-controller.service'])
+        lines = files['uif1348-role-directories.conf'].decode().splitlines()
+        guard = next(line for line in lines if line.startswith('a /run/uif-1348-7cf1f8ae/controller '))
+        self.assertIn('u:883:--x', guard)
+        self.assertNotIn('u:983:--x', guard)
