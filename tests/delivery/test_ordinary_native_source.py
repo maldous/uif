@@ -1,12 +1,13 @@
 import os
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from types import ModuleType
 import unittest
 from unittest.mock import Mock, patch
 
-from uif.effect_authority import Lease, Scope, SourcePin
+from uif.effect_authority import AuthorityIdentity, Lease, Scope, SourcePin
 from uif.handoff_store import Hold
 from uif.stokowski_cloudflare.native_composition import NativeComposition
 from uif.stokowski_cloudflare.ordinary_completion_recovery import NativeCompletionCandidate
@@ -16,7 +17,9 @@ from uif.stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinary
 from uif.stokowski_cloudflare.ordinary_native_evidence_transport import _source_record
 from uif.stokowski_cloudflare.ordinary_completion_recovery import CompletionRecoveryPage
 from uif.stokowski_cloudflare.ordinary_native_source import (
-    ApprovedNativeScope, NativeEvidenceBroker, bind_live_native_completion_source,
+    ApprovedNativeScope, HistoricalOrdinaryReviewBootstrap, HistoricalOrdinaryReviewProof, NativeEvidenceBroker,
+    bind_live_native_completion_source,
+    read_historical_ordinary_review_bootstrap,
 )
 from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from uif.quota_handoff import LinearKey
@@ -188,6 +191,45 @@ class OrdinaryNativeSourceTest(unittest.TestCase):
         with self.assertRaisesRegex(Hold, 'preparer_unavailable'):
             composition.prepare_current_ordinary_review(case.signal, request)
         prepare.assert_not_called()
+
+    def test_historical_preparer_rejects_wrong_historical_binding_before_provider(self):
+        import test_ordinary_review_evidence as fixtures
+        case = fixtures.OrdinaryReviewEvidenceTest(); case.setUp()
+        with self.assertRaisesRegex(Hold, 'historical_review_proof'):
+            HistoricalOrdinaryReviewProof(case.signal, case.signal.fence.coordinator_epoch, '0'*64)
+
+    def test_historical_bootstrap_requires_matching_protected_packets(self):
+        import test_ordinary_review_evidence as fixtures
+        from dataclasses import asdict
+        case = fixtures.OrdinaryReviewEvidenceTest(); case.setUp()
+        control = AuthorityIdentity(case.signal.fence.authority_id, case.signal.fence.deployment_sha256,
+                                    case.signal.fence.policy_sha256, 'control')
+        native = {'schema': 'uif.bootstrap-historical-review-input/1', 'review_original': 'e'*64,
+                  'native_original': case.current.native_original_id,
+                  'signal': asdict(case.signal),
+                  'intent_sha256': __import__('hashlib').sha256(case.current.intent_raw).hexdigest(),
+                  'result_sha256': __import__('hashlib').sha256(case.current.result_raw).hexdigest(),
+                  'signal_sha256': __import__('uif.handoff_store', fromlist=['digest']).digest(asdict(case.signal)),
+                  'authority_installation_sha256': 'a'*64,
+                  'realm_epoch': case.signal.fence.coordinator_epoch}
+        digest = __import__('uif.handoff_store', fromlist=['digest']).digest
+        control_record = {'schema': 'uif.bootstrap-historical-review-proof/1',
+            'operator_record': 'https://linear.app/maldous/issue/UIF-1348#comment-test',
+            'native_input_sha256': digest(native), 'review_original': native['review_original'],
+            'claim_request_id': case.signal.claim_request_id, 'control_identity': asdict(control),
+            'no_write': True, 'historical_binding_sha256': digest({
+                'schema': 'uif.historical-no-write-claim/1', 'fence': asdict(case.signal.fence),
+                'attempt_id': case.signal.attempt_id, 'claim_request_id': case.signal.claim_request_id,
+                'grant_sha256': case.signal.grant_sha256})}
+        with TemporaryDirectory() as directory:
+            native_path = Path(directory) / 'native.json'
+            control_path = Path(directory) / 'control.json'
+            native_path.write_text(__import__('json').dumps(native))
+            control_path.write_text(__import__('json').dumps(control_record))
+            # A caller cannot point the Native reader at a writable fixture
+            # (or arbitrary user file) in place of root-protected custody.
+            with self.assertRaisesRegex(Hold, 'bootstrap_(custody|directory)'):
+                read_historical_ordinary_review_bootstrap(native_path, control_path)
 
 
 class NativeEvidenceBrokerTest(unittest.IsolatedAsyncioTestCase):

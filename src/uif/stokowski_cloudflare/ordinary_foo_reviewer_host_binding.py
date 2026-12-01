@@ -10,14 +10,17 @@ review record.
 """
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import re
 import stat
 
 from ..effect_authority import AuthorityIdentity, pinned_sha
-from ..handoff_store import Hold, digest, require
+from ..handoff_store import Hold, digest, require, wire
+from .native_composition import _retain_handoff_original
 from .ordinary_foo_reviewer_site import FooReviewerMaterial, FooReviewerSources
 from .ordinary_completion_recovery_transport import bind_native_completion_result_client
 from .ordinary_evaluator_finalizer import GuardedNoWriteLaunch
@@ -26,6 +29,10 @@ from .ordinary_guarded_evaluator import PreparedGuardedEvaluation
 from .ordinary_owner_transport import OwnerEndpoint
 from .ordinary_review_guard_transport import bind_controller_review_guard_client
 from .ordinary_review_journal import ReviewCustody
+from .ordinary_review_worker import (
+    FirstGuardedBootstrapEligibility, FirstGuardedRecoveryBinding,
+    FirstGuardedRecoveryEvidence, ReviewEvaluationRequest,
+)
 from .ordinary_reviewer_decision import ReviewerAuthoredDecision, read_guarded_review_decision
 from .ordinary_role_assembly import EnrolledAssembly
 from .remote_authority import protected_record
@@ -36,6 +43,16 @@ _CONFIG = Path('/etc/uif/ordinary-uif1348/reviewer.json')
 _PIN_ENV = 'UIF_FOO_REVIEWER_CONFIG_SHA256'
 _SCHEMA = 'uif.ordinary-foo-reviewer-host/1'
 _REVIEW_ROOT = Path('/var/lib/uif-role-attempts/review')
+_HISTORICAL_ROOT = Path('/var/lib/uif-stokowski/ordinary-uif1348/historical-review-bootstrap-20261202')
+_HISTORICAL_PACKET = _HISTORICAL_ROOT / 'first-guarded-unstarted.json'
+_HISTORICAL_SCHEMA = 'uif.bootstrap-historical-review-unstarted/1'
+_HISTORICAL_REVIEW = 'e93ef59902e96f4fb7b5615599220d65c0fd6714ef72aa2c91bc25ef93e11ed0'
+_HISTORICAL_RELEASE = '7d74d30a16829dfa21182fea37fa53274bfa1c48121028d5bb743d8fff980674'
+_HISTORICAL_PROFILE = 'f9a1c855d6d93e2689784a7e97e1e54ee324fef2beb246d1804c21522ad8d0b8'
+_HISTORICAL_INTENT = '903264f82d71ce0015a61fc55634c006ecd495d22718f6e52162535100d906f8'
+_HISTORICAL_GUARD_SLOT = '0548670e2fb0df56d8de707d68526e8385c429f64073deb6e7e0c0691dd8ec22'
+_HISTORICAL_FILES = ('native-historical-lease', 'native-verified-input',
+                     'control-verified-proof', 'reviewer-verified-intent')
 
 
 def _path(value):
@@ -76,6 +93,133 @@ def _config():
     require(type(value) is dict and value.get('schema') == _SCHEMA and digest(value) == pin,
             'ordinary_foo_reviewer_host_pin')
     return value
+
+
+def _sealed_json(path, *, limit=32768):
+    """Read one root-created packet without following a replacement link."""
+    require(path.is_absolute() and _HISTORICAL_ROOT in path.parents,
+            'ordinary_foo_reviewer_historical_path')
+    for parent in (path.parent, _HISTORICAL_ROOT.parent, _HISTORICAL_ROOT.parent.parent):
+        info = parent.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
+                'ordinary_foo_reviewer_historical_custody')
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        raw = stream.read(limit + 1)
+    require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+            and stat.S_IMODE(info.st_mode) == 0o444 and 0 < len(raw) <= limit,
+            'ordinary_foo_reviewer_historical_custody')
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        raise Hold('ordinary_foo_reviewer_historical_json') from None
+    require(type(value) is dict, 'ordinary_foo_reviewer_historical_json')
+    return raw, value
+
+
+def read_foo_historical_review_packet(requested_pin):
+    """Verify the same root-observed UIF-1349 packet for Native and Reviewer."""
+    requested_pin = pinned_sha(requested_pin)
+    # The sealed packet records the predecessor that created this never-started
+    # intent.  The enrolled candidate that consumes it deliberately has a new
+    # release binding; its assembly is authenticated separately by the normal
+    # host binding below.  What must remain continuous is the reviewer realm
+    # and no-write profile, not the predecessor release digest.
+    raw, packet = _sealed_json(_HISTORICAL_PACKET)
+    require(sha256(raw).hexdigest() == requested_pin
+            and set(packet) == {'schema', 'review_original', 'bootstrap_sha256',
+                'release_binding_sha256', 'reviewer_profile_sha256', 'coordinator_epoch',
+                'invocation', 'request_sha256', 'evidence_sha256', 'scope_sha256',
+                'evidence_packet_pins', 'guard', 'native', 'reviewer'}
+            and packet['schema'] == _HISTORICAL_SCHEMA
+            and packet['review_original'] == _HISTORICAL_REVIEW
+            and packet['release_binding_sha256'] == _HISTORICAL_RELEASE
+            and packet['reviewer_profile_sha256'] == _HISTORICAL_PROFILE
+            and packet['guard'] == {'observer_uid': 0, 'controller_uid': 879,
+                'slot': _HISTORICAL_GUARD_SLOT, 'slot_absent': True,
+                'prior_original_read': '01a232f7-d6d2-1ffa-4b94-356e9d890833'},
+            'ordinary_foo_reviewer_historical_packet')
+    pins = packet['evidence_packet_pins']
+    require(type(pins) is dict and set(pins) == set(_HISTORICAL_FILES),
+            'ordinary_foo_reviewer_historical_pins')
+    files = {}
+    for name in _HISTORICAL_FILES:
+        raw_file, value = _sealed_json(_HISTORICAL_ROOT / (name + '.json'))
+        require(sha256(raw_file).hexdigest() == pinned_sha(pins[name]),
+                'ordinary_foo_reviewer_historical_pins')
+        files[name] = value
+    request = files['reviewer-verified-intent'].get('request')
+    control = files['control-verified-proof']
+    native = files['native-verified-input']
+    lease = files['native-historical-lease']
+    require(type(request) is dict and files['reviewer-verified-intent'].get('bootstrap_sha256')
+                == packet['bootstrap_sha256']
+            and files['reviewer-verified-intent'].get('evaluation_intent_sha256') == _HISTORICAL_INTENT
+            and request.get('original_id') == _HISTORICAL_REVIEW
+            and request.get('evaluator_profile_sha256') == _HISTORICAL_PROFILE
+            and request.get('evidence_sha256') == packet['evidence_sha256']
+            and request.get('signal', {}).get('scope_sha256') == packet['scope_sha256']
+            and request.get('signal', {}).get('fence', {}).get('coordinator_epoch') == packet['coordinator_epoch']
+            and packet['request_sha256'] == digest(request)
+            and native.get('schema') == 'uif.bootstrap-historical-review-input/1'
+            and native.get('review_original') == _HISTORICAL_REVIEW
+            and control.get('schema') == 'uif.bootstrap-historical-review-proof/1'
+            and control.get('review_original') == _HISTORICAL_REVIEW and control.get('no_write') is True
+            and lease.get('schema') == 'uif.bootstrap-historical-review-lease/1'
+            and lease.get('bootstrap_sha256') == packet['bootstrap_sha256'],
+            'ordinary_foo_reviewer_historical_packet')
+    return packet, request, control, native
+
+
+def _historical_binding(material, requested_pin):
+    """Return the root-observed UIF-1349 first-launch bridge, or None."""
+    if requested_pin is None:
+        return None
+    require(material.profile_sha256 == _HISTORICAL_PROFILE
+            and material.custody.reviewer_uid == 883, 'ordinary_foo_reviewer_historical_release')
+    packet, request, control, native = read_foo_historical_review_packet(requested_pin)
+    reviewer = _identity(request.get('reviewer'))
+    owner = _identity(control.get('control_identity'))
+    require(owner != material.custody.reviewer, 'ordinary_foo_reviewer_historical_owner')
+    require(native.get('authority_installation_sha256') == material.installation_sha256
+            and reviewer == material.custody.reviewer
+            and (owner.authority_id, owner.deployment_sha256, owner.policy_sha256)
+                == (reviewer.authority_id, reviewer.deployment_sha256, reviewer.policy_sha256),
+            'ordinary_foo_reviewer_historical_realm')
+
+    def observe(review, intent_sha256):
+        if (type(review) is not ReviewEvaluationRequest or intent_sha256 != _HISTORICAL_INTENT
+                or review.original_id != _HISTORICAL_REVIEW
+                or asdict(review) != request):
+            return None
+        absent = packet['reviewer'].get('absent_members')
+        require(packet['reviewer'].get('role') == 'reviewer'
+                and packet['reviewer'].get('uid') == material.custody.reviewer_uid
+                and packet['reviewer'].get('evaluation_intent_sha256') == _HISTORICAL_INTENT
+                and type(absent) is list and all(type(name) is str and '/' not in name
+                and not (material.custody.directory / name).exists() for name in absent),
+                'ordinary_foo_reviewer_historical_recheck')
+        return FirstGuardedRecoveryEvidence(owner, review, intent_sha256,
+            review.evidence_sha256, review.evaluator_profile_sha256, True, True, True)
+
+    def reserve(evidence):
+        if (type(evidence) is not FirstGuardedRecoveryEvidence
+                or evidence.owner != owner or asdict(evidence.request) != request
+                or evidence.intent_sha256 != _HISTORICAL_INTENT):
+            return None
+        require(os.getuid() == os.geteuid() == material.custody.reviewer_uid,
+                'ordinary_foo_reviewer_historical_writer')
+        record = {'schema': 'uif.ordinary-first-guarded-bootstrap/1',
+                  'packet_sha256': requested_pin, 'original_id': _HISTORICAL_REVIEW,
+                  'intent_sha256': _HISTORICAL_INTENT, 'request_sha256': packet['request_sha256']}
+        retained = _retain_handoff_original(material.custody.directory,
+            _HISTORICAL_REVIEW + '.first-guarded-bootstrap', wire(record), 8192)
+        return FirstGuardedBootstrapEligibility(owner, _HISTORICAL_REVIEW, _HISTORICAL_INTENT,
+            evidence.evidence_sha256, evidence.evaluator_profile_sha256,
+            retained.producer_sha256, retained.created)
+
+    return FirstGuardedRecoveryBinding(owner, observe, reserve, _HISTORICAL_REVIEW)
 
 
 @dataclass(frozen=True)
@@ -180,10 +324,12 @@ class ReviewerStockCodexRunner:
 
 def _material(value):
     try:
-        require(set(value) == {
+        required = {
             'schema', 'release_binding_sha256', 'installation_sha256', 'profile_sha256',
             'control_uid', 'projects', 'native_completion_endpoint', 'custody',
-            'auth_reference', 'stock_codex', 'controller_guard_endpoint', 'runner_provenance'}, 'ordinary_foo_reviewer_host_shape')
+            'auth_reference', 'stock_codex', 'controller_guard_endpoint', 'runner_provenance'}
+        optional = {'historical_first_guarded_sha256'}
+        require(set(value) in (required, required | optional), 'ordinary_foo_reviewer_host_shape')
         custody = value['custody']
         require(type(custody) is dict and set(custody) == {
             'directory', 'reviewer', 'reviewer_uid', 'native_uid'},
@@ -205,7 +351,8 @@ def _material(value):
             auth_scope_id=stock['auth_scope_id'],
             route=StockCodexRoute(stock['model'], stock['user_id'], stock['plan_type']),
             socket_path=_path(stock['socket_path']), included_only=stock['included_only']), \
-            _endpoint(value['controller_guard_endpoint']), value['runner_provenance']
+            _endpoint(value['controller_guard_endpoint']), value['runner_provenance'], \
+            value.get('historical_first_guarded_sha256')
     except (KeyError, TypeError, ValueError):
         raise Hold('ordinary_foo_reviewer_host_shape') from None
 
@@ -317,7 +464,7 @@ def load_reviewer_host_binding(*, assembly, broker=None):
     observation with a file, a legacy result, or a callable name.
     """
     require(type(assembly) is EnrolledAssembly, 'ordinary_foo_reviewer_guard_broker')
-    material, stock, endpoint, provenance = _material(_config())
+    material, stock, endpoint, provenance, historical_pin = _material(_config())
     require(os.getuid() == os.geteuid() == material.custody.reviewer_uid == 883
             and assembly.role == 'reviewer' and assembly.uid == material.custody.reviewer_uid
             and assembly.release_sha256 == material.release_binding_sha256
@@ -331,4 +478,5 @@ def load_reviewer_host_binding(*, assembly, broker=None):
         broker.resolve_launch, broker.read_projection, runner, broker.prepare_guarded,
         broker.resolve_current, broker.resource_check,
         runner.install_decision_callback, runner.read_decision_callback, runner.recover_guarded,
-        lambda request, prepared: _prepared_scope(broker, request, prepared))
+        lambda request, prepared: _prepared_scope(broker, request, prepared),
+        _historical_binding(material, historical_pin))

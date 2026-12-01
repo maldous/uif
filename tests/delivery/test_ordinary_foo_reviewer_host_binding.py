@@ -1,4 +1,5 @@
 from dataclasses import replace
+from hashlib import sha256
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,6 +30,7 @@ class ReviewerHostBindingTest(unittest.TestCase):
             'auth_reference':'/opt/uif-stokowski/auth/review.json',
             'controller_guard_endpoint':{'path':'/run/uif/review-guard.sock','uid':879},
             'runner_provenance':{'runner':'guarded-stock-child'},
+            'historical_first_guarded_sha256':None,
             'stock_codex':{'auth_scope_id':'review-scope','model':'approved-model',
                            'user_id':'review-user','plan_type':'plus',
                            'socket_path':'/run/uif/codex.sock','included_only':True}}
@@ -54,6 +56,23 @@ class ReviewerHostBindingTest(unittest.TestCase):
         self.assertEqual(material.custody.reviewer_uid, 883)
         self.assertIsInstance(sources.host_runner, host.ReviewerStockCodexRunner)
         self.assertIs(sources.resolve_current, self.broker.resolve_current)
+        self.assertIsNone(sources.first_guarded_recovery)
+
+    def test_wires_only_the_host_built_historical_recovery(self):
+        class StubStock:
+            def __init__(self, **kwargs): pass
+        recovery = object()
+        data = {**self.data, 'historical_first_guarded_sha256': 'f' * 64}
+        with patch.object(host, 'protected_record', return_value=data), \
+             patch.object(host, '_assert_auth_reference'), \
+             patch.object(host, 'StockCodexBinding', StubStock), \
+             patch.object(host, '_historical_binding', return_value=recovery) as binding, \
+             patch.object(host.os, 'getuid', return_value=883), \
+             patch.object(host.os, 'geteuid', return_value=883), \
+             patch.dict(os.environ, {host._PIN_ENV:digest(data)}, clear=False):
+            _, sources = host.load_reviewer_host_binding(assembly=self.assembly, broker=self.broker)
+        binding.assert_called_once()
+        self.assertIs(sources.first_guarded_recovery, recovery)
 
     def test_config_cannot_provide_callbacks_or_bypass_pin(self):
         changed = {**self.data, 'callbacks': {}}
@@ -63,6 +82,59 @@ class ReviewerHostBindingTest(unittest.TestCase):
                 host.load_reviewer_host_binding(assembly=self.assembly, broker=self.broker)
         with self.assertRaisesRegex(Hold, 'guard_broker'):
             host.load_reviewer_host_binding(assembly=object(), broker=None)
+
+    def test_existing_config_without_historical_field_remains_valid(self):
+        class StubStock:
+            def __init__(self, **kwargs): pass
+        old = dict(self.data); old.pop('historical_first_guarded_sha256')
+        with patch.object(host, 'protected_record', return_value=old), \
+             patch.object(host, '_assert_auth_reference'), \
+             patch.object(host, 'StockCodexBinding', StubStock), \
+             patch.object(host.os, 'getuid', return_value=883), \
+             patch.object(host.os, 'geteuid', return_value=883), \
+             patch.dict(os.environ, {host._PIN_ENV:digest(old)}, clear=False):
+            _, sources = host.load_reviewer_host_binding(assembly=self.assembly, broker=self.broker)
+        self.assertIsNone(sources.first_guarded_recovery)
+
+    def test_candidate_release_can_consume_predecessor_pinned_absence_packet(self):
+        reviewer = {'authority_id':'realm', 'deployment_sha256':'a'*64,
+                    'policy_sha256':'b'*64, 'session_id':'uif-review'}
+        request = {'original_id':host._HISTORICAL_REVIEW, 'evidence_sha256':'c'*64,
+                   'evaluator_profile_sha256':host._HISTORICAL_PROFILE, 'reviewer':reviewer,
+                   'signal':{'scope_sha256':'d'*64, 'fence':{'coordinator_epoch':2}}}
+        packet = {'schema':host._HISTORICAL_SCHEMA, 'review_original':host._HISTORICAL_REVIEW,
+            'bootstrap_sha256':'e'*64, 'release_binding_sha256':host._HISTORICAL_RELEASE,
+            'reviewer_profile_sha256':host._HISTORICAL_PROFILE, 'coordinator_epoch':2,
+            'invocation':'x', 'request_sha256':digest(request), 'evidence_sha256':'c'*64,
+            'scope_sha256':'d'*64, 'evidence_packet_pins':{},
+            'guard':{'observer_uid':0,'controller_uid':879,'slot':host._HISTORICAL_GUARD_SLOT,
+                     'slot_absent':True,'prior_original_read':'01a232f7-d6d2-1ffa-4b94-356e9d890833'},
+            'native':{}, 'reviewer':{'role':'reviewer','uid':883,
+                'evaluation_intent_sha256':host._HISTORICAL_INTENT,'absent_members':[]}}
+        values = {
+            'reviewer-verified-intent':{'bootstrap_sha256':'e'*64,
+                'evaluation_intent_sha256':host._HISTORICAL_INTENT,'request':request},
+            'control-verified-proof':{'schema':'uif.bootstrap-historical-review-proof/1',
+                'review_original':host._HISTORICAL_REVIEW,'no_write':True,'control_identity':{
+                    **reviewer, 'session_id':'control'}},
+            'native-verified-input':{'schema':'uif.bootstrap-historical-review-input/1',
+                'review_original':host._HISTORICAL_REVIEW, 'authority_installation_sha256':'1'*64},
+            'native-historical-lease':{'schema':'uif.bootstrap-historical-review-lease/1',
+                'bootstrap_sha256':'e'*64}}
+        raw = {name: name.encode() for name in host._HISTORICAL_FILES}
+        packet['evidence_packet_pins'] = {name:sha256(raw[name]).hexdigest() for name in raw}
+        candidate = host.FooReviewerMaterial('f'*64, '1'*64,
+            host.ReviewCustody(Path('/private/reviewer'), AuthorityIdentity(**reviewer), 883, 1000),
+            host._HISTORICAL_PROFILE, 983, ('UIF',),
+            OwnerEndpoint(Path('/run/uif/review-read.sock'), 1000))
+        def sealed(path):
+            if path == host._HISTORICAL_PACKET:
+                return b'packet', packet
+            name = path.stem
+            return raw[name], values[name]
+        with patch.object(host, '_sealed_json', side_effect=sealed):
+            binding = host._historical_binding(candidate, sha256(b'packet').hexdigest())
+        self.assertIsNotNone(binding)
 
     def test_fixed_factory_uses_only_pinned_controller_endpoint(self):
         class StubStock:

@@ -7,8 +7,10 @@ Native lifecycle can retain while it is handling that exact original.
 
 import asyncio
 from dataclasses import asdict, dataclass
+from hashlib import sha256
 import os
 from pathlib import Path
+import stat
 from threading import RLock
 
 from ..effect_authority import Scope, SourcePin, pinned_sha
@@ -68,6 +70,346 @@ class NativeReviewPreparation:
                 'ordinary_native_review_preparation')
         pinned_sha(self.source_sha256)
         pinned_sha(self.workspace_projection_sha256)
+
+
+@dataclass(frozen=True)
+class HistoricalOrdinaryReviewProof:
+    """An exact protected Control read of an expired no-write original.
+
+    This is deliberately only a claim proof.  It does not contain a reviewer
+    decision, a new lease, or permission to publish.  The fixed Control
+    binding obtains the value from ``/v1/claim/historical`` and passes it
+    in-process to Native together with the retained author objects.
+    """
+
+    signal: object
+    control_epoch: int
+    historical_binding_sha256: str
+
+    def __post_init__(self):
+        from .native_composition import OrdinaryCompletionSignal
+
+        require(type(self.signal) is OrdinaryCompletionSignal
+                and type(self.control_epoch) is int
+                and self.control_epoch >= self.signal.fence.coordinator_epoch,
+                'ordinary_historical_review_proof')
+        proof_body = {
+            'fence': asdict(self.signal.fence),
+            'attempt_id': self.signal.attempt_id,
+            'claim_request_id': self.signal.claim_request_id,
+            'grant_sha256': self.signal.grant_sha256,
+        }
+        require(pinned_sha(self.historical_binding_sha256) == digest({
+            'schema': 'uif.historical-no-write-claim/1', **proof_body}),
+            'ordinary_historical_review_proof')
+
+
+@dataclass(frozen=True)
+class HistoricalOrdinaryReviewBootstrap:
+    """Exact one-case Native and Control records for a historical review.
+
+    Both records are protected read-only inputs created before this adapter is
+    called.  Parsing them does not reserve a Pool slot or create a review
+    intent.  In particular, a Control proof without the matching retained
+    author bytes remains insufficient to reach a provider.
+    """
+
+    proof: HistoricalOrdinaryReviewProof
+    review_original_id: str
+    native_original_id: str
+    intent_sha256: str
+    result_sha256: str
+    authority_installation_sha256: str
+    control_identity: object
+    operator_record: str
+
+    def __post_init__(self):
+        from ..effect_authority import AuthorityIdentity
+        from ..quota_handoff import token
+
+        require(type(self.proof) is HistoricalOrdinaryReviewProof
+                and type(self.control_identity) is AuthorityIdentity
+                and type(self.operator_record) is str and self.operator_record.startswith('https://linear.app/'),
+                'ordinary_historical_review_bootstrap')
+        for value in (self.review_original_id, self.native_original_id):
+            pinned_sha(value)
+        for value in (self.intent_sha256, self.result_sha256, self.authority_installation_sha256):
+            pinned_sha(value)
+        token(self.control_identity.session_id)
+        signal = self.proof.signal
+        require((self.control_identity.authority_id, self.control_identity.deployment_sha256,
+                 self.control_identity.policy_sha256) == (signal.fence.authority_id,
+                    signal.fence.deployment_sha256, signal.fence.policy_sha256)
+                and self.control_identity.session_id != signal.fence.owner_session,
+                'ordinary_historical_review_bootstrap_realm')
+
+
+@dataclass(frozen=True)
+class HistoricalNativeReviewCustody:
+    """Cold, immutable Native custody for one expired author original.
+
+    This deliberately contains no synthetic owner, task, current claim, or
+    reviewer outcome.  The original lease is historical evidence only; the
+    matching Control proof is what permits a first independent review.
+    """
+
+    bootstrap: HistoricalOrdinaryReviewBootstrap
+    assignment: object
+    original: object
+    workspace: Path
+    assignment_path: Path
+
+    def __post_init__(self):
+        from .remote_authority import NativeAssignment
+        from .shared_admission import NativeClaim
+
+        signal = self.bootstrap.proof.signal
+        require(type(self.assignment) is NativeAssignment and type(self.original) is NativeClaim
+                and isinstance(self.workspace, Path) and self.workspace.is_absolute()
+                and isinstance(self.assignment_path, Path) and self.assignment_path.is_absolute()
+                and self.assignment.scope == signal.fence.scope
+                and self.assignment.source == signal.fence.source
+                and self.assignment.expected_grant_sha256 == signal.grant_sha256
+                and self.original.project == signal.project and self.original.attempt_id == signal.attempt_id
+                and self.original.lease.fence == signal.fence,
+                'ordinary_historical_review_custody')
+
+
+def _read_root_immutable(path, *, limit):
+    path = Path(path)
+    require(path.is_absolute() and path.resolve(strict=True) == path,
+            'ordinary_historical_review_bootstrap_path')
+    for parent in path.parents:
+        info = parent.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
+                'ordinary_historical_review_bootstrap_directory')
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                and not info.st_mode & 0o222 and 0 < info.st_size <= limit,
+                'ordinary_historical_review_bootstrap_custody')
+        raw = os.read(fd, limit + 1)
+        require(len(raw) == info.st_size and info == os.fstat(fd),
+                'ordinary_historical_review_bootstrap_changed')
+        return raw
+    finally:
+        os.close(fd)
+
+
+def read_historical_ordinary_review_bootstrap(native_input, control_proof):
+    """Decode bounded root-protected historical-review records fail-closed."""
+    from ..effect_authority import AuthorityIdentity
+    from ..shared_issue_coordinator import _fence
+    from .native_composition import OrdinaryCompletionSignal
+
+    native_raw = _read_root_immutable(native_input, limit=8192)
+    control_raw = _read_root_immutable(control_proof, limit=8192)
+    from ..handoff_store import decode, wire
+    native = decode(native_raw, limit=8192)
+    control = decode(control_raw, limit=8192)
+    native_keys = {'schema', 'review_original', 'native_original', 'signal', 'intent_sha256',
+                   'result_sha256', 'signal_sha256', 'authority_installation_sha256', 'realm_epoch'}
+    control_keys = {'schema', 'operator_record', 'native_input_sha256', 'review_original',
+                    'claim_request_id', 'control_identity', 'no_write', 'historical_binding_sha256'}
+    require(type(native) is dict and native.keys() == native_keys
+            and native.get('schema') == 'uif.bootstrap-historical-review-input/1'
+            and type(control) is dict and control.keys() == control_keys
+            and control.get('schema') == 'uif.bootstrap-historical-review-proof/1'
+            and control.get('no_write') is True and control['native_input_sha256'] == digest(native),
+            'ordinary_historical_review_bootstrap_shape')
+    signal_body = dict(native['signal']) if type(native['signal']) is dict else None
+    require(signal_body is not None and signal_body.get('fence') is not None, 'ordinary_historical_review_bootstrap_signal')
+    signal_body['fence'] = _fence(signal_body['fence'])
+    signal = OrdinaryCompletionSignal(**signal_body)
+    require(native['signal_sha256'] == digest(asdict(signal))
+            and native['realm_epoch'] == signal.fence.coordinator_epoch
+            and control['claim_request_id'] == signal.claim_request_id
+            and control['review_original'] == native['review_original'],
+            'ordinary_historical_review_bootstrap_binding')
+    proof = HistoricalOrdinaryReviewProof(signal, native['realm_epoch'], control['historical_binding_sha256'])
+    return HistoricalOrdinaryReviewBootstrap(
+        proof, native['review_original'], native['native_original'], native['intent_sha256'],
+        native['result_sha256'], native['authority_installation_sha256'],
+        AuthorityIdentity(**control['control_identity']), control['operator_record'])
+
+
+def read_historical_native_review_custody(*, bootstrap, assignment_path, lease_path):
+    """Join a protected assignment and historical lease to the bootstrap.
+
+    The lease record is generated by the enrolled Native authority reader,
+    not by this source.  Its expiry is preserved verbatim and is never treated
+    as a live lease or renewed here.
+    """
+    from ..effect_authority import AuthorityIdentity
+    from ..shared_issue_coordinator import _lease
+    from .native_provisioned_assignments import verify_record
+    from .remote_authority import NativeAssignment
+    from .shared_admission import NativeClaim
+    from ..handoff_store import decode
+
+    require(type(bootstrap) is HistoricalOrdinaryReviewBootstrap,
+            'ordinary_historical_review_custody_bootstrap')
+    signal = bootstrap.proof.signal
+    assignment_raw = _read_root_immutable(assignment_path, limit=64_000)
+    assignment_data = decode(assignment_raw, limit=64_000)
+    require(type(assignment_data) is dict and type(assignment_data.get('authority')) is dict,
+            'ordinary_historical_review_custody_assignment')
+    identity = AuthorityIdentity(**assignment_data['authority'])
+    assignment_record = verify_record(assignment_raw, signal.fence.scope.key.issue_id,
+        schema='uif.stokowski-ordinary-provisioning/1', limit=64_000, identity=identity,
+        epoch=bootstrap.proof.control_epoch, workspace_id=signal.fence.scope.key.workspace_id)
+    data = assignment_record['assignment']
+    assignment = NativeAssignment(signal.fence.scope, SourcePin(**data['source']),
+        data['reconstruction_sha256'], data['scope_sha256'], bootstrap.proof.control_epoch,
+        tuple(data['attempts']), expected_grant_sha256=assignment_record['grant_sha256'])
+    require(identity.authority_id == signal.fence.authority_id
+            and identity.deployment_sha256 == signal.fence.deployment_sha256
+            and identity.policy_sha256 == signal.fence.policy_sha256
+            and assignment.claim(identity).request_id == signal.claim_request_id
+            and assignment_data['installation_sha256'] == bootstrap.authority_installation_sha256
+            and assignment.scope_sha256 == signal.scope_sha256,
+            'ordinary_historical_review_custody_assignment')
+    lease_raw = _read_root_immutable(lease_path, limit=8192)
+    lease_record = decode(lease_raw, limit=8192)
+    expected_bootstrap = digest({
+        'native_input_sha256': digest(decode(_read_root_immutable(
+            Path(lease_path).parent / 'native-verified-input.json', limit=8192), limit=8192)),
+        'control_proof_sha256': digest(decode(_read_root_immutable(
+            Path(lease_path).parent / 'control-verified-proof.json', limit=8192), limit=8192)),
+    })
+    require(type(lease_record) is dict and lease_record.keys() == {
+        'schema', 'project', 'attempt_id', 'lease', 'assignment_sha256', 'bootstrap_sha256'}
+            and lease_record['schema'] == 'uif.bootstrap-historical-review-lease/1'
+            and lease_record['project'] == signal.project and lease_record['attempt_id'] == signal.attempt_id
+            and lease_record['assignment_sha256'] == sha256(assignment_raw).hexdigest()
+            and lease_record['bootstrap_sha256'] == expected_bootstrap,
+            'ordinary_historical_review_custody_lease')
+    lease = _lease(lease_record['lease'])
+    require(lease_record['lease'] == asdict(lease) and lease.fence == signal.fence,
+            'ordinary_historical_review_custody_lease')
+    workspace = Path(data['workspace_binding']['path'])
+    info = workspace.stat()
+    require(workspace.resolve(strict=True) == workspace and workspace.is_dir()
+            and (info.st_dev, info.st_ino) == (data['workspace_binding']['device'],
+                                                data['workspace_binding']['inode'])
+            and not info.st_mode & 0o077,
+            'ordinary_historical_review_custody_workspace')
+    return HistoricalNativeReviewCustody(bootstrap, assignment,
+                                         NativeClaim(signal.project, signal.attempt_id, lease), workspace,
+                                         Path(assignment_path))
+
+
+def read_historical_review_request(*, custody, request_path):
+    """Read the UID883-sealed request; this does not author a decision."""
+    from .ordinary_review_worker import ReviewEvaluationRequest
+    from ..effect_authority import AuthorityIdentity
+    from ..shared_issue_coordinator import _fence
+    from .native_composition import OrdinaryCompletionSignal
+    from ..handoff_store import decode
+
+    require(type(custody) is HistoricalNativeReviewCustody,
+            'ordinary_historical_review_request_custody')
+    raw = _read_root_immutable(request_path, limit=8192)
+    record = decode(raw, limit=8192)
+    expected_bootstrap = digest({
+        'native_input_sha256': digest(decode(_read_root_immutable(
+            Path(request_path).parent / 'native-verified-input.json', limit=8192), limit=8192)),
+        'control_proof_sha256': digest(decode(_read_root_immutable(
+            Path(request_path).parent / 'control-verified-proof.json', limit=8192), limit=8192)),
+    })
+    require(type(record) is dict and record.keys() == {
+        'schema', 'request', 'evaluation_intent_sha256', 'bootstrap_sha256'}
+            and record['schema'] == 'uif.bootstrap-historical-review-request/1'
+            and record['bootstrap_sha256'] == expected_bootstrap,
+            'ordinary_historical_review_request_shape')
+    body = dict(record['request']) if type(record['request']) is dict else None
+    require(body is not None and type(body.get('reviewer')) is dict
+            and type(body.get('signal')) is dict, 'ordinary_historical_review_request_shape')
+    body['reviewer'] = AuthorityIdentity(**body['reviewer'])
+    signal = dict(body['signal'])
+    signal['fence'] = _fence(signal['fence'])
+    body['signal'] = OrdinaryCompletionSignal(**signal)
+    request = ReviewEvaluationRequest(**body)
+    require(request.signal == custody.bootstrap.proof.signal
+            and request.original_id == custody.bootstrap.review_original_id
+            and request.reviewer.session_id != request.signal.fence.owner_session
+            and record['evaluation_intent_sha256'] == pinned_sha(record['evaluation_intent_sha256']),
+            'ordinary_historical_review_request_binding')
+    return request
+
+
+def prepare_historical_native_review_from_disk(*, custody, request):
+    """Construct one ``NativeReviewPreparation`` from immutable cold custody.
+
+    It is intentionally a pure reader/preparer: callers still need a separate
+    durable first-review reservation and guarded UID883 launch.  In particular
+    this routine cannot create a Pool record, evaluation intent, or verdict.
+    """
+    from .native_composition import (_clean_git_environment, _handoff_directory,
+        _retained_handoff_bytes, _verify_source_checkout, workspace_recovery_digest)
+    from .ordinary_review_evidence import ProtectedOrdinaryResult
+    from .ordinary_review_worker import ReviewEvaluationRequest
+    from .read_only_settlement import completion_digest, verified_native_result
+    from ..handoff_store import decode, wire
+
+    require(type(custody) is HistoricalNativeReviewCustody and type(request) is ReviewEvaluationRequest
+            and request.signal == custody.bootstrap.proof.signal
+            and request.original_id == custody.bootstrap.review_original_id,
+            'ordinary_historical_review_prepare_request')
+    signal, assignment, workspace = custody.bootstrap.proof.signal, custody.assignment, custody.workspace
+    # Check the actual selected checkout before reading untrusted author text.
+    assignment_raw = _read_root_immutable(custody.assignment_path, limit=64_000)
+    assignment_record = decode(assignment_raw, limit=64_000)
+    data = assignment_record['assignment']
+    _verify_source_checkout(workspace, assignment.source, data['git_config_sha256'],
+                            git_env=_clean_git_environment())
+    settlement = workspace / '.stokowski' / 'settlement.json'
+    require(settlement.is_file() and settlement.resolve(strict=True) == settlement,
+            'ordinary_historical_review_prepare_settlement')
+    settlement_record = decode(settlement.read_bytes(), limit=512 * 1024)
+    require(type(settlement_record) is dict
+            and settlement_record.get('kind') == 'worker'
+            and settlement_record.get('phase') == 'report-unknown'
+            and settlement_record.get('original_status') == 'succeeded'
+            and settlement_record.get('report_posted') is False
+            and settlement_record.get('no_write_report_suppressed') is True
+            and not settlement_record.get('attempted') and not settlement_record.get('publication_event')
+            and settlement_record.get('issue_id') == signal.fence.scope.key.issue_id
+            and settlement_record.get('session_id') == signal.attempt_id
+            and settlement_record.get('run') == signal.run
+            and settlement_record.get('scope_sha256') == signal.scope_sha256,
+            'ordinary_historical_review_prepare_settlement')
+    original = custody.bootstrap.native_original_id
+    journal = workspace / '.git' / 'uif-original-effects'
+    with _handoff_directory(journal) as fd:
+        signal_raw = _retained_handoff_bytes(fd, signal.claim_request_id + '.ordinary-completion-signal', 8192)
+        intent_raw = _retained_handoff_bytes(fd, original + '.codex-intent', 8192)
+        result_raw = _retained_handoff_bytes(fd, original + '.codex-result', 256 * 1024)
+        report_name = digest({'attempt': signal.attempt_id, 'slot': '_publish_run_report',
+                              'kind': 'comment', 'issue': signal.fence.scope.key.issue_id}) + '.linear'
+        try:
+            os.stat(report_name, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            raise Hold('ordinary_historical_review_prepare_report')
+    require(signal_raw == wire(asdict(signal))
+            and sha256(intent_raw).hexdigest() == custody.bootstrap.intent_sha256
+            and sha256(result_raw).hexdigest() == custody.bootstrap.result_sha256,
+            'ordinary_historical_review_prepare_bytes')
+    result = decode(result_raw, limit=256 * 1024)
+    result_text = result.get('result_text') if type(result) is dict else None
+    require(type(result_text) is str and settlement_record.get('result_text') == result_text,
+            'ordinary_historical_review_prepare_result')
+    intent_sha, result_sha = verified_native_result(intent_raw, result_raw, custody.original.lease.fence,
+        signal.attempt_id, original, result_text)
+    expected = completion_digest(fence=signal.fence, attempt_id=signal.attempt_id, run=signal.run,
+        intent_sha256=intent_sha, result_sha256=result_sha, report_disposition={'kind': 'suppressed'})
+    require(expected == signal.completion_sha256, 'ordinary_historical_review_prepare_completion')
+    current = ProtectedOrdinaryResult(signal, original, intent_raw, result_raw, result_text, None, 'suppressed')
+    return NativeReviewPreparation(request, current, signal, assignment.source,
+        digest(asdict(assignment.source)), custody.original, workspace, workspace_recovery_digest(workspace))
 
 
 class NativeEvidenceBroker:

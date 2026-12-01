@@ -5,7 +5,7 @@ callbacks rooted in installed owner custody. This module never lets a manifest
 select a Python callback and never treats a Linear state as approval.
 """
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from ..effect_authority import pinned_sha
@@ -116,6 +116,53 @@ def get_inputs(*, assembly, stop, composition=None):
 
         inputs['review_pool'] = bind_foo_native_pool(config=config.get('review_pool'),
             composition=composition, projects=material.projects)
+        historical = config.get('historical_review_bootstrap')
+        if historical is not None:
+            from .ordinary_completion_recovery import CompletionRecoveryPage
+            from .ordinary_native_source import (prepare_historical_native_review_from_disk,
+                read_historical_native_review_custody, read_historical_ordinary_review_bootstrap,
+                read_historical_review_request)
+            from .ordinary_foo_reviewer_host_binding import _HISTORICAL_ROOT, read_foo_historical_review_packet
+            require(type(historical) is dict and set(historical) == {
+                'native_input', 'control_proof', 'lease', 'request', 'assignment', 'first_guarded_sha256'}
+                and all(type(value) is str for value in historical.values()),
+                'ordinary_foo_native_historical_bootstrap')
+            paths = {key: _path(Path(historical[key]))
+                     for key in ('native_input', 'control_proof', 'lease', 'request', 'assignment')}
+            for key, filename in (('native_input','native-verified-input'),
+                                  ('control_proof','control-verified-proof'),
+                                  ('lease','native-historical-lease'),
+                                  ('request','reviewer-verified-intent')):
+                require(paths[key] == _HISTORICAL_ROOT / (filename + '.json'),
+                        'ordinary_foo_native_historical_packet_path')
+            packet, expected_request, _, native = read_foo_historical_review_packet(historical['first_guarded_sha256'])
+            require(native.get('authority_installation_sha256') == material.installation_sha256,
+                    'ordinary_foo_native_historical_installation')
+            bootstrap = read_historical_ordinary_review_bootstrap(
+                paths['native_input'], paths['control_proof'])
+            custody = read_historical_native_review_custody(bootstrap=bootstrap,
+                assignment_path=paths['assignment'], lease_path=paths['lease'])
+            request = read_historical_review_request(custody=custody,
+                request_path=paths['request'])
+            profile, _, _ = inputs['review_pool']
+            pool_prepare = getattr(composition, '_ordinary_pool_review_preparer', None)
+            require(callable(pool_prepare) and asdict(request) == expected_request
+                    and request.original_id == bootstrap.review_original_id == packet['review_original']
+                    and profile == packet['reviewer_profile_sha256'],
+                    'ordinary_foo_native_historical_bootstrap')
+            def result(signal):
+                require(signal == request.signal, 'ordinary_foo_native_historical_signal')
+                return prepare_historical_native_review_from_disk(custody=custody, request=request).current
+            def prepare(value):
+                require(value == request, 'ordinary_foo_native_historical_request')
+                return pool_prepare(prepare_historical_native_review_from_disk(custody=custody, request=request))
+            def page(limit, cursor):
+                require(type(limit) is int and 1 <= limit <= 4 and cursor is None,
+                        'ordinary_foo_native_historical_page')
+                result(request.signal)
+                return CompletionRecoveryPage((request.signal,), None, 0)
+            inputs['historical_review'] = dict(signal=request.signal, read_native=page, read_result=result,
+                prepare=prepare, profile_sha256=profile)
     else:
         require('review_pool' not in config, 'ordinary_foo_native_site_review_pool')
     return inputs

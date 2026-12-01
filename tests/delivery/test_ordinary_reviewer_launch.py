@@ -8,6 +8,7 @@ from uif.handoff_store import Hold
 from uif.stokowski_cloudflare import ordinary_reviewer_launch as launcher
 from uif.stokowski_cloudflare.ordinary_role_assembly import EnrolledAssembly
 from uif.stokowski_cloudflare.ordinary_review_journal import ReviewCustody
+from uif.stokowski_cloudflare.ordinary_review_worker import FirstGuardedRecoveryBinding
 
 
 class ReviewerLaunchTest(unittest.TestCase):
@@ -148,6 +149,62 @@ class ReviewerLaunchTest(unittest.TestCase):
         with self._patches(b, worker=worker):
             launcher.build_reviewer_role_ports(**self.adapters)
         request = Mock()
+        captured['observe_evaluation'](request)
+        self.adapters['recover_guarded'].assert_called_once_with(request)
+        b['publish'].assert_called_once_with(request)
+
+    def test_first_guarded_recovery_observes_before_any_pool_publication(self):
+        b = self._bindings()
+        captured = {}
+        self.adapters['recover_guarded'].return_value = None
+        request = Mock()
+        recovery = FirstGuardedRecoveryBinding(
+            AuthorityIdentity('owner', '1'*64, '2'*64, 'trusted-owner'), Mock(), Mock(), request.original_id)
+
+        def worker(**kwargs):
+            captured.update(kwargs)
+            return Mock()
+
+        with self._patches(b, worker=worker):
+            launcher.build_reviewer_role_ports(**self.adapters, first_guarded_recovery=recovery)
+        self.assertIsNone(captured['observe_evaluation'](request))
+        self.assertIs(captured['first_guarded_recovery'], recovery)
+        self.adapters['recover_guarded'].assert_called_once_with(request)
+        b['publish'].assert_not_called()
+        self.adapters['resolve_launch'].assert_not_called()
+
+    def test_first_guarded_recovery_does_not_hold_an_unrelated_review_observation(self):
+        b = self._bindings()
+        captured = {}
+        self.adapters['recover_guarded'].return_value = None
+        recovery = FirstGuardedRecoveryBinding(
+            AuthorityIdentity('owner', '1'*64, '2'*64, 'trusted-owner'), Mock(), Mock(), 'exact-original')
+
+        def worker(**kwargs):
+            captured.update(kwargs)
+            return Mock()
+
+        with self._patches(b, worker=worker):
+            launcher.build_reviewer_role_ports(**self.adapters, first_guarded_recovery=recovery)
+        request = Mock(original_id='ordinary-other')
+        captured['observe_evaluation'](request)
+        b['publish'].assert_called_once_with(request)
+
+    def test_first_guarded_recovery_reconciles_existing_guard_before_publish(self):
+        b = self._bindings()
+        captured = {}
+        recovered = object()
+        self.adapters['recover_guarded'].return_value = recovered
+        request = Mock()
+        recovery = FirstGuardedRecoveryBinding(
+            AuthorityIdentity('owner', '1'*64, '2'*64, 'trusted-owner'), Mock(), Mock(), request.original_id)
+
+        def worker(**kwargs):
+            captured.update(kwargs)
+            return Mock()
+
+        with self._patches(b, worker=worker):
+            launcher.build_reviewer_role_ports(**self.adapters, first_guarded_recovery=recovery)
         captured['observe_evaluation'](request)
         self.adapters['recover_guarded'].assert_called_once_with(request)
         b['publish'].assert_called_once_with(request)
