@@ -341,8 +341,12 @@ and activated under protected pair
 (installer `01a230fe-f01c-b2de-ee6f-86e2b5f7827b`; activation
 `uif1348-6f4f1d12-normal-activation-v1` terminal
 `01a23100-3850-9464-261a-4e2523d198d3`). Authority v11 is unchanged at
-100%. Treat a fresh authenticated poll as pending; same-issue successor work
-is tracked by [UIF-1349](https://linear.app/maldous/issue/UIF-1349).
+100%. Authenticated startup and repeated UIF/OffMenu polls are verified under
+invocation `36ce941c42b54f8097cbc1ea308fb5e6` at terminal
+`01a23104-4a76-4ff2-aef8-58f0afc56cd7`. UIF-1349 was accepted into Codex once
+(20:50 dispatch; running, turn count 1 at 20:51); terminal, reviewer and refill
+remain unverified. Same-issue successor work is tracked by
+[UIF-1349](https://linear.app/maldous/issue/UIF-1349).
 
 For expired ephemeral work, preserve the original and evidence boundary. The
 three exact App Server threads may be absent from thread/read while Native

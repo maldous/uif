@@ -1254,9 +1254,12 @@ installed under protected pair
 installer terminal `01a230fe-f01c-b2de-ee6f-86e2b5f7827b` and activation
 original `uif1348-6f4f1d12-normal-activation-v1` terminal
 `01a23100-3850-9464-261a-4e2523d198d3`. Authority v11 remains confirmed at
-100% and unchanged. This is installed/activated evidence only; a fresh
-authenticated poll receipt remains pending. Same-issue successor tracking is
-in [UIF-1349](https://linear.app/maldous/issue/UIF-1349).
+100% and unchanged. Independent authenticated startup and repeated UIF/OffMenu
+polls under invocation `36ce941c42b54f8097cbc1ea308fb5e6` are verified at
+terminal `01a23104-4a76-4ff2-aef8-58f0afc56cd7`. Real UIF-1349 was picked up
+and accepted into Codex once (20:50 dispatch; running, turn count 1 at 20:51).
+No terminal, reviewer result, or refill is verified. Same-issue successor
+tracking remains in [UIF-1349](https://linear.app/maldous/issue/UIF-1349).
 
 ### Verified expired-claim recovery
 

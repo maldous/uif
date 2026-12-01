@@ -1589,10 +1589,10 @@
       "to_state": "Polling",
       "context": "Event-driven author candidate 6f4f1d1245380ce46ca95df1569fca66e194736a passed 1,167 runnable entries (1,118 passed, 49 skipped), covering a real Unix websocket beyond the start window, exact same-claim renewal and custody-loss hold.",
       "action": "Keep pre-start network bounds, authority renewal and a completion event as distinct evidence. Do not apply while Foo remains 8e and the paired driver's true quiescence (running/retrying/queued = 0 and zero pool) cannot be reached because no supported drain exists for dashboard-held retries.",
-      "response": "The exact candidate is now installed/activated under protected pair a3503b8d99f4b78c08ceeccfb85c6da9ae0ca180d836972834e1f81528923243 (installer 01a230fe-f01c-b2de-ee6f-86e2b5f7827b; activation uif1348-6f4f1d12-normal-activation-v1 terminal 01a23100-3850-9464-261a-4e2523d198d3). Authority v11 remains unchanged at 100%, but fresh authenticated poll proof is pending. The App Server's 60-second cap remains distinct from the guarded reviewer’s separate 600-second maximum.",
+      "response": "The candidate is installed/activated under protected pair a3503b8d99f4b78c08ceeccfb85c6da9ae0ca180d836972834e1f81528923243 and authority v11 remains unchanged at 100%. Authenticated startup and repeated UIF/OffMenu polls under invocation 36ce941c42b54f8097cbc1ea308fb5e6 are verified by terminal 01a23104-4a76-4ff2-aef8-58f0afc56cd7. UIF-1349 was accepted into Codex once (20:50; running/turn count 1 at 20:51); terminal, reviewer and refill remain unverified.",
       "evidence": {
         "fixture": [],
-        "required_live": "Protected installer/activation receipts and fresh authenticated poll readback. Candidate suite and installed/activated evidence do not prove polling, reviewer behavior, completion/refill, or recurring Morgan. UIF-1349 tracks same-issue successor work."
+        "required_live": "Protected installer/activation and authenticated startup/poll receipts. Separate terminal, reviewer result, completion/refill and recurring Morgan evidence remains required. UIF-1349 tracks same-issue successor work."
       }
     },
     {
