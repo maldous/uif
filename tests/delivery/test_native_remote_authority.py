@@ -324,8 +324,9 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
                                      ('fixture-model', 'openai', 'read-only'))
                     self.assertIsNone(params['serviceTier'])
                     self.assertEqual(params['config'], {
-                        'features': {'multi_agent': False, 'multi_agent_v2': False},
-                        'agents': {'enabled': False},
+                        'features.multi_agent': False,
+                        'features.multi_agent_v2': False,
+                        'agents.enabled': False,
                     })
                     self.assertFalse(intent.exists())
                     model = 'different-model' if outcome == 'wrong-model' else 'fixture-model'

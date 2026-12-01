@@ -143,8 +143,11 @@ class StockCodexBinding:
                         'serviceTier': None,
                         # Stokowski schedules author concurrency. An ephemeral
                         # turn has no saved rollout for a nested collaborator.
-                        'config': {'features': {'multi_agent': False, 'multi_agent_v2': False},
-                                   'agents': {'enabled': False}},
+                        'config': {
+                            'features.multi_agent': False,
+                            'features.multi_agent_v2': False,
+                            'agents.enabled': False,
+                        },
                     })
                     require(thread.get('modelProvider') == 'openai' and thread.get('model') == model
                             and thread.get('serviceTier') in (None, 'default')
