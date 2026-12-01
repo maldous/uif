@@ -1704,6 +1704,18 @@
         "fixture": [],
         "required_live": "Scoped decline terminal 01a232f3-3632-cdf6-c374-11164f0bd380 and independent Native read 01a232f7-d0bb-d432-925d-cd763e707b94. UIF-1349 Control proof 01a232f3-3136-d4ca-edac-bff9191608d2 and exact guard read 01a232f7-d6d2-1ffa-4b94-356e9d890833. Independent decision, acceptance, release and successor/refill evidence remain separate."
       }
+    },
+    {
+      "id": "OPS-12",
+      "from_state": "Configured",
+      "to_state": "Polling",
+      "context": "A protected enrollment readback binds all six projects under Control and independent Native identities while the selected Foo release remains 6f4f1d1245380ce46ca95df1569fca66e194736a and authority v11 serves at 100%.",
+      "action": "Preserve the selected release and roster. Run routine read-only observation through the enabled UIF and OffMenu paths. Keep CIX, CQ, ANQR and Cloud paused in the Foo workflow. Progress terminal work from the retained event and existing settlement lifecycle; use cold reconciliation for an interrupted owner. Reconcile each effect through its own retained original.",
+      "response": "Enrollment proves role and roster configuration. It supplies no current claim, author completion, independent reviewer decision, publication, release, refill or Morgan hosted recurrence. PR #258 validates and renews an exact claim after a terminal event; it adds no new deadline or poll-based delivery rule and remains unselected source integration.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Enrollment terminal 01a23321-1492-2000-3df0-62df97204592 and Native/Linear checkpoint comment 45de0001-0303-4521-a2ef-61b22d28f298. The exact UIF-1317 author result c5478fdcce86058a73f6c588d523836a6a5441904a4818d174f63d1f91c9209e retained a genuine terminal event before its 06:20:38 AEDT claim expiry during handoff. UIF-1349 Guard/Pool absence packet 01a2332d-4f38-3462-981b-a4914f185d7c is input only. Morgan original turn 01a23324-31f5-7781-88c3-a7638c7b4aee records no verified recurring hosted submit_original or observe_original binding. A fresh UIF-1319 same-original hosted occurrence remains required."
+      }
     }
   ],
   "invariants": [
@@ -1712,6 +1724,7 @@
     "A scoped hold does not create a duplicate claim or suspend disjoint eligible work.",
     "White-room reconciliation reuses existing startup and recovery controls; it is not a new approval or a per-poll gate.",
     "Qualification states describe evidence, not runtime admission or an added production gate.",
-    "Foo-local notifications are not a dependency for hosted Morgan. Native and Morgan use one shared claim store, with at most one current owner of the same immutable issue."
+    "Foo-local notifications are not a dependency for hosted Morgan. Native and Morgan use one shared claim store, with at most one current owner of the same immutable issue.",
+    "A protected enrollment receipt, a source merge and an absence packet describe distinct evidence classes; none settles an ordinary issue lifecycle."
   ]
 }

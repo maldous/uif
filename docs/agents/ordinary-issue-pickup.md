@@ -60,6 +60,78 @@ granted GitHub publication path, and a one-shot conversational continuation
 does not exercise the enrolled recurring Morgan wake. Keep those gaps
 explicit rather than inheriting proof from a different workflow.
 
+### Current UIF-1348 evidence checkpoint
+
+The current Foo selection is
+`6f4f1d1245380ce46ca95df1569fca66e194736a`, invocation
+`073c935eeb89495aafebefa8024e7810`, with authority v11
+`8c4b4a58-430e-41a2-8799-d85457c877b1` at 100%. The protected enrollment
+readback records all six project bindings under Control and independent Native
+identities. UIF and OffMenu are the enabled Foo projects. CIX, CQ, ANQR and
+Cloud remain configured and paused. This is role and roster evidence. It does
+not establish a Morgan worker, a current claim, an author completion, a review
+decision, publication, release, or refill.
+[Enrollment terminal](https://windmill.aldous.info/run/01a23321-1492-2000-3df0-62df97204592?workspace=foo)
+and [Native/Linear checkpoint](https://linear.app/maldous/issue/UIF-1348#comment-45de0001-0303-4521-a2ef-61b22d28f298).
+The existing release has authenticated poll evidence for each enabled project.
+[UIF and OffMenu poll readback](https://windmill.aldous.info/run/01a2330e-d869-40ee-1ef7-d16e8704cf6d?workspace=foo).
+
+The fresh UIF-1317 author result was retained under original
+`c5478fdcce86058a73f6c588d523836a6a5441904a4818d174f63d1f91c9209e`.
+Its authenticated lease expired at 06:20:38 AEDT before a reviewer started.
+The author result therefore requires same-original historical reconciliation;
+it does not supply a reviewer decision or settled lifecycle.
+[Author result and expiry evidence](https://linear.app/maldous/issue/UIF-1348#comment-45de0001-0303-4521-a2ef-61b22d28f298).
+
+Stock Codex author completion follows the terminal event. The UIF-1317 event remained
+genuine while the claim expired during handoff. The expiry is stale-owner
+safety, and cold reconciliation remains necessary for an interrupted owner.
+PR #258 validates and renews the exact claim after the terminal event through
+the existing settlement lifecycle. It introduces no new deadline or poll-based
+delivery rule, and remains source-only until a selected Foo release readback.
+
+The reviewer-wake investigation found that Control currently observes the
+durable verdict on its recovery tick. The proposed event wakes Control after
+the reviewer commits the exact verdict. Control re-reads it through the
+enrolled endpoint and reconciles its original before it wakes Native. Native
+checks the retained signal and claim and enters the existing settlement and
+refill path. A duplicate or lost notification remains recoverable through the
+existing scan. This is a design finding with no selected implementation.
+
+Symphony's baseline keeps per-issue workspaces, reconciles before dispatch,
+and uses a bounded scheduler. UIF adds the independent reviewer and a shared
+authority fence across Morgan and Foo. Test the two peers with disjoint work
+and a competing claim for the same immutable issue. The approved Linear
+scope uses unchanged workspace identifiers. Before broadening formats that
+need sanitization, apply Symphony's deterministic collision-resistant suffix
+while preserving retained workspace custody. [Symphony specification](https://github.com/openai/symphony/blob/main/SPEC.md).
+
+UIF-1349 has a root-sealed absence packet for a prior Guard or Pool action,
+receipt `01a2332d-4f38-3462-981b-a4914f185d7c`. The packet is an input to the
+enrolled reviewer route. It is not a review run, decision, completion, release
+or refill. [Guard/Pool readback](https://windmill.aldous.info/run/01a2332d-4f38-3462-981b-a4914f185d7c?workspace=foo).
+
+PRs [#257](https://github.com/maldous/uif/pull/257) and
+[#258](https://github.com/maldous/uif/pull/258) are merged into `develop`.
+They remain source integration evidence until their exact release is selected
+and read back in Foo. They do not change the current selected revision above.
+
+Morgan remains a go-live requirement. Original turn
+`01a23324-31f5-7781-88c3-a7638c7b4aee` recorded no verified recurring hosted
+`submit_original` or `observe_original` binding. The last enrolled readback
+showed zero of six worker slots in use. UIF-1319 requires a fresh same-original production
+occurrence with an admitted dispatch ID, retained platform-run ID and original
+observation. [Hosted issuer checkpoint](https://linear.app/maldous/issue/UIF-1319#comment-ffb6f89b-0187-4f76-b26e-dace056adaf1).
+
+The next routine target is a read-only cycle. Full unattended PR and Linear
+closure belongs to [UIF-1351](https://linear.app/maldous/issue/UIF-1351),
+operator-chosen Morgan/Stokowski routing to
+[UIF-1352](https://linear.app/maldous/issue/UIF-1352/uif-add-operator-controlled-morgan-and-stokowski-project-routing),
+broader capacity/refill to [UIF-1338](https://linear.app/maldous/issue/UIF-1338),
+and provider variants to [UIF-1314](https://linear.app/maldous/issue/UIF-1314).
+Promotion from `develop` to public `main` remains a separately scheduled
+release decision.
+
 ### Startup and recovery: apply the existing white-room contract
 
 On fresh startup (including activation of a replacement release), restart,
