@@ -433,9 +433,16 @@ connect its pinned peer with `bind_reviewer_verdict_read_client` in Control's
 existing completion resolver. Preserve absent and rejected verdicts. Do
 not change reviewer directory modes so Control can read them directly.
 If assignment publication still requires the root-owned provisioning store,
-bind that one fixed, enrolled writer separately and verify its exact
-same-original receipt. Do not elevate the standing Control process or
-reuse a historical fixed grant for that write.
+bind that one fixed, enrolled writer separately with
+`bind_protected_assignment_writer`. Its privileged process resolves the
+exact approved plan independently, reads the already-retained grant and
+verifies the Native workspace before writing the existing protected store.
+It cannot request a grant and accepts neither a caller path nor publication
+bytes. Control calls `bind_assignment_publication_hint` for the selected
+candidate; a socket ACK is not the assignment's receipt. Read the actual
+same-original file through the existing protected assignment observer.
+Do not elevate standing Control or reuse a historical fixed grant for that
+write.
 
 The planned topology pin names the intended release interface. It does not
 approve an issue, supply a reviewer decision, or replace live commissioning.
