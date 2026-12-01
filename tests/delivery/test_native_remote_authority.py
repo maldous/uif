@@ -270,7 +270,7 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
             prompt_sha256='b' * 64, run_native=invoke)
 
     @asynccontextmanager
-    async def stock_fixture(self, outcome, *, accounts=('chatgpt', 'chatgpt')):
+    async def stock_fixture(self, outcome, *, accounts=('chatgpt', 'chatgpt'), admission_seconds=30):
         try:
             from websockets.asyncio.server import unix_serve
         except ImportError:
@@ -283,6 +283,10 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
         binding = StockCodexBinding(auth_scope_id='fixture', route=route,
                                    socket_path=socket_path, included_only=True)
         native = self.composition(binding)
+        if outcome in {'delayed-terminal', 'lost-custody'}:
+            native.current = NativeComposition.current.__get__(native)
+            native.assignment = Mock(return_value=GRANT)
+            self.remote.transport.claim = self.claim
         directory, original = native._managed_codex_original(ISSUE, self.claim.attempt_id)
         intent = directory / (original + '.codex-intent')
         receipt = directory / (original + '.codex-result')
@@ -351,6 +355,10 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
                     result = {'turn': {'id': 'fixture-turn'}}
                 await socket.send(json.dumps({'id': row['id'], 'result': result}))
                 if method == 'turn/start':
+                    if outcome == 'delayed-terminal':
+                        await asyncio.sleep(admission_seconds + 0.05)
+                    if outcome == 'lost-custody':
+                        self.remote.transport.claim = None
                     if outcome == 'success':
                         await socket.send(json.dumps({'method': 'account/updated', 'params': {
                             'authMode': 'chatgpt', 'planType': 'pro', 'reason': 'workspaceRoutingReady',
@@ -394,7 +402,8 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
 
         async def dispatch(native=native):
             return await native.dispatch_managed_codex(issue=self.issue,
-                attempt=SimpleNamespace(turn_count=0), attempt_id=self.claim.attempt_id, seconds=30,
+                attempt=SimpleNamespace(turn_count=0), attempt_id=self.claim.attempt_id,
+                seconds=admission_seconds,
                 model=route.model, prompt_sha256=sha256(b'fixture prompt').hexdigest(),
                 run_native=unused, prompt='fixture prompt', workspace=self.workspace,
                 project_active=lambda: True)
@@ -449,6 +458,36 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(binding.ready(NOW, 30, model='fixture-model'))
             self.assertIsNotNone(binding.ready(NOW + timedelta(minutes=5), 30, model='fixture-model'))
             self.assertFalse(native.managed_codex_original_clear(ISSUE, self.claim.attempt_id))
+            self.assertEqual(methods.count('turn/start'), 1)
+
+    async def test_stock_codex_receives_terminal_after_the_submission_window(self):
+        real_sleep = asyncio.sleep
+
+        async def elapse_to_renewal(delay):
+            if delay == 110:
+                self.remote.clock = lambda: NOW + timedelta(seconds=110)
+            else:
+                await real_sleep(delay)
+
+        module = 'uif.stokowski_cloudflare.native_composition'
+        with patch(module + '.asyncio', wraps=asyncio) as clocked_asyncio:
+            clocked_asyncio.sleep.side_effect = elapse_to_renewal
+            async with self.stock_fixture('delayed-terminal', admission_seconds=1) as (_, _, dispatch, methods, _, receipt):
+                result = await asyncio.wait_for(dispatch(), 3)
+                self.assertEqual(result.result_text, 'exact fixture result')
+                self.assertEqual(json.loads(receipt.read_bytes())['status'], 'succeeded')
+                self.assertEqual(methods.count('turn/start'), 1)
+                renewed = self.remote.transport.claim
+                self.assertEqual(renewed.lease.fence, self.claim.lease.fence)
+                self.assertEqual(renewed.attempt_id, self.claim.attempt_id)
+                self.assertGreater(renewed.lease.expires_at, self.claim.lease.expires_at)
+
+    async def test_stock_codex_terminal_evidence_cannot_settle_without_custody(self):
+        async with self.stock_fixture('lost-custody') as (_, _, dispatch, methods, intent, receipt):
+            with self.assertRaisesRegex(Hold, 'original_unresolved'):
+                await dispatch()
+            self.assertEqual(json.loads(receipt.read_bytes())['intent_sha256'],
+                             sha256(intent.read_bytes()).hexdigest())
             self.assertEqual(methods.count('turn/start'), 1)
 
     async def test_stock_codex_unknown_turn_start_keeps_original_and_refuses_replay(self):

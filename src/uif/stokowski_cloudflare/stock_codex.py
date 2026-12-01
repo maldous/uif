@@ -105,7 +105,7 @@ class StockCodexBinding:
         entered = False
         preflight_done = False
         try:
-            async with asyncio.timeout(seconds):
+            async with asyncio.timeout(seconds) as submission:
                 async with self._connect(self.socket_path, uri='ws://localhost/rpc', proxy=None,
                                          max_size=_REPLY_LIMIT, close_timeout=1) as socket:
                     rpc = _StockRPC(socket, self.route.plan_type)
@@ -133,16 +133,23 @@ class StockCodexBinding:
                     thread_id = str(uuid.UUID(thread['thread']['id']))
                     self._verify_account(await rpc.request('account/read', {'refreshToken': False}))
 
-                    async def invoke():
-                        nonlocal entered
-                        require(project_active(), 'authority_stock_codex_project_paused')
-                        entered = True
-                        result, exhausted = await rpc.turn(thread_id, model, prompt)
-                        if exhausted:
-                            self._cooldown_until = clock() + _COOLDOWN
+                    def started():
                         attempt.session_id = attempt_id
                         attempt.turn_count += 1
                         attempt.model = model
+                        attempt.status = 'running'
+
+                    async def invoke():
+                        nonlocal entered
+                        require(project_active(), 'authority_stock_codex_project_paused')
+                        require(clock() < deadline, 'authority_stock_codex_submission_expired')
+                        # The original is recorded and validated before this
+                        # callback. Codex now owns the timing of its completion.
+                        submission.reschedule(None)
+                        entered = True
+                        result, exhausted = await rpc.turn(thread_id, model, prompt, on_started=started)
+                        if exhausted:
+                            self._cooldown_until = clock() + _COOLDOWN
                         attempt.status = 'failed' if exhausted else 'succeeded'
                         attempt.result_text = result
                         attempt.completed_at = clock()
@@ -266,13 +273,14 @@ class _StockRPC:
                 require(len(self.early_events) < 32, 'authority_stock_codex_early_events')
                 self.early_events.append(message)
 
-    async def turn(self, thread_id, model, prompt):
+    async def turn(self, thread_id, model, prompt, *, on_started):
         start = await self.request('turn/start', {
             'threadId': thread_id, 'input': [{'type': 'text', 'text': prompt, 'textElements': []}],
             'approvalPolicy': 'never', 'model': model, 'serviceTierForTurn': 'default',
         })
         turn_id = start['turn']['id']
         require(type(turn_id) is str and bool(turn_id), 'authority_stock_codex_turn_identity')
+        on_started()
         while True:
             message = self.early_events.pop(0) if self.early_events else await self.receive()
             require('id' not in message, 'authority_stock_codex_unexpected_server_request')

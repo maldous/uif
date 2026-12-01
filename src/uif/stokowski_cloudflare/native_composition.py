@@ -2890,7 +2890,7 @@ class NativeComposition:
                     'authority_managed_codex_claim_changed')
             remaining = int((deadline - self.remote.clock().timestamp()) * 1000)
             require(remaining > 0, 'authority_managed_codex_original_deadline')
-            result = await invoke(remaining)
+            result = await invoke(remaining, current)
             status, result_text = result.status, result.result_text
             require(type(status) is str and status in {'succeeded', 'failed', 'stalled', 'timed_out', 'cancelled', 'canceled'}
                     and type(result_text) is str,
@@ -2912,18 +2912,48 @@ class NativeComposition:
                     'authority_stock_codex_turn_scope')
 
             async def stock_journal(*, invoke, stock_thread_id):
-                async def bounded(remaining):
-                    async with asyncio.timeout(remaining / 1000):
-                        return await invoke()
+                heartbeat = None
 
-                return await journaled_invocation(bounded, stock_thread_id=stock_thread_id)
+                async def observe_lease(current):
+                    # This timer is for custody renewal. Only Codex's event can
+                    # settle the submitted read-only turn.
+                    while True:
+                        remaining = current.lease.expires_at - self.remote.clock().timestamp()
+                        if remaining <= 0:
+                            return
+                        delay = remaining - 90 if remaining > 100 else min(10, remaining / 2)
+                        await asyncio.sleep(delay)
+                        try:
+                            current = await asyncio.to_thread(self.current, issue.id)
+                        except (OSError, Hold):
+                            # Allow the existing authority read and same-fence
+                            # renewal to recover without interrupting Codex.
+                            continue
+
+                async def observe(_, current):
+                    nonlocal heartbeat
+                    heartbeat = asyncio.create_task(observe_lease(current))
+                    return await invoke()
+
+                try:
+                    result = await journaled_invocation(observe, stock_thread_id=stock_thread_id)
+                finally:
+                    if heartbeat is not None:
+                        heartbeat.cancel()
+                        await asyncio.gather(heartbeat, return_exceptions=True)
+                # A terminal event remains durable evidence even if custody
+                # changed. Only the current owner can send it for settlement.
+                current = await asyncio.to_thread(self.current, issue.id)
+                require(current.lease.fence == claim.lease.fence and current.attempt_id == attempt_id
+                        and project_active(), 'authority_stock_codex_settlement_custody')
+                return result
 
             result = await self.managed_codex.dispatch(clock=self.remote.clock, seconds=seconds, model=model,
                 claim=claim, journal=stock_journal, attempt=attempt, attempt_id=attempt_id,
                 prompt=prompt, workspace=workspace, project_active=project_active)
         else:
             async def legacy_journal(*, environment, maximum_runtime_ms):
-                async def bounded(remaining):
+                async def bounded(remaining, _):
                     return await run_native(environment=environment,
                                             maximum_runtime_ms=min(remaining, maximum_runtime_ms))
 
