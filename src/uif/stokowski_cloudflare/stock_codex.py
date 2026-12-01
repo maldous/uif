@@ -141,6 +141,13 @@ class StockCodexBinding:
                         'model': model, 'modelProvider': 'openai', 'cwd': str(workspace),
                         'approvalPolicy': 'never', 'sandbox': 'read-only', 'ephemeral': True,
                         'serviceTier': None,
+                        # Stokowski schedules author concurrency. An ephemeral
+                        # turn has no saved rollout for a nested collaborator.
+                        'config': {
+                            'features.multi_agent': False,
+                            'features.multi_agent_v2': False,
+                            'agents.enabled': False,
+                        },
                     })
                     require(thread.get('modelProvider') == 'openai' and thread.get('model') == model
                             and thread.get('serviceTier') in (None, 'default')
@@ -328,10 +335,34 @@ class _StockRPC:
                         and type(message.get('result')) is dict and 'method' not in message,
                         'authority_stock_codex_reply')
                 return message['result']
-            if method == 'turn/start' and (message.get('method') in _TURN_PROFILE_EVENTS
-                    or message.get('method') == 'turn/completed'):
+            event_params = message.get('params')
+            matching_early_thread = (type(event_params) is dict and method == 'turn/start'
+                                     and event_params.get('threadId') == params.get('threadId'))
+            early_author_final = (matching_early_thread and 'outputSchema' not in params
+                and self._author_final_event(message, thread_id=params.get('threadId')))
+            if matching_early_thread and (message.get('method') in _TURN_PROFILE_EVENTS
+                    or message.get('method') == 'turn/completed' or early_author_final):
                 require(len(self.early_events) < 32, 'authority_stock_codex_early_events')
                 self.early_events.append(message)
+
+    @staticmethod
+    def _author_final_event(message, *, thread_id):
+        params = message.get('params')
+        item = params.get('item') if type(params) is dict else None
+        return (type(params) is dict and message.get('method') == 'item/completed'
+                and type(thread_id) is str
+                and params.get('threadId') == thread_id and type(params.get('turnId')) is str
+                and bool(params['turnId']) and type(item) is dict
+                and item.get('type') == 'agentMessage' and item.get('phase') == 'final_answer')
+
+    @staticmethod
+    def _agree_author_finals(current, candidate):
+        current_id, current_text = current
+        candidate_id, candidate_text = candidate
+        require(current_text == candidate_text
+                and (current_id is None or candidate_id is None or current_id == candidate_id),
+                'authority_stock_codex_terminal_result')
+        return candidate if current_id is None else current
 
     async def turn(self, thread_id, model, prompt, *, on_started):
         start = await self.request('turn/start', {
@@ -341,6 +372,7 @@ class _StockRPC:
         turn_id = start['turn']['id']
         require(type(turn_id) is str and bool(turn_id), 'authority_stock_codex_turn_identity')
         on_started()
+        item_final = None
         while True:
             message = self.early_events.pop(0) if self.early_events else await self.receive()
             require('id' not in message, 'authority_stock_codex_unexpected_server_request')
@@ -351,6 +383,23 @@ class _StockRPC:
             if method in _TURN_PROFILE_EVENTS:
                 require(type(params.get('turnId')) is str and params['turnId'] != turn_id,
                         'authority_stock_codex_turn_profile_changed')
+            if method == 'item/completed':
+                if params.get('turnId') != turn_id:
+                    continue
+                item = params.get('item')
+                if type(item) is not dict or item.get('type') != 'agentMessage':
+                    continue
+                if item.get('phase') != 'final_answer':
+                    continue
+                item_id, final = item.get('id'), item.get('text')
+                require(type(item_id) is str and bool(item_id)
+                        and type(final) is str and bool(final.strip()),
+                        'authority_stock_codex_terminal_result')
+                if item_final is None:
+                    item_final = (item_id, final)
+                else:
+                    item_final = self._agree_author_finals(item_final, (item_id, final))
+                continue
             if method != 'turn/completed':
                 continue
             turn = params.get('turn', {})
@@ -362,15 +411,41 @@ class _StockRPC:
                 return '', True
             require(turn.get('status') == 'completed' and turn.get('error') is None,
                     'authority_stock_codex_terminal_unverified')
-            items = turn.get('items')
-            require(turn.get('itemsView') == 'summary' and type(items) is list and len(items) == 1
-                    and type(items[0]) is dict
-                    and items[0].get('type') == 'agentMessage'
-                    and items[0].get('phase') in (None, 'final_answer'),
+            items_view, items = turn.get('itemsView'), turn.get('items')
+            if items_view is None:
+                require('itemsView' not in turn and item_final is not None and type(items) is list,
+                        'authority_stock_codex_terminal_result')
+                items_view = 'full'
+            require((items_view == 'notLoaded' and items == [])
+                    or (items_view in {'summary', 'full'} and type(items) is list),
                     'authority_stock_codex_terminal_result')
-            final = items[0].get('text')
-            require(type(final) is str and bool(final.strip()), 'authority_stock_codex_terminal_result')
-            return final, False
+            terminal_final = None
+            if type(items) is list:
+                for item in items:
+                    if not (type(item) is dict and item.get('type') == 'agentMessage'
+                            and item.get('phase') == 'final_answer'):
+                        continue
+                    item_id, final = item.get('id'), item.get('text')
+                    require((item_id is None or type(item_id) is str and bool(item_id))
+                            and type(final) is str and bool(final.strip()),
+                            'authority_stock_codex_terminal_result')
+                    candidate = (item_id, final)
+                    terminal_final = (candidate if terminal_final is None else
+                                      self._agree_author_finals(terminal_final, candidate))
+            summary_final = None
+            if (items_view == 'summary' and type(items) is list and len(items) == 1
+                    and type(items[0]) is dict and items[0].get('type') == 'agentMessage'
+                    and items[0].get('phase') in (None, 'final_answer')
+                    and type(items[0].get('text')) is str and bool(items[0]['text'].strip())):
+                summary_final = (items[0].get('id'), items[0]['text'])
+            if item_final is not None:
+                if terminal_final is not None:
+                    item_final = self._agree_author_finals(item_final, terminal_final)
+                if summary_final is not None:
+                    item_final = self._agree_author_finals(item_final, summary_final)
+                return item_final[1], False
+            require(summary_final is not None, 'authority_stock_codex_terminal_result')
+            return summary_final[1], False
 
     async def reviewer_decision(self, thread_id, model, prompt, output_schema):
         """Return only the current turn's schema-constrained explicit verdict."""
