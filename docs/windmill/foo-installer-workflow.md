@@ -494,6 +494,27 @@ readback for the exact release; it neither creates a signed decision nor
 starts a test issue. A bounded absence of a matching handoff returns to the
 appropriate action above, not a new wheel build or blind installer retry.
 
+#### Continue an unanswered commissioning handoff
+
+An exact topology draft without an independent pin is **DraftOwnerTopology**,
+not **PlannedOwnerBinding**. Apply COM-21 or COM-22 per role when the exact
+pin or authoritative source is unverified. Track handoff delivery or
+acknowledgement separately from the producer's authenticated source, and
+never infer source absence or no effect from silence.
+
+The current release writer owns follow-through (COM-23). On a response or
+the next existing observation, read the same protected handoff and the
+same-original enrolled source/receipt locator if known. If no locator is
+visible, retain that specific unresolved input in the existing handoff; do
+not create another request, replace the original, or repeat a historical
+invocation. The enrolled producer owns the authenticated input, not the
+release writer. Record the exact candidate and role, original handoff
+reference, delivery and source dispositions, missing input, responsible
+producer and next observation trigger. Continue unaffected work and leave
+the predecessor selected. Resume COM-15 when the exact current input is
+independently visible; if it was a topology pin, use COM-24 to complete
+the COM-18 rendering and COM-19 for actual role-source and launcher readback.
+
 **Response.** Create or mount only the independently authorized, exact
 candidate bindings alongside the predecessor. If a write is uncertain,
 observe the same commissioning original and its effective binding before
