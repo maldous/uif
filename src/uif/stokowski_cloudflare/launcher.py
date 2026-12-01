@@ -1,6 +1,7 @@
 """Protected launch binding for the native Stokowski controller."""
 
 import asyncio
+from collections import OrderedDict
 from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
@@ -1405,9 +1406,85 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         owner_type = orchestration.Orchestrator
         original_refresh = owner_type._refresh_management_holds
         original_tick = owner_type._tick
+        original_stop = owner_type.stop
         if not all(map(iscoroutinefunction, (original_refresh, original_tick))):
             raise ValueError('Expected the installed native polling and hold readers')
         polling = ContextVar('ordinary_owner_candidate_poll', default=None)
+        # The owner port is advisory and may wait on a paced external reader
+        # for up to its transport deadline. Keep notifications outside the
+        # intake tick, but use one shared FIFO drain so the two project scans
+        # never create a fleet of slow owner calls.
+        admission_entries = {}
+        admission_queue = OrderedDict()
+        admission_drain_task = None
+        admission_inflight = None
+        stopping_owners = set()
+        admission_capacity = 64
+
+        def observe_capacity(owner):
+            nonlocal admission_capacity
+            configured = getattr(getattr(getattr(owner, 'cfg', None), 'agent', None),
+                                 'max_concurrent_agents', None)
+            if type(configured) is int and configured > 0:
+                admission_capacity = min(admission_capacity, configured)
+
+        async def drain_owner_notifications():
+            nonlocal admission_drain_task, admission_inflight
+            try:
+                while admission_queue:
+                    key, (owner, issue, hint, finished) = admission_queue.popitem(last=False)
+                    if owner in stopping_owners:
+                        admission_entries.pop(key, None)
+                        finished.set()
+                        continue
+                    admission_inflight = (key, owner, finished)
+                    try:
+                        # Recheck the same native eligibility immediately
+                        # before the protected owner notification. The
+                        # response is never an approval, claim, or dispatch
+                        # token.
+                        if fresh_ordinary_candidate(owner, issue):
+                            await ordinary_owner_admission(hint)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as error:
+                        logger.warning('Ordinary owner admission held for %s (%s)',
+                                       issue.identifier, type(error).__name__)
+                    finally:
+                        admission_entries.pop(key, None)
+                        admission_inflight = None
+                        finished.set()
+            finally:
+                admission_drain_task = None
+
+        def schedule_owner_notification(owner, issue, hint):
+            nonlocal admission_drain_task
+            observe_capacity(owner)
+            key = (hint.project, hint.issue_id, hint.scope_sha256)
+            if key in admission_entries:
+                return
+            if len(admission_entries) >= admission_capacity:
+                logger.warning('Ordinary owner admission queue full; holding %s', issue.identifier)
+                return
+            finished = asyncio.Event()
+            admission_entries[key] = (owner, issue, hint, finished)
+            admission_queue[key] = admission_entries[key]
+            if admission_drain_task is None or admission_drain_task.done():
+                admission_drain_task = asyncio.create_task(drain_owner_notifications())
+
+        async def stop(owner):
+            stopping_owners.add(owner)
+            # Drop unsent hints for this owner. If its one active call is in
+            # flight, let that bounded transport operation finish; do not
+            # pretend cancelling the asyncio wrapper stops its socket thread.
+            for key, (bound_owner, _, _, finished) in tuple(admission_queue.items()):
+                if bound_owner is owner:
+                    admission_queue.pop(key, None)
+                    admission_entries.pop(key, None)
+                    finished.set()
+            if admission_inflight is not None and admission_inflight[1] is owner:
+                await admission_inflight[2].wait()
+            await original_stop(owner)
 
         def fresh_ordinary_candidate(owner, issue):
             if (owner.project_name not in projects or owner.pool is None
@@ -1449,13 +1526,14 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 bound[2].add(issue.id)
                 # This is a request to independently verify/observe the
                 # owner's original. It is not a claim or an inline owner role.
-                await ordinary_owner_admission(hint)
+                schedule_owner_notification(owner, issue, hint)
             except (OSError, ValueError, KeyError, RuntimeError) as error:
                 logger.warning('Ordinary owner admission held for %s (%s)',
                                issue.identifier, type(error).__name__)
 
         owner_type._refresh_management_holds = refresh
         owner_type._tick = tick
+        owner_type.stop = stop
         owner_type._uif_fresh_ordinary_candidate = fresh_ordinary_candidate
 
     async def start(owner):

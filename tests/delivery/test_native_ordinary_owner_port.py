@@ -1,5 +1,6 @@
 """Offline exercise of the native candidate-to-enrolled-owner seam."""
 from dataclasses import asdict
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -37,6 +38,7 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
                 self.project_name = project
                 self.pool = SimpleNamespace(is_paused=lambda _: self.paused)
                 self.paused = False
+                self.stop_called = False
                 self._input_hold_repairs = {}
                 self._issue_state_runs = {}
                 self._issue_current_state = {}
@@ -47,6 +49,9 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
                 for issue in self.issues:
                     await self._refresh_management_holds([issue], snapshots={issue.id:(issue, [])})
                     decisions.append((issue.id, self._is_eligible(issue)))
+
+            async def stop(self):
+                self.stop_called = True
 
             async def _refresh_management_holds(self, candidates, *, snapshots=None):
                 if candidates[0] is gated:
@@ -120,8 +125,11 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(owner._is_eligible(valid))
         self.assertFalse(owner._uif_fresh_ordinary_candidate(gated))
         await owner._tick()
+        await asyncio.sleep(0)
         self.assertEqual([hint.issue_id for hint in hints], [held.id, liar.id, valid.id])
-        self.assertEqual(decisions, [(held.id,False),(liar.id,False),(gated.id,False),(valid.id,True)])
+        # The advisory owner call no longer gates the same intake tick; the
+        # candidate is evaluated before its protected owner readback completes.
+        self.assertEqual(decisions, [(held.id,False),(liar.id,False),(gated.id,False),(valid.id,False)])
         self.assertEqual(fixture.calls.count('/v1/grant'), 1)
         actual = protected_record()
         self.assertEqual(actual['assignment']['workspace_binding']['device'], fixture.path.stat().st_dev)
@@ -132,6 +140,7 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
 
         hints.clear()
         await owner._tick()
+        await asyncio.sleep(0)
         self.assertEqual([hint.issue_id for hint in hints], [held.id, liar.id])
         self.assertEqual(fixture.calls.count('/v1/grant'), 1)
         hints.clear()
@@ -150,3 +159,94 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(not bound for _, bound in decisions))
         self.assertEqual(fixture.calls, [])
         self.assertFalse(fixture.filename.exists())
+
+    async def test_blocked_advisory_does_not_starve_later_candidates(self):
+        blocked = asyncio.Event()
+        seen = []
+
+        async def owner_port(hint):
+            seen.append(hint.issue_id)
+            if hint.issue_id == held.id:
+                await blocked.wait()
+
+        fixture, Owner, decisions, issues, _, _, _ = self.setup_native(port=owner_port)
+        held, _, _, valid = issues
+        owner = Owner()
+        await asyncio.wait_for(owner._tick(), timeout=0.2)
+        await asyncio.sleep(0)
+
+        self.assertEqual([issue_id for issue_id, _ in decisions],
+                         [held.id, issues[1].id, issues[2].id, valid.id])
+        # A blocked first FIFO entry does not stop the intake loop from
+        # examining later rows, but it does correctly hold later sends.
+        self.assertEqual(set(seen), {held.id})
+        self.assertFalse(fixture.filename.exists())
+
+        blocked.set()
+        await asyncio.sleep(0)
+        self.assertEqual(set(seen), {held.id, issues[1].id, valid.id})
+        await owner.stop()
+
+    async def test_two_owner_scans_share_one_physical_notification(self):
+        active = 0
+        maximum = 0
+        seen = []
+
+        async def owner_port(hint):
+            nonlocal active, maximum
+            active += 1
+            maximum = max(maximum, active)
+            seen.append(hint.issue_id)
+            await asyncio.sleep(0.01)
+            active -= 1
+
+        fixture, Owner, _, issues, _, _, _ = self.setup_native(port=owner_port)
+        first = Owner()
+        second = Owner()
+        second.issues = [SimpleNamespace(
+            id='00000000-0000-0000-0000-000000000012', identifier='UIF-12',
+            title='Second owner', state='Todo', blocked_by=[], scope='c' * 64)]
+
+        await asyncio.gather(first._tick(), second._tick())
+        await asyncio.sleep(0.1)
+        self.assertEqual(maximum, 1)
+        self.assertEqual(len(seen), 4)
+        await first.stop()
+        await second.stop()
+
+    async def test_stop_waits_for_active_and_drops_same_owner_queue(self):
+        started = asyncio.Event()
+        release = asyncio.Event()
+        seen = []
+
+        async def owner_port(hint):
+            seen.append(hint.issue_id)
+            if hint.issue_id == held.id:
+                started.set()
+                await release.wait()
+
+        fixture, Owner, _, issues, _, _, _ = self.setup_native(port=owner_port)
+        held, later, _, _ = issues
+        first = Owner()
+        second = Owner()
+        second_issue = SimpleNamespace(
+            id='00000000-0000-0000-0000-000000000013', identifier='UIF-13',
+            title='Other owner', state='Todo', blocked_by=[], scope='b' * 64)
+        second.issues = [second_issue]
+
+        await first._tick()
+        await asyncio.wait_for(started.wait(), timeout=0.2)
+        stopping = asyncio.create_task(first.stop())
+        await asyncio.sleep(0)
+        self.assertFalse(stopping.done())
+
+        await second._tick()
+        release.set()
+        await stopping
+        await asyncio.sleep(0.05)
+
+        self.assertTrue(first.stop_called)
+        self.assertNotIn(later.id, seen)
+        self.assertIn(second_issue.id, seen)
+        self.assertFalse(fixture.filename.exists())
+        await second.stop()

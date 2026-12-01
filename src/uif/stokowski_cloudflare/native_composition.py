@@ -2887,7 +2887,7 @@ class NativeComposition:
                 'authority_managed_codex_claim_changed')
         directory, original_id = self._managed_codex_original(issue.id, attempt_id)
         require(directory is not None, 'authority_managed_codex_workspace_unavailable')
-        from .stock_codex import StockCodexBinding
+        from .stock_codex import StockCodexBinding, StockCodexUnresolved
         run_native = turn.pop('run_native')
         prompt = turn.pop('prompt', None)
         workspace = turn.pop('workspace', None)
@@ -2976,9 +2976,32 @@ class NativeComposition:
                         and project_active(), 'authority_stock_codex_settlement_custody')
                 return result
 
+            async def retain_stock_observation(unresolved):
+                """Persist bounded same-original uncertainty, never a terminal result."""
+                require(type(unresolved) is StockCodexUnresolved,
+                        'authority_stock_codex_observation_type')
+                with _handoff_directory(directory) as fd:
+                    intent_raw = _retained_handoff_bytes(fd, original_id + '.codex-intent', 8192)
+                    try:
+                        _retained_handoff_bytes(fd, original_id + '.codex-result', 256 * 1024)
+                    except FileNotFoundError:
+                        pass
+                    else:
+                        # A separately retained terminal remains the only
+                        # terminal evidence; do not relabel it as uncertain.
+                        return
+                observation = wire({
+                    'schema': 'uif.native-codex-observation/1',
+                    'intent_sha256': sha256(intent_raw).hexdigest(),
+                    'reason': unresolved.reason,
+                })
+                _retain_handoff_original(directory, original_id + '.codex-observation',
+                                         observation, 8192)
+
             result = await self.managed_codex.dispatch(clock=self.remote.clock, seconds=seconds, model=model,
                 claim=claim, journal=stock_journal, attempt=attempt, attempt_id=attempt_id,
-                prompt=prompt, workspace=workspace, project_active=project_active)
+                prompt=prompt, workspace=workspace, project_active=project_active,
+                on_unresolved=retain_stock_observation)
         else:
             async def legacy_journal(*, environment, maximum_runtime_ms):
                 async def bounded(remaining, _):

@@ -22,6 +22,18 @@ from .ordinary_native_source import NativeReviewPreparation
 _ROOT = Path('/var/lib/uif-stokowski/runtime/ordinary-review')
 _SCHEMA = 'uif-role-launch/3'
 _LIMIT = 128_000
+_GIT_ENV = {
+    # This operation reads a locally selected checkout only.  Do not inherit
+    # caller-provided Git configuration, credential helpers, prompts, or an
+    # optional lock policy into the protected projection step.
+    'PATH': '/usr/bin:/bin',
+    'LANG': 'C.UTF-8',
+    'LC_ALL': 'C.UTF-8',
+    'GIT_CONFIG_NOSYSTEM': '1',
+    'GIT_CONFIG_GLOBAL': '/dev/null',
+    'GIT_OPTIONAL_LOCKS': '0',
+    'GIT_TERMINAL_PROMPT': '0',
+}
 
 
 def _path(value, reason):
@@ -57,9 +69,14 @@ def _copy_source(source, target):
     stage.mkdir(mode=0o700, parents=True)
     try:
         try:
-            listed = subprocess.run(['git', '-C', str(source), 'ls-files', '-z'], check=True,
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                timeout=5).stdout.split(b'\0')
+            # ``ls-files`` is a fixed, local, no-network read of the
+            # Native-selected checkout. A wall-clock cutoff here can discard
+            # a valid guarded review before it has a reservation; completion
+            # is determined by the local process event instead.
+            listed = subprocess.run(['/usr/bin/git', '--no-optional-locks', '-C', str(source),
+                'ls-files', '-z'], check=True, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                env=_GIT_ENV).stdout.split(b'\0')
         except (OSError, subprocess.SubprocessError):
             raise Hold('ordinary_pool_review_launch_source') from None
         for raw in sorted(name for name in listed if name):
