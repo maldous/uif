@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 SOURCE = Path(__file__).resolve().parents[2] / 'tools/delivery'
 with patch.object(sys, 'path', [str(SOURCE), *sys.path]):
     from compose_forward_normal_launch import bind_polling_workflow
-    from render_protected_polling_workflow import WORKFLOW_MEMBER, render_polling_members
+    from render_protected_polling_workflow import WORKFLOW_MEMBER, render_codex_polling_policy, render_polling_members
 
 
 STAGE = '/opt/uif-stokowski/uif-normal-polling-fixture'
@@ -48,6 +48,15 @@ def inputs():
 
 
 class ProtectedPollingWorkflowTest(unittest.TestCase):
+    def test_enabled_pollers_are_also_in_the_codex_only_allowlist(self):
+        baseline, roster = inputs()
+        workflow = render_polling_members(raw(baseline), raw(roster), ('UIF', 'OffMenu'), PROMPTS)
+        policy = {'provider_mode': 'codex', 'projects': ['OffMenu'],
+                  'accounts': {project: project for project in roster}, 'admissions': {}}
+        member, mode = render_codex_polling_policy(raw(policy), workflow[WORKFLOW_MEMBER][0])
+        self.assertEqual(json.loads(member), {**policy, 'projects': ['OffMenu', 'UIF']})
+        self.assertEqual(mode, 0o444)
+
     def test_roster_preserves_declaration_cap_and_forces_unselected_paused(self):
         baseline, roster = inputs()
         first = render_polling_members(raw(baseline), raw(roster), ('UIF', 'OffMenu'), PROMPTS)

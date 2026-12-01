@@ -1,4 +1,5 @@
 """Exact, detached protected workflow package CLI; no host or provider access."""
+import asyncio
 from contextlib import redirect_stderr
 from hashlib import sha256
 from io import StringIO
@@ -195,6 +196,71 @@ class ForwardPollingPackageCLITest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 env['_BuildOrdinaryPorts']()
             self.assertEqual(client.call_count, 1)
+
+    def test_selected_native_wrapper_registers_after_conductor_initial_load_once(self):
+        """The real normal owner start remains the sole initial workflow load."""
+        prefix = '''async def _native_owner_start(owner):
+    errors = owner._load_workflow()
+    if errors:
+        raise RuntimeError(errors)
+    events.append(('native', owner.cfg.tracker.project_slug))
+    return owner.cfg.tracker.project_slug
+
+async def _bound_owner_start(owner):
+        return await _native_owner_start(owner)
+
+def boot():
+        runpy.run_module("stokowski",run_name="__main__")
+'''
+        binding = {
+            'schema': 'uif.selected-native-role/1',
+            'manifest': '/etc/uif/ordinary-uif1348/native-role.json',
+            'manifest_sha256': 'a' * 64,
+            'site': '/etc/uif/ordinary-uif1348/native-site.py',
+            'site_sha256': 'b' * 64,
+            'recovery_interval': 30,
+        }
+        rendered = forward._bind_selected_native_role(prefix, binding)
+        events = []
+
+        class Owner:
+            project_name = 'UIF'
+            def __init__(self):
+                self.workflow = None
+            @property
+            def cfg(self):
+                self.assert_loaded()
+                return self.workflow
+            def assert_loaded(self):
+                if self.workflow is None:
+                    raise AssertionError('conductor cfg read before workflow load')
+            def _load_workflow(self):
+                events.append('load')
+                self.workflow = SimpleNamespace(tracker=SimpleNamespace(project_slug='uif'))
+                return []
+
+        class Composition:
+            @staticmethod
+            def register_ordinary_native_owner(owner):
+                events.append(('registered', owner.cfg.tracker.project_slug))
+
+        scope = {'events': events, '_RemoteComposition': Composition, 'runpy': SimpleNamespace()}
+        exec(compile(rendered, 'selected-native-wrapper', 'exec'), scope)
+        owner = Owner()
+        self.assertEqual(asyncio.run(scope['_bound_owner_start'](owner)), 'uif')
+        self.assertEqual(events, ['load', ('registered', 'uif'), ('native', 'uif')])
+        self.assertIs(owner._load_workflow.__func__, Owner._load_workflow)
+
+        class InvalidOwner(Owner):
+            def _load_workflow(self):
+                events.append('invalid-load')
+                return ['invalid workflow']
+
+        invalid = InvalidOwner()
+        with self.assertRaisesRegex(RuntimeError, 'invalid workflow'):
+            asyncio.run(scope['_bound_owner_start'](invalid))
+        self.assertEqual(events[-1], 'invalid-load')
+        self.assertIs(invalid._load_workflow.__func__, InvalidOwner._load_workflow)
 
     def test_standing_ports_cli_cannot_bypass_the_reviewed_polling_scope(self):
         target = self.dir / 'not-bound'

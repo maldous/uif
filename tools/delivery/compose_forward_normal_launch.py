@@ -178,8 +178,25 @@ def _bind_selected_native_role(prefix, binding):
         config = (f"        import os as _ordinary_role_os\n"
                   f"        _ordinary_role_os.environ['UIF_FOO_NATIVE_CONFIG_SHA256']"
                   f" = {binding['config_sha256']!r}\n")
-    registered = prefix.replace(owner_start, '''        _RemoteComposition.register_ordinary_native_owner(owner)
-        return await _native_owner_start(owner)
+    registered = prefix.replace(owner_start, '''        # Orchestrator.start() is the single authoritative first workflow load.
+        # Register only after that load succeeds, because Native's broker reads
+        # owner.cfg.tracker.  Restore the unwrapped loader before start
+        # continues so later reloads remain the conductor's normal behavior.
+        _ordinary_load_workflow = owner._load_workflow
+        _ordinary_registered = False
+        def _ordinary_load_then_register():
+            nonlocal _ordinary_registered
+            errors = _ordinary_load_workflow()
+            if not errors and not _ordinary_registered:
+                _ordinary_registered = True
+                owner._load_workflow = _ordinary_load_workflow
+                _RemoteComposition.register_ordinary_native_owner(owner)
+            return errors
+        owner._load_workflow = _ordinary_load_then_register
+        try:
+            return await _native_owner_start(owner)
+        finally:
+            owner._load_workflow = _ordinary_load_workflow
 ''')
     return registered.replace(entry, f'''{config}        from uif.stokowski_cloudflare.ordinary_role_launch import serve_selected_native_role
         with serve_selected_native_role(composition=_RemoteComposition, **{options!r}):
