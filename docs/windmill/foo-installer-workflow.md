@@ -390,7 +390,7 @@ approved caller UID. The launcher applies and reads back only that ACL
 before listening; the handler still checks the actual kernel peer.
 Prepare each directory's approved traverse permissions separately.
 Native serves four endpoints, non-root Control serves two, the distinct
-reviewer uses `bind_split_reviewer_ports` for notice, terminal receipt and
+reviewer uses `build_reviewer_role_ports` for notice, terminal receipt and
 verdict read, and the privileged file-only writer serves assignment
 publication with no grant or recovery tick. In particular, the reviewer
 notice handler may wait for a receipt, so the terminal receipt listener
@@ -403,6 +403,21 @@ only checks status. If the role's authoritative input is absent, build the
 connector but obtain the actual input from its enrolled authority. If it
 has no approved current decision, do not manufacture one. Record exactly
 which input, its authority, tested action and what can proceed meanwhile.
+
+For split roles the installed entry point is
+`python3.12 -I -B -m uif.stokowski_cloudflare.ordinary_role_launch`.
+Use the selected candidate interpreter and pass the enrolled role
+(`native`, `control`, `reviewer` or `writer`), its protected assembly path
+and pin with `--manifest` and `--manifest-sha256`, the protected owner
+adapter with `--site` and `--site-sha256`, and the approved interval in
+seconds with `--recovery-interval`. The installed unit runs as the enrolled
+UID/GID with umask `0007`. The site source supplies
+`get_inputs(assembly=..., stop=...)`, returning the fixed role builder's
+arguments from the existing owner sources. Keep references to protected
+credentials in that custody. A launch manifest or an incoming request
+cannot choose code. The entry point stops on SIGTERM, logs the candidate
+and role once the listeners are bound, and leaves authenticated role and
+recovery readbacks to their existing owner interfaces.
 
 #### Plan a new binding before its services exist
 

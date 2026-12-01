@@ -1,0 +1,144 @@
+from pathlib import Path
+import unittest
+from contextlib import ExitStack, contextmanager
+from unittest.mock import Mock, patch
+
+from uif.effect_authority import AuthorityIdentity
+from uif.handoff_store import Hold
+from uif.stokowski_cloudflare import ordinary_reviewer_launch as launcher
+from uif.stokowski_cloudflare.ordinary_role_assembly import EnrolledAssembly
+from uif.stokowski_cloudflare.ordinary_review_journal import ReviewCustody
+
+
+class ReviewerLaunchTest(unittest.TestCase):
+    def setUp(self):
+        self.release = "a" * 64
+        self.installation = "b" * 64
+        self.custody = ReviewCustody(
+            Path("/private/reviewer"),
+            AuthorityIdentity("authority", "c" * 64, "d" * 64, "reviewer"),
+            883, 1000,
+        )
+        self.assembly = EnrolledAssembly(
+            "reviewer", 883, 883, self.release, self.installation,
+            tuple((name, Mock()) for name in (
+                "review", "terminal-receipt", "verdict-read")),
+            "uif.ordinary-role-assembly/3",
+            tuple(sorted({"review": 1000, "terminal-receipt": 883,
+                          "verdict-read": 983}.items())),
+        )
+        self.adapters = dict(
+            assembly=self.assembly, release_binding_sha256=self.release,
+            installation_sha256=self.installation, custody=self.custody,
+            profile_sha256="e" * 64, control_uid=983,
+            projects=("UIF", "OffMenu"), read_native=Mock(),
+            resolve_launch=Mock(), read_projection=Mock(),
+            install_decision_callback=Mock(side_effect=lambda author: author), host_runner=Mock(),
+            prepare_guarded=Mock(), resolve_current=Mock(), stop=Mock(),
+            resource_check=Mock(),
+        )
+
+    def _bindings(self, *, reserve=None, publish=None):
+        profile = Mock()
+        profile.fingerprint.return_value = self.adapters["profile_sha256"]
+        reservation = Mock()
+        reservation.request = Mock()
+        return dict(
+            profile=profile,
+            reserve=reserve or Mock(return_value=(reservation, True)),
+            publish=publish or Mock(return_value=None), guarded=Mock(), review=Mock(),
+            terminal_ingress=Mock(), terminal_observe=Mock(), review_ingress=Mock(),
+            verdict_ingress=Mock(), recovery=Mock(),
+        )
+
+    @contextmanager
+    def _patches(self, b, *, worker=None):
+        patches = (
+            patch.object(launcher, "read_registered_guarded_profile", return_value=b["profile"]),
+            patch.object(launcher, "verify_registered_guarded_runner"),
+            patch.object(launcher, "bind_guarded_evaluator_receipts",
+                         return_value=(b["terminal_ingress"], b["terminal_observe"])),
+            patch.object(launcher, "bind_same_role_no_write_evaluator",
+                         return_value=(b["reserve"], Mock(), Mock(), b["publish"])),
+            patch.object(launcher, "bind_guarded_evaluator", return_value=(b["guarded"], Mock())),
+            patch.object(launcher, "bind_ordinary_review_worker",
+                         side_effect=worker if worker else None,
+                         return_value=None if worker else b["review"]),
+            patch.object(launcher, "bind_independent_review_ingress", return_value=b["review_ingress"]),
+            patch.object(launcher, "bind_reviewer_verdict_read_ingress", return_value=b["verdict_ingress"]),
+            patch.object(launcher, "bind_reviewer_completion_recovery", return_value=b["recovery"]),
+        )
+        with ExitStack() as stack:
+            yield tuple(stack.enter_context(item) for item in patches)
+
+    def test_composes_guarded_reservation_explicit_decision_and_split_ports(self):
+        b = self._bindings()
+        with self._patches(b) as p:
+            ports, tick = launcher.build_reviewer_role_ports(**self.adapters)
+
+        self.assertEqual(ports, {"review": b["review_ingress"],
+                                 "terminal-receipt": b["terminal_ingress"],
+                                 "verdict-read": b["verdict_ingress"]})
+        self.assertIs(tick, b["recovery"])
+        self.assertEqual(p[3].call_args.kwargs["binding_sha256"], self.release)
+        self.adapters["install_decision_callback"].assert_called_once()
+        self.assertIs(p[4].call_args.kwargs["observe_guarded"], b["terminal_observe"])
+
+    def test_submit_reserves_before_running_guard_and_publishes_only_afterward(self):
+        request, current = Mock(), Mock()
+        reservation = Mock(request=request)
+        b = self._bindings(reserve=Mock(return_value=(reservation, True)))
+        captured = {}
+
+        def bind_worker(**kwargs):
+            captured.update(kwargs)
+            return Mock()
+
+        with self._patches(b, worker=bind_worker):
+            launcher.build_reviewer_role_ports(**self.adapters)
+
+        self.assertIsNone(captured["submit_evaluation"](request, current))
+        b["guarded"].assert_called_once_with(request, current)
+        b["publish"].assert_called_once_with(request)
+
+    def test_terminal_failure_cannot_infer_a_verdict(self):
+        request, current = Mock(), Mock()
+        reservation = Mock(request=request)
+        b = self._bindings(reserve=Mock(return_value=(reservation, True)),
+                           publish=Mock(side_effect=Hold("terminal missing")))
+        captured = {}
+
+        def bind_worker(**kwargs):
+            captured.update(kwargs)
+            return Mock()
+
+        with self._patches(b, worker=bind_worker):
+            launcher.build_reviewer_role_ports(**self.adapters)
+
+        with self.assertRaisesRegex(Hold, "terminal missing"):
+            captured["submit_evaluation"](request, current)
+        b["guarded"].assert_called_once_with(request, current)
+
+    def test_refuses_wrong_candidate_assembly_before_connecting_adapters(self):
+        self.adapters["assembly"] = EnrolledAssembly(
+            "reviewer", 883, 883, "f" * 64, self.installation,
+            self.assembly.endpoints, "uif.ordinary-role-assembly/3",
+            self.assembly.peer_uids,
+        )
+        with patch.object(launcher, "read_registered_guarded_profile") as profile:
+            with self.assertRaisesRegex(Hold, "reviewer_launch_binding"):
+                launcher.build_reviewer_role_ports(**self.adapters)
+        profile.assert_not_called()
+
+    def test_refuses_noop_or_different_callback_readback(self):
+        b = self._bindings()
+        for installed in (None, object()):
+            with self.subTest(installed=installed):
+                self.adapters["install_decision_callback"] = Mock(return_value=installed)
+                with self._patches(b):
+                    with self.assertRaisesRegex(Hold, "decision_callback"):
+                        launcher.build_reviewer_role_ports(**self.adapters)
+
+
+if __name__ == "__main__":
+    unittest.main()
