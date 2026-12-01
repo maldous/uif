@@ -799,6 +799,32 @@
       }
     },
     {
+      "id": "COM-18",
+      "from_state": "ProducerBuildOnly",
+      "to_state": "PlannedOwnerBinding",
+      "context": "The candidate and required enrolled roles are identified, but the side-by-side listeners do not yet exist.",
+      "action": "Prepare the planned fixed topology from current enrolled identities, protected endpoint ownership, candidate and roster; resolve any missing role through its authoritative enrollment. Independently pin the planned record using existing owner control, then render detached client and launcher members.",
+      "response": "The role topology describes planned endpoints, not live authentication. A missing role or approval does not authorize a substitute; keep other preparation independent.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_render_ordinary_owner_ports.py"
+        ],
+        "required_live": "Reviewed planned binding, exact authoritative principal and reserved path custody, independent record pin and detached output. No live verdict or grant required for rendering."
+      }
+    },
+    {
+      "id": "COM-19",
+      "from_state": "PlannedOwnerBinding",
+      "to_state": "CommissioningInputsPrepared",
+      "context": "The detached candidate binding is pinned, and actual role launchers and authorized sources are available under the same enrolled identities.",
+      "action": "Use the same planned binding and candidate-only launcher for COM-04, then read back live peer identity, input authority and recovery cadence independently.",
+      "response": "A live mismatch holds only that role; observe the same original. Never change the planned pin to fit an observed peer or treat planned proof as deployed proof.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Pinned plan and candidate launch original, authenticated current source routes and exact verified effective role bindings."
+      }
+    },
+    {
       "id": "OWN-14",
       "from_state": "OwnerInstallRouteVerified",
       "to_state": "OwnerInstallOutcomeUnknown",
