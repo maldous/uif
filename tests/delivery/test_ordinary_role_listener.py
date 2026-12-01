@@ -78,3 +78,28 @@ class EnrolledListenerTest(unittest.TestCase):
             read.return_value = expected.replace(b'other::---',b'other::rw-')
             with self.assertRaisesRegex(Hold,'acl_readback'):
                 mount._apply_exact_peer_acl(endpoint,983)
+
+    def test_owner_only_umask_requires_a_pinned_socket_peer(self):
+        if not all(os.access(path, os.X_OK) for path in ('/usr/bin/setfacl', '/usr/bin/getfacl')):
+            self.skipTest('host ACL tools unavailable')
+        with TemporaryDirectory(dir=Path.home()) as directory:
+            parent = Path(directory)
+            parent.chmod(0o750)
+            if parent.stat().st_gid != os.getegid():
+                self.skipTest('home fixture inherits a different group')
+            endpoint = OwnerEndpoint(parent / 'role.sock', os.geteuid())
+            mask = os.umask(0o077)
+            try:
+                with self.assertRaisesRegex(Hold, 'listener_socket'):
+                    with mount.open_enrolled_listener(endpoint=endpoint, group_id=os.getegid()):
+                        self.fail('legacy listener requires a group-writable socket')
+                with mount.open_enrolled_listener(endpoint=endpoint, group_id=os.getegid(),
+                                                  approved_peer_uid=os.geteuid() + 1):
+                    self.assertEqual(endpoint.path.stat().st_mode & 0o777, 0o760)
+                self.assertFalse(endpoint.path.exists())
+            except OSError as exc:
+                if exc.errno in (EACCES, EPERM):
+                    self.skipTest('environment denies Unix sockets; verify on Foo')
+                raise
+            finally:
+                os.umask(mask)

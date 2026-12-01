@@ -36,8 +36,8 @@ def open_enrolled_listener(*, endpoint, group_id, backlog=16, approved_peer_uid=
     The process that calls listen supplies the kernel peer identity. Never
     claim a manager-created listener as a non-root role by changing its mode.
     The host owner supplies the enrolled process, directory ACLs, and private
-    process umask (such as 0007). A pinned named-peer ACL can replace
-    permissions only on the new socket inode, never on existing paths.
+    process umask. A pinned named-peer ACL can also start from an owner-only
+    socket and can replace permissions only on that new inode.
     """
     require(type(endpoint) is OwnerEndpoint and os.getuid() == os.geteuid() == endpoint.uid
             and type(group_id) is int and 0 <= group_id < 2**32-1 and os.getegid() == group_id
@@ -66,7 +66,8 @@ def open_enrolled_listener(*, endpoint, group_id, backlog=16, approved_peer_uid=
             try:
                 require(stat.S_ISSOCK(created.st_mode) and created.st_uid == endpoint.uid
                         and created.st_gid == group_id and not created.st_mode & 0o007
-                        and created.st_mode & 0o020
+                        and (created.st_mode & 0o020 or (approved_peer_uid is not None
+                            and stat.S_IMODE(created.st_mode) == 0o700))
                         and _identity(parent) == _identity(path.parent.lstat()),
                         'ordinary_role_listener_socket')
                 if approved_peer_uid is not None:
