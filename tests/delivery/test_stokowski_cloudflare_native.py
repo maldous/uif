@@ -159,7 +159,8 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
         install_native_runner(self.runner, self.orchestrator, mode='cloudflare', client=Mock(),
             authorize_turn=lambda *_: self.binding, codex_available=self.available,
             active_projects=lambda: {'OffMenu'}, managed_codex=(
-                lambda seconds, *, model: managed.ready(now, seconds, model=model) is not None,
+                lambda seconds, *, model, issue_id, attempt_id: managed.ready(
+                    now, seconds, model=model) is not None,
                 dispatch, managed.original_clear))
         with patch('uif.stokowski_cloudflare.native.run_turn', return_value='Cloudflare') as alternate:
             for unavailable in (None, replace(evidence, auth_scope_id='foreign-scope'),

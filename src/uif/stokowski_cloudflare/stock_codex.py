@@ -51,6 +51,21 @@ class StockCodexRoute:
     plan_type: str
 
 
+@dataclass(frozen=True, eq=False)
+class StockCodexDispatchReservation:
+    """One in-process, non-transferable dispatch place for the stock route.
+
+    This is deliberately not quota evidence or a provider reservation.  It
+    closes the gap between the launcher's synchronous admission check and the
+    task's later App Server preflight, while the latter remains authoritative.
+    Identity, rather than its fields, is the capability.
+    """
+
+    issue_id: str
+    attempt_id: str
+    model: str
+
+
 class StockCodexBinding:
     """The existing protected factory supplies the socket and verified subscription profile."""
 
@@ -70,6 +85,7 @@ class StockCodexBinding:
         self.socket_path = str(socket_path)
         self._cooldown_until = None
         self._busy = False
+        self._dispatch_reservation = None
         self._connect = unix_connect
         self._connection_error = WebSocketException
 
@@ -79,6 +95,34 @@ class StockCodexBinding:
                 or self._cooldown_until is not None and now < self._cooldown_until):
             return None
         return now + timedelta(seconds=seconds)
+
+    def reserve_dispatch(self, now, seconds, *, model, issue_id, attempt_id):
+        """Reserve the one local launch place before a worker task exists."""
+        if (type(issue_id) is not str or not issue_id or type(attempt_id) is not str
+                or not attempt_id):
+            return None
+        if self.ready(now, seconds, model=model) is None:
+            return None
+        reservation = StockCodexDispatchReservation(issue_id, attempt_id, model)
+        self._busy = True
+        self._dispatch_reservation = reservation
+        return reservation
+
+    def reservation_ready(self, reservation, seconds, *, model, issue_id, attempt_id):
+        """Validate the inherited reservation without reopening availability."""
+        if (reservation is not self._dispatch_reservation or reservation.model != model
+                or reservation.issue_id != issue_id or reservation.attempt_id != attempt_id
+                or type(seconds) is not int or not 0 < seconds <= 60):
+            return None
+        return True
+
+    def release_dispatch(self, reservation):
+        """Release an unconsumed or terminal reservation; never release another's."""
+        if reservation is not self._dispatch_reservation:
+            return False
+        self._dispatch_reservation = None
+        self._busy = False
+        return True
 
     def original_clear(self, issue_id, attempt_id):
         # The native composition owns the durable intent, result and hold.
@@ -117,11 +161,24 @@ class StockCodexBinding:
                 'session_ceiling': session_ceiling}
 
     async def dispatch(self, *, clock, seconds, model, claim, journal, attempt, attempt_id,
-                       prompt, workspace, project_active, on_unresolved=None):
-        deadline = self.ready(clock(), seconds, model=model)
-        if deadline is None or deadline.timestamp() > claim.lease.expires_at:
-            raise BudgetRefused('Stock Codex admission unavailable')
-        self._busy = True
+                       prompt, workspace, project_active, on_unresolved=None, reservation=None,
+                       issue=None):
+        if reservation is None:
+            deadline = self.ready(clock(), seconds, model=model)
+            if deadline is None or deadline.timestamp() > claim.lease.expires_at:
+                raise BudgetRefused('Stock Codex admission unavailable')
+            self._busy = True
+        else:
+            if (reservation is not self._dispatch_reservation
+                    or reservation.model != model or reservation.attempt_id != attempt_id
+                    or issue is None or reservation.issue_id != issue.id):
+                # A foreign inherited context can observe neither capacity nor
+                # the release capability belonging to the rightful task.
+                raise BudgetRefused('Stock Codex admission unavailable')
+            deadline = clock() + timedelta(seconds=seconds)
+            if deadline.timestamp() > claim.lease.expires_at:
+                self.release_dispatch(reservation)
+                raise BudgetRefused('Stock Codex admission unavailable')
         entered = False
         preflight_done = False
         turn_started = False
@@ -220,7 +277,10 @@ class StockCodexBinding:
                 raise
             raise BudgetRefused('Stock Codex refused before turn submission') from None
         finally:
-            self._busy = False
+            if reservation is None:
+                self._busy = False
+            else:
+                self.release_dispatch(reservation)
 
     def _unresolved_reason(self, error):
         if isinstance(error, (OSError, self._connection_error)):

@@ -140,7 +140,8 @@ def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient
             ready, dispatch, original_clear = managed_codex
             timeout_ms, seconds = managed_turn_timeout(claude_cfg)
             model = claude_cfg.model
-            if binding.openrouter_text_turn is None and ready(seconds, model=model):
+            if (binding.openrouter_text_turn is None and ready(
+                    seconds, model=model, issue_id=issue.id, attempt_id=binding.attempt.id)):
                 selected_task = asyncio.current_task()
                 entered = False
                 scoped_prompt = binding.scoped_prompt or prompt
