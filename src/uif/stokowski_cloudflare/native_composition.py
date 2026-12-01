@@ -394,6 +394,40 @@ class _FreshAssessmentExecution:
     report: _VerifiedAssessmentReport | None = None
 
 
+def _current_reservations(receipt, now):
+    """Return only a bounded authority snapshot for this exact usage receipt."""
+    if type(receipt) is not AccountUsageReceipt or type(now) is not datetime:
+        return None
+    proof = receipt.projection
+    reported = receipt.reservation_snapshot
+    try:
+        reset = proof.covered_through.replace(hour=0, minute=0, second=0,
+                                              microsecond=0) + timedelta(days=1)
+    except (AttributeError, OverflowError, TypeError, ValueError):
+        return None
+    if (type(reported) is AccountReservationSnapshot
+            and reported.receipt_sha256 == receipt.receipt_sha256
+            and type(reported.observed_at) is int
+            and proof.covered_through.timestamp() <= reported.observed_at <= now.timestamp()
+            and reported.observed_at < min(reset, proof.valid_until).timestamp()
+            and type(reported.debt_millineurons) is int
+            and 0 <= reported.debt_millineurons < 2**53
+            and type(reported.ceiling_breached) is bool):
+        return reported
+    return None
+
+
+def _preview_request_capacity(route, receipt, *, now, deadline):
+    # Legacy authenticated usage receipts omit the advisory snapshot. A supplied
+    # snapshot must be exact and current; physical reservation remains fenced.
+    reported = _current_reservations(receipt, now)
+    if receipt.reservation_snapshot is not None and (reported is None or reported.ceiling_breached):
+        return False
+    return allows_request(route, receipt.projection, now=now, request_not_after=deadline,
+        outstanding_local=0 if reported is None else reported.debt_millineurons,
+        request_maximum=MODEL_RESERVATIONS[route.model])
+
+
 async def _read_provider_thread(read):
     # Canceled discovery tasks must keep the reader quarantined until its real
     # blocking operation returns, so a timed-out account read cannot overlap.
@@ -2156,9 +2190,12 @@ class NativeComposition:
                 now = self.remote.clock()
                 proof = receipt.projection
                 deadline = min(proof.valid_until, now + timedelta(seconds=90))
-                ready = allows_request(selected, proof, now=now, request_not_after=deadline,
-                    outstanding_local=0, request_maximum=MODEL_RESERVATIONS[selected.model])
-                return RouteAvailability(fixed, request, 'available' if ready else 'unknown',
+                reported = _current_reservations(receipt, now)
+                ready = _preview_request_capacity(selected, receipt, now=now, deadline=deadline)
+                classification = ('hard-quota' if reported is not None and reported.ceiling_breached else
+                                  'available' if ready else
+                                  'soft-quota' if reported is not None else 'unknown')
+                return RouteAvailability(fixed, request, classification,
                     proof.covered_through.timestamp(), proof.valid_until.timestamp(),
                     receipt.receipt_sha256, ready, ready, ready)
 
@@ -2187,15 +2224,8 @@ class NativeComposition:
                 maximum = MODEL_RESERVATIONS.get(selected.model)
                 if maximum is None:
                     return snapshot, 'model-request-ceiling-unavailable', None, None
-                reported = receipt.reservation_snapshot
-                if (type(reported) is AccountReservationSnapshot
-                        and reported.receipt_sha256 == receipt.receipt_sha256
-                        and type(reported.observed_at) is int
-                        and proof.covered_through.timestamp() <= reported.observed_at <= now
-                        and reported.observed_at < min(reset, proof.valid_until).timestamp()
-                        and type(reported.debt_millineurons) is int
-                        and 0 <= reported.debt_millineurons < 2**53
-                        and type(reported.ceiling_breached) is bool):
+                reported = _current_reservations(receipt, current)
+                if reported is not None:
                     debt = reported.debt_millineurons
                     reservations = {'unit': 'millineurons', 'amount': debt,
                                     'observed_at_epoch_seconds': reported.observed_at}
@@ -2238,9 +2268,7 @@ class NativeComposition:
         proof = receipt.projection
         route = self.remote.routes[name]
         deadline = now.replace(microsecond=0) + timedelta(seconds=int(timeout))
-        if (not now < deadline or not allows_request(route, proof, now=now,
-                request_not_after=deadline, outstanding_local=0,
-                request_maximum=MODEL_RESERVATIONS[route.model])):
+        if not now < deadline or not _preview_request_capacity(route, receipt, now=now, deadline=deadline):
             return None
         return FreeAdmissionWindow(deadline, {'OffMenu': proof})
 

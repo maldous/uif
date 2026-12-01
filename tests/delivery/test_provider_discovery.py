@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 from uif.provider_discovery import (
     Adapter, MetadataAdapter, NormalProviderDiscovery, ProviderReadCooldown, neutral_route_order,
 )
-from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability
+from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability, select_route
 from uif.quota_handoff import LinearKey
 
 
@@ -605,6 +605,90 @@ class TestRuntimeDiscovery(unittest.IsolatedAsyncioTestCase):
         _, hold, headroom, _ = describe(replace(valid, ceiling_breached=True))
         self.assertEqual(hold, 'budget-ceiling-breached')
         self.assertEqual(headroom['amount'], 0)
+        remote.read_usage.assert_not_called()
+
+    def test_workers_projection_respects_current_reservation_debt(self):
+        from datetime import datetime, timedelta, timezone
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from uif.stokowski_cloudflare.account_admission import (
+            LIMIT_MILLINEURONS, AccountUsageEvidence, FreeRoute,
+        )
+        from uif.stokowski_cloudflare.client import GLM_MODEL, MODEL_RESERVATIONS
+        from uif.stokowski_cloudflare.native_composition import NativeComposition
+        from uif.stokowski_cloudflare.shared_admission import (
+            AccountReservationSnapshot, AccountUsageReceipt,
+        )
+
+        covered = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
+        now = covered + timedelta(seconds=15)
+        route = FreeRoute('a' * 32, GLM_MODEL, None, 'b' * 64)
+        proof = AccountUsageEvidence(
+            route, '2026-11-25', covered, covered + timedelta(minutes=2), 20, 30, True, True,
+        )
+        receipt = AccountUsageReceipt(object(), 'c' * 64, proof)
+        remote = SimpleNamespace(
+            routes={'OffMenu': route}, clock=lambda: now,
+            workspace_id='00000000-0000-0000-0000-000000000001',
+            project_id='00000000-0000-0000-0000-000000000002', read_usage=Mock(),
+        )
+        composition = NativeComposition(remote, '/unread-projection-fixture')
+        adapter, = composition._installed_provider_discovery().adapters
+        request = PoolRequest(
+            LinearKey('00000000-0000-0000-0000-000000000001',
+                      '00000000-0000-0000-0000-000000000002',
+                      '00000000-0000-0000-0000-000000000003'),
+            'maldous/offmenu', 'd' * 64, 'e' * 64, 'projection-check',
+            'ordinary-software', 'author', 'new', (adapter.route.route_id,),
+        )
+
+        def projection(snapshot):
+            return adapter.project(replace(receipt, reservation_snapshot=snapshot), request)
+
+        def selection(row):
+            return select_route(request, routes=(adapter.route,), observations=(row,),
+                now=now.timestamp(), owner_paused=False, pending_original=False)
+
+        current = dict(receipt_sha256=receipt.receipt_sha256, observed_at=int(now.timestamp()),
+                       debt_millineurons=0, ceiling_breached=False)
+        legacy = projection(None)
+        self.assertEqual(legacy.classification, 'available')
+        self.assertIs(selection(legacy).route, adapter.route)
+        for snapshot in (
+                AccountReservationSnapshot(**(current | {'receipt_sha256': 'f' * 64})),
+                AccountReservationSnapshot(**(current | {
+                    'observed_at': int(covered.timestamp()) - 1})),
+        ):
+            row = projection(snapshot)
+            self.assertEqual(row.classification, 'unknown')
+            self.assertFalse(row.included_only)
+            self.assertFalse(row.fallback_disabled)
+            self.assertFalse(row.can_reserve)
+            self.assertEqual(selection(row).rejected, ((adapter.route.route_id, 'unknown'),))
+
+        hard = projection(AccountReservationSnapshot(**(current | {'ceiling_breached': True})))
+        self.assertEqual(hard.classification, 'hard-quota')
+        self.assertEqual(selection(hard).rejected, ((adapter.route.route_id, 'hard-quota'),))
+
+        maximum = MODEL_RESERVATIONS[GLM_MODEL]
+        soft = projection(AccountReservationSnapshot(**(current | {
+            'debt_millineurons': LIMIT_MILLINEURONS - 50 - maximum})))
+        self.assertEqual(soft.classification, 'soft-quota')
+        self.assertEqual(selection(soft).rejected, ((adapter.route.route_id, 'soft-quota'),))
+
+        recovered = replace(receipt, reservation_snapshot=AccountReservationSnapshot(**current))
+        composition._provider_discovery = SimpleNamespace(
+            observed=lambda route_id: recovered if route_id == adapter.route.route_id else None,
+        )
+        self.assertEqual(projection(recovered.reservation_snapshot).classification, 'available')
+        self.assertIs(selection(projection(recovered.reservation_snapshot)).route, adapter.route)
+        self.assertIsNotNone(composition._discovered_preview('OffMenu', 60))
+        breached = replace(receipt, reservation_snapshot=AccountReservationSnapshot(**(
+            current | {'ceiling_breached': True})))
+        composition._provider_discovery = SimpleNamespace(
+            observed=lambda _route_id: breached,
+        )
+        self.assertIsNone(composition._discovered_preview('OffMenu', 60))
         remote.read_usage.assert_not_called()
 
     async def test_composed_worker_thread_remains_accountable_until_transport_finishes(self):
