@@ -2616,7 +2616,16 @@ class NativeComposition:
                         and current.retained_signal == signal,
                         'authority_ordinary_review_preparer_current')
                 active = self.remote.read_claim(owner.project_name, attempt.session_id, True)
-                require(type(active) is NativeClaim and active == original
+                # ``current()`` may renew this exact claim while the author
+                # turn is running.  The retained completion is still tied to
+                # the immutable original fence, but its expiry is necessarily
+                # different after renewal.  Do not turn that same-claim
+                # renewal into a pre-Pool hold; a different fence or attempt
+                # remains ineligible.
+                require(type(active) is NativeClaim
+                        and active.project == original.project
+                        and active.attempt_id == original.attempt_id
+                        and active.lease.fence == original.lease.fence
                         and active.lease.fence == signal.fence
                         and self.remote.clock().timestamp() < active.lease.expires_at
                         and owner.running.get(issue.id) is attempt
@@ -3014,6 +3023,13 @@ class NativeComposition:
                 current = await asyncio.to_thread(self.current, issue.id)
                 require(current.lease.fence == claim.lease.fence and current.attempt_id == attempt_id
                         and project_active(), 'authority_stock_codex_settlement_custody')
+                # ``current`` is allowed to renew the existing fence while
+                # the submitted turn waits for its authenticated terminal
+                # event.  Carry that current lease into the following native
+                # settlement lifecycle.  This is deliberately after the
+                # retained result: custody loss still preserves the result
+                # for reconciliation and never causes a replay.
+                self._running.set((grant, current))
                 return result
 
             async def retain_stock_observation(unresolved):
@@ -4119,6 +4135,30 @@ def install_sinks(orchestration, composition, *, ordinary_completion_signal=None
         if not no_write:
             require('no_write_report_suppressed' not in record, 'authority_read_only_grant_changed')
             return None
+        # Re-entering settlement can happen after the author turn's final
+        # custody check.  Use the existing same-fence ``current`` cadence
+        # before exposing a candidate to the independent reviewer, so the
+        # candidate and the completion read carry the live lease rather than
+        # an expired copy retained at author start.  This neither admits work
+        # nor creates a timer: ``current`` is the established renewal path.
+        try:
+            current = await asyncio.to_thread(composition.current, issue.id)
+        except HistoricalClaimRequired:
+            # The outer settlement wrapper has the sole historical recovery
+            # path.  Preserve the locally retained terminal; do not turn this
+            # into a fresh claim or a replay.
+            raise _HistoricalSettlementRequired('authority_historical_original_required') from None
+        require(current.project == original.project == owner.project_name
+                and current.attempt_id == original.attempt_id == attempt.session_id
+                and current.lease.fence == original.lease.fence
+                and composition.remote.clock().timestamp() < current.lease.expires_at,
+                'authority_read_only_settlement_claim_changed')
+        # ``settlement_context`` is task-local, but its pair is the authority
+        # input for every helper below.  Replace only its lease copy after the
+        # exact same-fence verification; cold/reconstructed ticks re-read it
+        # through their existing settlement context.
+        composition._running.set((grant, current))
+        original = current
         if composition._ordinary_completion_recovery_enabled:
             await asyncio.to_thread(composition.retain_ordinary_completion_candidate,
                                     owner, issue, attempt, grant, original)
