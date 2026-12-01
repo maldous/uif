@@ -26,6 +26,8 @@ def main(args):
             run_historical_recovery_controller,
         )
 
+        # The authenticated controller entry has no caller arguments.
+        sys.argv[1:] = []
         run_historical_recovery_controller()
     elif args == ['reviewer']:
         from uif.stokowski_cloudflare.ordinary_role_launch import main as run_reviewer
