@@ -438,6 +438,14 @@ has no supported drain for dashboard-held retries and all three exact orders
 remain unresolved. The guarded reviewer’s 600-second maximum is a separate
 read-only audit/qualification item, not changed deployed behavior.
 
+When a predecessor cannot drain work that the successor knows how to recover,
+preserve both the rejected preflight and the prepared release. Observe the
+same admission and claim for an issue with only a retained start, and recover
+an existing author result through the exact guarded review and release.
+Use the [paired recovery procedure](../windmill/foo-installer-workflow.md#circular-drain-observation-and-reopen-evidence)
+to reopen the existing installer after authenticated terminal and release
+readbacks and a fresh drained preflight.
+
 The event release `6f4f1d1245380ce46ca95df1569fca66e194736a` is installed
 and activated under protected pair
 `a3503b8d99f4b78c08ceeccfb85c6da9ae0ca180d836972834e1f81528923243`
