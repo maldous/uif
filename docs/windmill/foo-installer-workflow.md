@@ -422,6 +422,21 @@ back until the owner starts the candidate service.
    original; do not rewrite the planned pin to match whichever peer answered.
    Continue the existing paired install only on its established evidence.
 
+For a historical root-only Control action, retain the existing logical
+Control authority but do not inherit its maintenance UID as a standing
+listener. Prepare a dedicated non-login, non-root host service mapping
+with no sudo or broad filesystem groups; the enrolled owner confirms its
+assigned UID/GID, protected socket group and approved credential handoff.
+Keep Native workspace and reviewer journal custody private. Mount the
+reviewer's `bind_reviewer_verdict_read_ingress` under the reviewer, and
+connect its pinned peer with `bind_reviewer_verdict_read_client` in Control's
+existing completion resolver. Preserve absent and rejected verdicts. Do
+not change reviewer directory modes so Control can read them directly.
+If assignment publication still requires the root-owned provisioning store,
+bind that one fixed, enrolled writer separately and verify its exact
+same-original receipt. Do not elevate the standing Control process or
+reuse a historical fixed grant for that write.
+
 The planned topology pin names the intended release interface. It does not
 approve an issue, supply a reviewer decision, or replace live commissioning.
 
