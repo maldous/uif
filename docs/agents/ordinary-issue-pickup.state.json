@@ -1594,6 +1594,18 @@
         "fixture": [],
         "required_live": "Candidate qualification plus a supported quiescence readback and later independent reviewer-timeout qualification. Candidate suite evidence is not applied-release proof."
       }
+    },
+    {
+      "id": "REC-19",
+      "from_state": "OutcomeHeld",
+      "to_state": "OutcomeHeld",
+      "context": "All three account-authenticated App Server ephemeral threads are no longer loaded; Native returns HistoricalClaimRequired because the exact persisted originals have expired leases. Only local .ordinary-start/.codex-intent markers remain, with no result or publication.",
+      "action": "Use the user-authorized scoped abandonment route: enrolled Control /v1/attest records kind=completion, accepted=false as immutable scoped operator-decline evidence; enrolled Native /v1/release accepts false with the same exact fact and reconciled() zero in-flight effects. For any later fresh attempt retain the prior completion SHA, release exact prior, reconstruct, create new attempt and satisfy previous-grant CAS.",
+      "response": "Decline is not a result or approval. The first protected producer/projection requires previous is None, so release does not auto-admit a new attempt. Dashboard retry is in-memory only and may be cleared by approved routine restart after durable release and confirmed zero live work. Never delete old intent or use unstarted recovery.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact absent-thread/read reports, HistoricalClaimRequired claim reads, immutable attestation digest, exact Native release/reconciled readback, prior completion SHA, previous-grant CAS and any separate fresh-attempt receipt. Authority rejection coverage at 2286–2301 and the planned route are not live release/admission/result/publication/refill proof."
+      }
     }
   ],
   "invariants": [

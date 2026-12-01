@@ -1248,6 +1248,33 @@ supported drain for dashboard-held retries. The enrolled guarded reviewer also
 has a separate 600-second maximum; audit any adjustment independently and do
 not infer a deployed behavior change.
 
+### Planned expired-claim recovery
+
+Account-authenticated App Server thread/read reports found all three exact
+ephemeral threads no longer loaded. Native reads now return
+`HistoricalClaimRequired` for each matching live claim: the original persists,
+but its lease expired. Only local `.ordinary-start` and `.codex-intent` markers
+remain; there is no result or publication. The scoped abandonment and fresh
+attempt direction is recorded in the
+[UIF-1348 note](https://linear.app/maldous/issue/UIF-1348#comment-d647bfed-feae-49bc-8244-4d017215e265).
+
+Use the corrective route, not a fabricated completion: generic enrolled Control
+`/v1/attest` accepts `kind=completion, accepted=false` and stores an immutable,
+scoped operator-decline evidence digest. It is neither a result nor approval.
+The enrolled Native `/v1/release` accepts `false` with the same exact fact and
+`reconciled()` no in-flight effects, including after expiry; authority coverage
+at 2286–2301 exercises rejection. A reclaim must release the exact prior,
+retain its completion SHA, create a new attempt with reconstruction and satisfy
+the previous-grant CAS. The installed first ordinary protected
+producer/projection only permits `previous is None`, so release alone must not
+auto-admit the fresh attempt.
+
+Dashboard retry is in-memory. After a durable release and confirmed zero live
+work, the approved routine restart may clear it if that readback is observed;
+never delete the old intent or use an unstarted recovery. These are planned
+checkpoints while release work is in progress, not receipts that a release,
+fresh admission, result, publication, or refill occurred.
+
 ## Dated verification example
 
 [OffMenu #346](https://github.com/maldous/offmenu/pull/346) merged at

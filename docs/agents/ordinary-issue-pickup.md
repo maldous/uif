@@ -335,6 +335,21 @@ has no supported drain for dashboard-held retries and all three exact orders
 remain unresolved. The guarded reviewer’s 600-second maximum is a separate
 read-only audit/qualification item, not changed deployed behavior.
 
+For expired ephemeral work, preserve the original and evidence boundary. The
+three exact App Server threads may be absent from thread/read while Native
+returns `HistoricalClaimRequired`: the persisted original's lease expired, and
+local `.ordinary-start`/`.codex-intent` markers alone are not a result or
+publication. The user-authorized abandonment route is an operator decline via
+Control `/v1/attest` with `kind=completion, accepted=false`, yielding an
+immutable scoped digest—not approval or a result—then matching Native
+`/v1/release false` with `reconciled()` zero in-flight effects. A future
+attempt requires exact-prior release, retained completion SHA, reconstruction,
+new attempt and previous-grant CAS; the first protected producer/projection
+requires `previous is None`. Dashboard retry is only in-memory and may be
+cleared by approved routine restart after durable release/zero-live readback.
+Do not delete old intent, use unstarted recovery, or call this planned route a
+release, admission, publication, or refill.
+
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
   state marker. A public stage announcement or tracker status mutation is not
   authorized under a no-write grant. Retain local progress instead; never
