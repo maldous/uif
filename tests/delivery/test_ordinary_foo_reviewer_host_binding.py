@@ -1,6 +1,7 @@
 from dataclasses import replace
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -129,3 +130,38 @@ class ReviewerHostBindingTest(unittest.TestCase):
                        request={'guard':'owned'}, mode='read-only', stop=lambda: False,
                        resource_check=lambda: True, model='approved-model', effort='medium')
         author.assert_not_called()
+
+    def test_fixed_runner_joins_its_sealed_runner_request_to_the_guarded_terminal(self):
+        case = fixtures.OrdinaryReviewEvidenceTest()
+        case.setUp()
+        request = ReviewEvaluationRequest('1'*64, '2'*64, case.signal, case.reviewer, '3'*64)
+        launch = host.GuardedNoWriteLaunch(request, '4'*64, 'lease123', '5'*64)
+        runner_request = {'launch_sha256': launch.launch_sha256, 'lease_id': launch.lease_id,
+                          'role_policy_sha256': launch.role_policy_sha256}
+        prepared = host.PreparedGuardedEvaluation(request, 883, '6'*64, '7'*64, '8'*64,
+            launch.role_policy_sha256, '/private/workspace', '/private/attempt',
+            runner_request, digest(runner_request))
+        proof = SimpleNamespace(launch=launch, returned_projection_sha256='a'*64,
+            stopped=SimpleNamespace(evaluator_session='thread-1', terminal_sha256='b'*64,
+                                    outputs_sha256='c'*64))
+        custody = host.ReviewCustody(Path('/private/reviewer'), case.reviewer, 883, 1000)
+        material = host.FooReviewerMaterial('d'*64, 'e'*64, custody, '3'*64, 983,
+            ('UIF', 'OffMenu'), OwnerEndpoint(Path('/run/uif/review-read.sock'), 1000))
+        endpoint = OwnerEndpoint(Path('/run/uif/review-guard.sock'), 879)
+        start = Mock()
+        with patch.object(host, 'bind_controller_review_guard_client',
+                return_value=(Mock(return_value=prepared), Mock(return_value=proof), start)), \
+             patch.object(host, 'read_guarded_review_decision',
+                return_value={'accepted': True, 'thread_id': 'thread-1', 'turn_id': 'turn-1'}):
+            broker = host._fixed_broker(material, endpoint, {})
+            broker.prepare_guarded(request)
+            runner = host.ReviewerStockCodexRunner(object.__new__(StockCodexBinding), broker)
+            author = Mock()
+            runner.install_decision_callback(author)
+            runner.run(workspace=Path(prepared.workspace), directory=Path(prepared.directory),
+                       request=runner_request, mode='read-only', stop=lambda: False,
+                       resource_check=lambda: True, model='approved-model', effort='medium')
+        start.assert_called_once_with(request)
+        decision = author.call_args.args[0]
+        self.assertEqual((decision.original_id, decision.run_id, decision.accepted),
+                         (request.original_id, launch.run_id, True))

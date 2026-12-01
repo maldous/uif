@@ -253,6 +253,9 @@ def _fixed_broker(material, endpoint, provenance):
         return {key:event[key] for key in ('accepted','thread_id','turn_id')}
 
     def wait(request):
+        if type(request) is dict:
+            require(digest(request) in by_runner, 'ordinary_foo_reviewer_host_guard')
+            request = by_runner[digest(request)]
         return proofs.get(request.original_id) or read_projection(
             GuardedEvaluatorReservation(request, resolve_launch(request).run_id))
 
@@ -267,6 +270,9 @@ def _fixed_broker(material, endpoint, provenance):
 
     def build_decision(*, request, accepted, thread_id, turn_id):
         del turn_id
+        if type(request) is dict:
+            require(digest(request) in by_runner, 'ordinary_foo_reviewer_host_guard')
+            request = by_runner[digest(request)]
         proof = proofs.get(request.original_id)
         require(proof is not None and proof.stopped.evaluator_session == thread_id,
                 'ordinary_foo_reviewer_host_guard')
