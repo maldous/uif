@@ -885,6 +885,54 @@
       }
     },
     {
+      "id": "COM-25",
+      "from_state": "CommissioningAuthorityInputUnverified",
+      "to_state": "ControlCredentialRecoveryPending",
+      "context": "The same enrolled Control identity matches installed and target authority, but supported candidate credential delivery is not verified.",
+      "action": "Use non-secret role metadata and the enrolled custodian record. Verify a supported custody-preserving transfer or same-identity rotation with protected delivery and rollback.",
+      "response": "Do not read or move secret bytes through the session and do not infer a new identity, approval or reviewer source.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Installed/target role match, delegated custodian, expected protected destination and provider operation."
+      }
+    },
+    {
+      "id": "COM-26",
+      "from_state": "ControlCredentialRecoveryPending",
+      "to_state": "ControlCredentialRecoveryPending",
+      "context": "A protected delivery route, permitted issuer or safe overlap and rollback cannot be verified.",
+      "action": "Preserve the current credential. Observe the existing enrolled custodian record for a verifiable route, and continue unaffected work. If recovery is genuinely unavailable, scope a distinct authority migration.",
+      "response": "Do not rotate, create replacement credentials, change the trust anchor, or switch the dependent candidate.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact missing route and scope, custodian with existing handoff and observation reference."
+      }
+    },
+    {
+      "id": "COM-27",
+      "from_state": "ControlCredentialRecoveryPending",
+      "to_state": "ControlCredentialRecoveryPending",
+      "context": "Credential rotation or delivery was submitted but its outcome is uncertain, or the candidate read failed.",
+      "action": "Reconcile the same provider operation and actual store version. If needed, restore the existing binding while the previous credential is valid and verify it in-role. Use custodian recovery if expired.",
+      "response": "No new rotation while the original is uncertain; a restored file alone is not recovered authentication.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Original operation, protected version readback, overlap deadline and predecessor status without secret bytes."
+      }
+    },
+    {
+      "id": "COM-28",
+      "from_state": "ControlCredentialRecoveryPending",
+      "to_state": "CommissioningAuthorityInputUnverified",
+      "context": "The candidate runtime uses a supported protected binding and authenticated status matches the original Control role and expected installation; the predecessor can still authenticate.",
+      "action": "Record both readbacks and continue COM-15 only for exact authoritative inputs that are now visible. Recover the independent reviewer separately.",
+      "response": "Credential recovery is not an admission approval, grant, reviewer enrollment, verdict, or cutover.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Protected binding reference and matching candidate and predecessor role, installation and epoch receipts."
+      }
+    },
+    {
       "id": "OWN-14",
       "from_state": "OwnerInstallRouteVerified",
       "to_state": "OwnerInstallOutcomeUnknown",
