@@ -427,6 +427,15 @@ Control authority but do not inherit its maintenance UID as a standing
 listener. Prepare a dedicated non-login, non-root host service mapping
 with no sudo or broad filesystem groups; the enrolled owner confirms its
 assigned UID/GID, protected socket group and approved credential handoff.
+An authorized maintenance operator can create the inactive local system
+account and its empty private candidate journals before that authority
+handoff. Verify from the actual account that it can traverse the newly
+prepared parent and write only its own journals; record assigned IDs
+rather than hard-coding them. If a restrictive umask makes the new empty
+parent inaccessible, reconcile that same preparation once, verifying the
+exact parent and children before correcting only the parent mode. Never
+relax journal modes or existing production custody. Host preparation
+does not enroll authority, add credentials or start services.
 Keep Native workspace and reviewer journal custody private. Mount the
 reviewer's `bind_reviewer_verdict_read_ingress` under the reviewer, and
 connect its pinned peer with `bind_reviewer_verdict_read_client` in Control's
