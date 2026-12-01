@@ -630,7 +630,7 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
         module = 'uif.stokowski_cloudflare.native_composition'
         with patch(module + '.asyncio', wraps=asyncio) as clocked_asyncio:
             clocked_asyncio.sleep.side_effect = elapse_to_renewal
-            async with self.stock_fixture('delayed-terminal', admission_seconds=1) as (_, _, dispatch, methods, _, receipt):
+            async with self.stock_fixture('delayed-terminal', admission_seconds=1) as (_, native, dispatch, methods, _, receipt):
                 result = await asyncio.wait_for(dispatch(), 3)
                 self.assertEqual(result.result_text, 'exact fixture result')
                 self.assertEqual(json.loads(receipt.read_bytes())['status'], 'succeeded')
@@ -639,6 +639,10 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(renewed.lease.fence, self.claim.lease.fence)
                 self.assertEqual(renewed.attempt_id, self.claim.attempt_id)
                 self.assertGreater(renewed.lease.expires_at, self.claim.lease.expires_at)
+                # The terminal is real author evidence, but the next
+                # independent-review preparation must use the renewed
+                # same-fence custody rather than the now-expired original.
+                self.assertEqual(native._running.get(), (GRANT, renewed))
 
     async def test_stock_codex_terminal_evidence_cannot_settle_without_custody(self):
         async with self.stock_fixture('lost-custody') as (_, _, dispatch, methods, intent, receipt):
