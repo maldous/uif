@@ -395,6 +395,36 @@ connector but obtain the actual input from its enrolled authority. If it
 has no approved current decision, do not manufacture one. Record exactly
 which input, its authority, tested action and what can proceed meanwhile.
 
+#### Plan a new binding before its services exist
+
+Do not require an already listening peer to prepare the binding for that
+peer. This creates a circular dependency: the composer needs the pinned
+binding before it can render the client, while the listener cannot be read
+back until the owner starts the candidate service.
+
+1. **Prepare the planned binding.** From the enrolled role manifests and the
+   reviewed candidate and roster, pin the intended side-by-side unit, endpoint
+   paths, caller/receiver UIDs and counterpart relationships. Verify the
+   principals and reserved path custody separately. Record only planned
+   addresses, never report them as listening. If one role is missing from the
+   enrolled records, prepare the confirmed roles and keep that role unresolved;
+   never use root, a historical grant principal, or a fixture as a replacement.
+2. **Independently pin the plan and render.** Use the existing enrolled owner
+   record to approve the exact proposed binding bytes. Render the client member
+   and its pin with the detached [owner client renderer](../../tools/delivery/render_ordinary_owner_ports.py).
+   Use the existing separately pinned launcher preimage. This step needs the
+   approved topology, not a live grant, reviewer verdict, or ready issue.
+3. **Start and verify in the existing commissioning sequence.** When the
+   real source adapters and independently approved policy inputs are
+   available, apply the candidate-only launchers alongside the predecessor.
+   Independently read back kernel peer credentials, live source bindings and
+   recovery ticks for the exact plan. Reconcile conflicts through the same
+   original; do not rewrite the planned pin to match whichever peer answered.
+   Continue the existing paired install only on its established evidence.
+
+The planned topology pin names the intended release interface. It does not
+approve an issue, supply a reviewer decision, or replace live commissioning.
+
 #### Resolve each missing piece of the commissioning handoff
 
 Work through these dispositions for each enrolled role; do not classify the
