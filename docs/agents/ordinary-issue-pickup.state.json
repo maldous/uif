@@ -766,7 +766,7 @@
       "id": "COM-15",
       "from_state": "CommissioningAuthorityInputUnverified",
       "to_state": "CommissioningInputsPrepared",
-      "context": "The missing enrolled input is independently visible and matches the same prepared candidate, scope and owner.",
+      "context": "The missing enrolled runtime input (not a topology approval pin) is independently visible and matches the same prepared candidate, scope and owner.",
       "action": "Bind the authenticated native/Control input, reviewer decision source or recovery source to the actual enrolled launcher and reconcile the original.",
       "response": "Resume existing COM-04/COM-06 without reenrolling unrelated roles or replaying old outcomes.",
       "evidence": {
@@ -800,7 +800,7 @@
     },
     {
       "id": "COM-18",
-      "from_state": "ProducerBuildOnly",
+      "from_state": "DraftOwnerTopology",
       "to_state": "PlannedOwnerBinding",
       "context": "The candidate and required enrolled roles are identified, but the side-by-side listeners do not yet exist.",
       "action": "Prepare the planned fixed topology from current enrolled identities, protected endpoint ownership, candidate and roster; resolve any missing role through its authoritative enrollment. Independently pin the planned record using existing owner control, then render detached client and launcher members.",
@@ -822,6 +822,66 @@
       "evidence": {
         "fixture": [],
         "required_live": "Pinned plan and candidate launch original, authenticated current source routes and exact verified effective role bindings."
+      }
+    },
+    {
+      "id": "COM-20",
+      "from_state": "ProducerBuildOnly",
+      "to_state": "DraftOwnerTopology",
+      "context": "The exact build and known enrolled roles allow a proposed side-by-side topology.",
+      "action": "Prepare and retain exact proposed endpoint and role bytes; label any unknown role and identify the enrolled approver.",
+      "response": "A custody checksum is not approval. No live binding, rendering authorization or selection is inferred.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Draft location and digest, exact candidate, verified known principals and unresolved inputs."
+      }
+    },
+    {
+      "id": "COM-21",
+      "from_state": "DraftOwnerTopology",
+      "to_state": "CommissioningAuthorityInputUnverified",
+      "context": "The draft lacks an exact independently approved pin or authenticated owner input.",
+      "action": "Apply COM-14 to the exact role and use its existing protected handoff.",
+      "response": "The draft remains non-authorizing. Continue unaffected work.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Role and candidate, draft digest, named missing input, protected handoff and enrolled producer."
+      }
+    },
+    {
+      "id": "COM-22",
+      "from_state": "PlannedOwnerBinding",
+      "to_state": "CommissioningAuthorityInputUnverified",
+      "context": "A pinned topology exists but its current enrolled source or role input is missing, denied, unmatched or unknown.",
+      "action": "Apply COM-14 to the affected role without rewriting the approved pin; observe the same original if one exists.",
+      "response": "Hold the dependent action only. Do not report a matching live binding.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact candidate, plan pin, role, original if known, and separate source disposition."
+      }
+    },
+    {
+      "id": "COM-23",
+      "from_state": "CommissioningAuthorityInputUnverified",
+      "to_state": "CommissioningAuthorityInputUnverified",
+      "context": "The existing handoff lacks an authenticated current response or no verified source locator is visible.",
+      "action": "The release writer checks the same protected handoff and enrolled source when a response arrives or on the existing next observation. Record handoff delivery separately from source or effect. The enrolled producer owns supplying the missing input.",
+      "response": "Silence is not absence or no effect. Preserve the predecessor, continue independent work, and do not duplicate requests or uncertain originals. Resume through COM-15 on exact verified input; for a returned topology pin, use COM-24.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Candidate and role, original handoff and source locator if available, delivery and source dispositions, exact missing input, accountable parties and next observation trigger."
+      }
+    },
+    {
+      "id": "COM-24",
+      "from_state": "CommissioningAuthorityInputUnverified",
+      "to_state": "PlannedOwnerBinding",
+      "context": "An independently held approval pin for the exact retained topology draft is now verifiable.",
+      "action": "Validate the pin against the retained draft and complete the existing COM-18 rendering steps. Use COM-19 only when the actual role inputs and launchers are ready.",
+      "response": "Do not replace the original draft or infer approval of runtime inputs or live connectivity.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Authenticated exact topology approval, matching draft and candidate, and rendered client readback."
       }
     },
     {
