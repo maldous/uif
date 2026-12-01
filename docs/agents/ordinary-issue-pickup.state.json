@@ -1486,6 +1486,126 @@
         ],
         "required_live": "Current authority claim receipt with exact scope, source, worker, attempt and epoch."
       }
+    },
+    {
+      "id": "COM-36",
+      "from_state": "CommissioningInputsPrepared",
+      "to_state": "CommissioningInputsPrepared",
+      "context": "A successor archive is being assembled beside a current predecessor, while source, disk closure, role profile, account metadata or selector evidence is still being reconciled.",
+      "action": "Retain the exact successor source head/tree separately from the selected predecessor; compare the canonical archive/role-profile digests with independently read disk hashes, and bind the standard fixed normal-stage prefix and protected UID-specific data references without copying credentials or account identifiers.",
+      "response": "A sanitized subscription/account metadata view is not the quota-account proof, and a matching disk hash is not canonical archive acceptance. Do not rediscover a restart path, promote a retired writer over the current Native Pool, or replay a test or historical queue.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact successor source/tree and canonical artifact/profile pins, current predecessor selector readback, Native Pool identity, protected UID data-reference custody, and separately retained sanitized account and quota-account metadata evidence."
+      }
+    },
+    {
+      "id": "REV-18",
+      "from_state": "ReviewPrincipalPresent",
+      "to_state": "ReviewerBindingVerified",
+      "context": "UID 883 has a separately approved no-write profile and registration/readback, but no eligible review original has been submitted.",
+      "action": "Verify the enrolled UID 883 profile fingerprint, guarded-runner provenance, Native Pool reservation/projection and authenticated terminal-decision callback against the exact role pins. Keep registration and current-account metadata distinct from an evaluator run and its quota-account proof.",
+      "response": "Profile registration/readback proves neither a decision nor work completion. A successful exit, log, old verdict, synthetic result, retired writer or copied credential cannot stand in for authenticated terminal proof for a current run.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Actual UID 883 role/profile registration, distinct Native Pool and guarded terminal/projection readbacks, callback identity readback, and an authenticated terminal decision only when real eligible work exists."
+      }
+    },
+    {
+      "id": "OPS-07",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "A paired successor/predecessor rollout has an effective selected pair or a verified rollback, and UIF/OffMenu polling must be observed without manufacturing work.",
+      "action": "Read the same installation original and independently compare effective selector, authority version, authenticated role startup and each enabled project's current poll. Preserve rollback evidence and reconcile an uncertain original before any retry.",
+      "response": "Activation and polling are reported separately from completed/reviewed/published/released/refilled proof. If no fresh eligible work exists, retain that absence; do not restart discovery, replay UIF-1332, or use an old/test queue as a refill surrogate.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Paired install/rollback original, effective selector and authority readbacks, authenticated role startup, and distinct UIF and OffMenu poll receipts. Live completion/refill requires a separate real eligible-work lifecycle receipt."
+      }
+    },
+    {
+      "id": "COM-37",
+      "from_state": "CommissioningInputsPrepared",
+      "to_state": "CommissionedActionsUnverified",
+      "context": "A guarded-anchor readback proves the current guard differs from a predecessor's historical stage approval, and the release owner creates one immutable paired original for the unchanged final archive and v11 beside the active predecessor.",
+      "action": "Retain the guarded-anchor distinction and reconcile the same paired original through registration and stage readback. Preserve the predecessor and archive pins; do not substitute the predecessor's historical approval for the current guard or mint another original after a lost reply.",
+      "response": "Registration and `staged` are distinct from selection, effective authority, service start, polling, or completed/refilled work. This recovery example adds no operational gate and supplies no cutover claim.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Guarded-anchor readback 01a23062-2a5b-bf96-ef75-0e687f26b6b8; immutable paired original 70517cfeb8e126b117bf426a4ff9bf289435bf6370806f40de27c4bb790a6432; and terminal registration/stage readback 01a23064-6705-b5f8-38f2-b0b15f14743b. Independently read back later selection, authority, startup and polling before claiming them."
+      }
+    },
+    {
+      "id": "OPS-08",
+      "from_state": "CommissionedActionsUnverified",
+      "to_state": "CommissionedActionsUnverified",
+      "context": "An authenticated listener repair and 64-slot dashboard readback exist, but registration through the Native broker read owner.cfg before the conductor first loaded a real workflow, and parked provider policy covered OffMenu but not the also-enabled UIF project.",
+      "action": "Use the supported fix-forward at 07cc915b: align the provider policy for both enabled projects and register only after the first successful real workflow load, without adding another load. Reconcile the existing current release path and preserve rollback history.",
+      "response": "Listener deployment or dashboard capacity is not poll proof. The historical/current rollback-anchor mismatch at 01a23082-a398-f5da-0664-43875459444d is not approval for the correction. This evidence adds no operational gate and does not claim selection, startup, polling, or service restoration.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Independent effective selector and authority readback, authenticated role startup, and distinct UIF and OffMenu poll receipts after the fix-forward. Until then, outcome remains pending."
+      }
+    },
+    {
+      "id": "OPS-09",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "The active v11 authority at 100% has authenticated Native and completed three independent managed Linear polls for each enabled project after the 07cc915b fix-forward.",
+      "action": "Retain the exact terminal and separately report current eligibility: OffMenu has 58 delivery-exception dashboard gates but zero runnable items, the standing store has zero approvals, and UIF-1332 remains administratively Done from its original receipt without replay.",
+      "response": "Repeated polls prove polling only. Do not manufacture work or promote an empty/held disposition into completion, refill, hosted Morgan wake-up, or a service-wide BAU claim.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Terminal 01a2308d-e543-af29-67f4-e26ce7a45b94 with authenticated Native, active v11 at 100%, and three managed Linear polls each for UIF and OffMenu. Fresh completion/refill or hosted Morgan evidence remains separately required."
+      }
+    },
+    {
+      "id": "ADM-18",
+      "from_state": "Polling",
+      "to_state": "Candidate",
+      "context": "A normal Native Linear issue/current-source read is available under protected project policy; routine work must not depend on manually entered standing snapshots.",
+      "action": "Control UID 983 deterministically derives the bounded no-write plan, records the exact original, and invokes existing /v1/grant for its own per-issue receipt. Retain the single atomic shared claim fence between Morgan and Stokowski. Explicit snapshot entries remain for exceptional plans.",
+      "response": "This corrects deployment architecture only. It neither creates a user requirement nor proves a live grant, and preserves write, review, publication, pause and hold boundaries.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Authenticated Native issue/current-source and protected policy readback, exact original, grant receipt, and current atomic claim. Staged selector receipt 01a230ac-481e-6e69-8b5a-3b9dd15b63da and source candidate 9013 are not substitutes. The real 29,894,399-byte bundle is streamed through the shared 512 MiB workspace verifier; no synthetic proof or live outcome is claimed."
+      }
+    },
+    {
+      "id": "OPS-10",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "Installed 9013 held real proof serialization on Path versus PosixPath type identity; b4 sustained three immutable Control plans with explicit narrow root-owned existing-assignment custody and typed joins at 2.25, 4.29, 15.404 and 25 seconds.",
+      "action": "Retain type identity, immutable-plan, custody and original boundaries. Recognize the protected 8e8024c7c367b1a2df91ae5253e801048ec9f7f7 receipts for automatic publication and Native shared-claim dispatch across UIF and OffMenu, without widening the claim.",
+      "response": "The 64 shared scheduler ceiling is distinct from StockCodexBinding._busy’s one adapter turn in flight. App Server started three under the 60-second cap; at least two timed out and the earlier third remains diagnostic. An ephemeral thread cannot recover terminal state through includeTurns/thread/turns/list: retain the original and do not replay. Reviewer, release/refill and recurring Morgan remain unverified.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Protected release receipt comment e732d1f1-9cf8-4767-86aa-47da293112d3, separate reviewer decision, release/refill and recurring Morgan evidence. Do not promote dispatch evidence into those outcomes."
+      }
+    },
+    {
+      "id": "OPS-11",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "Event-driven author candidate 6f4f1d1245380ce46ca95df1569fca66e194736a passed 1,167 runnable entries (1,118 passed, 49 skipped), covering a real Unix websocket beyond the start window, exact same-claim renewal and custody-loss hold.",
+      "action": "Keep pre-start network bounds, authority renewal and a completion event as distinct evidence. Do not apply while Foo remains 8e and the paired driver's true quiescence (running/retrying/queued = 0 and zero pool) cannot be reached because no supported drain exists for dashboard-held retries.",
+      "response": "The candidate is installed/activated under protected pair a3503b8d99f4b78c08ceeccfb85c6da9ae0ca180d836972834e1f81528923243 and authority v11 remains unchanged at 100%. Authenticated startup and repeated UIF/OffMenu polls under invocation 36ce941c42b54f8097cbc1ea308fb5e6 are verified by terminal 01a23104-4a76-4ff2-aef8-58f0afc56cd7. UIF-1349 was accepted into Codex once (20:50; running/turn count 1 at 20:51); terminal, reviewer and refill remain unverified.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Protected installer/activation and authenticated startup/poll receipts. Separate terminal, reviewer result, completion/refill and recurring Morgan evidence remains required. UIF-1349 tracks same-issue successor work."
+      }
+    },
+    {
+      "id": "REC-19",
+      "from_state": "OutcomeHeld",
+      "to_state": "OutcomeHeld",
+      "context": "All three account-authenticated App Server ephemeral threads are no longer loaded; Native returns HistoricalClaimRequired because the exact persisted originals have expired leases. Only local .ordinary-start/.codex-intent markers remain, with no result or publication.",
+      "action": "Use the user-authorized scoped abandonment route: enrolled Control /v1/attest records kind=completion, accepted=false as immutable scoped operator-decline evidence; enrolled Native /v1/release accepts false with the same exact fact and reconciled() zero in-flight effects. For any later fresh attempt retain the prior completion SHA, release exact prior, reconstruct, create new attempt and satisfy previous-grant CAS.",
+      "response": "All three exact declines/releases succeeded, then same-selection restart reached authenticated invocation ac59a82d64c34113977074b677e0e1e1 with zero running/retrying/queued at 01a230f9-788a-a4c4-d758-bf0957c138da. Decline remains neither result nor approval; old journals remain and no independent review is fabricated. The first producer/projection requires previous is None, so no automatic successor admission follows.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Authenticated original 01a230f3-09db-6a88-2a98-c8c06609cab6, Control 01a230f5-b4e1-c2c3-0855-2f911ef807ae, Native release 01a230f7-1b1d-70d0-baae-8920253bb329 and independent restart/zero-work receipt 01a230f9-788a-a4c4-d758-bf0957c138da. Fresh pairing's predecessor observation, successor admission/reclaim and real finish/refill require separate evidence; the preceding registered original is unapplied and never reused."
+      }
     }
   ],
   "invariants": [

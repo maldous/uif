@@ -1078,6 +1078,225 @@ effects or paid fallback. Preserve any explicit project hold. Record exact
 current evidence and unknowns separately; an idle-only or stopped result
 cannot be promoted by wording.
 
+## UIF-1348 rollout evidence distinctions
+
+Start from the active selector and the original takeover trail. Reconcile the
+single writer, current develop ancestry and exact release branch before
+editing. A successful build from the earlier draft cannot supply a current
+role binding. [Takeover record](https://linear.app/maldous/issue/UIF-1348#comment-72413595-4111-48dc-92eb-dc01c41ae801)
+
+- Verify the protected standing store as enrolled Control UID 983 using its
+  existing systemd credential mount. An empty head is valid. The file-only
+  assignment writer consumes a protected approved plan and the same-original
+  grant receipt. Linear Ready status supplies the tracker view. [Control readback](https://windmill.aldous.info/run/01a2304f-8449-ca65-4bfc-7222f6b60a65?workspace=foo)
+- Use the active Native Pool owner at UID 1000 for the real reservation and
+  operation lock. UID 879 remains the guarded controller. UID 883 holds the
+  reviewer OAuth reference. Preserve each service's credential custody and
+  verify the expected Unix peer under the account that will call it. [Native Pool and reviewer integration](https://linear.app/maldous/issue/UIF-1348#comment-8555a516-02b4-4a92-9287-48f979918e37)
+- If the approved no-write profile is missing, assemble canonical bytes from
+  the verified protected role, runtime, and policy. Submit its exact digest
+  for independent approval. Run the fixed registration and readback as the
+  enrolled reviewer when that approval exists. OAuth sign-in, profile
+  verification, and a same-run reviewer decision each have their own
+  evidence. [Profile preparation](https://linear.app/maldous/issue/UIF-1348#comment-4b19a469-5ef6-48fd-80a6-58cc03102a02) · [Enrolled registration](https://windmill.aldous.info/run/01a23048-3ef8-782d-b1ab-01df66c6384b?workspace=foo)
+- Verify the Native subscription account and the quota account separately, as
+  the App Server returns distinct identifiers. Use the included route and
+  require the real Pool's running lease, held operation lock, sealed
+  projection, authenticated terminal record, and exact structured decision
+  callback for any completed review. [Included allowance readback](https://windmill.aldous.info/run/01a23026-b72b-5201-f577-4e921721f606?workspace=foo)
+- Build the paired release from the protected predecessor closure with the
+  final reviewed module pins. Preserve the inherited ledger and separately
+  pinned managed Codex owner. Use the protected installer's
+  `uif1313-normal-` stage prefix. Retain the archive hash, canonical member
+  projection, exact selector and drop-in pins, and the verified rollback
+  original. [Release and rollback readbacks](https://linear.app/maldous/issue/UIF-1348#comment-9c3980f0-7bf8-45c0-b13e-a7e1e94038cb2)
+- Follow the same original after an uncertain reply. A recovered transport
+  can return the actual terminal receipt without reissuing the mutation.
+  Read the effective Foo selector and authority version independently after
+  the paired cutover. Record authenticated startup and each enabled poll on
+  their own evidence. Use fresh eligible work to prove pickup through refill
+  and preserve settled originals. [Paired staging reconciliation](https://linear.app/maldous/issue/UIF-1348#comment-9a811954-adc7-4705-842d-ae1e94038cb2)
+
+The first fresh paired-registration attempt for this recovery,
+`uif1348-paired-register-c47d05d3-v1`, has terminal receipt
+`01a23061-05d7-2bad-337e-c16e37386cd5`. It was refused before any write at
+the guarded-stage anchor check. That result means the predecessor's immutable
+staging-approval selector/drop-in pins cannot be assumed to equal current
+guarded anchor files; reconcile the current anchors while preserving the
+separate current normal-pair rollback. It is not a reason to reuse the draft
+or retry with changed inputs. Also compare configuration by the canonical JSON
+digest the unit consumes: a raw on-disk LF-byte hash can differ while the
+canonical configured digest matches, and is not by itself a blocker.
+
+A later stage operation (`01a23064-6705-b5f8-38f2-b0b15f14743b`) succeeded,
+but its role-start observation (`01a23065-fc2c-e345-2fcc-3eabc4354dd3`) found
+Writer, Reviewer and Controller active while Control exited 78 at
+configuration. The enrolled structural diagnostic
+`01a23067-931e-2401-1d6d-cb11379d17c4` independently confirmed the standing
+snapshot and authority authentication, then located a `TypeError` only when
+the real admission composition called a split publisher that inherited a
+combined writer's required root/workspace-UID arguments. Treat this as a
+composition-shape defect, not an API, credential, assembly, or approval
+failure. Role-by-role readback is what separates those cases; a test that
+mocks the callee can miss the real signature shape. This is partial-runtime
+evidence only and does not establish service restoration.
+
+The confirmed `d62` split-composer repair keeps the root/file-only assignment
+writer separately bound from the non-root Control composition, so the latter
+does not inherit the former's root/workspace-UID call shape. Qualify that
+repair in the same service environment: the enrolled UID/GID, unit `UMask`,
+preprovisioned role-directory ownership and mode, named peer ACL, and kernel
+peer credential on the actual listener are one custody contract. The latest
+Control probe reached the real authority and standing-store ports before its
+listener guard stopped under a transiently different permission environment.
+That observation is not yet proof of a single cause, a working listener, or a
+production outcome; reproduce the custody readback in the effective service
+environment and retain the same original before any recovery retry.
+
+The enrolled d62 Control test then reached a terminal no-effect listener
+qualification (`01a23075-2749-a040-6d02-2d650d148421`): authenticated
+authority, the zero-entry standing store, and both sockets' kernel peers were
+read back from Native UID 1000. The named-ACL listener repair is pinned at
+`91d562270df72bf0ed0e2015be9d13f502e13e89`. That evidence confirms the
+particular Control/Native peer path, not a selected release or service
+restoration. Its false start also established that the selected Native process
+inherits effective systemd `UMask=0077`; do not enshrine `0007` as that
+process's default. The separately rendered role units use `0007`, but their
+directories and listener sockets still require actual mode, named-ACL and
+kernel-peer readback under the effective service identities. No source-level
+default substitutes for that same-environment custody evidence.
+
+A later authenticated deployment of that listener repair exposed a separate
+startup-order false start: its dashboard correctly reported the shared 64-slot
+ceiling, but neither real orchestrator polled. Registration through the Native
+broker read `owner.cfg` before the conductor's first `_load_workflow`, so it
+was not a live workflow registration. The same archive also enabled UIF, while
+the parked provider policy was inherited only for OffMenu. The corrective
+change is `07cc915b`: align the policy for both enabled projects and register
+only after the first successful real workflow load, without inserting another
+load. This is a supported fix-forward requirement, not an added operational
+gate or a successful service claim.
+
+Keep the historical/current rollback-anchor mismatch distinct. Receipt
+`01a23082-a398-f5da-0664-43875459444d` records that the old anchor is
+historical rather than current approval. Preserve it for rollback history, but
+do not use it as approval for this correction or selection. Reconcile the
+same current release path and independently read back the effective selector,
+authority, authenticated role startup, and UIF and OffMenu polls. Until those
+live observations exist, the rollout outcome remains pending.
+
+Those observations subsequently arrived from the active v11 authority at 100%:
+the authenticated Native runtime completed three managed Linear polls for each
+of UIF and OffMenu in independent terminal
+[`01a2308d-e543-af29-67f4-e26ce7a45b94`](https://windmill.aldous.info/run/01a2308d-e543-af29-67f4-e26ce7a45b94?workspace=foo).
+That proves the `07cc915b` ordering/policy correction reached repeated active
+polling; it does not prove a completion lifecycle. The OffMenu dashboard had
+58 delivery-exception gates but zero actually runnable items, the standing
+approval store had zero approvals, and UIF-1332 was already administratively
+settled Done from its original receipt and was not replayed. No fresh
+completion/refill or hosted Morgan wake-up was observed. Report those as
+separate pending evidence, not as an empty-queue failure or a service-wide BAU
+claim.
+
+The mandatory manual per-issue standing-snapshot plan in `07cc915b` was a
+deployment implementation detail, not a user requirement. Normal Native Linear
+intake remains the path: enrolled Control UID 983 derives a deterministic,
+bounded no-write plan from the authenticated Native issue/current source under
+the protected project policy, records the exact original, and calls the
+existing `/v1/grant`. That endpoint stamps its own per-issue receipt; the
+single atomic shared claim still fences Morgan and Stokowski. Explicit standing
+snapshot entries are for exceptional plans, not routine work. This changes no
+write, review, publication, pause, or hold boundary, and does not assert a
+live grant. The staged source-selector readback is
+`01a230ac-481e-6e69-8b5a-3b9dd15b63da`.
+
+Separately, the source bundle's former 4 MiB expectation was wrong: the valid
+bundle is 29,894,399 bytes. Deployed source code candidate 9013 now uses the
+shared 512 MiB streaming workspace verifier against the real bundle. Treat the
+candidate and size correction as staging/source evidence only; neither is a
+synthetic proof, a grant receipt, or a live outcome.
+
+Later production lessons refine the proof boundary without closing it. Installed
+9013 held real proof serialization when `Path` and `PosixPath` differed by type
+identity. The `b4` repair then sustained three immutable Control plans, kept
+the existing assignment in explicit narrow root-owned custody, and observed the
+typed join at 2.25, 4.29, 15.404 and 25 seconds. Do not replace those typed
+facts with pathname equality, broad writable assignment access, or a synthetic
+join.
+
+Protected receipts for release
+`8e8024c7c367b1a2df91ae5253e801048ec9f7f7` are retained in the
+[UIF-1348 record](https://linear.app/maldous/issue/UIF-1348#comment-e732d1f1-9cf8-4767-86aa-47da293112d3):
+they show automatic publication and Native shared-claim dispatch across UIF and
+OffMenu. The shared scheduler ceiling remains 64, distinct from
+`StockCodexBinding._busy`, which permits only one adapter turn in flight. App
+Server started three turns under its 60-second hard cap; at least two timed out
+and the earlier third remains under diagnosis. An ephemeral thread cannot
+recover a terminal result through `includeTurns`, `thread`, `turns`, or `list`;
+retain the original and do not replay. Actual reviewer, release/refill, and
+recurring Morgan evidence remain unverified.
+
+The user preference is event-driven progression, not another broad poll loop.
+Author candidate `6f4f1d1245380ce46ca95df1569fca66e194736a` passed 1,167 runnable
+suite entries (1,118 passed, 49 skipped), including a fixture with a real Unix
+websocket beyond the start window, exact same-claim renewal, and custody-loss
+hold. It separates pre-start network bounds, authority renewal, and a
+completion event. It is not deployed proof: Foo remains on 8e, all three exact
+orders remain unresolved, and the paired apply driver's real quiescence check
+requires running/retrying/queued = 0 and a zero pool. Current 8e has no
+supported drain for dashboard-held retries. The enrolled guarded reviewer also
+has a separate 600-second maximum; audit any adjustment independently and do
+not infer a deployed behavior change.
+
+The exact event release `6f4f1d1245380ce46ca95df1569fca66e194736a` is now
+installed under protected pair
+`a3503b8d99f4b78c08ceeccfb85c6da9ae0ca180d836972834e1f81528923243`:
+installer terminal `01a230fe-f01c-b2de-ee6f-86e2b5f7827b` and activation
+original `uif1348-6f4f1d12-normal-activation-v1` terminal
+`01a23100-3850-9464-261a-4e2523d198d3`. Authority v11 remains confirmed at
+100% and unchanged. Independent authenticated startup and repeated UIF/OffMenu
+polls under invocation `36ce941c42b54f8097cbc1ea308fb5e6` are verified at
+terminal `01a23104-4a76-4ff2-aef8-58f0afc56cd7`. Real UIF-1349 was picked up
+and accepted into Codex once (20:50 dispatch; running, turn count 1 at 20:51).
+No terminal, reviewer result, or refill is verified. Same-issue successor
+tracking remains in [UIF-1349](https://linear.app/maldous/issue/UIF-1349).
+
+### Verified expired-claim recovery
+
+Account-authenticated App Server thread/read reports found all three exact
+ephemeral threads no longer loaded. Native reads now return
+`HistoricalClaimRequired` for each matching live claim: the original persists,
+but its lease expired. Only local `.ordinary-start` and `.codex-intent` markers
+remain; there is no result or publication. The scoped abandonment and fresh
+attempt direction is recorded in the
+[UIF-1348 note](https://linear.app/maldous/issue/UIF-1348#comment-d647bfed-feae-49bc-8244-4d017215e265).
+
+Use the corrective route, not a fabricated completion: generic enrolled Control
+`/v1/attest` accepts `kind=completion, accepted=false` and stores an immutable,
+scoped operator-decline evidence digest. It is neither a result nor approval.
+The enrolled Native `/v1/release` accepts `false` with the same exact fact and
+`reconciled()` no in-flight effects, including after expiry; authority coverage
+at 2286–2301 exercises rejection. A reclaim must release the exact prior,
+retain its completion SHA, create a new attempt with reconstruction and satisfy
+the previous-grant CAS. The installed first ordinary protected
+producer/projection only permits `previous is None`, so release alone must not
+auto-admit the fresh attempt.
+
+All three authorized exact declines and releases subsequently succeeded. The
+authenticated original, Control, and Native release receipts are
+`01a230f3-09db-6a88-2a98-c8c06609cab6`,
+`01a230f5-b4e1-c2c3-0855-2f911ef807ae`, and
+`01a230f7-1b1d-70d0-baae-8920253bb329`; independent observation then confirmed
+routine same-selection restart to authenticated invocation
+`ac59a82d64c34113977074b677e0e1e1` with zero running/retrying/queued at
+`01a230f9-788a-a4c4-d758-bf0957c138da`. See the
+[UIF-1348 receipt](https://linear.app/maldous/issue/UIF-1348#comment-d2286d7e-8bf1-4c11-a7d1-9ea25ca63564).
+Old journals remain retained and no independent review was fabricated. A new
+event candidate using the same immutable archive is only being paired to the
+new predecessor-manager observation; its preceding registered original remains
+unapplied and is not reused. Successor admission/reclaim wiring for the same
+issue and genuine finish/refill remain unverified.
+
 ## Dated verification example
 
 [OffMenu #346](https://github.com/maldous/offmenu/pull/346) merged at

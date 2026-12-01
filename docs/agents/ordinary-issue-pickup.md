@@ -270,6 +270,105 @@ See [the reviewer commissioning steps](../windmill/protected-project-polling.md#
 
 ### Diagnose before calling the next action
 
+For a replacement ordinary release, report authenticated startup and each
+enabled project's poll independently of the outcome of a real eligible issue.
+An empty protected approval store can support a polling proof. Completion and
+refill need real eligible work. Leave settled issues such as UIF-1332 closed and
+retain the same original on uncertain outcomes. Record Foo selection, authority
+version, reviewer decision, publication, release, and refill at the point each
+becomes observable. [Foo rollout runbook](../windmill/foo-installer-workflow.md#uif-1348-rollout-evidence-distinctions)
+
+An authenticated listener deployment and a dashboard capacity readback do not
+prove that an orchestrator polled. In the UIF-1348 false start, registration
+through the Native broker read `owner.cfg` before the conductor first loaded a
+real workflow; the parked provider policy consequently covered OffMenu only,
+despite the same archive enabling UIF. The corrective source `07cc915b` aligns
+both enabled projects and registers after the first successful real load,
+without an extra load. Use the existing fix-forward/reconciliation path; do
+not treat the historical rollback anchor in
+`01a23082-a398-f5da-0664-43875459444d` as current approval. This remains
+pending until independent effective selection, authenticated startup, and both
+project polls are observed.
+
+The corrected active v11 authority later produced three independent managed
+Linear polls for each enabled project at terminal
+[`01a2308d-e543-af29-67f4-e26ce7a45b94`](https://windmill.aldous.info/run/01a2308d-e543-af29-67f4-e26ce7a45b94?workspace=foo).
+That confirms Native polling, not a task lifecycle: the OffMenu dashboard's 58
+delivery-exception gates yielded zero runnable items, the standing store had
+zero approvals, and UIF-1332 remained administratively Done under its original
+receipt without replay. Keep fresh completion/refill and hosted Morgan wake-up
+unknown until their own evidence exists.
+
+Routine intake does not require a manually entered standing snapshot. Under the
+protected project policy, Control UID 983 derives a deterministic bounded
+no-write plan from the authenticated Native issue and current source, records
+the original, then uses `/v1/grant`, which stamps the per-issue receipt. The
+atomic shared claim still fences Morgan/Stokowski; explicit snapshot entries
+remain exceptional plans. Preserve all write, review, publication and
+pause/hold boundaries. The correction is deployment architecture, not a user
+requirement or a current grant claim. The valid source bundle is 29,894,399
+bytes—not the former 4 MiB assumption—and candidate 9013 uses the shared 512
+MiB streaming workspace verifier. Staging selector readback
+`01a230ac-481e-6e69-8b5a-3b9dd15b63da` does not prove live intake.
+
+For the CARE recovery lens, preserve type and custody distinctions at the real
+boundary: installed 9013 correctly held proof serialization on `Path` versus
+`PosixPath` type identity; `b4` sustained three immutable Control plans and a
+narrow root-owned existing assignment, with typed joins at 2.25, 4.29, 15.404
+and 25 seconds. Release
+`8e8024c7c367b1a2df91ae5253e801048ec9f7f7` has protected evidence of
+automatic publication and Native shared-claim dispatch across UIF/OffMenu, but
+not reviewer, release/refill, or recurring Morgan proof. Treat the 64 shared
+scheduler ceiling separately from `StockCodexBinding._busy`'s one adapter turn
+in flight. App Server's three starts are bounded at 60 seconds; at least two
+timed out and an ephemeral thread cannot recover terminal state through
+`includeTurns`, `thread`, `turns`, or `list`. Preserve the original and do not
+replay the diagnostic third turn.
+
+Prefer an event-driven completion path to a replacement broad poll loop. Author
+candidate `6f4f1d1245380ce46ca95df1569fca66e194736a` passed 1,167 runnable
+entries (1,118 passed, 49 skipped), including real Unix-websocket coverage past
+the start window, same-claim renewal and custody-loss hold. Keep pre-start
+network bounds, authority renewal and completion events distinct. Foo is still
+8e: its paired apply requires running/retrying/queued = 0 and a zero pool, yet
+has no supported drain for dashboard-held retries and all three exact orders
+remain unresolved. The guarded reviewer’s 600-second maximum is a separate
+read-only audit/qualification item, not changed deployed behavior.
+
+The event release `6f4f1d1245380ce46ca95df1569fca66e194736a` is installed
+and activated under protected pair
+`a3503b8d99f4b78c08ceeccfb85c6da9ae0ca180d836972834e1f81528923243`
+(installer `01a230fe-f01c-b2de-ee6f-86e2b5f7827b`; activation
+`uif1348-6f4f1d12-normal-activation-v1` terminal
+`01a23100-3850-9464-261a-4e2523d198d3`). Authority v11 is unchanged at
+100%. Authenticated startup and repeated UIF/OffMenu polls are verified under
+invocation `36ce941c42b54f8097cbc1ea308fb5e6` at terminal
+`01a23104-4a76-4ff2-aef8-58f0afc56cd7`. UIF-1349 was accepted into Codex once
+(20:50 dispatch; running, turn count 1 at 20:51); terminal, reviewer and refill
+remain unverified. Same-issue successor work is tracked by
+[UIF-1349](https://linear.app/maldous/issue/UIF-1349).
+
+For expired ephemeral work, preserve the original and evidence boundary. The
+three exact App Server threads may be absent from thread/read while Native
+returns `HistoricalClaimRequired`: the persisted original's lease expired, and
+local `.ordinary-start`/`.codex-intent` markers alone are not a result or
+publication. The user-authorized abandonment route is an operator decline via
+Control `/v1/attest` with `kind=completion, accepted=false`, yielding an
+immutable scoped digest—not approval or a result—then matching Native
+`/v1/release false` with `reconciled()` zero in-flight effects. A future
+attempt requires exact-prior release, retained completion SHA, reconstruction,
+new attempt and previous-grant CAS; the first protected producer/projection
+requires `previous is None`. Dashboard retry is only in-memory and may be
+cleared by approved routine restart after durable release/zero-live readback.
+All three exact declines/releases then completed, followed by independent
+same-selection restart to authenticated invocation
+`ac59a82d64c34113977074b677e0e1e1` at zero running/retrying/queued; see
+[UIF-1348](https://linear.app/maldous/issue/UIF-1348#comment-d2286d7e-8bf1-4c11-a7d1-9ea25ca63564).
+Old journals remain and no independent review was fabricated. The same archive
+is only being freshly paired to a new predecessor-manager observation: its
+earlier registered original remains unapplied and is never reused. Do not
+claim successor admission/reclaim wiring or genuine finish/refill yet.
+
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
   state marker. A public stage announcement or tracker status mutation is not
   authorized under a no-write grant. Retain local progress instead; never
