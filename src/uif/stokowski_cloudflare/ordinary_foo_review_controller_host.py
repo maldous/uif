@@ -1,6 +1,6 @@
 """Fixed UID-879 assembly over Native's Pool and the guarded review helper."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import os
 from pathlib import Path
 import signal
@@ -47,6 +47,16 @@ def _endpoint(value):
     require(type(value) is dict and set(value) == {'path', 'uid'},
             'ordinary_foo_review_controller_host_endpoint')
     return OwnerEndpoint(_path(value['path']), value['uid'])
+
+
+def _prepare_hold(original_id, stage):
+    """Emit only an authenticated request identifier and fixed hold stage."""
+    require(type(original_id) is str and len(original_id) == 64
+            and all(value in '0123456789abcdef' for value in original_id)
+            and stage in {'native-current', 'pool-prepare'},
+            'ordinary_foo_review_controller_host_hold')
+    print(f'Ordinary review held: original={original_id} stage={stage}.',
+          file=sys.stderr, flush=True)
 
 
 @dataclass(frozen=True)
@@ -127,9 +137,11 @@ class PreparedControllerReview:
     _started: set = None
     prepared_lookup: object = None
     settle_pool: object = None
+    hold_observer: object = _prepare_hold
 
     def __post_init__(self):
-        require(callable(self.prepared_reader), 'ordinary_foo_review_controller_host_prepared_reader')
+        require(callable(self.prepared_reader) and callable(self.hold_observer),
+                'ordinary_foo_review_controller_host_prepared_reader')
         self._prepared = {} if self._prepared is None else self._prepared
         self._started = set() if self._started is None else self._started
 
@@ -153,7 +165,14 @@ class PreparedControllerReview:
         return prior
 
     def prepare(self, request, current):
-        return self._validate(request, current, self.prepared_reader(request, current))
+        try:
+            candidate = self.prepared_reader(request, current)
+            return self._validate(request, current, candidate)
+        except (OSError, Hold):
+            # Do not render exception text or a path: this controller has the
+            # already-authenticated request original and a fixed stage only.
+            self.hold_observer(request.original_id, 'pool-prepare')
+            raise
 
     def _existing(self, request, current):
         if self.prepared_lookup is None:
@@ -209,9 +228,14 @@ def build_controller_host(*, assembly, prepared_reader=None, material=None):
         owner_uid=_CONTROLLER_UID, release_sha256=material.release_sha256)
 
     def read_current(signal):
-        current = native_read(signal)
-        require(type(current) is ProtectedOrdinaryResult and current.retained_signal == signal,
-                'ordinary_foo_review_controller_host_native')
+        try:
+            current = native_read(signal)
+            require(type(current) is ProtectedOrdinaryResult and current.retained_signal == signal,
+                    'ordinary_foo_review_controller_host_native')
+        except (OSError, Hold):
+            _prepare_hold(digest({'schema': 'uif.ordinary-review-run/1',
+                                  'signal': asdict(signal)}), 'native-current')
+            raise
         return current
 
     if material.pool_endpoint is None:
