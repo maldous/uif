@@ -441,8 +441,15 @@ parent inaccessible, reconcile that same preparation once, verifying the
 exact parent and children before correcting only the parent mode. Never
 relax journal modes or existing production custody. Host preparation
 does not enroll authority, add credentials or start services.
-Keep Native workspace and reviewer journal custody private. Mount the
-reviewer's `bind_reviewer_verdict_read_ingress` under the reviewer, and
+Keep Native workspace and reviewer journal custody private. Prefer
+per-endpoint ACLs for the exact counterpart over giving a role global
+supplementary access. Verify both the actual listener's kernel peer
+identity and the named caller's reachability; exercise a denied unrelated
+caller without sending any authority request. A disposable cross-account
+socket check qualifies the permissions pattern only. The enrolled launcher
+still applies and verifies the approved ACL on the actual socket before
+listening. Mount the reviewer's `bind_reviewer_verdict_read_ingress`
+under the reviewer, and
 connect its pinned peer with `bind_reviewer_verdict_read_client` in Control's
 existing completion resolver. Preserve absent and rejected verdicts. Do
 not change reviewer directory modes so Control can read them directly.
