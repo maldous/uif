@@ -59,6 +59,16 @@ class ControlLaunchTest(unittest.TestCase):
         self.assertIs(ports['completion'], self.binding.completion_ingress)
         self.assertIs(recovery, self.binding.recovery_tick)
 
+    def test_empty_snapshot_composes_the_real_split_admission(self):
+        head = ApprovedPolicyHead(self.installation, 1, '5' * 64)
+        with patch.object(launch, 'bind_standing_policy_snapshot',
+                          return_value=lambda: (head, {'entries': []})), \
+             patch.object(launch.os, 'getuid', return_value=983), \
+             patch.object(launch.os, 'geteuid', return_value=983):
+            receive = launch.build_control_admission(self.binding)
+        self.assertTrue(callable(receive))
+        self.binding.transport.request.assert_called_once_with('/v1/status')
+
     def test_wrong_effective_identity_cannot_read_or_compose(self):
         with patch.object(launch.os, 'getuid', return_value=1000), \
              patch.object(launch.os, 'geteuid', return_value=1000):

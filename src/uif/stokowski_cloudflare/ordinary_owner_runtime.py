@@ -179,9 +179,9 @@ def bind_custodied_completion_reconcile(*, custody, resolve_current, **binding):
 
 
 def bind_reconciling_admission(*, release_binding_sha256, native_uid, evidence,
-                               observe_workspace, prepare_workspace, root, workspace_roots,
-                               workspace_uid, identity, transport, control_identity, installation_sha256,
-                               publish_owner=None):
+                               observe_workspace, prepare_workspace, workspace_roots,
+                               identity, transport, control_identity, installation_sha256,
+                               root=None, workspace_uid=None, publish_owner=None):
     """Standing Control action; its native custodian ports stay authenticated and distinct."""
     from .ordinary_admission_reconcile import reconcile_ordinary_admission
     require(type(evidence) is OrdinaryAdmissionEvidence and callable(observe_workspace)
@@ -194,7 +194,9 @@ def bind_reconciling_admission(*, release_binding_sha256, native_uid, evidence,
             control_identity=control_identity, installation_sha256=installation_sha256,
             resolve_reviewed=lambda _: reviewed)(hint)
 
-    require(publish_owner is None or callable(publish_owner), 'ordinary_owner_runtime_evidence_binding')
+    require(callable(publish_owner)
+            or (publish_owner is None and root is not None and type(workspace_uid) is int),
+            'ordinary_owner_runtime_evidence_binding')
     receive = partial(reconcile_ordinary_admission,
         verify_workspace=lambda hint: evidence.workspace_for_mount(hint, roots),
         observe_workspace=observe_workspace, prepare_workspace=prepare_workspace,
