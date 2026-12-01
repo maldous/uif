@@ -11,7 +11,10 @@ of the latter four. A prior proof issue is not a current assignment.
 | Current eligible ordinary issue with no assignment | Use the existing Control owner and native workspace custodian. Verify exact current source, enrolled project, issue scope, enabled private root and reconstruction. Prepare and place the approved checkout without replacement. The existing grant caller obtains one authenticated no-write grant and the owner atomically publishes its matching ordinary assignment and plan. | Nothing enters dispatch until the grant receipt and protected record match. Missing scope, stale source or an unverified owner action is an issue-specific hold. | Bound source and scope, workspace device/inode and checkout pins, exact original grant and immutable assignment digest. |
 | Current protected ordinary record admitted to the native queue | The ordinary scheduler reads it with the mounted project and authority identity and uses the existing claim CAS. | The first claim succeeds only for the exact granted role, attempt and source with the current grant digest. A replaced grant or foreign claim does not send. | Shared claim original and attempt; verified provider intent under the granted subscription route. |
 | Grant or claim reply uncertain | Observe the same retained original; never change the attempt or use an old release as a substitute. | Resume only from verified original outcome; unrelated eligible issues may continue. | Same request fingerprint and receipt, or explicit held disposition. |
+| Authenticated author thread is unloaded | Read the same original's retained intent, provider history and authority claim. | Keep the outcome held until authenticated terminal evidence or the existing authorized decline route settles the original. | [UIF-1350 enrolled read](https://windmill.aldous.info/run/01a2312f-621e-21d1-8f44-a5b8e952529f?workspace=foo). |
+| A Control admission notification delays the Native scan | Correlate the candidate, notified owner, timeout and examined/remaining counts. Keep the same Control and assignment writer. | Continue scanning disjoint candidates. Depend on protected assignment readback for dispatch. | [UIF-1338 scan diagnosis](https://linear.app/maldous/issue/UIF-1338#comment-d3594a43-81de-4c74-9077-ce8a87170f6d) and [UIF-1351 actual start](https://windmill.aldous.info/run/01a23137-9dea-f9de-45d2-50e5fd56fd35?workspace=foo). |
 | Turn completes | Retain the exact result; use the existing independent Control completion and publication policy. Verify a durable settlement and exact release, then let the normal scheduler discover the next eligible issue. | No tracker mutation or code publication is implied by the read-only pilot. | Accepted current result, terminal native record, matching authority release receipt and distinct next pickup. |
+| A reviewed source change reaches integration | Have the enrolled writer verify the exact independent review binding, current PR head and existing required checks, including GitGuardian where applicable. Merge the authorized candidate and read back its presence in develop. Follow the existing release path if the issue requires deployment. | Settle against verified integration and any required destination receipt, then release and refill. | [PR #252 operator-led integration](https://github.com/maldous/uif/pull/252) and [UIF-1351 unattended integration](https://linear.app/maldous/issue/UIF-1351). |
 | Morgan wake or intake unverified | Reuse the existing hosted owner-start and exact-history observation interfaces on the already enrolled Morgan session. Do not substitute a Foo-local timer or a new worker for an unverified hosted binding. | Keep supported work independent of Foo while honoring the same claim. Leave an explicitly missing platform port or scheduled occurrence unproven. | Authenticated hosted occurrence with one stable dispatch ID, target/session, actual original observation and current project claim. |
 
 See [protected project polling](../windmill/protected-project-polling.md) for
@@ -20,6 +23,25 @@ invocations and same-original readbacks demonstrate production operation. A
 source implementation or green fixture isn't proof that those ports are
 installed. Use the existing review, release and authority controls; this
 document creates no approval or queue.
+
+The enrolled Morgan owner authenticated and reported zero of six workers
+started. A typed hosted submit-and-observe issuer is still needed to verify a
+recurring occurrence and the actual admitted worker run. [UIF-1319 hosted
+readback](https://linear.app/maldous/issue/UIF-1319#comment-ffb6f89b-0187-4f76-b26e-dace056adaf1).
+
+Authority v11 served at 100% with no OpenRouter bindings. The private verifier
+settings returned HTTP 404. A future zero-cost route must have the installed
+verifier and authenticated account, route, quota and same-original settlement
+evidence before selection. [UIF-1327 production binding
+readback](https://linear.app/maldous/issue/UIF-1327#comment-e726f309-1a72-4743-90fd-f8a8ed69bb2c).
+
+In the 6f4f1d12 release, UIF-1349 retained a successful author result and held
+before a verified independent Pool decision. UIF-1350 and UIF-1351 retained
+author intents and starts and then held without authenticated terminal results.
+The old submission deadline no longer controls an accepted turn. Diagnose the
+original's stream and custody evidence before deciding how it can be recovered.
+[UIF-1349 review hold](https://linear.app/maldous/issue/UIF-1348#comment-7babbe2c-5a94-4ebe-953c-7e8281780e5d).
+[Three-original Foo readback](https://windmill.aldous.info/run/01a2313b-4d32-9b8e-c780-51f637dc4166?workspace=foo).
 
 The [machine-readable transition catalogue](ordinary-issue-pickup.state.json)
 indexes each known transition, its fixture (where applicable), and the actual

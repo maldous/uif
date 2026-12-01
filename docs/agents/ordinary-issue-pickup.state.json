@@ -198,6 +198,20 @@
       }
     },
     {
+      "id": "RUN-03",
+      "from_state": "LocalStageRecorded",
+      "to_state": "OutcomeHeld",
+      "context": "An exact author start is retained and the authenticated terminal response is unavailable after acceptance.",
+      "action": "Observe the same retained intent, provider history and authority claim. Preserve the original. Use an authenticated terminal event or the separately authorized exact-original decline route to settle it.",
+      "response": "An unloaded ephemeral thread or an expired claim does not prove a terminal outcome. Keep unrelated candidates eligible and never resubmit this original.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_remote_authority.py"
+        ],
+        "required_live": "UIF-1350 exact enrolled read 01a2312f-621e-21d1-8f44-a5b8e952529f and UIF-1351 held read 01a2313b-4d32-9b8e-c780-51f637dc4166. Recovery requires the same-original authenticated terminal or specifically authorized decline."
+      }
+    },
+    {
       "id": "REV-01",
       "from_state": "ResultRetained",
       "to_state": "Reviewed",
@@ -212,6 +226,18 @@
       }
     },
     {
+      "id": "REV-19",
+      "from_state": "ResultRetained",
+      "to_state": "OutcomeHeld",
+      "context": "The authenticated author result is retained, but independent guarded preparation has no verified Pool reservation and no decision.",
+      "action": "Keep the resolved author result and exact review original. Reconcile the live claim, Native current-result proof and guarded Pool preparation independently under the enrolled roles.",
+      "response": "An expired claim observed later does not explain an earlier preparation failure. Retain held status until a current authenticated decision or authorized settlement exists.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-1349 author terminal digest 9c19bfba76728672d3637f106c63a3b18f76b068aaafabd09a1397315cc8c6b9, reviewer original e93ef59902e96f4fb7b5615599220d65c0fd6714ef72aa2c91bc25ef93e11ed0, exact Pool and decision evidence. Subsequent Native probes 01a2310e-dd0e-37ff-d13d-35d754f8fb61 proved a later hold."
+      }
+    },
+    {
       "id": "PUB-01",
       "from_state": "Reviewed",
       "to_state": "Published",
@@ -221,6 +247,54 @@
       "evidence": {
         "fixture": [],
         "required_live": "Missing production proof: ordinary Codex author/review route and real project publisher, exact branch/PR remote readback; preserve explicit holds. Read back the actual repository-specific protected resolver, original-operation carrier, publisher grant and canonical destination; do not substitute metadata or a publisher for another destination."
+      }
+    },
+    {
+      "id": "INT-01",
+      "from_state": "Published",
+      "to_state": "IntegratedDevelop",
+      "context": "A code candidate has an accepted independent review and an authorized project integration writer.",
+      "action": "Verify exact PR head, current develop and existing required build and security check results. Use the sole writer to merge and read the merged revision back from develop.",
+      "response": "The source change is integrated. If deployment is in issue scope, continue through the existing protected release path before settlement.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Accepted review and exact PR check identities, merge receipt and merged-commit ancestry. Operator-led PR #252 proves these Git effects at fc5e4ffcd225ad2f7bbf1c934faaeaaba447fd2e. UIF-1351 owns unattended lifecycle wiring."
+      }
+    },
+    {
+      "id": "INT-02",
+      "from_state": "IntegratedDevelop",
+      "to_state": "DeploymentVerified",
+      "context": "The integrated issue includes a release through an existing approved publisher or installer.",
+      "action": "Publish the approved exact artifact under the retained original and independently read back its effective version and destination.",
+      "response": "Settle only the verified merged source and matching deployment outcome. Reconcile a lost reply before any retry.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Existing release authorization, exact source/artifact binding, original installer or publisher receipt and canonical destination readback."
+      }
+    },
+    {
+      "id": "SET-03",
+      "from_state": "IntegratedDevelop",
+      "to_state": "Settled",
+      "context": "The accepted source-only issue has verified integration into develop and its scope requires no release.",
+      "action": "Retain the exact integration and authorized terminal tracker receipt before releasing the claim.",
+      "response": "The source-only issue can complete and refill after durable settlement.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact reviewed merge, current develop readback and durable issue completion for the same original."
+      }
+    },
+    {
+      "id": "SET-04",
+      "from_state": "DeploymentVerified",
+      "to_state": "Settled",
+      "context": "The accepted code issue required publication to a production destination and the release has verified readback.",
+      "action": "Record merged source and exact existing deployment evidence with the authorized issue outcome.",
+      "response": "The release-scoped issue can complete and refill after durable settlement.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact merge and deployment receipts joined to the durable terminal issue original."
       }
     },
     {
@@ -243,12 +317,12 @@
       "id": "SET-02",
       "from_state": "Published",
       "to_state": "Settled",
-      "context": "Authorized publication has verified destination evidence.",
+      "context": "An authorized source-free publication has verified evidence at its canonical destination.",
       "action": "Record the exact completed effect and settle only its matching original.",
       "response": "Durable terminal record; no repeat publication after an uncertain response.",
       "evidence": {
         "fixture": [],
-        "required_live": "Exact ordinary GitHub publication receipt and durable terminal native readback."
+        "required_live": "Exact authorized destination receipt distinct from source integration and durable terminal Native readback."
       }
     },
     {
@@ -1211,15 +1285,15 @@
       "id": "MOR-03",
       "from_state": "Configured",
       "to_state": "HostedTriggerUnverified",
-      "context": "An authorized hosted continuation and run readback work, but no recurring trigger is proven for the enrolled Morgan task.",
-      "action": "Reuse hosted send and exact history observation. Verify the actual recurring owner-bound trigger and its original run identity separately.",
-      "response": "One-time messaging, local scheduling and monitor-only wakes are not production recurrence.",
+      "context": "The enrolled Morgan owner authenticated and reported zero of six workers started. The typed hosted submit-and-observe issuer is absent.",
+      "action": "Retain the exact status and require the existing authorized owner-bound trigger plus a matching admitted dispatch ID and platform run ID.",
+      "response": "The authenticated one-time continuation records owner availability. Recurring starts and worker occupancy remain unverified.",
       "evidence": {
         "fixture": [
           "tests/delivery/test_morgan_hosted_history.py",
           "tests/delivery/test_morgan_owner_start.py"
         ],
-        "required_live": "Enrolled target and platform-issued run identity from a genuine scheduled occurrence."
+        "required_live": "Morgan authenticated in hosted turn 01a2311f-6e73-732d-8d11-b94f1c3f7636. Proof still needs an enrolled typed issuer and the platform run identity from a genuine scheduled occurrence."
       }
     },
     {
@@ -1569,6 +1643,18 @@
       "evidence": {
         "fixture": [],
         "required_live": "Authenticated Native issue/current-source and protected policy readback, exact original, grant receipt, and current atomic claim. Staged selector receipt 01a230ac-481e-6e69-8b5a-3b9dd15b63da and source candidate 9013 are not substitutes. The real 29,894,399-byte bundle is streamed through the shared 512 MiB workspace verifier; no synthetic proof or live outcome is claimed."
+      }
+    },
+    {
+      "id": "ADM-19",
+      "from_state": "Candidate",
+      "to_state": "Candidate",
+      "context": "Hosted Native scans share an existing Control writer. An inline advisory request can consume most of a polling interval.",
+      "action": "Correlate the exact candidate, Control notification and scan counts. Preserve the existing single writer and current protected assignment readback before any provider send.",
+      "response": "A slow advisory notification should allow the scan to examine disjoint work. A transport acknowledgment grants no claim or dispatch.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-1351 timed out during admission and the UIF scan examined 1 of 73 candidates. The same issue later started under exact Native author original 2e9b0e654e6cacc2c8544dcf9bdfda42e873d7a603bf86a157653646649cfa88, receipt 01a23137-9dea-f9de-45d2-50e5fd56fd35. UIF-1338 owns correction and real refill proof."
       }
     },
     {
