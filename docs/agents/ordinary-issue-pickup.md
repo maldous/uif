@@ -299,6 +299,18 @@ zero approvals, and UIF-1332 remained administratively Done under its original
 receipt without replay. Keep fresh completion/refill and hosted Morgan wake-up
 unknown until their own evidence exists.
 
+Routine intake does not require a manually entered standing snapshot. Under the
+protected project policy, Control UID 983 derives a deterministic bounded
+no-write plan from the authenticated Native issue and current source, records
+the original, then uses `/v1/grant`, which stamps the per-issue receipt. The
+atomic shared claim still fences Morgan/Stokowski; explicit snapshot entries
+remain exceptional plans. Preserve all write, review, publication and
+pause/hold boundaries. The correction is deployment architecture, not a user
+requirement or a current grant claim. The valid source bundle is 29,894,399
+bytes—not the former 4 MiB assumption—and candidate 9013 uses the shared 512
+MiB streaming workspace verifier. Staging selector readback
+`01a230ac-481e-6e69-8b5a-3b9dd15b63da` does not prove live intake.
+
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
   state marker. A public stage announcement or tracker status mutation is not
   authorized under a no-write grant. Retain local progress instead; never

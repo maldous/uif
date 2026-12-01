@@ -1558,6 +1558,18 @@
         "fixture": [],
         "required_live": "Terminal 01a2308d-e543-af29-67f4-e26ce7a45b94 with authenticated Native, active v11 at 100%, and three managed Linear polls each for UIF and OffMenu. Fresh completion/refill or hosted Morgan evidence remains separately required."
       }
+    },
+    {
+      "id": "ADM-18",
+      "from_state": "Polling",
+      "to_state": "Candidate",
+      "context": "A normal Native Linear issue/current-source read is available under protected project policy; routine work must not depend on manually entered standing snapshots.",
+      "action": "Control UID 983 deterministically derives the bounded no-write plan, records the exact original, and invokes existing /v1/grant for its own per-issue receipt. Retain the single atomic shared claim fence between Morgan and Stokowski. Explicit snapshot entries remain for exceptional plans.",
+      "response": "This corrects deployment architecture only. It neither creates a user requirement nor proves a live grant, and preserves write, review, publication, pause and hold boundaries.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Authenticated Native issue/current-source and protected policy readback, exact original, grant receipt, and current atomic claim. Staged selector receipt 01a230ac-481e-6e69-8b5a-3b9dd15b63da and source candidate 9013 are not substitutes. The real 29,894,399-byte bundle is streamed through the shared 512 MiB workspace verifier; no synthetic proof or live outcome is claimed."
+      }
     }
   ],
   "invariants": [

@@ -1198,6 +1198,24 @@ completion/refill or hosted Morgan wake-up was observed. Report those as
 separate pending evidence, not as an empty-queue failure or a service-wide BAU
 claim.
 
+The mandatory manual per-issue standing-snapshot plan in `07cc915b` was a
+deployment implementation detail, not a user requirement. Normal Native Linear
+intake remains the path: enrolled Control UID 983 derives a deterministic,
+bounded no-write plan from the authenticated Native issue/current source under
+the protected project policy, records the exact original, and calls the
+existing `/v1/grant`. That endpoint stamps its own per-issue receipt; the
+single atomic shared claim still fences Morgan and Stokowski. Explicit standing
+snapshot entries are for exceptional plans, not routine work. This changes no
+write, review, publication, pause, or hold boundary, and does not assert a
+live grant. The staged source-selector readback is
+`01a230ac-481e-6e69-8b5a-3b9dd15b63da`.
+
+Separately, the source bundle's former 4 MiB expectation was wrong: the valid
+bundle is 29,894,399 bytes. Deployed source code candidate 9013 now uses the
+shared 512 MiB streaming workspace verifier against the real bundle. Treat the
+candidate and size correction as staging/source evidence only; neither is a
+synthetic proof, a grant receipt, or a live outcome.
+
 ## Dated verification example
 
 [OffMenu #346](https://github.com/maldous/offmenu/pull/346) merged at
