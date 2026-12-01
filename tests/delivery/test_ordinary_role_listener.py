@@ -49,3 +49,32 @@ class EnrolledListenerTest(unittest.TestCase):
             finally:
                 os.umask(mask)
             self.assertFalse(endpoint.path.exists())
+
+    def test_named_acl_round_trips_on_fresh_socket_when_supported(self):
+        if not all(os.access(p,os.X_OK) for p in ('/usr/bin/setfacl','/usr/bin/getfacl')):
+            self.skipTest('host ACL tools unavailable')
+        try:
+            listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        except OSError as exc:
+            if exc.errno in (EACCES, EPERM):
+                self.skipTest('environment denies Unix sockets; verify on Foo')
+            raise
+        with listener, TemporaryDirectory(dir=Path.home()) as directory:
+            path = Path(directory)/'role.sock'
+            listener.bind(str(path))
+            mount._apply_exact_peer_acl(path, os.geteuid()+1)
+            mount._apply_exact_peer_acl(path, os.geteuid())
+
+    def test_named_acl_is_read_back_exactly(self):
+        from unittest.mock import patch
+        endpoint = Path('/fixture/owned.sock')
+        expected = b'user::rwx\nuser:983:rw-\ngroup::---\nmask::rw-\nother::---\n'
+        with patch.object(mount.os,'geteuid',return_value=883), \
+             patch.object(mount.subprocess,'run') as apply, \
+             patch.object(mount.subprocess,'check_output',return_value=expected) as read:
+            mount._apply_exact_peer_acl(endpoint,983)
+            self.assertEqual(apply.call_args.args[0][-2:],['--',str(endpoint)])
+            self.assertIn('user:983:rw-',apply.call_args.args[0][2])
+            read.return_value = expected.replace(b'other::---',b'other::rw-')
+            with self.assertRaisesRegex(Hold,'acl_readback'):
+                mount._apply_exact_peer_acl(endpoint,983)

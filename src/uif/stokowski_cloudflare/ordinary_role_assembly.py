@@ -13,6 +13,7 @@ from .remote_authority import protected_record
 
 _SCHEMA = 'uif.ordinary-role-assembly/1'
 _SPLIT_SCHEMA = 'uif.ordinary-role-assembly/2'
+_ACL_SCHEMA = 'uif.ordinary-role-assembly/3'
 _PORTS = {
     'native': {'workspace', 'workspace-read', 'review-read', 'control-read'},
     'control': {'admission', 'completion'},
@@ -20,13 +21,13 @@ _PORTS = {
 }
 _SPLIT_PORTS = {**_PORTS, 'reviewer': _PORTS['reviewer'] | {'verdict-read'},
                 'writer': {'assignment'}}
-_PROFILES = {_SCHEMA: _PORTS, _SPLIT_SCHEMA: _SPLIT_PORTS}
+_PROFILES = {_SCHEMA: _PORTS, _SPLIT_SCHEMA: _SPLIT_PORTS, _ACL_SCHEMA: _SPLIT_PORTS}
 
 
 def _role_port_names(schema, role, uid):
     require(type(schema) is str and schema in _PROFILES and type(role) is str
             and role in _PROFILES[schema] and type(uid) is int
-            and (schema != _SPLIT_SCHEMA or ((uid == 0) == (role == 'writer'))),
+            and (schema == _SCHEMA or ((uid == 0) == (role == 'writer'))),
             'ordinary_role_assembly_identity')
     return _PROFILES[schema][role]
 
@@ -40,6 +41,7 @@ class EnrolledAssembly:
     installation_sha256: str
     endpoints: tuple
     schema: str = _SCHEMA
+    peer_uids: tuple = ()
 
 
 def load_enrolled_assembly(path, *, expected_sha256):
@@ -55,13 +57,22 @@ def load_enrolled_assembly(path, *, expected_sha256):
     require(type(gid) is int and os.getuid() == os.geteuid() == uid and os.getegid() == gid,
             'ordinary_role_assembly_identity')
     endpoints = record['endpoints']
-    require(type(endpoints) is dict and endpoints.keys() == names
-            and all(type(p) is str and p and str(Path(p)) == p for p in endpoints.values())
+    require(type(endpoints) is dict and endpoints.keys() == names, 'ordinary_role_assembly_endpoints')
+    peers = {}
+    if record['schema'] == _ACL_SCHEMA:
+        for name, item in endpoints.items():
+            require(type(item) is dict and item.keys() == {'path','peer_uid'}
+                    and type(item['peer_uid']) is int and 0 < item['peer_uid'] < 2**32-1
+                    and (item['peer_uid'] != uid or (role,name)==('reviewer','terminal-receipt')),
+                    'ordinary_role_assembly_peer')
+            peers[name] = item['peer_uid']
+        endpoints = {name:item['path'] for name,item in endpoints.items()}
+    require(all(type(p) is str and p and str(Path(p)) == p for p in endpoints.values())
             and len(set(endpoints.values())) == len(endpoints), 'ordinary_role_assembly_endpoints')
     return EnrolledAssembly(role, uid, gid, pinned_sha(record['release_sha256']),
         pinned_sha(record['installation_sha256']),
         tuple((name, OwnerEndpoint(Path(value), uid)) for name, value in sorted(endpoints.items())),
-        record['schema'])
+        record['schema'], tuple(sorted(peers.items())))
 
 
 @contextmanager
@@ -83,10 +94,15 @@ def activate_enrolled_assembly(assembly, *, make_ports):
             and all(callable(port) for port in ports.values())
             and (tick is None if assembly.role in ('native','writer') else callable(tick)),
             'ordinary_role_assembly_ports')
+    peers = dict(assembly.peer_uids)
+    require(peers.keys() == names if assembly.schema == _ACL_SCHEMA else not peers,
+            'ordinary_role_assembly_peer')
     with ExitStack() as stack:
-        listeners = {name:(stack.enter_context(open_enrolled_listener(
-            endpoint=endpoint, group_id=assembly.gid)), ports[name])
-            for name, endpoint in assembly.endpoints}
+        listeners = {}
+        for name, endpoint in assembly.endpoints:
+            acl = {'approved_peer_uid':peers[name]} if name in peers else {}
+            listeners[name] = (stack.enter_context(open_enrolled_listener(
+                endpoint=endpoint, group_id=assembly.gid, **acl)), ports[name])
 
         def recover(cursor=None):
             return tick(limit=COMPLETION_READ_LIMIT, cursor=cursor)

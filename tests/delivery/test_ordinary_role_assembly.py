@@ -77,3 +77,30 @@ class RoleAssemblyTest(unittest.TestCase):
                     with role.activate_enrolled_assembly(writer,make_ports=lambda _:({'assignment':Mock()},Mock())):
                         self.fail('file writer must not run an authority tick')
                 opened.assert_not_called()
+
+    def test_acl_manifest_passes_only_pinned_caller_for_each_listener(self):
+        self.manifest['schema'] = role._ACL_SCHEMA
+        self.manifest['endpoints'] = {
+            'review':{'path':'/run/fixture/review.sock','peer_uid':1000},
+            'terminal-receipt':{'path':'/run/fixture/terminal.sock','peer_uid':883},
+            'verdict-read':{'path':'/run/fixture/verdict.sock','peer_uid':983},
+        }
+        loaded = role.load_enrolled_assembly(self.path, expected_sha256=digest(self.manifest))
+        self.assertEqual(dict(loaded.peer_uids),
+                         {'review':1000,'terminal-receipt':883,'verdict-read':983})
+        calls = []
+
+        @contextmanager
+        def opened(*, endpoint, group_id, approved_peer_uid):
+            calls.append((endpoint.path.name,group_id,approved_peer_uid))
+            yield endpoint.path
+
+        with patch.object(role,'open_enrolled_listener',opened):
+            ports = {name:Mock() for name,_ in loaded.endpoints}
+            with role.activate_enrolled_assembly(loaded,make_ports=lambda _:(ports,Mock())):
+                pass
+        self.assertEqual(calls,[('review.sock',883,1000),('terminal.sock',883,883),
+                                ('verdict.sock',883,983)])
+        self.manifest['endpoints']['verdict-read']['peer_uid'] = 883
+        with self.assertRaisesRegex(Hold,'peer'):
+            role.load_enrolled_assembly(self.path, expected_sha256=digest(self.manifest))
