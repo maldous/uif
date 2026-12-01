@@ -311,6 +311,20 @@ bytes—not the former 4 MiB assumption—and candidate 9013 uses the shared 512
 MiB streaming workspace verifier. Staging selector readback
 `01a230ac-481e-6e69-8b5a-3b9dd15b63da` does not prove live intake.
 
+For the CARE recovery lens, preserve type and custody distinctions at the real
+boundary: installed 9013 correctly held proof serialization on `Path` versus
+`PosixPath` type identity; `b4` sustained three immutable Control plans and a
+narrow root-owned existing assignment, with typed joins at 2.25, 4.29, 15.404
+and 25 seconds. Release
+`8e8024c7c367b1a2df91ae5253e801048ec9f7f7` has protected evidence of
+automatic publication and Native shared-claim dispatch across UIF/OffMenu, but
+not reviewer, release/refill, or recurring Morgan proof. Treat the 64 shared
+scheduler ceiling separately from `StockCodexBinding._busy`'s one adapter turn
+in flight. App Server's three starts are bounded at 60 seconds; at least two
+timed out and an ephemeral thread cannot recover terminal state through
+`includeTurns`, `thread`, `turns`, or `list`. Preserve the original and do not
+replay the diagnostic third turn.
+
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
   state marker. A public stage announcement or tracker status mutation is not
   authorized under a no-write grant. Retain local progress instead; never

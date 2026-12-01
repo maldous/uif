@@ -1570,6 +1570,18 @@
         "fixture": [],
         "required_live": "Authenticated Native issue/current-source and protected policy readback, exact original, grant receipt, and current atomic claim. Staged selector receipt 01a230ac-481e-6e69-8b5a-3b9dd15b63da and source candidate 9013 are not substitutes. The real 29,894,399-byte bundle is streamed through the shared 512 MiB workspace verifier; no synthetic proof or live outcome is claimed."
       }
+    },
+    {
+      "id": "OPS-10",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "Installed 9013 held real proof serialization on Path versus PosixPath type identity; b4 sustained three immutable Control plans with explicit narrow root-owned existing-assignment custody and typed joins at 2.25, 4.29, 15.404 and 25 seconds.",
+      "action": "Retain type identity, immutable-plan, custody and original boundaries. Recognize the protected 8e8024c7c367b1a2df91ae5253e801048ec9f7f7 receipts for automatic publication and Native shared-claim dispatch across UIF and OffMenu, without widening the claim.",
+      "response": "The 64 shared scheduler ceiling is distinct from StockCodexBinding._busy’s one adapter turn in flight. App Server started three under the 60-second cap; at least two timed out and the earlier third remains diagnostic. An ephemeral thread cannot recover terminal state through includeTurns/thread/turns/list: retain the original and do not replay. Reviewer, release/refill and recurring Morgan remain unverified.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Protected release receipt comment e732d1f1-9cf8-4767-86aa-47da293112d3, separate reviewer decision, release/refill and recurring Morgan evidence. Do not promote dispatch evidence into those outcomes."
+      }
     }
   ],
   "invariants": [

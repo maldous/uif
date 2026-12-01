@@ -1216,6 +1216,26 @@ shared 512 MiB streaming workspace verifier against the real bundle. Treat the
 candidate and size correction as staging/source evidence only; neither is a
 synthetic proof, a grant receipt, or a live outcome.
 
+Later production lessons refine the proof boundary without closing it. Installed
+9013 held real proof serialization when `Path` and `PosixPath` differed by type
+identity. The `b4` repair then sustained three immutable Control plans, kept
+the existing assignment in explicit narrow root-owned custody, and observed the
+typed join at 2.25, 4.29, 15.404 and 25 seconds. Do not replace those typed
+facts with pathname equality, broad writable assignment access, or a synthetic
+join.
+
+Protected receipts for release
+`8e8024c7c367b1a2df91ae5253e801048ec9f7f7` are retained in the
+[UIF-1348 record](https://linear.app/maldous/issue/UIF-1348#comment-e732d1f1-9cf8-4767-86aa-47da293112d3):
+they show automatic publication and Native shared-claim dispatch across UIF and
+OffMenu. The shared scheduler ceiling remains 64, distinct from
+`StockCodexBinding._busy`, which permits only one adapter turn in flight. App
+Server started three turns under its 60-second hard cap; at least two timed out
+and the earlier third remains under diagnosis. An ephemeral thread cannot
+recover a terminal result through `includeTurns`, `thread`, `turns`, or `list`;
+retain the original and do not replay. Actual reviewer, release/refill, and
+recurring Morgan evidence remain unverified.
+
 ## Dated verification example
 
 [OffMenu #346](https://github.com/maldous/offmenu/pull/346) merged at
