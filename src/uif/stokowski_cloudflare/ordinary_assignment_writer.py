@@ -74,3 +74,81 @@ def bind_assignment_publication_hint(*, endpoint, control_uid, release_sha256, t
         _notify(endpoint, release, _ADMISSION, hint, timeout)
 
     return notify
+
+
+def bind_split_assignment_publication(*, control_uid, journal_root, identity, control_identity,
+                                      installation_sha256, workspace_roots, transport, notify_writer):
+    """Control creates at most one exact grant and notifies the file-only writer.
+
+    The notification returns nothing authoritative. Re-read the immutable
+    destination on uncertainty, not the transport ACK and not a new grant.
+    """
+    from dataclasses import asdict
+    from .native_composition import _retain_handoff_original
+    from .ordinary_grant_caller import FixedOrdinaryGrantCaller
+    from .ordinary_owner_dispatch import _dispatch_root
+    from .remote_authority import AccessTransport
+
+    installation = pinned_sha(installation_sha256)
+    require(_uid(control_uid) != 0 and os.getuid() == os.geteuid() == control_uid
+            and isinstance(journal_root, Path) and journal_root.is_absolute()
+            and journal_root != Path('/') and '..' not in journal_root.parts
+            and type(identity) is AuthorityIdentity and type(control_identity) is AuthorityIdentity
+            and type(transport) is AccessTransport and callable(notify_writer)
+            and (identity.authority_id, identity.deployment_sha256, identity.policy_sha256) ==
+                (control_identity.authority_id, control_identity.deployment_sha256,
+                 control_identity.policy_sha256)
+            and identity.session_id != control_identity.session_id, 'ordinary_assignment_split_binding')
+    roots = {project:Path(path) for project, path in workspace_roots.items()}
+    require(bool(roots) and len(set(roots.values())) == len(roots)
+            and all(p.is_absolute() and p != Path('/') and '..' not in p.parts for p in roots.values()),
+            'ordinary_assignment_writer_roots')
+
+    def publish(hint, reviewed):
+        require(os.getuid() == os.geteuid() == control_uid
+                and type(hint) is OrdinaryAdmissionCandidate and type(reviewed) is ReviewedOrdinaryProvisioning
+                and hint.project in roots, 'ordinary_assignment_split_binding')
+        _, observed = reviewed.verified()
+        plan, original = reviewed.plan, reviewed.grant
+        require((plan.project, plan.attempt.scope.key.issue_id, plan.attempt.scope_sha256) ==
+                (hint.project, hint.issue_id, hint.scope_sha256), 'ordinary_assignment_writer_scope')
+        wanted = store.provisioning_record(plan, original, observed, identity=identity,
+                                           installation=installation, root=roots[hint.project])
+        wanted_raw = wire(wanted)
+
+        def observe_assignment():
+            with store._protected_directory(store.PROVISIONING_ROOT, 0) as fd:
+                actual = store._read_record_at(fd, hint.issue_id + '.json', 0)
+            require(actual is None or actual == wanted_raw, 'ordinary_assignment_split_receipt_changed')
+            return actual is not None
+
+        if observe_assignment():
+            return {'provisioning_sha256':digest(wanted),'observed':True}
+        key = digest({'scope':asdict(original.scope),'attempt':original.attempt_id})
+        directory = journal_root / key
+        with _dispatch_root(journal_root) as fd:
+            try:
+                os.mkdir(key, mode=0o700, dir_fd=fd)
+            except FileExistsError:
+                pass
+            os.fsync(fd)
+        grant = FixedOrdinaryGrantCaller(transport, control_identity=control_identity,
+            installation_sha256=installation, original_directory=directory)
+        grant.verify_enrolled_project(plan.project, original.scope, original.source,
+                                      plan.attempt.expected_coordinator_epoch)
+        require(grant(original) == {'grant_sha256':wanted['grant_sha256']},
+                'ordinary_assignment_writer_grant_unverified')
+        intent = _retain_handoff_original(directory, 'assignment-publication.original',
+            wire({'schema':'uif.ordinary-assignment-notice/1','hint':asdict(hint),
+                  'assignment_sha256':digest(wanted),'grant_sha256':wanted['grant_sha256']}),
+            store.PROVISIONING_LIMIT)
+        if intent.created:
+            from ..handoff_store import Hold
+            try:
+                notify_writer(hint)
+            except (Hold, OSError):
+                pass
+        require(observe_assignment(), 'ordinary_assignment_split_outcome_unknown')
+        return {'provisioning_sha256':digest(wanted),'observed':True}
+
+    return publish
