@@ -5,7 +5,9 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from uif.handoff_store import Hold
-from uif.morgan_hosted_history import hosted_start_input, observe_hosted_start
+from uif.morgan_hosted_history import (
+    control_hosted_start_ports, hosted_start_input, observe_hosted_start,
+)
 from uif.morgan_owner_start import MorganStartOriginal, reconcile_hosted_start
 
 
@@ -117,3 +119,39 @@ class MorganHostedHistoryTests(unittest.TestCase):
                                        admitted_original=self.original, submit_original=submit,
                                        observe_original=observe)
             self.assertEqual(starts, [self.original.start_id])
+
+    def test_control_port_submits_exact_delegation_then_reads_platform_run(self):
+        pages = {None: self.page()}
+        submissions = []
+
+        def submit(target, prompt):
+            submissions.append((target, prompt))
+            # This is deliberately not a receipt.  The independently supplied
+            # history reader remains the only source of a platform run ID.
+            pages[None] = self.page(self.turn(turn_id="issued-platform-turn", status="queued"))
+            return {"accepted": True, "turn_id": "untrusted-submit-reply"}
+
+        def read(target, cursor):
+            self.assertIsNone(cursor)
+            self.assertEqual(target, self.original.target_task_id)
+            return pages[cursor]
+
+        ports = control_hosted_start_ports(source_thread_id=self.source,
+                                           submit_delegation=submit, read_thread=read)
+        receipt = ports.submit(self.original)
+        self.assertEqual(submissions, [(self.original.target_task_id, self.expected)])
+        self.assertEqual(receipt.platform_run_id, "issued-platform-turn")
+        self.assertEqual(receipt.state, "queued")
+
+    def test_control_port_never_converts_submit_reply_into_receipt(self):
+        calls = []
+
+        def submit(target, prompt):
+            calls.append((target, prompt))
+            return {"accepted": True, "turn_id": "untrusted-submit-reply"}
+
+        ports = control_hosted_start_ports(
+            source_thread_id=self.source, submit_delegation=submit,
+            read_thread=lambda target, cursor: self.page())
+        self.assertIsNone(ports.submit(self.original))
+        self.assertEqual(calls, [(self.original.target_task_id, self.expected)])
