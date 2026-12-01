@@ -400,6 +400,49 @@ is only being freshly paired to a new predecessor-manager observation: its
 earlier registered original remains unapplied and is never reused. Do not
 claim successor admission/reclaim wiring or genuine finish/refill yet.
 
+The 2 December bootstrap for UIF-1349, UIF-1350 and UIF-1351 required two
+different recovery paths. Keep the records for these attempts distinct from
+earlier trials on the same issue. [Scoped authorization and release
+evidence](https://linear.app/maldous/issue/UIF-1348#comment-030a762a-3cc7-42da-96c4-cb07f50b2719).
+
+- **Missing author result.** The authenticated App Server read showed that the
+  UIF-1350 and UIF-1351 threads were unloaded. Enrolled Control and Native
+  recorded and independently read back both operator-declined releases. An
+  unloaded thread has an unknown result. Keep the local intent and start
+  journals. A successor needs a distinct authorized stage, an exact release
+  and previous-grant compare-and-set. A Todo state or an empty dashboard does
+  not provide that evidence.
+- **Retained author result.** UIF-1349 had a verified successful author result
+  and a persisted evaluator intent. Native verified the original bytes and
+  Control authenticated a historical no-write fence. Verify the reviewer
+  intent, Controller and guard journals, and Pool lease and event records
+  before allowing the first guarded reviewer submission. If a reservation or
+  start already exists, observe the same original through the enrolled
+  endpoints. The accepted decision must come from the enrolled reviewer and
+  bind the actual reservation, workspace projection and terminal event.
+  [Historical claim proof](https://windmill.aldous.info/run/01a232f3-3136-d4ca-edac-bff9191608d2?workspace=foo).
+- **Restart boundary.** The restarted Native listeners use an empty in-memory
+  completion registry. For an expired original, restoring the listener is
+  insufficient without a cold read that verifies the same retained scope,
+  grant, source, private workspace, result and report disposition. Read back
+  historical settlement and release separately from reviewer acceptance and
+  current intake. [Role restart readback](https://windmill.aldous.info/run/01a23302-6614-ce6c-cf7e-4c13cfbf203c?workspace=foo).
+- **Linear state updates.** A `Linear API returned failure` warning from the
+  installed Native client can mean its local state adapter returned `False`
+  before HTTP. Check whether a state-write original exists. The 6f4f1d12
+  adapter has only guarded comment and upload effects. Ordinary no-write
+  investigation can still be admitted. Record an automated lifecycle state
+  only from an enrolled publisher with the exact transition and destination
+  receipt. Linear's public `issueUpdate` specifies the new state without an
+  expected prior state. A read followed by that mutation does not provide a
+  compare-and-set. [Live diagnosis](https://linear.app/maldous/issue/UIF-1348#comment-1f682086-867d-4f6b-8c5d-64dfd00c5a87).
+- **Backlog and readiness.** The Native scanner sees Backlog, while the
+  protected ordinary candidate observer requires Todo or Ready. Before an
+  operator promotes an issue, verify the current scope, dependencies, delivery
+  exception, scope-specific holds, accepted source, and shared claim. Keep a
+  historical no-result or published issue on its evidence-based recovery path.
+  Applying an intake status is distinct from admission or execution.
+
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
   state marker. A public stage announcement or tracker status mutation is not
   authorized under a no-write grant. Retain local progress instead; never
