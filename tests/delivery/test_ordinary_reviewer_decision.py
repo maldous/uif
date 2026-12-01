@@ -94,6 +94,43 @@ class ReviewerAuthorshipTest(unittest.TestCase):
         self.assertEqual(self.finalize(self.request),
                          ReviewEvaluationReceipt(self.request, self.launch.run_id, True))
 
+    def test_composed_enrolled_role_retains_author_and_publishes_exact_once(self):
+        transport = Mock()
+        destination = Mock(return_value=None)
+        reserve, resolve, author, publish = module.bind_same_role_no_write_evaluator(
+            custody=self.custody, profile_sha256=self.profile.fingerprint(),
+            binding_sha256=self.binding, control_uid=self.uid+2,
+            resolve_launch=Mock(return_value=self.launch), read_projection=self.projection,
+            open_reviewer_connection=transport, observe_reviewer_receipt=destination)
+        reservation, _ = reserve(self.request)
+        self.assertEqual(resolve(self.request.original_id), reservation)
+        self.assertIsNone(publish(self.request))
+        transport.assert_not_called()
+        with self.assertRaises(Hold):
+            author(replace(self.author, evaluator_session='wrong-session'))
+        author(self.author)
+        accepted = ReviewEvaluationReceipt(self.request, self.launch.run_id, True)
+        pub = 'uif.stokowski_cloudflare.ordinary_evaluator_finalizer.publish_guarded_evaluator_terminal'
+        with patch(pub) as send:
+            self.assertIsNone(publish(self.request))
+            destination.return_value = accepted
+            self.assertEqual(publish(self.request), accepted)
+            send.assert_called_once_with(transport.return_value, binding_sha256=self.binding,
+                                        reviewer_uid=self.uid, receipt=accepted)
+
+    def test_composed_role_does_not_publish_before_guard_terminal(self):
+        self.projection.return_value = None
+        transport = Mock()
+        _, _, author, publish = module.bind_same_role_no_write_evaluator(
+            custody=self.custody, profile_sha256=self.profile.fingerprint(),
+            binding_sha256=self.binding, control_uid=self.uid+2,
+            resolve_launch=Mock(return_value=self.launch), read_projection=self.projection,
+            open_reviewer_connection=transport, observe_reviewer_receipt=Mock())
+        self.assertIsNone(publish(self.request))
+        with self.assertRaisesRegex(Hold, 'decision_guard'):
+            author(self.author)
+        transport.assert_not_called()
+
     def test_alternate_run_manifest_projection_and_evidence_hold(self):
         for name, value in [('run_id', '0' * 64), ('terminal_sha256', '0' * 64),
                             ('output_manifest_sha256', '0' * 64), ('projection_sha256', '0' * 64),
