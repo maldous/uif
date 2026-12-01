@@ -515,6 +515,52 @@ the predecessor selected. Resume COM-15 when the exact current input is
 independently visible; if it was a topology pin, use COM-24 to complete
 the COM-18 rendering and COM-19 for actual role-source and launcher readback.
 
+#### Recover delivery of an existing Control credential
+
+**Context (COM-25).** The existing Control identity matches both the installed
+and target authority, but the candidate runtime cannot use a supported
+credential delivery route. Distinguish this from an unenrolled identity, a
+missing approval source, a rejected profile, and an unrun evaluator. A host
+account, token name, and root carrier do not establish credential custody.
+
+**Action.** Begin with token metadata and the effective installed and target
+role pins. Prefer the original custodian's delegated, protected delivery of
+the retained credential; do not read or copy its contents. If replacement
+is needed, verify the provider's same-identity rotation, the authorized
+operator, and a provider-to-protected-store transfer that never returns
+the secret to this session, in job arguments, or in logs. Confirm the
+destination is usable only by the enrolled role. Verify the store's rollback
+operation and, when supported, retain the previous secret for a bounded
+overlap long enough for in-role verification. A rotate action may revoke the
+old secret immediately by default. If overlap, protected transfer, or safe
+recovery cannot be verified, keep the existing credential and reconcile
+with its enrolled custodian (COM-26); do not use the production role as a
+probe for discovering the missing route.
+
+**Response.** On original rotation uncertainty, reconcile the provider
+operation and actual credential-store version before any retry (COM-27).
+Using the candidate runtime's supported, read-only status invocation, verify
+the same authenticated role, installation and expected epoch; separately
+verify that the predecessor can still authenticate (COM-28). On failure
+during overlap, restore the previously bound credential reference through
+the existing store and verify it in-role. If the old secret has expired,
+use the documented custodian recovery operation rather than assuming a
+file rollback restores authentication. Leave the predecessor selected and
+do not revoke or expire a working credential based on an unverified result.
+Candidate credential readback resumes COM-15; it does not supply a fresh
+approval plan, grant, no-write reviewer profile, or verdict.
+
+**Evidence.** Record the provider operation/custodian, non-secret role and
+installation pins, protected store and version references, overlap deadline
+where relevant, and the in-role Control and predecessor status receipts.
+Never log a secret or its bytes. If same-identity recovery is genuinely
+unavailable, document a separate authority migration with its own reviewed
+reconstruction, retention, and rollback rehearsal. The existing
+[commission route](../../services/shared-authority/README.md#wire-contract)
+preserves state under the same trust anchor; it is not a lost-Control or
+changed-trust-anchor bootstrap. Recover the independent reviewer through
+its own enrolled profile/guard path, never by reusing Control authority.
+
 **Response.** Create or mount only the independently authorized, exact
 candidate bindings alongside the predecessor. If a write is uncertain,
 observe the same commissioning original and its effective binding before
