@@ -37,6 +37,56 @@ class GuardedProjectionObservation:
     decision_event: bytes = b''
 
 
+def check_guarded_review_launch(record, launch):
+    """Verify the exact effective broker record and identify a ledger review."""
+    fields = {'key', 'slot', 'admission_sha256', 'request_sha256', 'projection_sha256', 'policy_sha256'}
+    require(type(record) is dict and type(record.get('key')) is dict,
+            'ordinary_reviewer_decision_launch_record')
+    key = record['key']
+    ledger = record.get('schema') == 'uif-role-launch/2'
+    if ledger:
+        task = key.get('task')
+        require(set(record) == fields | {'schema', 'role'} and record['role'] == 'review'
+                and set(key) == {'task', 'workspace_key', 'invocation_id', 'intent_sha256', 'lease_id'}
+                and type(task) is dict and set(task) == {
+                    'schema', 'store_id', 'row_id', 'snapshot_sha256', 'source_sha256', 'owner',
+                    'epoch', 'original_operation_id'} and task['schema'] == 'uif-ledger-task/1'
+                and all(type(task[field]) is str and task[field] for field in ('store_id', 'row_id'))
+                and key['workspace_key'] == 'ledger-' + digest({n: task[n] for n in ('store_id', 'row_id')})
+                and record['slot'] == digest({'schema': 'uif-role-slot/2', 'lease_id': launch.lease_id}),
+                'ordinary_reviewer_decision_launch_record')
+    else:
+        require(set(record) == fields and key.get('role') == 'review'
+                and key.get('issue_id') == launch.request.signal.fence.scope.key.issue_id,
+                'ordinary_reviewer_decision_launch_record')
+    require(key.get('lease_id') == launch.lease_id and record['policy_sha256'] == launch.role_policy_sha256
+            and digest(record) == launch.launch_sha256, 'ordinary_reviewer_decision_launch_record')
+    return ledger
+
+
+def read_guarded_review_decision(proof):
+    """Decode the exact launch-bound event and check any ledger evaluation pin."""
+    registered = decode(proof.launch_record, limit=_LIMIT)
+    require(proof.launch_record == wire(registered), 'ordinary_reviewer_decision_launch_record')
+    ledger = check_guarded_review_launch(registered, proof.launch)
+    event = decode(proof.decision_event, limit=_LIMIT)
+    fields = {'schema', 'request_sha256', 'thread_id', 'turn_id', 'accepted'}
+    bound = event.get('schema') == 'uif.ordinary-guarded-stock-decision/2'
+    if bound:
+        require(set(event) == fields | {'evaluation_sha256'}
+                and event['evaluation_sha256'] == digest(asdict(proof.launch.request)),
+                'ordinary_reviewer_decision_event')
+    else:
+        require(not ledger and set(event) == fields
+                and event['schema'] == 'uif.ordinary-guarded-stock-decision/1',
+                'ordinary_reviewer_decision_event')
+    require(proof.decision_event == wire(event) and event['request_sha256'] == proof.launch.launch_sha256
+            and type(event['accepted']) is bool and token(event['thread_id']) == proof.stopped.evaluator_session,
+            'ordinary_reviewer_decision_event')
+    token(event['turn_id'])
+    return event
+
+
 @dataclass(frozen=True)
 class ReviewerAuthoredDecision:
     """One explicit decision authored by the independently enrolled reviewer."""
@@ -160,17 +210,7 @@ def bind_enrolled_reviewer_decisions(*, custody, profile_sha256, binding_sha256,
         # authentication belong to the enrolled read_projection port.
         registered = decode(proof.launch_record, limit=_LIMIT)
         require(type(registered) is dict, 'ordinary_reviewer_decision_launch_record')
-        key = registered.get('key')
-        require(set(registered) == {
-                    'key', 'slot', 'admission_sha256', 'request_sha256',
-                    'projection_sha256', 'policy_sha256',
-                } and type(key) is dict and key.get('role') == 'review'
-                and key.get('issue_id') == request.signal.fence.scope.key.issue_id
-                and key.get('lease_id') == launch.lease_id
-                and registered['projection_sha256'] == decision.projection_sha256
-                and registered['policy_sha256'] == launch.role_policy_sha256
-                and proof.launch_record == wire(registered)
-                and digest(registered) == launch.launch_sha256,
+        require(registered.get('projection_sha256') == decision.projection_sha256,
                 'ordinary_reviewer_decision_launch_record')
         terminal = decode(proof.terminal_record, limit=_LIMIT)
         require(type(terminal) is dict and terminal.get('request') == launch.launch_sha256
@@ -193,16 +233,9 @@ def bind_enrolled_reviewer_decisions(*, custody, profile_sha256, binding_sha256,
                 'ordinary_reviewer_decision_manifest')
         for artifact_pin in manifest['artifacts'].values():
             pinned_sha(artifact_pin)
-        event = decode(proof.decision_event, limit=_LIMIT)
-        require(proof.decision_event == wire(event)
-                and manifest['artifacts']['decision-event.json'] == digest(event)
-                and type(event) is dict and set(event) == {
-                    'schema', 'request_sha256', 'thread_id', 'turn_id', 'accepted'}
-                and event['schema'] == 'uif.ordinary-guarded-stock-decision/1'
-                and event['request_sha256'] == launch.launch_sha256
-                and type(event['accepted']) is bool and event['accepted'] == decision.accepted
-                and type(event['thread_id']) is str and event['thread_id'] == decision.evaluator_session
-                and type(event['turn_id']) is str,
+        event = read_guarded_review_decision(proof)
+        require(manifest['artifacts']['decision-event.json'] == digest(event)
+                and event['accepted'] == decision.accepted and event['thread_id'] == decision.evaluator_session,
                 'ordinary_reviewer_decision_event')
         return launch, stopped
 

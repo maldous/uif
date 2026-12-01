@@ -17,7 +17,7 @@ from ..effect_authority import pinned_sha
 from ..handoff_store import Hold, decode, digest, require, wire
 from ..quota_handoff import token
 from .ordinary_evaluator_finalizer import GuardedNoWriteExit, GuardedNoWriteLaunch
-from .ordinary_reviewer_decision import GuardedProjectionObservation
+from .ordinary_reviewer_decision import GuardedProjectionObservation, read_guarded_review_decision
 from .ordinary_review_worker import ReviewEvaluationRequest
 
 _LIMIT = 256 * 1024
@@ -175,23 +175,19 @@ def observe_typed_review(helper, *, evaluation, slot, launch_sha256, lease_id, r
     registered, terminal, manifest, event = (proof[key] for key in ('launch', 'terminal', 'manifest', 'event'))
     require(all(type(record) is dict for record in (registered, terminal, manifest, event)),
             'ordinary_foo_review_guard_proof')
-    key = registered.get('key')
     artifacts = manifest.get('artifacts')
     projection = pinned_sha(registered.get('projection_sha256'))
-    require(type(key) is dict and key.get('role') == 'review' and key.get('lease_id') == launch.lease_id
-            and registered.get('slot') == slot and registered.get('policy_sha256') == launch.role_policy_sha256
-            and digest(registered) == launch.launch_sha256
+    require(registered.get('slot') == slot
             and terminal.get('request') == launch.launch_sha256 and terminal.get('state') == 'exited-clean'
             and type(terminal.get('exit_code')) is int and terminal['exit_code'] == 0
             and digest(terminal) == reply.get('receipt_sha256')
             and digest(manifest) == terminal.get('output_sha256') == reply.get('output_sha256')
             and manifest.get('workspace_sha256') == projection and type(artifacts) is dict
-            and artifacts.get('decision-event.json') == digest(event)
-            and event.keys() == {'schema', 'request_sha256', 'thread_id', 'turn_id', 'accepted'}
-            and event['schema'] == 'uif.ordinary-guarded-stock-decision/1'
-            and event['request_sha256'] == launch.launch_sha256 and type(event['accepted']) is bool,
+            and artifacts.get('decision-event.json') == digest(event) and type(event.get('thread_id')) is str,
             'ordinary_foo_review_guard_proof')
     stopped = GuardedNoWriteExit(launch.launch_sha256, launch.lease_id, launch.role_policy_sha256,
         'read-only', 'exited-clean', True, True, token(event['thread_id']), digest(terminal), digest(manifest), True)
-    return GuardedProjectionObservation(launch, stopped, projection, projection, wire(manifest),
-                                        wire(registered), wire(terminal), wire(event))
+    observation = GuardedProjectionObservation(launch, stopped, projection, projection, wire(manifest),
+                                              wire(registered), wire(terminal), wire(event))
+    read_guarded_review_decision(observation)
+    return observation

@@ -64,7 +64,8 @@ class GuardedStockChildTest(unittest.TestCase):
             home.mkdir(parents=True); workspace = root / 'workspace'; workspace.mkdir()
             callback = attempt / 'decision-event.json'
             raw = self._request(workspace=str(workspace), codex_home=str(home),
-                                callback_path=str(callback))
+                                callback_path=str(callback), schema='uif.ordinary-guarded-stock-turn/2',
+                                evaluation_sha256='b' * 64)
             responses[2]['result']['cwd'] = str(workspace)
             reader = io.BytesIO(b''.join(wire(row) + b'\n' for row in responses))
             writer = Writer()
@@ -75,7 +76,8 @@ class GuardedStockChildTest(unittest.TestCase):
             self.assertTrue(writer.closed_by_adapter)
             self.assertGreater(len(polls), 1)
             self.assertEqual(child.decode(callback.read_bytes()), {
-                'schema':'uif.ordinary-guarded-stock-decision/1', 'request_sha256':'a'*64,
+                'schema':'uif.ordinary-guarded-stock-decision/2', 'request_sha256':'a'*64,
+                'evaluation_sha256':'b' * 64,
                 'thread_id':thread, 'turn_id':'turn-1', 'accepted':True})
 
     def test_refuses_free_entitlement_before_opening_stream(self):
@@ -96,7 +98,7 @@ class GuardedStockChildTest(unittest.TestCase):
 
     def test_protected_callback_root_must_be_exact_root_witness(self):
         root = Path('/protected/witness')
-        raw = self._request(codex_home='/protected/codex-home',
+        raw = self._request(codex_home='/role-runtime/attempts/one/codex-home',
                             callback_path=str(root / 'decision-event.json'))
         metadata = SimpleNamespace(st_mode=0o40700, st_uid=0)
         with patch.object(child.os, 'lstat', return_value=metadata):
@@ -107,6 +109,12 @@ class GuardedStockChildTest(unittest.TestCase):
         with patch.object(child.os, 'lstat', return_value=metadata):
             with self.assertRaisesRegex(Hold, 'callback_root'):
                 child._request(wrong, callback_root=root)
+
+    def test_bound_turn_requires_exact_evaluation_digest(self):
+        for pin in ('', 'x' * 64):
+            with self.subTest(pin=pin), self.assertRaises(Hold):
+                child._request(self._request(schema='uif.ordinary-guarded-stock-turn/2',
+                                            evaluation_sha256=pin))
 
     def test_liveness_checker_must_return_exact_true(self):
         rpc = child._RPC(io.BytesIO(), io.BytesIO(), time.monotonic() + 1,

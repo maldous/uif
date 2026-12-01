@@ -19,7 +19,9 @@ import uuid
 from ..handoff_store import Hold, decode, require, wire
 
 _SCHEMA = 'uif.ordinary-guarded-stock-turn/1'
+_BOUND_SCHEMA = 'uif.ordinary-guarded-stock-turn/2'
 _CALLBACK_SCHEMA = 'uif.ordinary-guarded-stock-decision/1'
+_BOUND_CALLBACK_SCHEMA = 'uif.ordinary-guarded-stock-decision/2'
 _OUTPUT_SCHEMA = {'type':'object', 'additionalProperties':False,
                   'required':['accepted'], 'properties':{'accepted':{'type':'boolean'}}}
 _LIMIT = 64 * 1024
@@ -34,12 +36,19 @@ def _path(value):
 
 def _request(raw, *, callback_root=None):
     value = decode(raw, limit=_LIMIT)
-    require(raw == wire(value) and set(value) == {
+    fields = {
         'schema', 'request_sha256', 'prompt', 'model', 'effort', 'workspace', 'codex_home',
-        'callback_path', 'timeout_seconds', 'expected_user_id', 'expected_plan_type'},
-        'ordinary_guarded_stock_child_request')
-    require(value['schema'] == _SCHEMA and type(value['request_sha256']) is str
-            and len(value['request_sha256']) == 64 and type(value['prompt']) is str
+        'callback_path', 'timeout_seconds', 'expected_user_id', 'expected_plan_type'}
+    schema = value.get('schema')
+    if schema == _BOUND_SCHEMA:
+        fields.add('evaluation_sha256')
+    require(set(value) == fields and raw == wire(value) and schema in (_SCHEMA, _BOUND_SCHEMA),
+            'ordinary_guarded_stock_child_request')
+    pins = [value['request_sha256']]
+    if schema == _BOUND_SCHEMA:
+        pins.append(value['evaluation_sha256'])
+    require(all(type(pin) is str and len(pin) == 64 and all(c in '0123456789abcdef' for c in pin)
+                for pin in pins) and type(value['prompt']) is str
             and bool(value['prompt'].strip()) and all(type(value[key]) is str and value[key]
             for key in ('model', 'effort', 'expected_user_id', 'expected_plan_type'))
             and type(value['timeout_seconds']) is int and 1 <= value['timeout_seconds'] <= 600,
@@ -48,9 +57,10 @@ def _request(raw, *, callback_root=None):
             'ordinary_guarded_stock_child_paid_entitlement')
     value['workspace'], value['codex_home'], value['callback_path'] = (
         _path(value['workspace']), _path(value['codex_home']), _path(value['callback_path']))
-    require(value['callback_path'].parent.is_relative_to(value['codex_home'].parent),
-            'ordinary_guarded_stock_child_callback')
-    if callback_root is not None:
+    if callback_root is None:
+        require(value['callback_path'].parent.is_relative_to(value['codex_home'].parent),
+                'ordinary_guarded_stock_child_callback')
+    else:
         require(isinstance(callback_root, Path), 'ordinary_guarded_stock_child_callback_root')
         root = _path(str(callback_root))
         try:
@@ -302,9 +312,11 @@ def run_stream(*, reader, writer, raw, clock=time.monotonic, close_input=True,
     thread_id = str(uuid.UUID(thread['thread']['id']))
     _verify_account(rpc.request('account/read', {'refreshToken':False}), request)
     accepted, turn_id = rpc.turn(thread_id, request['model'], request['prompt'], effort=request['effort'])
-    _callback(request['callback_path'], {'schema':_CALLBACK_SCHEMA,
-        'request_sha256':request['request_sha256'], 'thread_id':thread_id,
-        'turn_id':turn_id, 'accepted':accepted})
+    decision_fields = {'thread_id':thread_id, 'turn_id':turn_id, 'accepted':accepted}
+    callback = {'schema':_CALLBACK_SCHEMA, 'request_sha256':request['request_sha256'], **decision_fields}
+    if request['schema'] == _BOUND_SCHEMA:
+        callback.update(schema=_BOUND_CALLBACK_SCHEMA, evaluation_sha256=request['evaluation_sha256'])
+    _callback(request['callback_path'], callback)
     if close_input:
         writer.close()
     return {'accepted':accepted, 'thread_id':thread_id, 'turn_id':turn_id}

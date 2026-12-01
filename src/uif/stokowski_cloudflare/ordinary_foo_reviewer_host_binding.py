@@ -17,7 +17,7 @@ import re
 import stat
 
 from ..effect_authority import AuthorityIdentity, pinned_sha
-from ..handoff_store import Hold, decode, digest, require
+from ..handoff_store import Hold, digest, require
 from .ordinary_foo_reviewer_site import FooReviewerMaterial, FooReviewerSources
 from .ordinary_completion_recovery_transport import bind_native_completion_result_client
 from .ordinary_evaluator_finalizer import GuardedNoWriteLaunch
@@ -26,7 +26,7 @@ from .ordinary_guarded_evaluator import PreparedGuardedEvaluation
 from .ordinary_owner_transport import OwnerEndpoint
 from .ordinary_review_guard_transport import bind_controller_review_guard_client
 from .ordinary_review_journal import ReviewCustody
-from .ordinary_reviewer_decision import ReviewerAuthoredDecision
+from .ordinary_reviewer_decision import ReviewerAuthoredDecision, read_guarded_review_decision
 from .ordinary_role_assembly import EnrolledAssembly
 from .remote_authority import protected_record
 from .stock_codex import StockCodexBinding, StockCodexRoute
@@ -249,12 +249,7 @@ def _fixed_broker(material, endpoint, provenance):
         start(request)
         proof = read_projection(GuardedEvaluatorReservation(request, resolve_launch(request).run_id))
         require(proof is not None and not stop(), 'ordinary_foo_reviewer_host_guard')
-        event = decode(proof.decision_event, limit=8192)
-        require(type(event) is dict and set(event) == {
-            'schema','request_sha256','thread_id','turn_id','accepted'}
-            and event['schema'] == 'uif.ordinary-guarded-stock-decision/1'
-            and type(event['accepted']) is bool and all(type(event[key]) is str and event[key]
-            for key in ('thread_id','turn_id')), 'ordinary_foo_reviewer_host_guard')
+        event = read_guarded_review_decision(proof)
         return {key:event[key] for key in ('accepted','thread_id','turn_id')}
 
     def wait(request):
@@ -265,10 +260,7 @@ def _fixed_broker(material, endpoint, provenance):
         proof = read_projection(GuardedEvaluatorReservation(request, resolve_launch(request).run_id))
         if proof is None:
             return None
-        event = decode(proof.decision_event, limit=8192)
-        require(type(event) is dict and set(event) == {
-            'schema','request_sha256','thread_id','turn_id','accepted'}
-            and type(event['accepted']) is bool, 'ordinary_foo_reviewer_host_guard')
+        event = read_guarded_review_decision(proof)
         return {key:event[key] for key in ('accepted','thread_id','turn_id')}
 
     def build_decision(*, request, accepted, thread_id, turn_id):
@@ -300,7 +292,11 @@ def _prepared_scope(broker, request, prepared):
     root = _REVIEW_ROOT / slot
     workspace = _path(prepared.workspace)
     directory = _path(prepared.directory)
-    return (re.fullmatch(r'UIF-[1-9][0-9]{0,11}', workspace.name) is not None
+    workspace_key = workspace.name
+    qualified_key = (re.fullmatch(r'UIF-[1-9][0-9]{0,11}', workspace_key) is not None
+                     or (re.fullmatch(r'ledger-[0-9a-f]{64}', workspace_key) is not None
+                         and prepared.runner_request.get('workspace_key') == workspace_key))
+    return (qualified_key
             and workspace == root / 'workspaces' / workspace.name
             and directory == root / 'attempts' / f'review-{workspace.name}-{slot[:16]}')
 

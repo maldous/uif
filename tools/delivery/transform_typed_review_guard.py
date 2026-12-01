@@ -25,15 +25,22 @@ NEW_ARGS='''    /* Typed-review controller speaks bounded App Server RPC on stdo
     char *args[] = {UIF_NATIVE, "-c", "forced_login_method=\\"chatgpt\\"",
                     "app-server", "--stdio", NULL};
 '''
+OLD_WORKSPACE = '    size_t n = issue_length(attempt_name);\n'
+NEW_WORKSPACE = '''    size_t n = issue_length(attempt_name);
+    if (review && !strncmp(attempt_name, "ledger-", 7)) {
+        size_t hex_length = strspn(attempt_name + 7, "0123456789abcdef");
+        n = hex_length == 64 ? 71 : 0;
+    }
+'''
 
 
 def transform(raw):
     if sha256(raw).hexdigest() != PIN:
         raise ValueError('unexpected guard source pin')
     text = raw.decode()
-    if text.count(OLD) != 1 or text.count(OLD_ARGS) != 1:
+    if text.count(OLD) != 1 or text.count(OLD_ARGS) != 1 or text.count(OLD_WORKSPACE) != 1:
         raise ValueError('unexpected guard anchors')
-    return text.replace(OLD, NEW).replace(OLD_ARGS, NEW_ARGS).encode()
+    return text.replace(OLD, NEW).replace(OLD_ARGS, NEW_ARGS).replace(OLD_WORKSPACE, NEW_WORKSPACE).encode()
 
 
 def main(argv=None):

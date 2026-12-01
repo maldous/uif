@@ -98,6 +98,26 @@ class ReviewerAuthorshipTest(unittest.TestCase):
         self.assertEqual(self.finalize(self.request),
                          ReviewEvaluationReceipt(self.request, self.launch.run_id, True))
 
+    def test_ledger_launch_requires_decision_bound_to_exact_native_evaluation(self):
+        task = {'schema': 'uif-ledger-task/1', 'store_id': 'store', 'row_id': 'one',
+                'snapshot_sha256': '1' * 64, 'source_sha256': '2' * 64, 'owner': 'native',
+                'epoch': 'epoch', 'original_operation_id': 'operation'}
+        workspace_key = 'ledger-' + digest({n: task[n] for n in ('store_id', 'row_id')})
+        key = {'task': task, 'workspace_key': workspace_key, 'invocation_id': 'invocation',
+               'intent_sha256': '3' * 64, 'lease_id': self.launch.lease_id}
+        registered = {**self.launch_record, 'schema': 'uif-role-launch/2', 'role': 'review',
+                      'key': key, 'slot': digest({'schema': 'uif-role-slot/2', 'lease_id': self.launch.lease_id})}
+        launch = replace(self.launch, launch_sha256=digest(registered))
+        event = {**self.event, 'request_sha256': launch.launch_sha256}
+        proof = replace(self.proof, launch=launch, launch_record=wire(registered))
+        with self.assertRaisesRegex(Hold, 'decision_event'):
+            module.read_guarded_review_decision(replace(proof, decision_event=wire(event)))
+        event.update(schema='uif.ordinary-guarded-stock-decision/2', evaluation_sha256='0' * 64)
+        with self.assertRaisesRegex(Hold, 'decision_event'):
+            module.read_guarded_review_decision(replace(proof, decision_event=wire(event)))
+        event['evaluation_sha256'] = digest(asdict(self.request))
+        self.assertTrue(module.read_guarded_review_decision(replace(proof, decision_event=wire(event)))['accepted'])
+
     def test_composed_enrolled_role_retains_author_and_publishes_exact_once(self):
         transport = Mock()
         destination = Mock(return_value=None)

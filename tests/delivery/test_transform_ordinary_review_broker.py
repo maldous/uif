@@ -1,3 +1,4 @@
+import ast
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -24,7 +25,20 @@ class OrdinaryReviewBrokerRenderTest(unittest.TestCase):
         self.assertIn(b'command = [str(dropper), MODES[request.key.role]', output)
         self.assertIn(b'callback_root=witness, check_live=check_review_liveness', output)
         self.assertIn(b'"decision-event.json", 0, decision_pin', output)
+        self.assertIn(b'"launch": request.to_record()', output)
+        self.assertIn(b'"evaluation_sha256": work["ordinary_review"]["evaluation_sha256"]', output)
         self.assertIn(b'"role_launch_operation_fence_not_held"', output)
         self.assertIn(b'"role_launch_lease"', output)
         self.assertIn(b'_wait_empty(cg)', output)
         self.assertEqual(output, render_broker(raw))
+
+        function = next(node for node in ast.parse(output).body
+                        if isinstance(node, ast.FunctionDef) and node.name == '_ordinary_native_pool')
+        namespace = {'Path': Path}
+        exec(compile(ast.Module(body=[function], type_ignores=[]), '<pool reader>', 'exec'), namespace)
+        pool = namespace['_ordinary_native_pool']
+        database = Path('/var/lib/uif-stokowski/runtime/pool/state.sqlite')
+        cfg = {'controller_uid': 879, 'ordinary_review': {}}
+        self.assertTrue(pool(cfg, database))
+        self.assertFalse(pool({**cfg, 'controller_uid': 1000}, database))
+        self.assertFalse(pool(cfg, database.with_name('other.sqlite')))
