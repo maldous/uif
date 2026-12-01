@@ -33,7 +33,9 @@ from uif.stokowski_cloudflare.native_composition import (NativeComposition, _COM
                                                        workspace_recovery_digest)
 from uif.stokowski_cloudflare.remote_authority import AccessTransport, NativeAssignment, RemoteAuthority, _origin
 from uif.stokowski_cloudflare.shared_admission import NativeClaim
-from uif.stokowski_cloudflare.stock_codex import StockCodexBinding, StockCodexRoute, StockCodexUnresolved
+from uif.stokowski_cloudflare.stock_codex import (
+    StockCodexBinding, StockCodexRoute, StockCodexUnresolved, _StockRPC,
+)
 
 OWNER = AuthorityIdentity('realm', 'a'*64, 'b'*64, 'native-session')
 QUOTA = AuthorityIdentity('quota', 'a'*64, 'b'*64, 'quota-session')
@@ -294,6 +296,13 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
         thread = '00000000-0000-4000-8000-000000000004'
         observed_accounts = iter(accounts)
 
+        def author_final(text, *, turn_id='fixture-turn', item_id='final-message'):
+            return {'method': 'item/completed', 'params': {
+                'threadId': thread, 'turnId': turn_id, 'item': {
+                    'id': item_id, 'type': 'agentMessage', 'phase': 'final_answer', 'text': text,
+                },
+            }}
+
         async def server(socket):
             self.assertEqual(socket.request.path, '/rpc')
             async for raw in socket:
@@ -314,6 +323,10 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual((params['model'], params['modelProvider'], params['sandbox']),
                                      ('fixture-model', 'openai', 'read-only'))
                     self.assertIsNone(params['serviceTier'])
+                    self.assertEqual(params['config'], {
+                        'features': {'multi_agent': False, 'multi_agent_v2': False},
+                        'agents': {'enabled': False},
+                    })
                     self.assertFalse(intent.exists())
                     model = 'different-model' if outcome == 'wrong-model' else 'fixture-model'
                     provider = 'gateway' if outcome == 'wrong-provider' else 'openai'
@@ -353,6 +366,8 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
                             'authMode': 'apikey', 'planType': None, 'reason': None,
                         }}))
                     result = {'turn': {'id': 'fixture-turn'}}
+                if method == 'turn/start' and outcome == 'item-before-start-response':
+                    await socket.send(json.dumps(author_final('authoritative early result')))
                 await socket.send(json.dumps({'id': row['id'], 'result': result}))
                 if method == 'turn/start':
                     if outcome == 'lost-after-start':
@@ -390,14 +405,28 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
                     if outcome == 'untyped-failure':
                         terminal.update(status='failed', itemsView='notLoaded', items=[],
                                         error={'message': 'rate limit', 'codexErrorInfo': None})
-                    if outcome == 'missing-summary':
+                    if outcome in {'item-not-loaded', 'item-before-start-response', 'foreign-final',
+                                   'progress-only', 'duplicate-final'}:
                         terminal.update(itemsView='notLoaded', items=[])
+                    if outcome == 'item-summary-omitted':
+                        terminal['items'] = []
+                    if outcome in {'item-not-loaded', 'item-summary-omitted'}:
+                        await socket.send(json.dumps(author_final('authoritative event result')))
+                    if outcome == 'both-final-sources-agree':
+                        terminal['items'][0]['text'] = 'agreed final result'
+                        await socket.send(json.dumps(author_final('agreed final result')))
+                    if outcome == 'summary-conflict':
+                        await socket.send(json.dumps(author_final('conflicting event result')))
+                    if outcome == 'foreign-final':
+                        await socket.send(json.dumps(author_final('foreign result', turn_id='other-turn')))
+                    if outcome == 'progress-only':
                         await socket.send(json.dumps({'method': 'item/completed', 'params': {
-                            'threadId': thread, 'turnId': 'fixture-turn', 'item': {
-                                'id': 'final-message', 'type': 'agentMessage', 'phase': 'final_answer',
-                                'text': 'unconfirmed fixture result',
-                            },
+                            'threadId': thread, 'turnId': 'fixture-turn',
+                            'item': {'id': 'plan-message', 'type': 'plan', 'text': 'not an answer'},
                         }}))
+                    if outcome == 'duplicate-final':
+                        await socket.send(json.dumps(author_final('one result', item_id='first-final')))
+                        await socket.send(json.dumps(author_final('one result', item_id='second-final')))
                     await socket.send(json.dumps({'method': 'turn/completed',
                         'params': {'threadId': thread, 'turn': terminal}}))
 
@@ -454,6 +483,131 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(json.loads(receipt.read_bytes())['result_text'], result.result_text)
             self.assertEqual(methods.count('turn/start'), 1)
 
+    async def test_stock_codex_buffers_authoritative_item_before_turn_start_reply(self):
+        socket = AsyncMock()
+        event = {'method': 'item/completed', 'params': {
+            'threadId': 'thread-1', 'turnId': 'turn-1', 'item': {
+                'id': 'final-1', 'type': 'agentMessage', 'phase': 'final_answer',
+                'text': 'authoritative event result',
+            },
+        }}
+        terminal = {'method': 'turn/completed', 'params': {'threadId': 'thread-1', 'turn': {
+            'id': 'turn-1', 'status': 'completed', 'error': None,
+            'itemsView': 'notLoaded', 'items': [],
+        }}}
+        noise = [{'method': 'item/completed', 'params': {
+            'threadId': 'other-thread', 'turnId': f'other-turn-{index}',
+            'item': {'id': f'tool-{index}', 'type': 'commandExecution', 'status': 'completed'},
+        }} for index in range(33)]
+        socket.recv = AsyncMock(side_effect=[*(json.dumps(row) for row in noise), json.dumps(event),
+            json.dumps({'id': 1, 'result': {'turn': {'id': 'turn-1'}}}), json.dumps(terminal)])
+        rpc = _StockRPC(socket, 'pro')
+        started = Mock()
+        final, exhausted = await rpc.turn('thread-1', 'fixture-model', 'fixture prompt',
+                                          on_started=started)
+        self.assertEqual((final, exhausted), ('authoritative event result', False))
+        started.assert_called_once_with()
+        self.assertEqual(socket.send.await_count, 1)
+
+        reviewer_socket = AsyncMock()
+        reviewer_socket.recv = AsyncMock(side_effect=[json.dumps(event),
+            json.dumps({'id': 1, 'result': {'turn': {'id': 'turn-1'}}})])
+        reviewer = _StockRPC(reviewer_socket, 'pro')
+        await reviewer.request('turn/start', {'threadId': 'thread-1', 'outputSchema': {'type': 'object'}})
+        self.assertEqual(reviewer.early_events, [])
+
+    async def test_stock_codex_author_item_requires_matching_successful_terminal(self):
+        def event(*, item_id='final-1', text='authoritative event result', turn_id='turn-1',
+                  item_type='agentMessage', phase='final_answer'):
+            return {'method': 'item/completed', 'params': {
+                'threadId': 'thread-1', 'turnId': turn_id,
+                'item': {'id': item_id, 'type': item_type, 'phase': phase, 'text': text},
+            }}
+
+        def terminal(*, status='completed', error=None, items_view='notLoaded', items=()):
+            turn = {'id': 'turn-1', 'status': status, 'error': error, 'items': list(items)}
+            if items_view is not None:
+                turn['itemsView'] = items_view
+            return {'method': 'turn/completed', 'params': {'threadId': 'thread-1', 'turn': turn}}
+
+        async def run(events, completed):
+            rpc = object.__new__(_StockRPC)
+            rpc.early_events = []
+            rpc.request = AsyncMock(return_value={'turn': {'id': 'turn-1'}})
+            rpc.receive = AsyncMock(side_effect=[*events, completed])
+            return await rpc.turn('thread-1', 'fixture-model', 'fixture prompt', on_started=Mock())
+
+        for completed in (
+                terminal(),
+                terminal(items_view='summary', items=[]),
+                terminal(items_view='summary', items=[{
+                    'type': 'agentMessage', 'phase': 'final_answer',
+                    'text': 'authoritative event result',
+                }]),
+                terminal(items_view='full', items=[
+                    {'type': 'agentMessage', 'phase': 'commentary', 'text': 'display text'},
+                    {'id': 'final-1', 'type': 'agentMessage', 'phase': 'final_answer',
+                     'text': 'authoritative event result'},
+                ]),
+                terminal(items_view=None, items=[]),
+        ):
+            with self.subTest(accepted=completed['params']['turn'].get('itemsView', 'default-full')):
+                self.assertEqual(await run([event()], completed),
+                                 ('authoritative event result', False))
+
+        rejected = (
+            ([event(text='event result')], terminal(items_view='summary', items=[{
+                'type': 'agentMessage', 'phase': 'final_answer', 'text': 'summary result',
+            }])),
+            ([event(text='event result')], terminal(items_view='summary', items=[{
+                'type': 'agentMessage', 'phase': None, 'text': 'legacy summary result',
+            }])),
+            ([event(turn_id='other-turn')], terminal()),
+            ([event(item_type='plan', phase=None)], terminal()),
+            ([event(item_id='first'), event(item_id='second')], terminal()),
+            ([event(item_id=None)], terminal()),
+            ([event()], terminal(status='failed', error={'message': 'failed'})),
+            ([event()], terminal(items=[{
+                'id': 'final-1', 'type': 'agentMessage', 'phase': 'final_answer',
+                'text': 'authoritative event result',
+            }])),
+            ([event()], terminal(items_view='full', items=[
+                {'id': 'first', 'type': 'agentMessage', 'phase': 'final_answer', 'text': 'one'},
+                {'id': 'second', 'type': 'agentMessage', 'phase': 'final_answer', 'text': 'two'},
+            ])),
+            ([event()], terminal(items_view='full', items=[
+                {'type': 'agentMessage', 'phase': 'final_answer', 'text': 'authoritative event result'},
+                {'id': 'final-1', 'type': 'agentMessage', 'phase': 'final_answer',
+                 'text': 'authoritative event result'},
+                {'id': 'other-final', 'type': 'agentMessage', 'phase': 'final_answer',
+                 'text': 'authoritative event result'},
+            ])),
+            ([event()], terminal(items_view='invalid', items=[])),
+        )
+        for events, completed in rejected:
+            with self.subTest(events=events, status=completed['params']['turn']['status']):
+                with self.assertRaisesRegex(Hold, 'terminal'):
+                    await run(events, completed)
+
+    async def assert_stock_codex_author_result(self, outcome, final):
+        async with self.stock_fixture(outcome) as (_, _, dispatch, methods, _, receipt):
+            result = await dispatch()
+            self.assertEqual(result.result_text, final)
+            self.assertEqual(json.loads(receipt.read_bytes())['result_text'], final)
+            self.assertEqual(methods.count('turn/start'), 1)
+
+    async def test_stock_codex_retains_author_item_when_terminal_items_are_not_loaded(self):
+        await self.assert_stock_codex_author_result('item-not-loaded', 'authoritative event result')
+
+    async def test_stock_codex_retains_author_item_when_terminal_summary_omits_it(self):
+        await self.assert_stock_codex_author_result('item-summary-omitted', 'authoritative event result')
+
+    async def test_stock_codex_retains_author_item_received_before_the_start_response(self):
+        await self.assert_stock_codex_author_result('item-before-start-response', 'authoritative early result')
+
+    async def test_stock_codex_retains_author_item_when_both_evidence_sources_agree(self):
+        await self.assert_stock_codex_author_result('both-final-sources-agree', 'agreed final result')
+
     async def test_stock_codex_exhaustion_cools_only_new_turns_and_keeps_original(self):
         async with self.stock_fixture('exhausted') as (binding, native, dispatch, methods, _, receipt):
             self.assertEqual((await dispatch()).status, 'failed')
@@ -495,7 +649,8 @@ class ManagedCodexJournalTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_stock_codex_unknown_turn_start_keeps_original_and_refuses_replay(self):
         for outcome in ('lost', 'rpc-error', 'untyped-failure', 'rerouted', 'rerouted-late', 'auth-recovery',
-                        'account-changed', 'missing-summary'):
+                        'account-changed', 'summary-conflict', 'foreign-final', 'progress-only',
+                        'duplicate-final'):
             with self.subTest(outcome=outcome):
                 async with self.stock_fixture(outcome) as (binding, _, dispatch, methods, intent, receipt):
                     with self.assertRaisesRegex(Hold, 'original_unresolved'):

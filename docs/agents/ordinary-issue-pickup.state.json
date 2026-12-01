@@ -201,14 +201,14 @@
       "id": "RUN-03",
       "from_state": "LocalStageRecorded",
       "to_state": "OutcomeHeld",
-      "context": "An exact author start is retained and the authenticated terminal response is unavailable after acceptance.",
-      "action": "Observe the same retained intent, provider history and authority claim. Preserve the original. Use an authenticated terminal event or the separately authorized exact-original decline route to settle it.",
-      "response": "An unloaded ephemeral thread or an expired claim does not prove a terminal outcome. Keep unrelated candidates eligible and never resubmit this original.",
+      "context": "The retained author start has no authenticated terminal response. In Foo's v0.171.0 App Server, the ephemeral thread 01a23121-5293-7b61-bd41-1534f6ffb418 could not start a nested collaborator because it had no saved rollout. The journal recorded that nested failure at 2026-12-01T10:24:23.368692Z.",
+      "action": "Observe the same retained intent, provider history and authority claim. Bind completed final-answer output to a successful terminal event for the same thread and accepted turn. Use separately authorized exact-original decline only when its existing requirements are met.",
+      "response": "Preserve the parent outcome as held if matching terminal evidence is absent. Keep unrelated candidates eligible. Durable author thread storage needs protected custody before use.",
       "evidence": {
         "fixture": [
           "tests/delivery/test_native_remote_authority.py"
         ],
-        "required_live": "UIF-1350 exact enrolled read 01a2312f-621e-21d1-8f44-a5b8e952529f and UIF-1351 held read 01a2313b-4d32-9b8e-c780-51f637dc4166. Recovery requires the same-original authenticated terminal or specifically authorized decline."
+        "required_live": "UIF-1350 enrolled read 01a2312f-621e-21d1-8f44-a5b8e952529f and UIF-1351 held read 01a2313b-4d32-9b8e-c780-51f637dc4166. Verify same-thread and same-turn final output and successful terminal, or a supported exact-original decline. On a fresh authorized turn also verify the App Server's ordinary author thread configuration excludes nested collaborators."
       }
     },
     {
