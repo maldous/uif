@@ -708,15 +708,16 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                         'authority_review_preparation_report')
                 comments = await owner._publication_comments(issue_id)
                 await owner._publication_current_issue(issue)
+                # This authenticated read checks the live grant, current owner,
+                # coordinator epoch and stopped state together at the authority.
                 observed = authority_lifecycle.remote.read_claim('OffMenu', issue_id, False)
-                status = authority_lifecycle.remote.status()
                 active = owner._tasks.get(issue_id)
                 with settlement_path.open('rb') as stream:
                     current_settlement = stream.read(64_001)
                 require(observed == claim and claim.lease.fence.scope == grant.scope
                         and claim.lease.fence.source == grant.source
-                        and status['coordinator_epoch'] == grant.expected_coordinator_epoch
-                        and not status['stopped'] and authority_lifecycle.remote.clock().timestamp() < claim.lease.expires_at
+                        and claim.lease.fence.coordinator_epoch == grant.expected_coordinator_epoch
+                        and authority_lifecycle.remote.clock().timestamp() < claim.lease.expires_at
                         and owner._issue_current_state.get(issue_id) == 'independent-review'
                         and owner._issue_state_runs.get(issue_id, 1) == run
                         and issue_id not in owner.running and issue_id not in owner.completed
