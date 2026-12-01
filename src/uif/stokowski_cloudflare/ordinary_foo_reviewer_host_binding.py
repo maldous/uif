@@ -58,6 +58,50 @@ _HISTORICAL_FILES = ('native-historical-lease', 'native-verified-input',
                      'control-verified-proof', 'reviewer-verified-intent')
 
 
+@dataclass(frozen=True)
+class _HistoricalCase:
+    """One and only one retained original that may use the recovery bridge.
+
+    This is deliberately an allow-list in release source, rather than a
+    directory scan or a config supplied pathname.  A future root-sealed packet
+    is still required for each case; knowing an original id is never a permit
+    to launch it.
+    """
+
+    review_original: str
+    intent_sha256: str
+    guard_slot: str
+    root: Path
+    author_original: str | None = None
+    author_result_sha256: str | None = None
+    claim_request_id: str | None = None
+    review_lease_id: str | None = None
+
+
+_HISTORICAL_CASES = (
+    _HistoricalCase(_HISTORICAL_REVIEW, _HISTORICAL_INTENT, _HISTORICAL_GUARD_SLOT,
+                    _HISTORICAL_ROOT),
+    _HistoricalCase(
+        '4ca4d6736e1262e248ec6a7b405dd35f88114b385636687f83a9d9ae479772b1',
+        '993e0fe1a3ad246e86669676a4fc8d3350e8e8626d1d92ce53f5ae71a42a12bf',
+        '47bec62bd8922584d09e442b9039c43f7052d68fba42f3c649c0bb1233fea3d5',
+        _HISTORICAL_ROOT / 'UIF-1317',
+        'c5478fdcce86058a73f6c588d523836a6a5441904a4818d174f63d1f91c9209e',
+        '883061ad5387be3a83813cfebacdcfd5041bcae43eadeb5b73b648690aebca6d',
+        '732e6a6bfe605a4bbd2f56359148c35b8dbcd6db07a383092a84bde6aca95475',
+        'ordinary-review-84cf44dfaeaf26111ab2a980b5026fa2a2c1020e94d8c0bf63cf10619eb0163d'),
+    _HistoricalCase(
+        'f7b280d74decccf07f2f663e9ab937e14248eef155466caf784ae0b30dc2f3e1',
+        '37a7400f9f1ff2867859159cc06c8690d20df35c05b0409ba4b2fb48e1ac7f4a',
+        '01c59d6cceb99ea12e13eccd96801211aca65be0011fbc4ca336f0a472fb24c1',
+        _HISTORICAL_ROOT / 'UIF-1341',
+        '02ae2122e26d9aecffb1932d2fa905138224fac0b69d4a98275ef7cf6ff02a81',
+        '78c1ba6d275550cb6bc22941b45a900fe75680e6aeb7e806c4766878ee4d8e4d',
+        '929dadf8316d971a411d30fbdada6421f8ac9499dbe3760e0df59a84df123563',
+        'ordinary-review-33a9a45226d911ae481b2ceb890d58d86013e471b81221b2816a1d359872a21a'),
+)
+
+
 def _path(value):
     require(type(value) is str and Path(value).is_absolute() and value != '/'
             and '..' not in Path(value).parts, 'ordinary_foo_reviewer_host_path')
@@ -102,7 +146,19 @@ def _sealed_json(path, *, limit=32768):
     """Read one root-created packet without following a replacement link."""
     require(path.is_absolute() and _HISTORICAL_ROOT in path.parents,
             'ordinary_foo_reviewer_historical_path')
-    for parent in (path.parent, _HISTORICAL_ROOT.parent, _HISTORICAL_ROOT.parent.parent):
+    # A nested retained case adds a directory below the common root.  Check
+    # every parent from that case directory through the existing common root
+    # and its two established custody anchors; checking only the leaf would
+    # permit a group-writable common root to replace the sealed child.
+    parents = []
+    parent = path.parent
+    anchor = _HISTORICAL_ROOT.parent.parent
+    while True:
+        parents.append(parent)
+        if parent == anchor:
+            break
+        parent = parent.parent
+    for parent in parents:
         info = parent.lstat()
         require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
                 'ordinary_foo_reviewer_historical_custody')
@@ -121,34 +177,77 @@ def _sealed_json(path, *, limit=32768):
     return raw, value
 
 
+def _packet_path(case):
+    require(type(case) is _HistoricalCase, 'ordinary_foo_reviewer_historical_case')
+    return case.root / 'first-guarded-unstarted.json'
+
+
+def _find_historical_case(requested_pin):
+    """Find a packet only by a supplied immutable pin in the bounded allow-list."""
+    requested_pin = pinned_sha(requested_pin)
+    for case in _HISTORICAL_CASES:
+        try:
+            raw, packet = _sealed_json(_packet_path(case))
+        except FileNotFoundError:
+            # An unprovisioned future case is not a substitute for another
+            # packet.  Continue only to find the independently supplied pin.
+            continue
+        if sha256(raw).hexdigest() == requested_pin:
+            return case, raw, packet
+    raise Hold('ordinary_foo_reviewer_historical_packet_pin')
+
+
+def historical_review_packet_root(packet):
+    """Return the one release-fixed root corresponding to a verified packet."""
+    require(type(packet) is dict, 'ordinary_foo_reviewer_historical_packet')
+    for case in _HISTORICAL_CASES:
+        if packet.get('review_original') == case.review_original:
+            return case.root
+    raise Hold('ordinary_foo_reviewer_historical_packet')
+
+
 def read_foo_historical_review_packet(requested_pin):
-    """Verify the same root-observed UIF-1349 packet for Native and Reviewer."""
+    """Verify one root-observed retained packet for Native and Reviewer.
+
+    The caller contributes only its pin.  It cannot select a path, an
+    original, or a replacement author result.
+    """
     requested_pin = pinned_sha(requested_pin)
     # The sealed packet records the predecessor that created this never-started
     # intent.  The enrolled candidate that consumes it deliberately has a new
     # release binding; its assembly is authenticated separately by the normal
     # host binding below.  What must remain continuous is the reviewer realm
     # and no-write profile, not the predecessor release digest.
-    raw, packet = _sealed_json(_HISTORICAL_PACKET)
+    case, raw, packet = _find_historical_case(requested_pin)
+    packet_keys = {'schema', 'review_original', 'bootstrap_sha256',
+                   'release_binding_sha256', 'reviewer_profile_sha256', 'coordinator_epoch',
+                   'invocation', 'request_sha256', 'evidence_sha256', 'scope_sha256',
+                   'evidence_packet_pins', 'guard', 'native', 'reviewer'}
     require(sha256(raw).hexdigest() == requested_pin
-            and set(packet) == {'schema', 'review_original', 'bootstrap_sha256',
-                'release_binding_sha256', 'reviewer_profile_sha256', 'coordinator_epoch',
-                'invocation', 'request_sha256', 'evidence_sha256', 'scope_sha256',
-                'evidence_packet_pins', 'guard', 'native', 'reviewer'}
-            and packet['schema'] == _HISTORICAL_SCHEMA
-            and packet['review_original'] == _HISTORICAL_REVIEW
+            and set(packet) == (packet_keys if case.author_original is None else packet_keys | {'pool'})
+            and packet['schema'] in (_HISTORICAL_SCHEMA, 'uif.bootstrap-historical-review-unstarted/2')
+            and packet['review_original'] == case.review_original
             and packet['release_binding_sha256'] == _HISTORICAL_RELEASE
             and packet['reviewer_profile_sha256'] == _HISTORICAL_PROFILE
-            and packet['guard'] == {'observer_uid': 0, 'controller_uid': 879,
-                'slot': _HISTORICAL_GUARD_SLOT, 'slot_absent': True,
-                'prior_original_read': '01a232f7-d6d2-1ffa-4b94-356e9d890833'},
+            and type(packet['guard']) is dict
+            and packet['guard'].get('observer_uid') == 0
+            and packet['guard'].get('controller_uid') == 879
+            and packet['guard'].get('slot') == case.guard_slot
+            and packet['guard'].get('slot_absent') is True
+            and type(packet['guard'].get('prior_original_read')) is str
+            and bool(packet['guard']['prior_original_read']),
             'ordinary_foo_reviewer_historical_packet')
+    if case.root == _HISTORICAL_ROOT:
+        require(packet['guard'] == {'observer_uid': 0, 'controller_uid': 879,
+                    'slot': _HISTORICAL_GUARD_SLOT, 'slot_absent': True,
+                    'prior_original_read': '01a232f7-d6d2-1ffa-4b94-356e9d890833'},
+                'ordinary_foo_reviewer_historical_packet')
     pins = packet['evidence_packet_pins']
     require(type(pins) is dict and set(pins) == set(_HISTORICAL_FILES),
             'ordinary_foo_reviewer_historical_pins')
     files = {}
     for name in _HISTORICAL_FILES:
-        raw_file, value = _sealed_json(_HISTORICAL_ROOT / (name + '.json'))
+        raw_file, value = _sealed_json(case.root / (name + '.json'))
         require(sha256(raw_file).hexdigest() == pinned_sha(pins[name]),
                 'ordinary_foo_reviewer_historical_pins')
         files[name] = value
@@ -158,20 +257,38 @@ def read_foo_historical_review_packet(requested_pin):
     lease = files['native-historical-lease']
     require(type(request) is dict and files['reviewer-verified-intent'].get('bootstrap_sha256')
                 == packet['bootstrap_sha256']
-            and files['reviewer-verified-intent'].get('evaluation_intent_sha256') == _HISTORICAL_INTENT
-            and request.get('original_id') == _HISTORICAL_REVIEW
+            and files['reviewer-verified-intent'].get('evaluation_intent_sha256') == case.intent_sha256
+            and request.get('original_id') == case.review_original
             and request.get('evaluator_profile_sha256') == _HISTORICAL_PROFILE
             and request.get('evidence_sha256') == packet['evidence_sha256']
             and request.get('signal', {}).get('scope_sha256') == packet['scope_sha256']
             and request.get('signal', {}).get('fence', {}).get('coordinator_epoch') == packet['coordinator_epoch']
             and packet['request_sha256'] == digest(request)
             and native.get('schema') == 'uif.bootstrap-historical-review-input/1'
-            and native.get('review_original') == _HISTORICAL_REVIEW
+            and native.get('review_original') == case.review_original
             and control.get('schema') == 'uif.bootstrap-historical-review-proof/1'
-            and control.get('review_original') == _HISTORICAL_REVIEW and control.get('no_write') is True
+            and control.get('review_original') == case.review_original and control.get('no_write') is True
             and lease.get('schema') == 'uif.bootstrap-historical-review-lease/1'
             and lease.get('bootstrap_sha256') == packet['bootstrap_sha256'],
             'ordinary_foo_reviewer_historical_packet')
+    if case.author_original is not None:
+        # These two additional originals have been observed as retained Native
+        # output only.  Their sealed packet must bind that exact observed author
+        # result and current signal before the reviewer can see the request.
+        require(packet['schema'] == 'uif.bootstrap-historical-review-unstarted/2'
+                and type(packet['native']) is dict
+                and packet['native'].get('author_original') == case.author_original
+                and packet['native'].get('author_result_sha256') == case.author_result_sha256
+                and native.get('native_original') == case.author_original
+                and native.get('result_sha256') == case.author_result_sha256
+                and control.get('claim_request_id') == case.claim_request_id
+                and request.get('signal', {}).get('claim_request_id') == case.claim_request_id
+                and native.get('signal_sha256') == digest(request.get('signal'))
+                and packet['pool'] == {
+                    'controller_uid': 879, 'review_lease_id': case.review_lease_id,
+                    'reservation_absent': True, 'projection_absent': True,
+                    'terminal_absent': True},
+                'ordinary_foo_reviewer_historical_retained_native')
     return packet, request, control, native
 
 
@@ -182,6 +299,8 @@ def _historical_binding(material, requested_pin):
     require(material.profile_sha256 == _HISTORICAL_PROFILE
             and material.custody.reviewer_uid == 883, 'ordinary_foo_reviewer_historical_release')
     packet, request, control, native = read_foo_historical_review_packet(requested_pin)
+    case_root = historical_review_packet_root(packet)
+    case = next(case for case in _HISTORICAL_CASES if case.root == case_root)
     reviewer = _identity(request.get('reviewer'))
     owner = _identity(control.get('control_identity'))
     require(owner != material.custody.reviewer, 'ordinary_foo_reviewer_historical_owner')
@@ -192,14 +311,14 @@ def _historical_binding(material, requested_pin):
             'ordinary_foo_reviewer_historical_realm')
 
     def observe(review, intent_sha256):
-        if (type(review) is not ReviewEvaluationRequest or intent_sha256 != _HISTORICAL_INTENT
-                or review.original_id != _HISTORICAL_REVIEW
+        if (type(review) is not ReviewEvaluationRequest or intent_sha256 != case.intent_sha256
+                or review.original_id != case.review_original
                 or asdict(review) != request):
             return None
         absent = packet['reviewer'].get('absent_members')
         require(packet['reviewer'].get('role') == 'reviewer'
                 and packet['reviewer'].get('uid') == material.custody.reviewer_uid
-                and packet['reviewer'].get('evaluation_intent_sha256') == _HISTORICAL_INTENT
+                and packet['reviewer'].get('evaluation_intent_sha256') == case.intent_sha256
                 and type(absent) is list and all(type(name) is str and '/' not in name
                 and not (material.custody.directory / name).exists() for name in absent),
                 'ordinary_foo_reviewer_historical_recheck')
@@ -214,15 +333,15 @@ def _historical_binding(material, requested_pin):
         require(os.getuid() == os.geteuid() == material.custody.reviewer_uid,
                 'ordinary_foo_reviewer_historical_writer')
         record = {'schema': 'uif.ordinary-first-guarded-bootstrap/1',
-                  'packet_sha256': requested_pin, 'original_id': _HISTORICAL_REVIEW,
-                  'intent_sha256': _HISTORICAL_INTENT, 'request_sha256': packet['request_sha256']}
+                  'packet_sha256': requested_pin, 'original_id': case.review_original,
+                  'intent_sha256': case.intent_sha256, 'request_sha256': packet['request_sha256']}
         retained = _retain_handoff_original(material.custody.directory,
-            _HISTORICAL_REVIEW + '.first-guarded-bootstrap', wire(record), 8192)
-        return FirstGuardedBootstrapEligibility(owner, _HISTORICAL_REVIEW, _HISTORICAL_INTENT,
+            case.review_original + '.first-guarded-bootstrap', wire(record), 8192)
+        return FirstGuardedBootstrapEligibility(owner, case.review_original, case.intent_sha256,
             evidence.evidence_sha256, evidence.evaluator_profile_sha256,
             retained.producer_sha256, retained.created)
 
-    return FirstGuardedRecoveryBinding(owner, observe, reserve, _HISTORICAL_REVIEW)
+    return FirstGuardedRecoveryBinding(owner, observe, reserve, case.review_original)
 
 
 @dataclass(frozen=True)

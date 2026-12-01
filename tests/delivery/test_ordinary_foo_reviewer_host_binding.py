@@ -2,6 +2,7 @@ from dataclasses import replace
 from hashlib import sha256
 import os
 from pathlib import Path
+import stat
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -135,6 +136,69 @@ class ReviewerHostBindingTest(unittest.TestCase):
         with patch.object(host, '_sealed_json', side_effect=sealed):
             binding = host._historical_binding(candidate, sha256(b'packet').hexdigest())
         self.assertIsNotNone(binding)
+
+    def test_retained_case_requires_its_exact_author_result_and_fixed_root(self):
+        case = host._HISTORICAL_CASES[1]
+        reviewer = {'authority_id':'realm', 'deployment_sha256':'a'*64,
+                    'policy_sha256':'b'*64, 'session_id':'uif-review'}
+        signal = {'scope_sha256':'d'*64, 'claim_request_id':case.claim_request_id,
+                  'fence':{'coordinator_epoch':2}}
+        request = {'original_id':case.review_original, 'evidence_sha256':'c'*64,
+                   'evaluator_profile_sha256':host._HISTORICAL_PROFILE, 'reviewer':reviewer,
+                   'signal':signal}
+        packet = {'schema':'uif.bootstrap-historical-review-unstarted/2',
+            'review_original':case.review_original, 'bootstrap_sha256':'e'*64,
+            'release_binding_sha256':host._HISTORICAL_RELEASE,
+            'reviewer_profile_sha256':host._HISTORICAL_PROFILE, 'coordinator_epoch':2,
+            'invocation':'x', 'request_sha256':digest(request), 'evidence_sha256':'c'*64,
+            'scope_sha256':'d'*64, 'evidence_packet_pins':{},
+            'guard':{'observer_uid':0,'controller_uid':879,'slot':case.guard_slot,
+                     'slot_absent':True,'prior_original_read':'sealed-observation'},
+            'native':{'author_original':case.author_original,
+                      'author_result_sha256':case.author_result_sha256},
+            'pool':{'controller_uid':879,'review_lease_id':case.review_lease_id,
+                    'reservation_absent':True,'projection_absent':True,'terminal_absent':True},
+            'reviewer':{'role':'reviewer','uid':883,
+                'evaluation_intent_sha256':case.intent_sha256,'absent_members':[]}}
+        values = {
+            'reviewer-verified-intent':{'bootstrap_sha256':'e'*64,
+                'evaluation_intent_sha256':case.intent_sha256,'request':request},
+            'control-verified-proof':{'schema':'uif.bootstrap-historical-review-proof/1',
+                'review_original':case.review_original,'no_write':True,
+                'claim_request_id':case.claim_request_id,'control_identity':{
+                    **reviewer, 'session_id':'control'}},
+            'native-verified-input':{'schema':'uif.bootstrap-historical-review-input/1',
+                'review_original':case.review_original, 'native_original':case.author_original,
+                'result_sha256':case.author_result_sha256, 'signal_sha256':digest(signal),
+                'authority_installation_sha256':'1'*64},
+            'native-historical-lease':{'schema':'uif.bootstrap-historical-review-lease/1',
+                'bootstrap_sha256':'e'*64}}
+        raw = {name: name.encode() for name in host._HISTORICAL_FILES}
+        packet['evidence_packet_pins'] = {name:sha256(raw[name]).hexdigest() for name in raw}
+        def sealed(path):
+            if path == case.root / 'first-guarded-unstarted.json':
+                return b'new-packet', packet
+            if path == host._HISTORICAL_PACKET:
+                raise FileNotFoundError(path)
+            return raw[path.stem], values[path.stem]
+        with patch.object(host, '_sealed_json', side_effect=sealed):
+            value = host.read_foo_historical_review_packet(sha256(b'new-packet').hexdigest())
+        self.assertEqual(value[0]['review_original'], case.review_original)
+        self.assertEqual(host.historical_review_packet_root(value[0]), case.root)
+        values['native-verified-input']['result_sha256'] = '0' * 64
+        with patch.object(host, '_sealed_json', side_effect=sealed):
+            with self.assertRaisesRegex(Hold, 'retained_native'):
+                host.read_foo_historical_review_packet(sha256(b'new-packet').hexdigest())
+
+    def test_nested_packet_rejects_an_unsafe_common_sealed_root(self):
+        nested = host._HISTORICAL_CASES[1].root / 'first-guarded-unstarted.json'
+        safe = SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0)
+        unsafe = SimpleNamespace(st_mode=stat.S_IFDIR | 0o775, st_uid=0)
+        def lstat(path):
+            return unsafe if path == host._HISTORICAL_ROOT else safe
+        with patch.object(Path, 'lstat', autospec=True, side_effect=lstat):
+            with self.assertRaisesRegex(Hold, 'historical_custody'):
+                host._sealed_json(nested)
 
     def test_fixed_factory_uses_only_pinned_controller_endpoint(self):
         class StubStock:

@@ -108,20 +108,33 @@ def bind_foo_historical_review(*, historical, installation_sha256, profile_sha25
     from .ordinary_native_source import (prepare_historical_native_review_from_disk,
         read_historical_native_review_custody, read_historical_ordinary_review_bootstrap,
         read_historical_review_request)
-    from .ordinary_foo_reviewer_host_binding import _HISTORICAL_ROOT, read_foo_historical_review_packet
+    from .ordinary_foo_reviewer_host_binding import (
+        _HISTORICAL_CASES, historical_review_packet_root, read_foo_historical_review_packet,
+    )
     require(type(historical) is dict and set(historical) == {
         'native_input', 'control_proof', 'lease', 'request', 'assignment', 'first_guarded_sha256'}
         and all(type(value) is str for value in historical.values()),
         'ordinary_foo_native_historical_bootstrap')
     paths = {key: _path(Path(historical[key]))
              for key in ('native_input', 'control_proof', 'lease', 'request', 'assignment')}
+    expected_roots = {case.root for case in _HISTORICAL_CASES}
+    packet_root = next((root for root in expected_roots if all(
+        paths[key] == root / (filename + '.json')
+        for key, filename in (('native_input','native-verified-input'),
+                              ('control_proof','control-verified-proof'),
+                              ('lease','native-historical-lease'),
+                              ('request','reviewer-verified-intent')))), None)
+    require(packet_root is not None, 'ordinary_foo_native_historical_packet_path')
+    packet, expected_request, _, native = read_foo_historical_review_packet(
+        historical['first_guarded_sha256'])
+    require(historical_review_packet_root(packet) == packet_root,
+            'ordinary_foo_native_historical_packet_path')
     for key, filename in (('native_input','native-verified-input'),
                           ('control_proof','control-verified-proof'),
                           ('lease','native-historical-lease'),
                           ('request','reviewer-verified-intent')):
-        require(paths[key] == _HISTORICAL_ROOT / (filename + '.json'),
+        require(paths[key] == packet_root / (filename + '.json'),
                 'ordinary_foo_native_historical_packet_path')
-    packet, expected_request, _, native = read_foo_historical_review_packet(historical['first_guarded_sha256'])
     require(native.get('authority_installation_sha256') == installation_sha256,
             'ordinary_foo_native_historical_installation')
     bootstrap = read_historical_ordinary_review_bootstrap(
