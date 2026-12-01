@@ -278,6 +278,18 @@ retain the same original on uncertain outcomes. Record Foo selection, authority
 version, reviewer decision, publication, release, and refill at the point each
 becomes observable. [Foo rollout runbook](../windmill/foo-installer-workflow.md#uif-1348-rollout-evidence-distinctions)
 
+An authenticated listener deployment and a dashboard capacity readback do not
+prove that an orchestrator polled. In the UIF-1348 false start, registration
+through the Native broker read `owner.cfg` before the conductor first loaded a
+real workflow; the parked provider policy consequently covered OffMenu only,
+despite the same archive enabling UIF. The corrective source `07cc915b` aligns
+both enabled projects and registers after the first successful real load,
+without an extra load. Use the existing fix-forward/reconciliation path; do
+not treat the historical rollback anchor in
+`01a23082-a398-f5da-0664-43875459444d` as current approval. This remains
+pending until independent effective selection, authenticated startup, and both
+project polls are observed.
+
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
   state marker. A public stage announcement or tracker status mutation is not
   authorized under a no-write grant. Retain local progress instead; never

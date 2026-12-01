@@ -1534,6 +1534,18 @@
         "fixture": [],
         "required_live": "Guarded-anchor readback 01a23062-2a5b-bf96-ef75-0e687f26b6b8; immutable paired original 70517cfeb8e126b117bf426a4ff9bf289435bf6370806f40de27c4bb790a6432; and terminal registration/stage readback 01a23064-6705-b5f8-38f2-b0b15f14743b. Independently read back later selection, authority, startup and polling before claiming them."
       }
+    },
+    {
+      "id": "OPS-08",
+      "from_state": "CommissionedActionsUnverified",
+      "to_state": "CommissionedActionsUnverified",
+      "context": "An authenticated listener repair and 64-slot dashboard readback exist, but registration through the Native broker read owner.cfg before the conductor first loaded a real workflow, and parked provider policy covered OffMenu but not the also-enabled UIF project.",
+      "action": "Use the supported fix-forward at 07cc915b: align the provider policy for both enabled projects and register only after the first successful real workflow load, without adding another load. Reconcile the existing current release path and preserve rollback history.",
+      "response": "Listener deployment or dashboard capacity is not poll proof. The historical/current rollback-anchor mismatch at 01a23082-a398-f5da-0664-43875459444d is not approval for the correction. This evidence adds no operational gate and does not claim selection, startup, polling, or service restoration.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Independent effective selector and authority readback, authenticated role startup, and distinct UIF and OffMenu poll receipts after the fix-forward. Until then, outcome remains pending."
+      }
     }
   ],
   "invariants": [

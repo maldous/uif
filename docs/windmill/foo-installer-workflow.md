@@ -1166,6 +1166,25 @@ directories and listener sockets still require actual mode, named-ACL and
 kernel-peer readback under the effective service identities. No source-level
 default substitutes for that same-environment custody evidence.
 
+A later authenticated deployment of that listener repair exposed a separate
+startup-order false start: its dashboard correctly reported the shared 64-slot
+ceiling, but neither real orchestrator polled. Registration through the Native
+broker read `owner.cfg` before the conductor's first `_load_workflow`, so it
+was not a live workflow registration. The same archive also enabled UIF, while
+the parked provider policy was inherited only for OffMenu. The corrective
+change is `07cc915b`: align the policy for both enabled projects and register
+only after the first successful real workflow load, without inserting another
+load. This is a supported fix-forward requirement, not an added operational
+gate or a successful service claim.
+
+Keep the historical/current rollback-anchor mismatch distinct. Receipt
+`01a23082-a398-f5da-0664-43875459444d` records that the old anchor is
+historical rather than current approval. Preserve it for rollback history, but
+do not use it as approval for this correction or selection. Reconcile the
+same current release path and independently read back the effective selector,
+authority, authenticated role startup, and UIF and OffMenu polls. Until those
+live observations exist, the rollout outcome remains pending.
+
 ## Dated verification example
 
 [OffMenu #346](https://github.com/maldous/offmenu/pull/346) merged at
