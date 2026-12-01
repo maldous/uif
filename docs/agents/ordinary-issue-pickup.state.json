@@ -1486,6 +1486,54 @@
         ],
         "required_live": "Current authority claim receipt with exact scope, source, worker, attempt and epoch."
       }
+    },
+    {
+      "id": "COM-36",
+      "from_state": "CommissioningInputsPrepared",
+      "to_state": "CommissioningInputsPrepared",
+      "context": "A successor archive is being assembled beside a current predecessor, while source, disk closure, role profile, account metadata or selector evidence is still being reconciled.",
+      "action": "Retain the exact successor source head/tree separately from the selected predecessor; compare the canonical archive/role-profile digests with independently read disk hashes, and bind the standard fixed normal-stage prefix and protected UID-specific data references without copying credentials or account identifiers.",
+      "response": "A sanitized subscription/account metadata view is not the quota-account proof, and a matching disk hash is not canonical archive acceptance. Do not rediscover a restart path, promote a retired writer over the current Native Pool, or replay a test or historical queue.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact successor source/tree and canonical artifact/profile pins, current predecessor selector readback, Native Pool identity, protected UID data-reference custody, and separately retained sanitized account and quota-account metadata evidence."
+      }
+    },
+    {
+      "id": "REV-18",
+      "from_state": "ReviewPrincipalPresent",
+      "to_state": "ReviewerBindingVerified",
+      "context": "UID 883 has a separately approved no-write profile and registration/readback, but no eligible review original has been submitted.",
+      "action": "Verify the enrolled UID 883 profile fingerprint, guarded-runner provenance, Native Pool reservation/projection and authenticated terminal-decision callback against the exact role pins. Keep registration and current-account metadata distinct from an evaluator run and its quota-account proof.",
+      "response": "Profile registration/readback proves neither a decision nor work completion. A successful exit, log, old verdict, synthetic result, retired writer or copied credential cannot stand in for authenticated terminal proof for a current run.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Actual UID 883 role/profile registration, distinct Native Pool and guarded terminal/projection readbacks, callback identity readback, and an authenticated terminal decision only when real eligible work exists."
+      }
+    },
+    {
+      "id": "OPS-07",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "A paired successor/predecessor rollout has an effective selected pair or a verified rollback, and UIF/OffMenu polling must be observed without manufacturing work.",
+      "action": "Read the same installation original and independently compare effective selector, authority version, authenticated role startup and each enabled project's current poll. Preserve rollback evidence and reconcile an uncertain original before any retry.",
+      "response": "Activation and polling are reported separately from completed/reviewed/published/released/refilled proof. If no fresh eligible work exists, retain that absence; do not restart discovery, replay UIF-1332, or use an old/test queue as a refill surrogate.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Paired install/rollback original, effective selector and authority readbacks, authenticated role startup, and distinct UIF and OffMenu poll receipts. Live completion/refill requires a separate real eligible-work lifecycle receipt."
+      }
+    },
+    {
+      "id": "COM-37",
+      "from_state": "CommissioningInputsPrepared",
+      "to_state": "CommissionedActionsUnverified",
+      "context": "A guarded-anchor readback proves the current guard differs from a predecessor's historical stage approval, and the release owner creates one immutable paired original for the unchanged final archive and v11 beside the active predecessor.",
+      "action": "Retain the guarded-anchor distinction and reconcile the same paired original through registration and stage readback. Preserve the predecessor and archive pins; do not substitute the predecessor's historical approval for the current guard or mint another original after a lost reply.",
+      "response": "Registration and `staged` are distinct from selection, effective authority, service start, polling, or completed/refilled work. This recovery example adds no operational gate and supplies no cutover claim.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Guarded-anchor readback 01a23062-2a5b-bf96-ef75-0e687f26b6b8; immutable paired original 70517cfeb8e126b117bf426a4ff9bf289435bf6370806f40de27c4bb790a6432; and terminal registration/stage readback 01a23064-6705-b5f8-38f2-b0b15f14743b. Independently read back later selection, authority, startup and polling before claiming them."
+      }
     }
   ],
   "invariants": [

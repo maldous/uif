@@ -1078,6 +1078,81 @@ effects or paid fallback. Preserve any explicit project hold. Record exact
 current evidence and unknowns separately; an idle-only or stopped result
 cannot be promoted by wording.
 
+## UIF-1348 rollout evidence distinctions
+
+Start from the active selector and the original takeover trail. Reconcile the
+single writer, current develop ancestry and exact release branch before
+editing. A successful build from the earlier draft cannot supply a current
+role binding. [Takeover record](https://linear.app/maldous/issue/UIF-1348#comment-72413595-4111-48dc-92eb-dc01c41ae801)
+
+- Verify the protected standing store as enrolled Control UID 983 using its
+  existing systemd credential mount. An empty head is valid. The file-only
+  assignment writer consumes a protected approved plan and the same-original
+  grant receipt. Linear Ready status supplies the tracker view. [Control readback](https://windmill.aldous.info/run/01a2304f-8449-ca65-4bfc-7222f6b60a65?workspace=foo)
+- Use the active Native Pool owner at UID 1000 for the real reservation and
+  operation lock. UID 879 remains the guarded controller. UID 883 holds the
+  reviewer OAuth reference. Preserve each service's credential custody and
+  verify the expected Unix peer under the account that will call it. [Native Pool and reviewer integration](https://linear.app/maldous/issue/UIF-1348#comment-8555a516-02b4-4a92-9287-48f979918e37)
+- If the approved no-write profile is missing, assemble canonical bytes from
+  the verified protected role, runtime, and policy. Submit its exact digest
+  for independent approval. Run the fixed registration and readback as the
+  enrolled reviewer when that approval exists. OAuth sign-in, profile
+  verification, and a same-run reviewer decision each have their own
+  evidence. [Profile preparation](https://linear.app/maldous/issue/UIF-1348#comment-4b19a469-5ef6-48fd-80a6-58cc03102a02) · [Enrolled registration](https://windmill.aldous.info/run/01a23048-3ef8-782d-b1ab-01df66c6384b?workspace=foo)
+- Verify the Native subscription account and the quota account separately, as
+  the App Server returns distinct identifiers. Use the included route and
+  require the real Pool's running lease, held operation lock, sealed
+  projection, authenticated terminal record, and exact structured decision
+  callback for any completed review. [Included allowance readback](https://windmill.aldous.info/run/01a23026-b72b-5201-f577-4e921721f606?workspace=foo)
+- Build the paired release from the protected predecessor closure with the
+  final reviewed module pins. Preserve the inherited ledger and separately
+  pinned managed Codex owner. Use the protected installer's
+  `uif1313-normal-` stage prefix. Retain the archive hash, canonical member
+  projection, exact selector and drop-in pins, and the verified rollback
+  original. [Release and rollback readbacks](https://linear.app/maldous/issue/UIF-1348#comment-9c3980f0-7bf8-45c0-b13e-a7e1e94038cb2)
+- Follow the same original after an uncertain reply. A recovered transport
+  can return the actual terminal receipt without reissuing the mutation.
+  Read the effective Foo selector and authority version independently after
+  the paired cutover. Record authenticated startup and each enabled poll on
+  their own evidence. Use fresh eligible work to prove pickup through refill
+  and preserve settled originals. [Paired staging reconciliation](https://linear.app/maldous/issue/UIF-1348#comment-9a811954-adc7-4705-842d-ae1e94038cb2)
+
+The first fresh paired-registration attempt for this recovery,
+`uif1348-paired-register-c47d05d3-v1`, has terminal receipt
+`01a23061-05d7-2bad-337e-c16e37386cd5`. It was refused before any write at
+the guarded-stage anchor check. That result means the predecessor's immutable
+staging-approval selector/drop-in pins cannot be assumed to equal current
+guarded anchor files; reconcile the current anchors while preserving the
+separate current normal-pair rollback. It is not a reason to reuse the draft
+or retry with changed inputs. Also compare configuration by the canonical JSON
+digest the unit consumes: a raw on-disk LF-byte hash can differ while the
+canonical configured digest matches, and is not by itself a blocker.
+
+A later stage operation (`01a23064-6705-b5f8-38f2-b0b15f14743b`) succeeded,
+but its role-start observation (`01a23065-fc2c-e345-2fcc-3eabc4354dd3`) found
+Writer, Reviewer and Controller active while Control exited 78 at
+configuration. The enrolled structural diagnostic
+`01a23067-931e-2401-1d6d-cb11379d17c4` independently confirmed the standing
+snapshot and authority authentication, then located a `TypeError` only when
+the real admission composition called a split publisher that inherited a
+combined writer's required root/workspace-UID arguments. Treat this as a
+composition-shape defect, not an API, credential, assembly, or approval
+failure. Role-by-role readback is what separates those cases; a test that
+mocks the callee can miss the real signature shape. This is partial-runtime
+evidence only and does not establish service restoration.
+
+The confirmed `d62` split-composer repair keeps the root/file-only assignment
+writer separately bound from the non-root Control composition, so the latter
+does not inherit the former's root/workspace-UID call shape. Qualify that
+repair in the same service environment: the enrolled UID/GID, unit `UMask`,
+preprovisioned role-directory ownership and mode, named peer ACL, and kernel
+peer credential on the actual listener are one custody contract. The latest
+Control probe reached the real authority and standing-store ports before its
+listener guard stopped under a transiently different permission environment.
+That observation is not yet proof of a single cause, a working listener, or a
+production outcome; reproduce the custody readback in the effective service
+environment and retain the same original before any recovery retry.
+
 ## Dated verification example
 
 [OffMenu #346](https://github.com/maldous/offmenu/pull/346) merged at

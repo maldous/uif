@@ -270,6 +270,14 @@ See [the reviewer commissioning steps](../windmill/protected-project-polling.md#
 
 ### Diagnose before calling the next action
 
+For a replacement ordinary release, report authenticated startup and each
+enabled project's poll independently of the outcome of a real eligible issue.
+An empty protected approval store can support a polling proof. Completion and
+refill need real eligible work. Leave settled issues such as UIF-1332 closed and
+retain the same original on uncertain outcomes. Record Foo selection, authority
+version, reviewer decision, publication, release, and refill at the point each
+becomes observable. [Foo rollout runbook](../windmill/foo-installer-workflow.md#uif-1348-rollout-evidence-distinctions)
+
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
   state marker. A public stage announcement or tracker status mutation is not
   authorized under a no-write grant. Retain local progress instead; never
