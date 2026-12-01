@@ -95,7 +95,8 @@ def build_native_inputs(*, material, sources, composition):
         release_sha256=material.release_binding_sha256,
         observe_native_scope=broker.observe_native_scope,
         observe_authority_issue=broker.observe_authority_issue,
-        observe_source=broker.observe_source)
+        observe_source=broker.observe_source,
+        observe_raw_candidate=broker.observe_raw_ordinary_candidate)
     return {'evidence': evidence, 'journal_root': material.journal_root,
             'workspace_roots': dict(material.workspace_roots), 'projects': material.projects,
             'evidence_ingress': ingress}

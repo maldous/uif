@@ -38,7 +38,7 @@ def _config():
 
 def _material(value):
     try:
-        require(set(value) == {
+        require(set(value) - {'automatic_intake_epoch'} == {
             'schema', 'release_binding_sha256', 'installation_sha256', 'control_uid',
             'workspace_uid', 'identity', 'control_identity', 'workspace_roots',
             'writer_journal_root', 'standing_policy_snapshot', 'baseline', 'projects'},
@@ -58,7 +58,8 @@ def _material(value):
             workspace_roots={name: _path(path) for name, path in roots.items()},
             writer_journal_root=_path(value['writer_journal_root']),
             standing_policy_snapshot=_path(value['standing_policy_snapshot']),
-            baseline=ApprovedPolicyHead(**baseline), projects=tuple(value['projects']))
+            baseline=ApprovedPolicyHead(**baseline), projects=tuple(value['projects']),
+            automatic_intake_epoch=value.get('automatic_intake_epoch'))
     except (KeyError, TypeError, ValueError):
         raise Hold('ordinary_foo_writer_host_shape') from None
 

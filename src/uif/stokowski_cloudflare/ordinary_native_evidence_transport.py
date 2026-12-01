@@ -15,7 +15,7 @@ from .ordinary_owner_transport import OwnerEndpoint, _ADMISSION, _hint, _packet,
 
 _SCHEMA = 'uif.ordinary-native-evidence/1'
 _LIMIT = 32_768
-_KINDS = frozenset(('scope', 'issue', 'source'))
+_KINDS = frozenset(('scope', 'issue', 'source', 'candidate'))
 
 
 @dataclass(frozen=True)
@@ -75,6 +75,9 @@ def _request(release, kind, value, expected=None):
         if kind == 'issue':
             require(type(expected) is ApprovedNativeScope, 'ordinary_native_evidence_expectation')
             body['expected'] = asdict(expected)
+        elif kind == 'candidate':
+            require(type(expected) is SourcePin, 'ordinary_native_evidence_source')
+            body['source'] = asdict(expected)
     return wire(body)
 
 
@@ -95,7 +98,7 @@ def _reply(request, kind, value):
         require(type(value) is dict and set(value) == {'issue_id', 'identifier', 'scope_sha256'},
                 'ordinary_native_evidence_scope')
         body = value
-    elif kind == 'issue':
+    elif kind in ('issue', 'candidate'):
         body = _issue_record(value)
     else:
         body = _source_record(value)
@@ -107,7 +110,7 @@ def _reply(request, kind, value):
 
 def bind_native_control_evidence_ingress(*, native_uid, control_uid, release_sha256,
                                          observe_native_scope, observe_authority_issue,
-                                         observe_source):
+                                         observe_source, observe_raw_candidate=None):
     """Serve three exact Native evidence reads over the existing workspace socket."""
     release = pinned_sha(release_sha256)
     require(_uid(native_uid) != _uid(control_uid) and all(callable(item) for item in (
@@ -137,12 +140,17 @@ def bind_native_control_evidence_ingress(*, native_uid, control_uid, release_sha
             if kind == 'issue':
                 expected_keys.add('expected')
                 expected = _expected(record.get('expected'))
+            elif kind == 'candidate':
+                expected_keys.add('source')
+                expected = _source(record.get('source'))
+                require(callable(observe_raw_candidate), 'ordinary_native_evidence_candidate')
             require(set(record) == expected_keys,
                     'ordinary_native_evidence_request')
             hint = _hint(wire(record['hint']), _ADMISSION, release)
             require(raw == _request(release, kind, hint, expected), 'ordinary_native_evidence_request')
             result = (observe_native_scope(hint) if kind == 'scope'
-                      else observe_authority_issue(hint, expected))
+                      else observe_authority_issue(hint, expected) if kind == 'issue'
+                      else observe_raw_candidate(hint, expected))
             if kind == 'scope':
                 require(type(result) is dict and set(result) == {'issue_id', 'identifier', 'scope_sha256'}
                         and result['issue_id'] == hint.issue_id
@@ -153,11 +161,12 @@ def bind_native_control_evidence_ingress(*, native_uid, control_uid, release_sha
                         and (result.project, result.scope.key.issue_id, result.scope_sha256) ==
                         (hint.project, hint.issue_id, pinned_sha(hint.scope_sha256)),
                         'ordinary_native_evidence_issue')
-                require(result.scope == expected.scope
-                        and result.installation_sha256 == expected.installation_sha256
-                        and result.coordinator_epoch == expected.coordinator_epoch
-                        and result.eligible == expected.eligible,
-                        'ordinary_native_evidence_issue')
+                if kind == 'issue':
+                    require(result.scope == expected.scope
+                            and result.installation_sha256 == expected.installation_sha256
+                            and result.coordinator_epoch == expected.coordinator_epoch
+                            and result.eligible == expected.eligible,
+                            'ordinary_native_evidence_issue')
         sock.sendall(_reply(raw, kind, result))
         return True
 
@@ -191,7 +200,7 @@ def bind_native_control_evidence_client(*, endpoint, control_uid, release_sha256
                     and result['scope_sha256'] == pinned_sha(value.scope_sha256),
                     'ordinary_native_evidence_scope')
             parsed = result
-        elif kind == 'issue':
+        elif kind in ('issue', 'candidate'):
             try:
                 parsed = CurrentOrdinaryIssue(result['project'], _scope(result['scope']),
                     result['issue_identifier'], result['scope_sha256'], result['eligible'],
@@ -202,11 +211,15 @@ def bind_native_control_evidence_client(*, endpoint, control_uid, release_sha256
                     (parsed.project, parsed.scope.key.issue_id, parsed.scope_sha256) ==
                     (value.project, value.issue_id, pinned_sha(value.scope_sha256)),
                     'ordinary_native_evidence_issue')
-            require(type(expected) is ApprovedNativeScope and parsed.scope == expected.scope
-                    and parsed.installation_sha256 == expected.installation_sha256
-                    and parsed.coordinator_epoch == expected.coordinator_epoch
-                    and parsed.eligible == expected.eligible,
-                    'ordinary_native_evidence_issue')
+            if kind == 'issue':
+                require(type(expected) is ApprovedNativeScope and parsed.scope == expected.scope
+                        and parsed.installation_sha256 == expected.installation_sha256
+                        and parsed.coordinator_epoch == expected.coordinator_epoch
+                        and parsed.eligible == expected.eligible,
+                        'ordinary_native_evidence_issue')
+            else:
+                require(type(expected) is SourcePin and parsed.claim_disposition == 'claim_absent'
+                        and parsed.eligible is True, 'ordinary_native_evidence_issue')
         else:
             try:
                 parsed = CurrentOrdinarySource(_source(result['source']), result['current_develop'],
@@ -220,3 +233,33 @@ def bind_native_control_evidence_client(*, endpoint, control_uid, release_sha256
 
     return (lambda hint: read('scope', hint), lambda hint, expected: read('issue', hint, expected),
             lambda source: read('source', source))
+
+
+def bind_native_raw_candidate_client(*, endpoint, control_uid, release_sha256, timeout=5):
+    """Read one raw Native candidate observation without a policy approval."""
+    release = pinned_sha(release_sha256)
+    require(type(endpoint) is OwnerEndpoint and endpoint.uid != _uid(control_uid)
+            and type(timeout) is int and 1 <= timeout <= 60,
+            'ordinary_native_evidence_binding')
+    def candidate(hint, source):
+        require(type(hint) is OrdinaryAdmissionCandidate and type(source) is SourcePin,
+                'ordinary_native_evidence_candidate')
+        sent = _request(release, 'candidate', hint, source)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout); sock.connect(str(endpoint.path)); _peer_equals(sock, endpoint.uid)
+            sock.sendall(sent); sock.shutdown(socket.SHUT_WR); raw = _read_deadline(sock, timeout)
+        reply = decode(raw, limit=_LIMIT)
+        require(type(reply) is dict and reply.get('schema') == _SCHEMA
+                and reply.get('request_sha256') == sha256(sent).hexdigest()
+                and reply.get('kind') == 'candidate' and set(reply) == {'schema','request_sha256','kind','result'},
+                'ordinary_native_evidence_reply')
+        result = reply['result']
+        parsed = CurrentOrdinaryIssue(result['project'], _scope(result['scope']), result['issue_identifier'],
+            result['scope_sha256'], result['eligible'], result['claim_disposition'],
+            result['coordinator_epoch'], result['installation_sha256'])
+        require(_issue_record(parsed) == result and parsed.project == hint.project
+                and parsed.scope.key.issue_id == hint.issue_id and parsed.scope_sha256 == hint.scope_sha256
+                and parsed.eligible is True and parsed.claim_disposition == 'claim_absent',
+                'ordinary_native_evidence_candidate')
+        return parsed
+    return candidate

@@ -15,13 +15,11 @@ from .ordinary_foo_native_site import FooNativeMaterial, FooNativeSources
 from .ordinary_owner_transport import OwnerEndpoint
 from .ordinary_role_assembly import EnrolledAssembly
 from .remote_authority import protected_record
+from .native_workspace_preparation import verify_pinned_bundle
 
 _CONFIG = Path('/etc/uif/ordinary-uif1348/native.json')
 _PIN_ENV = 'UIF_FOO_NATIVE_CONFIG_SHA256'
 _SCHEMA = 'uif.ordinary-foo-native-host/1'
-_LIMIT = 4 * 1024 * 1024
-
-
 def _path(raw):
     path = Path(raw)
     require(type(raw) is str and path.is_absolute() and path != Path('/') and '..' not in path.parts,
@@ -78,9 +76,9 @@ def _source_reader(directory):
             raise Hold('ordinary_foo_native_source_record') from None
         bundle, root = _path(record['bundle']), _path(record['project_root'])
         require(selected == source and record['current_develop'] == source.base
-                and bundle.is_file() and 0 < bundle.stat().st_size <= _LIMIT
-                and sha256(bundle.read_bytes()).hexdigest() == pinned_sha(record['bundle_sha256']),
+                and bundle.is_file(),
                 'ordinary_foo_native_source_record')
+        verify_pinned_bundle(bundle, pinned_sha(record['bundle_sha256']))
         try:
             output = subprocess.check_output(['git', '-C', str(root), 'ls-remote', 'origin',
                                               'refs/heads/develop'], text=True, timeout=10)

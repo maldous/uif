@@ -26,7 +26,7 @@ def _git(path, *args):
 _BUNDLE_LIMIT = 512 * 1024 * 1024
 
 
-def _copy_pinned_bundle(bundle, copy, expected):
+def _stream_pinned_bundle(bundle, expected, consume):
     # Validation, size and contents refer to the same opened input, even
     # if the basename later changes. O_NONBLOCK avoids a FIFO-open hang.
     fd = os.open(bundle, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -37,14 +37,13 @@ def _copy_pinned_bundle(bundle, copy, expected):
                     'authority_detached_bundle_type_or_size')
             digest = hashlib.sha256()
             remaining = initial.st_size
-            with copy.open('xb') as output:
-                while remaining:
-                    part = origin.read(min(remaining, 65536))
-                    require(bool(part), 'authority_detached_bundle_changed')
-                    remaining -= len(part)
-                    digest.update(part)
-                    output.write(part)
-                require(not origin.read(1), 'authority_detached_bundle_changed')
+            while remaining:
+                part = origin.read(min(remaining, 65536))
+                require(bool(part), 'authority_detached_bundle_changed')
+                remaining -= len(part)
+                digest.update(part)
+                consume(part)
+            require(not origin.read(1), 'authority_detached_bundle_changed')
             final = os.fstat(origin.fileno())
             require((initial.st_size, initial.st_mtime_ns, initial.st_ctime_ns)
                     == (final.st_size, final.st_mtime_ns, final.st_ctime_ns),
@@ -52,6 +51,17 @@ def _copy_pinned_bundle(bundle, copy, expected):
             require(digest.hexdigest() == expected, 'authority_detached_bundle_digest')
     finally:
         os.close(fd)
+
+
+def verify_pinned_bundle(bundle, expected):
+    """Stream-verify one protected bundle without retaining its contents."""
+    pinned_sha(expected)
+    _stream_pinned_bundle(bundle, expected, lambda _part: None)
+
+
+def _copy_pinned_bundle(bundle, copy, expected):
+    with copy.open('xb') as output:
+        _stream_pinned_bundle(bundle, expected, output.write)
 
 
 def prepare_detached_workspace(root: Path, bundle: Path, bundle_sha256: str, source: SourcePin):

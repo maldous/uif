@@ -191,6 +191,68 @@ class NativeEvidenceBroker:
                 'ordinary_native_broker_source_changed')
         return observed
 
+    def observe_raw_ordinary_candidate(self, hint, source):
+        """Observe a fresh, unclaimed ordinary candidate without approving it.
+
+        This is deliberately narrower than the admission reader: the source
+        pin is supplied by the authenticated Control caller, no standing
+        policy is consulted, and no claim/grant/effect is created.
+        """
+        require(type(hint) is OrdinaryAdmissionCandidate and hint.project in self._projects
+                and type(source) is SourcePin, 'ordinary_native_raw_candidate')
+        observed_source = self.observe_source(source)
+        require(observed_source.current_develop == source.base,
+                'ordinary_native_raw_candidate_source')
+        owner, loop = self._owner(hint.project)
+
+        async def observe():
+            from stokowski.orchestrator import state_key
+            from stokowski.publication import scope as publication_scope
+
+            issue = await owner._ensure_linear_client().fetch_issue(
+                hint.issue_id, owner.cfg.tracker.project_slug)
+            require(issue is not None and issue.id == hint.issue_id
+                    and type(getattr(issue, 'identifier', None)) is str
+                    and pinned_sha(publication_scope(issue)) == hint.scope_sha256,
+                    'ordinary_native_raw_candidate_tracker')
+            candidate = getattr(owner, '_uif_fresh_ordinary_candidate', None)
+            require(state_key(issue.state) in {'todo', 'ready'}
+                    and callable(candidate) and candidate(issue) is True
+                    and issue.id not in owner.running and issue.id not in owner.claimed
+                    and issue.id not in owner.completed and issue.id not in owner._pending_gates
+                    and issue.id not in owner.retry_attempts and issue.id not in owner._input_hold_repairs
+                    and issue.id not in getattr(owner, '_terminal_observed', {})
+                    and (issue.id not in owner._tasks or owner._tasks[issue.id].done())
+                    and all(getattr(blocker, 'state', None) and
+                            state_key(blocker.state) in {state_key(name) for name in owner.cfg.terminal_linear_states()}
+                            for blocker in getattr(issue, 'blocked_by', ())),
+                    'ordinary_native_raw_candidate_ineligible')
+            return issue
+
+        try:
+            require(asyncio.get_running_loop() is not loop, 'ordinary_native_broker_loop')
+        except RuntimeError:
+            pass
+        future = asyncio.run_coroutine_threadsafe(observe(), loop)
+        try:
+            issue = future.result(self._timeout)
+        except Exception as error:
+            future.cancel()
+            raise Hold('ordinary_native_raw_candidate_tracker') from error
+        installation = self._composition.installation()
+        status = self._composition.remote.status()
+        require(not status['stopped'] and status['coordinator_epoch'] == installation['coordinator_epoch']
+                and type(status.get('installation_sha256')) is str,
+                'ordinary_native_raw_candidate_authority')
+        installation_sha256 = pinned_sha(status['installation_sha256'])
+        scope = self._composition.remote.project_scope(hint.project, hint.issue_id, source)
+        require(scope.key.issue_id == hint.issue_id and pinned_sha(hint.scope_sha256) == hint.scope_sha256,
+                'ordinary_native_raw_candidate_scope')
+        claim = self._composition.remote.read_claim(hint.project, hint.issue_id, False)
+        require(claim is None, 'ordinary_native_raw_candidate_claim')
+        return CurrentOrdinaryIssue(hint.project, scope, issue.identifier, hint.scope_sha256, True,
+                                    'claim_absent', status['coordinator_epoch'], installation_sha256)
+
 
 def bind_live_native_completion_source(*, native_uid, projects, composition):
     """Return the selected Native process's bounded current-result reader.

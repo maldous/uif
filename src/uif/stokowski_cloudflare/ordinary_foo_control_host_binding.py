@@ -12,6 +12,7 @@ from .ordinary_foo_control_site import FooControlMaterial, FooControlSources
 from .ordinary_native_evidence_transport import (
     ApprovedNativeScope,
     bind_native_control_evidence_client,
+    bind_native_raw_candidate_client,
 )
 from .ordinary_owner_transport import OwnerEndpoint
 from .ordinary_review_journal import ReviewCustody
@@ -71,7 +72,7 @@ def _config():
 
 def _material(value):
     try:
-        require(set(value) == {
+        require(set(value) - {'automatic_intake'} == {
             'schema', 'release_binding_sha256', 'installation_sha256', 'coordinator_epoch',
             'native_uid', 'control_uid', 'identity', 'control_identity', 'authority_origin',
             'credential_file', 'systemd_credential_unit', 'workspace_roots', 'endpoints',
@@ -120,7 +121,8 @@ def _material(value):
 def load_control_host_binding(*, assembly, broker=None):
     """Return pinned material and only an authenticated Native evidence broker."""
     require(type(assembly) is EnrolledAssembly, 'ordinary_foo_control_native_broker')
-    material = _material(_config())
+    config = _config()
+    material = _material(config)
     require(assembly.role == 'control' and assembly.uid == material.control_uid
             and assembly.release_sha256 == material.release_binding_sha256
             and assembly.installation_sha256 == material.installation_sha256,
@@ -130,8 +132,40 @@ def load_control_host_binding(*, assembly, broker=None):
             endpoint=material.native_workspace_endpoint, control_uid=material.control_uid,
             release_sha256=material.release_binding_sha256))
     require(type(broker) is NativeControlBroker, 'ordinary_foo_control_native_broker')
-    approved = bind_snapshot_policy_reader(snapshot_path=material.standing_policy_snapshot,
+    read_explicit = bind_snapshot_policy_reader(snapshot_path=material.standing_policy_snapshot,
         baseline=material.baseline, projects=material.projects)
+    approved = read_explicit
+    standing = ()
+    if 'automatic_intake' in config:
+        from .ordinary_standing_intake import bind_standing_intake
+        from .ordinary_standing_source import SourceAuthority, bind_standing_source_selector
+
+        policy = config['automatic_intake']
+        require(type(policy) is dict and set(policy) == {'source_root', 'repositories'}
+                and type(policy['repositories']) is dict
+                and set(policy['repositories']) == set(material.projects),
+                'ordinary_foo_control_automatic_intake_policy')
+        select_source = bind_standing_source_selector(source_root=_path(policy['source_root']),
+            authorities={name: SourceAuthority(repository) for name, repository in policy['repositories'].items()},
+            observe_source=broker.observe_source)
+        observe_candidate = bind_native_raw_candidate_client(endpoint=material.native_workspace_endpoint,
+            control_uid=material.control_uid, release_sha256=material.release_binding_sha256)
+        lookup, prepare = bind_standing_intake(projects=material.projects,
+            workspace_roots=material.workspace_roots, installation_sha256=material.installation_sha256,
+            release_sha256=material.release_binding_sha256, coordinator_epoch=material.coordinator_epoch,
+            worker_session=material.identity.session_id, observe_candidate=observe_candidate,
+            select_source=select_source, journal_root=material.writer_journal_root,
+            control_uid=material.control_uid)
+
+        def approved(hint):
+            entry = read_explicit(hint)
+            return lookup(hint) if entry is None else entry
+
+        def prepare_candidate(hint):
+            if read_explicit(hint) is None:
+                prepare(hint)
+
+        standing = (approved, prepare_candidate)
 
     def observe_issue(hint):
         entry = approved(hint)
@@ -143,4 +177,4 @@ def load_control_host_binding(*, assembly, broker=None):
         return broker.observe_authority_issue(hint, expected)
 
     return material, FooControlSources(
-        broker.observe_native_scope, observe_issue, broker.observe_source)
+        broker.observe_native_scope, observe_issue, broker.observe_source, *standing)

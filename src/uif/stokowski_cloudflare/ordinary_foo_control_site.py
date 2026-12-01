@@ -126,11 +126,16 @@ class FooControlSources:
     observe_native_scope: object
     observe_authority_issue: object
     observe_source: object
+    resolve_approved: object = None
+    prepare_candidate: object = None
 
     def __post_init__(self):
         require(all(callable(value) for value in (
             self.observe_native_scope, self.observe_authority_issue, self.observe_source,
         )), 'ordinary_foo_control_site_sources')
+        require((self.resolve_approved is None and self.prepare_candidate is None)
+                or (callable(self.resolve_approved) and callable(self.prepare_candidate)),
+                'ordinary_foo_control_site_standing_sources')
 
 
 def build_control_binding(*, material, sources):
@@ -151,8 +156,10 @@ def build_control_binding(*, material, sources):
     verdict = bind_reviewer_verdict_read_client(
         endpoint=material.reviewer_verdict_endpoint, reviewer=material.custody.reviewer,
         control_uid=material.control_uid, release_sha256=material.release_binding_sha256)
-    read_approved = bind_snapshot_policy_reader(snapshot_path=material.standing_policy_snapshot,
-        baseline=material.baseline, projects=material.projects)
+    read_approved = sources.resolve_approved
+    if read_approved is None:
+        read_approved = bind_snapshot_policy_reader(snapshot_path=material.standing_policy_snapshot,
+            baseline=material.baseline, projects=material.projects)
     def resolve_reviewed(signal):
         approval = verdict(signal)
         if approval is None:
@@ -197,7 +204,8 @@ def build_control_binding(*, material, sources):
         observe_authority_issue=sources.observe_authority_issue,
         observe_source=sources.observe_source,
         prepare_workspace=prepare_workspace,
-        completion_ingress=completion, recovery_tick=recovery)
+        completion_ingress=completion, recovery_tick=recovery,
+        resolve_approved=sources.resolve_approved, prepare_candidate=sources.prepare_candidate)
 
 
 def _transport(material):

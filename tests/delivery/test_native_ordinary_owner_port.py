@@ -116,6 +116,9 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
         fixture, Owner, decisions, issues, protected_record, _, dispatch_spy = self.setup_native(port=owner_port)
         held, liar, gated, valid = issues
         owner = Owner()
+        self.assertTrue(owner._uif_fresh_ordinary_candidate(valid))
+        self.assertFalse(owner._is_eligible(valid))
+        self.assertFalse(owner._uif_fresh_ordinary_candidate(gated))
         await owner._tick()
         self.assertEqual([hint.issue_id for hint in hints], [held.id, liar.id, valid.id])
         self.assertEqual(decisions, [(held.id,False),(liar.id,False),(gated.id,False),(valid.id,True)])
@@ -124,6 +127,7 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(actual['assignment']['workspace_binding']['device'], fixture.path.stat().st_dev)
         self.assertEqual(actual['assignment']['workspace_binding']['inode'], fixture.path.stat().st_ino)
         self.assertEqual(actual['grant_sha256'], digest(fixture.original.body()['grant']))
+        self.assertFalse(owner._uif_fresh_ordinary_candidate(valid))
         dispatch_spy.assert_not_called()
 
         hints.clear()

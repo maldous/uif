@@ -181,7 +181,8 @@ def bind_custodied_completion_reconcile(*, custody, resolve_current, **binding):
 def bind_reconciling_admission(*, release_binding_sha256, native_uid, evidence,
                                observe_workspace, prepare_workspace, workspace_roots,
                                identity, transport, control_identity, installation_sha256,
-                               root=None, workspace_uid=None, publish_owner=None):
+                               root=None, workspace_uid=None, publish_owner=None,
+                               prepare_candidate=None):
     """Standing Control action; its native custodian ports stay authenticated and distinct."""
     from .ordinary_admission_reconcile import reconcile_ordinary_admission
     require(type(evidence) is OrdinaryAdmissionEvidence and callable(observe_workspace)
@@ -197,11 +198,18 @@ def bind_reconciling_admission(*, release_binding_sha256, native_uid, evidence,
     require(callable(publish_owner)
             or (publish_owner is None and root is not None and type(workspace_uid) is int),
             'ordinary_owner_runtime_evidence_binding')
-    receive = partial(reconcile_ordinary_admission,
+    reconcile = partial(reconcile_ordinary_admission,
         verify_workspace=lambda hint: evidence.workspace_for_mount(hint, roots),
         observe_workspace=observe_workspace, prepare_workspace=prepare_workspace,
         resolve_provisioning=evidence.provisioning_from_observation,
         publish_provisioning=publish if publish_owner is None else publish_owner)
+    require(prepare_candidate is None or callable(prepare_candidate), 'ordinary_standing_prepare')
+
+    def receive(hint):
+        if prepare_candidate is not None:
+            prepare_candidate(hint)
+        return reconcile(hint)
+
     return owner_ingress(kind=_ADMISSION, native_uid=native_uid,
                          release_sha256=release_binding_sha256, receive=receive)
 
@@ -258,7 +266,8 @@ def bind_refreshing_protected_control_admission(*, policy_path, baseline, projec
                                                   observe_approved_head, native_endpoint,
                                                   observe_native_scope, observe_authority_issue,
                                                   observe_source, prepare_workspace, decision_root,
-                                                  control_uid, standing_policy_snapshot=None, **binding):
+                                                  control_uid, standing_policy_snapshot=None,
+                                                  resolve_approved=None, **binding):
     """Use the enrolled authority's current policy head, preserving exact scope."""
     from .ordinary_control_inputs import (ApprovedPolicyHead, bind_refreshing_control_inputs,
                                           bind_snapshot_control_inputs)
@@ -274,13 +283,14 @@ def bind_refreshing_protected_control_admission(*, policy_path, baseline, projec
         observe_native_scope=observe_native_scope, observe_authority_issue=observe_authority_issue,
         observe_source=observe_source)
     if standing_policy_snapshot is None:
+        require(resolve_approved is None, 'ordinary_owner_runtime_policy_source_conflict')
         evidence, observe = bind_refreshing_control_inputs(policy_path=policy_path,
             observe_approved_head=observe_approved_head, **common)
     else:
         require(policy_path is None and observe_approved_head is None,
                 'ordinary_owner_runtime_policy_source_conflict')
         evidence, observe = bind_snapshot_control_inputs(
-            snapshot_path=standing_policy_snapshot, **common)
+            snapshot_path=standing_policy_snapshot, resolve_approved=resolve_approved, **common)
     return bind_commissioned_control_admission(evidence=evidence, observe_native=observe,
         prepare_workspace=prepare_workspace, decision_root=decision_root,
         control_uid=control_uid, **binding)

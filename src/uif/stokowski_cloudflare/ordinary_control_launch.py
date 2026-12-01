@@ -56,6 +56,8 @@ class ControlLaunchBinding:
     prepare_workspace: object
     completion_ingress: object
     recovery_tick: object
+    resolve_approved: object = None
+    prepare_candidate: object = None
 
     def __post_init__(self):
         release = pinned_sha(self.release_binding_sha256)
@@ -86,6 +88,9 @@ class ControlLaunchBinding:
                     self.observe_source, self.prepare_workspace,
                     self.completion_ingress, self.recovery_tick)),
                 'ordinary_control_launch_binding')
+        require((self.resolve_approved is None and self.prepare_candidate is None)
+                or (callable(self.resolve_approved) and callable(self.prepare_candidate)),
+                'ordinary_control_launch_standing_binding')
         _protected_directory(self.writer_journal_root)
         _protected_directory(self.decision_root)
         _protected_directory(self.standing_policy_snapshot)
@@ -141,6 +146,8 @@ def build_control_admission(binding):
             'ordinary_control_launch_role')
     observe_standing_policy(binding)
     verify_control_authority(binding)
+    standing = {} if binding.resolve_approved is None else {
+        'resolve_approved': binding.resolve_approved, 'prepare_candidate': binding.prepare_candidate}
     return bind_split_control_admission(
         release_binding_sha256=binding.release_binding_sha256,
         installation_sha256=binding.installation_sha256,
@@ -162,7 +169,7 @@ def build_control_admission(binding):
         observe_native_scope=binding.observe_native_scope,
         observe_authority_issue=binding.observe_authority_issue,
         observe_source=binding.observe_source,
-        prepare_workspace=binding.prepare_workspace)
+        prepare_workspace=binding.prepare_workspace, **standing)
 
 
 def build_control_role_ports(*, assembly, binding):

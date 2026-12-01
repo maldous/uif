@@ -37,6 +37,7 @@ class FooWriterMaterial:
     standing_policy_snapshot: Path
     baseline: ApprovedPolicyHead
     projects: tuple
+    automatic_intake_epoch: int | None = None
 
     def __post_init__(self):
         release, installation = (pinned_sha(self.release_binding_sha256),
@@ -51,6 +52,8 @@ class FooWriterMaterial:
                 and set(self.workspace_roots) == set(self.projects), 'ordinary_foo_writer_site_material')
         _path(self.writer_journal_root)
         _path(self.standing_policy_snapshot)
+        require(self.automatic_intake_epoch is None or (type(self.automatic_intake_epoch) is int
+                and self.automatic_intake_epoch > 0), 'ordinary_foo_writer_standing_epoch')
         require(all(isinstance(root, Path) and _path(root) for root in self.workspace_roots.values()),
                 'ordinary_foo_writer_site_material')
 
@@ -61,9 +64,20 @@ def build_writer_inputs(*, material):
             'ordinary_foo_writer_site_role')
     approved = bind_snapshot_policy_reader(snapshot_path=material.standing_policy_snapshot,
         baseline=material.baseline, projects=material.projects)
+    lookup_standing = None
+    if material.automatic_intake_epoch is not None:
+        from .ordinary_standing_intake import bind_standing_intake_reader
+
+        lookup_standing = bind_standing_intake_reader(projects=material.projects,
+            workspace_roots=material.workspace_roots, installation_sha256=material.installation_sha256,
+            release_sha256=material.release_binding_sha256, coordinator_epoch=material.automatic_intake_epoch,
+            worker_session=material.identity.session_id, journal_root=material.writer_journal_root,
+            control_uid=material.control_uid)
 
     def resolve_reviewed(hint):
         entry = approved(hint)
+        if entry is None and lookup_standing is not None:
+            entry = lookup_standing(hint)
         require(entry is not None and entry.installation_sha256 == material.installation_sha256,
                 'ordinary_foo_writer_site_approval_absent')
         receipt = _read_control_grant_receipt(journal_root=material.writer_journal_root,
@@ -73,7 +87,7 @@ def build_writer_inputs(*, material):
         require(type(reviewed) is dict and set(reviewed) == {
             'plan', 'grant', 'workspace', 'approved_sha256'
         } and receipt['hint'] == asdict(hint)
-                and reviewed['plan'] == asdict(entry.plan)
+                and wire(reviewed['plan']) == wire(asdict(entry.plan))
                 and reviewed['grant'] == entry.grant.body()
                 and type(reviewed['workspace']) is dict,
                 'ordinary_foo_writer_site_receipt_changed')

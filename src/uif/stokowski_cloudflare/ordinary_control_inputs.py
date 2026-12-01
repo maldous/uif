@@ -170,9 +170,13 @@ def bind_snapshot_policy_reader(*, snapshot_path, baseline, projects):
 
 
 def bind_snapshot_control_inputs(*, snapshot_path, baseline, projects, observe_native,
-                                 observe_native_scope, observe_authority_issue, observe_source):
-    authorization = bind_snapshot_policy_reader(snapshot_path=snapshot_path,
-                                                baseline=baseline, projects=projects)
+                                 observe_native_scope, observe_authority_issue, observe_source,
+                                 resolve_approved=None):
+    authorization = resolve_approved
+    if authorization is None:
+        authorization = bind_snapshot_policy_reader(snapshot_path=snapshot_path,
+                                                    baseline=baseline, projects=projects)
+    require(callable(authorization), 'ordinary_control_authorization_reader')
     return _bind_from_authorization(authorization, observe_native, observe_native_scope,
                                     observe_authority_issue, observe_source)
 
