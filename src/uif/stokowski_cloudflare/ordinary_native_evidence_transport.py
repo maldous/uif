@@ -87,7 +87,8 @@ def _issue_record(value):
 
 
 def _source_record(value):
-    require(type(value) is CurrentOrdinarySource and type(value.bundle) is Path,
+    require(type(value) is CurrentOrdinarySource and isinstance(value.bundle, Path)
+            and value.bundle.is_absolute() and '..' not in value.bundle.parts,
             'ordinary_native_evidence_source')
     return {'source': asdict(value.source), 'current_develop': value.current_develop,
             'bundle': str(value.bundle), 'bundle_sha256': value.bundle_sha256}

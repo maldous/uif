@@ -12,7 +12,8 @@ from uif.stokowski_cloudflare.native_composition import NativeComposition
 from uif.stokowski_cloudflare.ordinary_completion_recovery import NativeCompletionCandidate
 from uif.stokowski_cloudflare.ordinary_guarded_evaluator import PreparedGuardedEvaluation
 from uif.stokowski_cloudflare.ordinary_review_worker import ReviewEvaluationRequest
-from uif.stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinaryIssue
+from uif.stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinaryIssue, CurrentOrdinarySource
+from uif.stokowski_cloudflare.ordinary_native_evidence_transport import _source_record
 from uif.stokowski_cloudflare.ordinary_completion_recovery import CompletionRecoveryPage
 from uif.stokowski_cloudflare.ordinary_native_source import (
     ApprovedNativeScope, NativeEvidenceBroker, bind_live_native_completion_source,
@@ -22,6 +23,14 @@ from uif.quota_handoff import LinearKey
 
 
 class OrdinaryNativeSourceTest(unittest.TestCase):
+    def test_source_receipt_serializes_native_path(self):
+        source = SourcePin('maldous/uif', 'develop', 'a' * 40, 'a' * 40, 'b' * 40)
+        bundle = Path('/var/lib/uif/source.bundle')
+        observed = CurrentOrdinarySource(source, source.base, bundle, 'c' * 64)
+        self.assertEqual(_source_record(observed)['bundle'], str(bundle))
+        with self.assertRaisesRegex(Hold, 'ordinary_native_evidence_source'):
+            _source_record(CurrentOrdinarySource(source, source.base, Path('relative.bundle'), 'c' * 64))
+
     def test_unhydrated_candidate_process_is_held_not_empty(self):
         composition = SimpleNamespace(read_only_completion_inputs=Mock())
         read = bind_live_native_completion_source(native_uid=os.geteuid(), projects=('UIF',),
