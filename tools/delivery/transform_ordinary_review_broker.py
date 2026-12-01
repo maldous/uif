@@ -72,10 +72,17 @@ _ORDINARY_CHILD = '''                if "ordinary_review" not in work:
                             start_by, check_fence, startup=startup)
                         writer.close()
                         path = witness / "decision-event.json"
+                        next_fence_check = time.monotonic()
 
                         def check_review_liveness():
-                            return (not (witness / "cancel.json").exists()
-                                    and os.fstat(err.fileno()).st_size <= LOG_LIMIT)
+                            nonlocal next_fence_check
+                            if (witness / "cancel.json").exists() or os.fstat(err.fileno()).st_size > LOG_LIMIT:
+                                return False
+                            now = time.monotonic()
+                            if now >= next_fence_check:
+                                check_fence()
+                                next_fence_check = time.monotonic() + 1
+                            return True
 
                         event = run_stream(reader=reader, writer=child.stdin, raw=_wire({
                             "schema": "uif.ordinary-guarded-stock-turn/2",
@@ -87,6 +94,9 @@ _ORDINARY_CHILD = '''                if "ordinary_review" not in work:
                         }), callback_root=witness, check_live=check_review_liveness)
                         if child.wait(timeout=4) != 0 or os.fstat(err.fileno()).st_size > LOG_LIMIT:
                             raise LaunchHold("ordinary_review_child_shutdown")
+                        check_fence()
+                        if (witness / "cancel.json").exists():
+                            raise LaunchHold("ordinary_review_cancelled_before_settlement")
                         ordinary = (_record(path, 0), request.projection_sha256)
                         if ordinary[0] != {"schema": "uif.ordinary-guarded-stock-decision/2",
                                            "request_sha256": request.digest,

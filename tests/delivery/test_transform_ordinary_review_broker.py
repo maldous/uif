@@ -30,6 +30,8 @@ class OrdinaryReviewBrokerRenderTest(unittest.TestCase):
         self.assertIn(b'"role_launch_operation_fence_not_held"', output)
         self.assertIn(b'"role_launch_lease"', output)
         self.assertIn(b'_wait_empty(cg)', output)
+        self.assertIn(b'if now >= next_fence_check:\n                                check_fence()', output)
+        self.assertIn(b'ordinary_review_cancelled_before_settlement', output)
         self.assertEqual(output, render_broker(raw))
 
         function = next(node for node in ast.parse(output).body
