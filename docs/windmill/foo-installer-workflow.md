@@ -1248,7 +1248,7 @@ supported drain for dashboard-held retries. The enrolled guarded reviewer also
 has a separate 600-second maximum; audit any adjustment independently and do
 not infer a deployed behavior change.
 
-### Planned expired-claim recovery
+### Verified expired-claim recovery
 
 Account-authenticated App Server thread/read reports found all three exact
 ephemeral threads no longer loaded. Native reads now return
@@ -1269,11 +1269,20 @@ the previous-grant CAS. The installed first ordinary protected
 producer/projection only permits `previous is None`, so release alone must not
 auto-admit the fresh attempt.
 
-Dashboard retry is in-memory. After a durable release and confirmed zero live
-work, the approved routine restart may clear it if that readback is observed;
-never delete the old intent or use an unstarted recovery. These are planned
-checkpoints while release work is in progress, not receipts that a release,
-fresh admission, result, publication, or refill occurred.
+All three authorized exact declines and releases subsequently succeeded. The
+authenticated original, Control, and Native release receipts are
+`01a230f3-09db-6a88-2a98-c8c06609cab6`,
+`01a230f5-b4e1-c2c3-0855-2f911ef807ae`, and
+`01a230f7-1b1d-70d0-baae-8920253bb329`; independent observation then confirmed
+routine same-selection restart to authenticated invocation
+`ac59a82d64c34113977074b677e0e1e1` with zero running/retrying/queued at
+`01a230f9-788a-a4c4-d758-bf0957c138da`. See the
+[UIF-1348 receipt](https://linear.app/maldous/issue/UIF-1348#comment-d2286d7e-8bf1-4c11-a7d1-9ea25ca63564).
+Old journals remain retained and no independent review was fabricated. A new
+event candidate using the same immutable archive is only being paired to the
+new predecessor-manager observation; its preceding registered original remains
+unapplied and is not reused. Successor admission/reclaim wiring for the same
+issue and genuine finish/refill remain unverified.
 
 ## Dated verification example
 

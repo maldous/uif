@@ -1601,10 +1601,10 @@
       "to_state": "OutcomeHeld",
       "context": "All three account-authenticated App Server ephemeral threads are no longer loaded; Native returns HistoricalClaimRequired because the exact persisted originals have expired leases. Only local .ordinary-start/.codex-intent markers remain, with no result or publication.",
       "action": "Use the user-authorized scoped abandonment route: enrolled Control /v1/attest records kind=completion, accepted=false as immutable scoped operator-decline evidence; enrolled Native /v1/release accepts false with the same exact fact and reconciled() zero in-flight effects. For any later fresh attempt retain the prior completion SHA, release exact prior, reconstruct, create new attempt and satisfy previous-grant CAS.",
-      "response": "Decline is not a result or approval. The first protected producer/projection requires previous is None, so release does not auto-admit a new attempt. Dashboard retry is in-memory only and may be cleared by approved routine restart after durable release and confirmed zero live work. Never delete old intent or use unstarted recovery.",
+      "response": "All three exact declines/releases succeeded, then same-selection restart reached authenticated invocation ac59a82d64c34113977074b677e0e1e1 with zero running/retrying/queued at 01a230f9-788a-a4c4-d758-bf0957c138da. Decline remains neither result nor approval; old journals remain and no independent review is fabricated. The first producer/projection requires previous is None, so no automatic successor admission follows.",
       "evidence": {
         "fixture": [],
-        "required_live": "Exact absent-thread/read reports, HistoricalClaimRequired claim reads, immutable attestation digest, exact Native release/reconciled readback, prior completion SHA, previous-grant CAS and any separate fresh-attempt receipt. Authority rejection coverage at 2286–2301 and the planned route are not live release/admission/result/publication/refill proof."
+        "required_live": "Authenticated original 01a230f3-09db-6a88-2a98-c8c06609cab6, Control 01a230f5-b4e1-c2c3-0855-2f911ef807ae, Native release 01a230f7-1b1d-70d0-baae-8920253bb329 and independent restart/zero-work receipt 01a230f9-788a-a4c4-d758-bf0957c138da. Fresh pairing's predecessor observation, successor admission/reclaim and real finish/refill require separate evidence; the preceding registered original is unapplied and never reused."
       }
     }
   ],

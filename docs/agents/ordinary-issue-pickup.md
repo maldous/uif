@@ -347,8 +347,14 @@ attempt requires exact-prior release, retained completion SHA, reconstruction,
 new attempt and previous-grant CAS; the first protected producer/projection
 requires `previous is None`. Dashboard retry is only in-memory and may be
 cleared by approved routine restart after durable release/zero-live readback.
-Do not delete old intent, use unstarted recovery, or call this planned route a
-release, admission, publication, or refill.
+All three exact declines/releases then completed, followed by independent
+same-selection restart to authenticated invocation
+`ac59a82d64c34113977074b677e0e1e1` at zero running/retrying/queued; see
+[UIF-1348](https://linear.app/maldous/issue/UIF-1348#comment-d2286d7e-8bf1-4c11-a7d1-9ea25ca63564).
+Old journals remain and no independent review was fabricated. The same archive
+is only being freshly paired to a new predecessor-manager observation: its
+earlier registered original remains unapplied and is never reused. Do not
+claim successor admission/reclaim wiring or genuine finish/refill yet.
 
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
   state marker. A public stage announcement or tracker status mutation is not
