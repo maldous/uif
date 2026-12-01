@@ -34,6 +34,7 @@ class GuardedProjectionObservation:
     output_manifest: bytes
     launch_record: bytes
     terminal_record: bytes
+    decision_event: bytes = b''
 
 
 @dataclass(frozen=True)
@@ -185,13 +186,24 @@ def bind_enrolled_reviewer_decisions(*, custody, profile_sha256, binding_sha256,
         require(type(manifest) is dict and set(manifest) == {'workspace_sha256', 'artifacts'}
                 and manifest['workspace_sha256'] == proof.returned_projection_sha256
                 and type(manifest['artifacts']) is dict
-                and {'stdout.jsonl', 'stderr.log'} <= manifest['artifacts'].keys()
-                and manifest['artifacts'].keys() <= {'stdout.jsonl', 'stderr.log', 'final-message.txt'}
+                and {'stdout.jsonl', 'stderr.log', 'decision-event.json'} <= manifest['artifacts'].keys()
+                and manifest['artifacts'].keys() <= {'stdout.jsonl', 'stderr.log', 'final-message.txt', 'decision-event.json'}
                 and proof.output_manifest == wire(manifest)
                 and digest(manifest) == decision.output_manifest_sha256,
                 'ordinary_reviewer_decision_manifest')
         for artifact_pin in manifest['artifacts'].values():
             pinned_sha(artifact_pin)
+        event = decode(proof.decision_event, limit=_LIMIT)
+        require(proof.decision_event == wire(event)
+                and manifest['artifacts']['decision-event.json'] == digest(event)
+                and type(event) is dict and set(event) == {
+                    'schema', 'request_sha256', 'thread_id', 'turn_id', 'accepted'}
+                and event['schema'] == 'uif.ordinary-guarded-stock-decision/1'
+                and event['request_sha256'] == launch.launch_sha256
+                and type(event['accepted']) is bool and event['accepted'] == decision.accepted
+                and type(event['thread_id']) is str and event['thread_id'] == decision.evaluator_session
+                and type(event['turn_id']) is str,
+                'ordinary_reviewer_decision_event')
         return launch, stopped
 
     def name(original_id):

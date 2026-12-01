@@ -1,0 +1,111 @@
+"""Fixed Foo Native site for live ordinary-control evidence.
+
+The protected host binding supplies only fixed paths, endpoint identities and
+callbacks rooted in installed owner custody. This module never lets a manifest
+select a Python callback and never treats a Linear state as approval.
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..effect_authority import pinned_sha
+from ..handoff_store import Hold, require
+from .ordinary_admission_evidence import OrdinaryAdmissionEvidence
+from .ordinary_native_evidence_transport import bind_native_control_evidence_ingress
+from .ordinary_native_source import ApprovedNativeScope
+from .ordinary_owner_transport import OwnerEndpoint
+
+
+def _path(value):
+    require(isinstance(value, Path) and value.is_absolute() and value != Path('/')
+            and '..' not in value.parts, 'ordinary_foo_native_site_path')
+    return value
+
+
+@dataclass(frozen=True)
+class FooNativeMaterial:
+    release_binding_sha256: str
+    installation_sha256: str
+    native_uid: int
+    control_uid: int
+    projects: tuple
+    workspace_roots: dict
+    journal_root: Path
+    control_workspace_endpoint: OwnerEndpoint
+
+    def __post_init__(self):
+        release, installation = (pinned_sha(self.release_binding_sha256),
+                                 pinned_sha(self.installation_sha256))
+        require((release, installation) == (self.release_binding_sha256, self.installation_sha256)
+                and type(self.native_uid) is int and type(self.control_uid) is int
+                and self.native_uid != self.control_uid
+                and type(self.projects) is tuple and bool(self.projects)
+                and set(self.projects) == set(self.workspace_roots)
+                and type(self.control_workspace_endpoint) is OwnerEndpoint
+                and self.control_workspace_endpoint.uid == self.control_uid,
+                'ordinary_foo_native_site_material')
+        _path(self.journal_root)
+        require(all(isinstance(root, Path) and _path(root) for root in self.workspace_roots.values()),
+                'ordinary_foo_native_site_material')
+
+
+@dataclass(frozen=True)
+class FooNativeSources:
+    """Pinned installed callbacks, never request-selected callbacks."""
+
+    authorization: object
+    observe_source: object
+    observe_workspace: object
+
+    def __post_init__(self):
+        require(all(callable(item) for item in (
+            self.authorization, self.observe_source, self.observe_workspace,
+        )), 'ordinary_foo_native_site_sources')
+
+
+def build_native_inputs(*, material, sources, composition):
+    """Bind live Native tracker/authority reads to separate protected approval."""
+    require(type(material) is FooNativeMaterial and type(sources) is FooNativeSources,
+            'ordinary_foo_native_site_binding')
+
+    def approved_scope(hint):
+        entry = sources.authorization(hint)
+        if entry is None:
+            # An empty protected policy store remains empty; it does not become
+            # an eligible issue merely because the tracker currently has one.
+            raise Hold('ordinary_foo_native_site_approval_absent')
+        attempt = entry.plan.attempt
+        require(entry.installation_sha256 == material.installation_sha256
+                and (attempt.project if hasattr(attempt, 'project') else entry.plan.project) == hint.project
+                and attempt.scope.key.issue_id == hint.issue_id
+                and attempt.scope_sha256 == hint.scope_sha256,
+                'ordinary_foo_native_site_approval_changed')
+        return ApprovedNativeScope(attempt.scope, attempt.source, entry.installation_sha256,
+                                   attempt.expected_coordinator_epoch, True)
+
+    broker = composition.install_ordinary_native_broker(
+        projects=material.projects, approved_scope=approved_scope,
+        observe_source=sources.observe_source)
+    evidence = OrdinaryAdmissionEvidence.from_owner_observations(
+        authorization=sources.authorization, observe_native_scope=broker.observe_native_scope,
+        observe_authority_issue=broker.observe_authority_issue,
+        observe_source=broker.observe_source, observe_workspace=sources.observe_workspace)
+    ingress = bind_native_control_evidence_ingress(
+        native_uid=material.native_uid, control_uid=material.control_uid,
+        release_sha256=material.release_binding_sha256,
+        observe_native_scope=broker.observe_native_scope,
+        observe_authority_issue=broker.observe_authority_issue,
+        observe_source=broker.observe_source)
+    return {'evidence': evidence, 'journal_root': material.journal_root,
+            'workspace_roots': dict(material.workspace_roots), 'projects': material.projects,
+            'evidence_ingress': ingress}
+
+
+def get_inputs(*, assembly, stop, composition=None):
+    """Load only fixed, root-pinned Native host material for this assembly."""
+    del stop
+    require(composition is not None, 'ordinary_foo_native_site_composition')
+    from .ordinary_foo_native_host_binding import load_native_host_binding
+
+    material, sources = load_native_host_binding(assembly=assembly)
+    return build_native_inputs(material=material, sources=sources, composition=composition)

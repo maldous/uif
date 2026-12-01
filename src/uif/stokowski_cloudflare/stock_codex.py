@@ -14,6 +14,12 @@ _COOLDOWN = timedelta(minutes=5)
 _TURN_PROFILE_EVENTS = frozenset({
     'model/rerouted', 'modelProvider/authRecoveryStarted', 'modelProvider/authRecoveryCompleted',
 })
+_REVIEWER_DECISION_SCHEMA = {
+    'type': 'object',
+    'additionalProperties': False,
+    'required': ['accepted'],
+    'properties': {'accepted': {'type': 'boolean'}},
+}
 
 
 @dataclass(frozen=True)
@@ -123,6 +129,68 @@ class StockCodexBinding:
         finally:
             self._busy = False
 
+    async def dispatch_reviewer_decision(self, *, clock, seconds, model, prompt, workspace,
+                                         project_active, capture_decision):
+        """Capture one structured no-write review decision from a live turn event.
+
+        This path is deliberately separate from ordinary author dispatch.  It
+        requests a boolean-only final response from the authenticated App
+        Server and hands the typed result to the guarded producer immediately
+        from the matching ``turn/completed`` event.  The producer must wait for
+        its independently observed same-run terminal projection before it calls
+        the enrolled author.  This method never opens, parses, or writes a
+        legacy stdout or final-message artifact.
+        """
+        require(callable(project_active) and callable(capture_decision)
+                and type(prompt) is str and bool(prompt.strip())
+                and isinstance(workspace, Path), 'authority_stock_codex_reviewer_binding')
+        deadline = self.ready(clock(), seconds, model=model)
+        if deadline is None:
+            raise BudgetRefused('Stock Codex reviewer admission unavailable')
+        self._busy = True
+        entered = False
+        try:
+            async with asyncio.timeout(seconds):
+                async with self._connect(self.socket_path, uri='ws://localhost/rpc', proxy=None,
+                                         max_size=_REPLY_LIMIT, close_timeout=1) as socket:
+                    rpc = _StockRPC(socket, self.route.plan_type)
+                    await rpc.request('initialize', {
+                        'clientInfo': {'name': 'uif-reviewer', 'version': '1'},
+                        'capabilities': {'experimentalApi': False},
+                    })
+                    await socket.send(wire({'method': 'initialized'}).decode())
+                    self._verify_account(await rpc.request('account/read', {'refreshToken': False}))
+                    thread = await rpc.request('thread/start', {
+                        'model': model, 'modelProvider': 'openai', 'cwd': str(workspace),
+                        'approvalPolicy': 'never', 'sandbox': 'read-only', 'ephemeral': True,
+                        'serviceTier': None,
+                    })
+                    require(thread.get('modelProvider') == 'openai' and thread.get('model') == model
+                            and thread.get('approvalPolicy') == 'never'
+                            and thread.get('cwd') == str(workspace)
+                            and thread.get('thread', {}).get('ephemeral') is True
+                            and thread.get('thread', {}).get('modelProvider') == 'openai'
+                            and thread.get('sandbox', {}).get('type') == 'readOnly'
+                            and thread.get('sandbox', {}).get('networkAccess') is False,
+                            'authority_stock_codex_reviewer_profile')
+                    thread_id = str(uuid.UUID(thread['thread']['id']))
+                    self._verify_account(await rpc.request('account/read', {'refreshToken': False}))
+                    require(project_active(), 'authority_stock_codex_project_paused')
+                    entered = True
+                    accepted, turn_id = await rpc.reviewer_decision(
+                        thread_id, model, prompt, _REVIEWER_DECISION_SCHEMA)
+                    # Capture only ephemeral, authenticated current-turn input.
+                    # It is not yet a reviewer decision: guard terminal and
+                    # projection evidence are verified by the producer later.
+                    capture_decision(accepted=accepted, thread_id=thread_id, turn_id=turn_id)
+                    return {'accepted': accepted, 'thread_id': thread_id, 'turn_id': turn_id}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, self._connection_error):
+            if entered:
+                raise Hold('authority_stock_codex_reviewer_original_unresolved') from None
+            raise BudgetRefused('Stock Codex reviewer refused before turn submission') from None
+        finally:
+            self._busy = False
+
     def _verify_account(self, response):
         account = response.get('account')
         require(type(account) is dict and account.get('type') == 'chatgpt'
@@ -201,3 +269,40 @@ class _StockRPC:
             final = items[0].get('text')
             require(type(final) is str and bool(final.strip()), 'authority_stock_codex_terminal_result')
             return final, False
+
+    async def reviewer_decision(self, thread_id, model, prompt, output_schema):
+        """Return only the current turn's schema-constrained explicit verdict."""
+        require(type(output_schema) is dict and output_schema == _REVIEWER_DECISION_SCHEMA,
+                'authority_stock_codex_reviewer_schema')
+        start = await self.request('turn/start', {
+            'threadId': thread_id, 'input': [{'type': 'text', 'text': prompt, 'textElements': []}],
+            'approvalPolicy': 'never', 'model': model, 'serviceTierForTurn': 'default',
+            'outputSchema': output_schema,
+        })
+        turn_id = start['turn']['id']
+        require(type(turn_id) is str and bool(turn_id), 'authority_stock_codex_turn_identity')
+        while True:
+            message = self.early_events.pop(0) if self.early_events else await self.receive()
+            require('id' not in message, 'authority_stock_codex_unexpected_server_request')
+            params = message.get('params')
+            if type(params) is not dict or params.get('threadId') != thread_id:
+                continue
+            if message.get('method') != 'turn/completed':
+                continue
+            turn = params.get('turn', {})
+            if turn.get('id') != turn_id:
+                continue
+            require(turn.get('status') == 'completed' and turn.get('error') is None,
+                    'authority_stock_codex_reviewer_terminal')
+            items = turn.get('items')
+            require(turn.get('itemsView') == 'summary' and type(items) is list and len(items) == 1
+                    and type(items[0]) is dict and items[0].get('type') == 'agentMessage'
+                    and items[0].get('phase') in (None, 'final_answer'),
+                    'authority_stock_codex_reviewer_terminal')
+            raw = items[0].get('text')
+            require(type(raw) is str and bool(raw.strip()), 'authority_stock_codex_reviewer_decision')
+            decision = decode(raw.encode(), limit=4096)
+            require(type(decision) is dict and set(decision) == {'accepted'}
+                    and type(decision['accepted']) is bool,
+                    'authority_stock_codex_reviewer_decision')
+            return decision['accepted'], turn_id

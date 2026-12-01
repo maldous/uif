@@ -140,7 +140,7 @@ class PreparedGuardedEvaluation:
 
 
 def bind_guarded_evaluator(*, custody, profile, host_runner, prepare_guarded, observe_guarded,
-                            stop, resource_check):
+                            stop, resource_check, validate_prepared_scope=None):
     """Return the worker's submit/observe ports; reuse guard, runner and capacity.
 
     prepare_guarded is the existing installed role owner's preparation adapter
@@ -152,6 +152,8 @@ def bind_guarded_evaluator(*, custody, profile, host_runner, prepare_guarded, ob
             and custody.reviewer_uid==profile.reviewer_uid
             and all(callable(p) for p in (getattr(host_runner,'run',None),
                 getattr(host_runner,'provenance',None), prepare_guarded, observe_guarded, stop, resource_check)),
+            'ordinary_guarded_evaluator_binding')
+    require(validate_prepared_scope is None or callable(validate_prepared_scope),
             'ordinary_guarded_evaluator_binding')
     pin=profile.fingerprint()
 
@@ -186,9 +188,17 @@ def bind_guarded_evaluator(*, custody, profile, host_runner, prepare_guarded, ob
                 and digest(prepared.runner_request)==pinned_sha(prepared.runner_request_sha256),
                 'ordinary_guarded_evaluator_preimage')
         workspace,directory=_absolute(prepared.workspace),_absolute(prepared.directory)
-        require(workspace.is_relative_to(_absolute(profile.workspace_root))
-                and directory.is_relative_to(_absolute(profile.attempt_root))
-                and workspace.resolve(strict=True)==workspace and directory.resolve(strict=True)==directory,
+        roots = (workspace.is_relative_to(_absolute(profile.workspace_root))
+                 and directory.is_relative_to(_absolute(profile.attempt_root)))
+        require(roots, 'ordinary_guarded_evaluator_path')
+        if validate_prepared_scope is None:
+            try:
+                verified = workspace.resolve(strict=True) == workspace and directory.resolve(strict=True) == directory
+            except FileNotFoundError:
+                verified = False
+        else:
+            verified = validate_prepared_scope(request, prepared) is True
+        require(verified,
                 'ordinary_guarded_evaluator_path')
         # Do not interpret this return as a verdict; observe only in owner custody.
         host_runner.run(workspace=workspace,directory=directory,request=prepared.runner_request,

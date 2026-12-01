@@ -35,7 +35,7 @@ class ReviewerLaunchTest(unittest.TestCase):
             resolve_launch=Mock(), read_projection=Mock(),
             install_decision_callback=Mock(side_effect=lambda author: author), host_runner=Mock(),
             prepare_guarded=Mock(), resolve_current=Mock(), stop=Mock(),
-            resource_check=Mock(),
+            resource_check=Mock(), recover_guarded=Mock(),
         )
 
     def _bindings(self, *, reserve=None, publish=None):
@@ -138,6 +138,19 @@ class ReviewerLaunchTest(unittest.TestCase):
                 with self._patches(b):
                     with self.assertRaisesRegex(Hold, "decision_callback"):
                         launcher.build_reviewer_role_ports(**self.adapters)
+
+    def test_observe_recovers_retained_event_before_publish(self):
+        b = self._bindings()
+        captured = {}
+        def worker(**kwargs):
+            captured.update(kwargs)
+            return Mock()
+        with self._patches(b, worker=worker):
+            launcher.build_reviewer_role_ports(**self.adapters)
+        request = Mock()
+        captured['observe_evaluation'](request)
+        self.adapters['recover_guarded'].assert_called_once_with(request)
+        b['publish'].assert_called_once_with(request)
 
 
 if __name__ == "__main__":

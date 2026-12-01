@@ -18,7 +18,7 @@ from inspect import Parameter, getsource, signature
 from pathlib import Path
 from secrets import token_hex
 from tempfile import NamedTemporaryFile
-from threading import Event, current_thread
+from threading import Event, RLock, current_thread
 import subprocess
 import os
 import re
@@ -454,6 +454,13 @@ class NativeComposition:
         self._provider_discovery = None
         self._prepare_marked_reviews = None
         self._source_free_terminal = None
+        # These are deliberately process-local references. They are not a
+        # recovery ledger: after a Native restart there is no hydrated result
+        # to hand to another role until the normal lifecycle observes it again.
+        self._ordinary_completion_lock = RLock()
+        self._ordinary_completion_candidates = {}
+        self._ordinary_completion_recovery_enabled = False
+        self._ordinary_native_broker = None
 
     def installation(self):
         record = protected_record(self.path)
@@ -2380,6 +2387,102 @@ class NativeComposition:
                 'authority_read_only_owner')
         return grant, original
 
+    def install_ordinary_native_broker(self, *, projects, approved_scope, observe_source=None, timeout=5):
+        """Install the separately approved live Native evidence provider."""
+        from .ordinary_native_source import NativeEvidenceBroker
+
+        broker = NativeEvidenceBroker(composition=self, projects=projects,
+                                      approved_scope=approved_scope, observe_source=observe_source,
+                                      timeout=timeout)
+        require(self._ordinary_native_broker is None, 'ordinary_native_broker_replaced')
+        self._ordinary_native_broker = broker
+        self._ordinary_completion_recovery_enabled = True
+        return broker
+
+    def register_ordinary_native_owner(self, owner):
+        """Attach one started enrolled project owner to the installed broker."""
+        require(self._ordinary_native_broker is not None, 'ordinary_native_broker_unconfigured')
+        self._ordinary_native_broker.register_owner(owner)
+
+    def ordinary_native_broker(self):
+        require(self._ordinary_native_broker is not None, 'ordinary_native_broker_unconfigured')
+        return self._ordinary_native_broker
+
+    def retain_ordinary_completion_candidate(self, owner, issue, attempt, grant, original):
+        """Retain one exact current no-write original for the role readers."""
+        from .ordinary_completion_recovery import NativeCompletionCandidate
+
+        pair = self.ordinary_read_only_context(owner, issue, attempt)
+        require(pair is not None and pair[0] is grant and pair[1] is original
+                and owner.running.get(issue.id) is attempt
+                and original.project == owner.project_name
+                and original.attempt_id == attempt.session_id
+                and grant.attempts == (attempt.session_id,),
+                'authority_ordinary_completion_current')
+        key = grant.claim(self.remote.identity).request_id
+        candidate = NativeCompletionCandidate(owner, issue, attempt, grant, original)
+        with self._ordinary_completion_lock:
+            # Finished attempts are no longer live custody. Prune only by the
+            # native owner's in-memory identity/state; do not consult a ledger
+            # or manufacture a historical candidate to refill this registry.
+            self._ordinary_completion_candidates = {
+                current_key: current for current_key, current
+                in self._ordinary_completion_candidates.items()
+                if (current.owner.running.get(current.issue.id) is current.attempt
+                    and isinstance(getattr(current.attempt, 'settlement_record', None), dict)
+                    and current.attempt.settlement_record.get('phase') == 'report-unknown')
+            }
+            existing = self._ordinary_completion_candidates.get(key)
+            require(existing is None or existing is candidate
+                    or (existing.owner is owner and existing.issue is issue
+                        and existing.attempt is attempt and existing.grant is grant
+                        and existing.original is original),
+                    'authority_ordinary_completion_original_changed')
+            require(existing is not None or len(self._ordinary_completion_candidates) < 64,
+                    'authority_ordinary_completion_capacity')
+            self._ordinary_completion_candidates[key] = candidate
+
+    def read_current_ordinary_completion(self, limit, cursor=None):
+        """Return only current in-memory Native completion candidates."""
+        from .ordinary_completion_recovery import CompletionRecoveryPage
+        from ..quota_handoff import token
+
+        require(type(limit) is int and 1 <= limit <= 64, 'authority_ordinary_completion_limit')
+        if cursor is not None:
+            token(cursor)
+        with self._ordinary_completion_lock:
+            keys = tuple(sorted(self._ordinary_completion_candidates))
+            start = 0
+            if cursor is not None:
+                require(cursor in self._ordinary_completion_candidates,
+                        'authority_ordinary_completion_cursor')
+                start = keys.index(cursor) + 1
+            selected = keys[start:start + limit]
+            return CompletionRecoveryPage(tuple(self._ordinary_completion_candidates[key]
+                                                for key in selected),
+                                          keys[start + limit - 1]
+                                          if start + limit < len(keys) else None)
+
+    def resolve_current_ordinary_result(self, signal):
+        """Return a protected result only for the exact current live signal."""
+        from .ordinary_review_evidence import ProtectedOrdinaryResult
+
+        require(type(signal) is OrdinaryCompletionSignal,
+                'authority_ordinary_completion_signal')
+        with self._ordinary_completion_lock:
+            candidates = tuple(self._ordinary_completion_candidates.values())
+        for candidate in candidates:
+            try:
+                observed = self.read_only_completion_inputs(
+                    candidate.owner, candidate.issue, candidate.attempt,
+                    candidate.grant, candidate.original, evidence_for=signal)
+            except Hold:
+                continue
+            require(type(observed) is ProtectedOrdinaryResult and observed.retained_signal == signal,
+                    'authority_ordinary_completion_result')
+            return observed
+        return None
+
     def _historical_no_write_fence(self, grant, fence):
         identity = self.remote.identity
         require(fence.scope == grant.scope and fence.source == grant.source
@@ -3797,6 +3900,9 @@ def install_sinks(orchestration, composition, *, ordinary_completion_signal=None
         if not no_write:
             require('no_write_report_suppressed' not in record, 'authority_read_only_grant_changed')
             return None
+        if composition._ordinary_completion_recovery_enabled:
+            await asyncio.to_thread(composition.retain_ordinary_completion_candidate,
+                                    owner, issue, attempt, grant, original)
         path, expected = await asyncio.to_thread(
             composition.read_only_completion_inputs, owner, issue, attempt, grant, original)
         attested = await asyncio.to_thread(composition.remote.transport.request, '/v1/completion/read',

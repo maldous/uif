@@ -1,6 +1,7 @@
 """Run one commissioned Foo listener under its enrolled system account."""
 
 import argparse
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 import os
@@ -8,7 +9,7 @@ from pathlib import Path
 import signal
 import stat
 import sys
-from threading import Event
+from threading import Event, Thread
 from types import ModuleType
 
 from ..effect_authority import pinned_sha
@@ -17,6 +18,7 @@ from .ordinary_assignment_writer import bind_protected_assignment_writer
 from .ordinary_completion_recovery import bind_native_completion_recovery_source
 from .ordinary_completion_recovery_transport import bind_native_completion_page_ingress
 from .ordinary_owner_runtime import bind_evidenced_workspace
+from .ordinary_native_source import bind_live_native_completion_source
 from .ordinary_role_driver import drive_enrolled_role
 from .ordinary_workspace_transport import bind_evidenced_native_workspace_read
 
@@ -25,7 +27,8 @@ _ROLES = ('native', 'control', 'reviewer', 'writer')
 
 
 def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots,
-                            projects, composition, read_current):
+                            projects, composition, read_current=None, read_result=None,
+                            evidence_ingress=None):
     """Mount Native's enrolled workspace and retained-completion interfaces."""
     peers = dict(assembly.peer_uids)
     control_uid = peers['control-read']
@@ -35,19 +38,25 @@ def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots
     require(set(projects) <= workspace_roots.keys(), 'ordinary_native_launch_roster')
     roots = {project: workspace_roots[project] for project in projects}
     binding = {'native_uid': assembly.uid, 'release_sha256': assembly.release_sha256}
-    read = bind_native_completion_recovery_source(
-        native_uid=assembly.uid, projects=projects, composition=composition, read_current=read_current)
+    if read_current is None:
+        read = bind_live_native_completion_source(
+            native_uid=assembly.uid, projects=projects, composition=composition)
+    else:
+        read = bind_native_completion_recovery_source(
+            native_uid=assembly.uid, projects=projects, composition=composition, read_current=read_current)
+    if read_result is None:
+        read_result = getattr(composition, 'resolve_current_ordinary_result', None)
     return {
         'workspace': bind_evidenced_workspace(
             evidence=evidence, release_binding_sha256=assembly.release_sha256,
             requesting_uid=control_uid, root=journal_root, workspace_roots=roots),
         'workspace-read': bind_evidenced_native_workspace_read(
             control_uid=control_uid, evidence=evidence, journal_root=journal_root,
-            workspace_roots=roots, **binding),
+            workspace_roots=roots, evidence_ingress=evidence_ingress, **binding),
         'review-read': bind_native_completion_page_ingress(
-            owner_uid=reviewer_uid, read_native=read, **binding),
+            owner_uid=reviewer_uid, read_native=read, read_result=read_result, **binding),
         'control-read': bind_native_completion_page_ingress(
-            owner_uid=control_uid, read_native=read, **binding),
+            owner_uid=control_uid, read_native=read, read_result=read_result, **binding),
     }, None
 
 
@@ -99,16 +108,25 @@ def _report(**record):
     print(json.dumps(record, sort_keys=True), flush=True)
 
 
-def run_role(*, role, manifest, manifest_sha256, site, site_sha256, recovery_interval, stop):
+def run_role(*, role, manifest, manifest_sha256, site, site_sha256, recovery_interval, stop,
+             native_composition=None, listeners_ready=None):
     """Serve the independently pinned role and site sources in one owner process."""
     require(role in _ROLES, 'ordinary_role_launch_role')
 
     def make_ports(assembly):
         require(assembly.role == role and assembly.schema == 'uif.ordinary-role-assembly/3',
                 'ordinary_role_launch_manifest_role')
-        inputs = _load_site_inputs(site, site_sha256)(assembly=assembly, stop=stop)
+        site_inputs = _load_site_inputs(site, site_sha256)
+        if role == 'native' and native_composition is not None:
+            inputs = site_inputs(assembly=assembly, stop=stop, composition=native_composition)
+        else:
+            inputs = site_inputs(assembly=assembly, stop=stop)
         require(type(inputs) is dict and not {'assembly', 'stop'} & inputs.keys(),
                 'ordinary_role_site_inputs')
+        if role == 'native' and native_composition is not None:
+            require(not {'composition', 'read_current', 'read_result'} & inputs.keys(),
+                    'ordinary_role_native_source_replaced')
+            inputs = {**inputs, 'composition': native_composition}
         if role == 'reviewer':
             inputs = {**inputs, 'stop': stop.is_set}
         return _builder(role)(assembly=assembly, **inputs)
@@ -117,10 +135,40 @@ def run_role(*, role, manifest, manifest_sha256, site, site_sha256, recovery_int
         _report(event='listeners_bound', role=role, uid=assembly.uid, gid=assembly.gid,
                 installation_sha256=assembly.installation_sha256,
                 release_binding_sha256=assembly.release_sha256)
+        if listeners_ready is not None:
+            listeners_ready.set()
 
     drive_enrolled_role(manifest=manifest, manifest_sha256=manifest_sha256, make_ports=make_ports,
                         stop=stop, recovery_interval=recovery_interval, on_bound=on_bound,
                         on_hold=lambda lane: _report(event='request_held', role=role, lane=lane))
+
+
+@contextmanager
+def serve_selected_native_role(*, composition, manifest, manifest_sha256, site,
+                               site_sha256, recovery_interval):
+    """Use the selected Native process's real current ownership and recovery state."""
+    ready, stop = Event(), Event()
+
+    def run():
+        try:
+            run_role(role='native', manifest=manifest, manifest_sha256=manifest_sha256,
+                     site=site, site_sha256=site_sha256, recovery_interval=recovery_interval,
+                     stop=stop, native_composition=composition, listeners_ready=ready)
+        except Exception:
+            stop.set()
+            _report(event='listener_failed', role='native')
+        finally:
+            ready.set()
+
+    worker = Thread(target=run, name='ordinary-native-role', daemon=True)
+    worker.start()
+    try:
+        require(ready.wait(10) and not stop.is_set() and worker.is_alive(),
+                'ordinary_native_role_startup')
+        yield
+    finally:
+        stop.set()
+        worker.join(timeout=6)
 
 
 def main(argv=None):

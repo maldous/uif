@@ -35,7 +35,8 @@ def build_reviewer_role_ports(*, assembly, release_binding_sha256,
                               resolve_launch, read_projection,
                               install_decision_callback, host_runner,
                               prepare_guarded,
-                              resolve_current, stop, resource_check):
+                              resolve_current, stop, resource_check, recover_guarded=None,
+                              validate_prepared_scope=None):
     """Return the three served reviewer ports and its bounded recovery tick.
 
     Every callable is supplied by the enrolled role wrapper.  The protected
@@ -68,6 +69,7 @@ def build_reviewer_role_ports(*, assembly, release_binding_sha256,
             )), "ordinary_reviewer_launch_binding")
 
     endpoints = dict(assembly.endpoints)
+    require(recover_guarded is None or callable(recover_guarded), 'ordinary_reviewer_launch_binding')
 
     def open_terminal_connection():
         connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -114,7 +116,7 @@ def build_reviewer_role_ports(*, assembly, release_binding_sha256,
     run_guarded, _observe_guarded = bind_guarded_evaluator(
         custody=custody, profile=profile, host_runner=host_runner,
         prepare_guarded=prepare_guarded, observe_guarded=terminal_observe,
-        stop=stop, resource_check=resource_check,
+        stop=stop, resource_check=resource_check, validate_prepared_scope=validate_prepared_scope,
     )
 
     def submit(request, current):
@@ -131,7 +133,9 @@ def build_reviewer_role_ports(*, assembly, release_binding_sha256,
 
     def observe(request):
         # Same-original finalization only.  It never starts another guarded
-        # run or turns a stored transport acknowledgement into a verdict.
+        # run. Recovery may consume a retained typed event, never start one.
+        if recover_guarded is not None:
+            recover_guarded(request)
         return publish(request)
 
     review = bind_ordinary_review_worker(

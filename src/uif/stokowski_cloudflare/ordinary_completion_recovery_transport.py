@@ -1,17 +1,24 @@
-"""Authenticated Native readback of bounded retained completion pages."""
+"""Authenticated Native readback of retained completion pages and originals."""
 
+from base64 import b64decode, b64encode
+from binascii import Error as Base64Error
+from dataclasses import asdict
 from hashlib import sha256
 import os
 import socket
 
-from ..effect_authority import pinned_sha
-from ..handoff_store import decode, require, wire
+from ..effect_authority import Operation, pinned_sha
+from ..handoff_store import Hold, decode, require, wire
 from ..quota_handoff import token
+from ..shared_issue_coordinator import _fence
 from .ordinary_completion_recovery import CompletionRecoveryPage
 from .ordinary_owner_transport import OwnerEndpoint, _COMPLETION, _hint, _packet, _peer_equals, _read_deadline, _uid
+from .ordinary_review_evidence import ProtectedOrdinaryResult
 
 _SCHEMA = 'uif.ordinary-completion-read/1'
+_RESULT_SCHEMA = 'uif.ordinary-completion-result-read/1'
 _LIMIT = 8192
+_RESULT_LIMIT = 2 * 1024 * 1024
 COMPLETION_READ_LIMIT = 4  # Bound a single reply; this does not limit queue concurrency.
 
 
@@ -36,11 +43,42 @@ def _response(raw, release, page, limit, cursor):
     return body
 
 
+def _result_request(release, signal):
+    notice = decode(_packet(_COMPLETION, release, signal), limit=_LIMIT)
+    return wire({'schema': _RESULT_SCHEMA, 'notice': notice})
+
+
+def _result_response(request, signal, result):
+    fields = None
+    if result is not None:
+        require(type(result) is ProtectedOrdinaryResult and result.retained_signal == signal
+                and type(result.intent_raw) is bytes and 0 < len(result.intent_raw) <= _LIMIT
+                and type(result.result_raw) is bytes and 0 < len(result.result_raw) <= 256 * 1024
+                and type(result.result_text) is str and len(result.result_text.encode()) <= 256 * 1024,
+                'ordinary_completion_result_binding')
+        operation = result.report_operation
+        require((operation is None and result.report_disposition == 'suppressed')
+                or (type(operation) is Operation and operation.fence == signal.fence
+                    and result.report_disposition == 'exact-original-absent'),
+                'ordinary_completion_result_report')
+        fields = {'native_original_id': pinned_sha(result.native_original_id),
+                  'intent': b64encode(result.intent_raw).decode('ascii'),
+                  'result': b64encode(result.result_raw).decode('ascii'),
+                  'text': result.result_text,
+                  'report': asdict(operation) if operation is not None else None,
+                  'report_disposition': result.report_disposition}
+    raw = wire({'schema': _RESULT_SCHEMA, 'request_sha256': sha256(request).hexdigest(),
+                'native_result': fields})
+    require(len(raw) <= _RESULT_LIMIT, 'ordinary_completion_result_size')
+    return raw
+
+
 def bind_native_completion_page_ingress(*, native_uid, owner_uid, release_sha256, read_native,
-                                       timeout=5):
+                                       read_result=None, timeout=5):
     """Run under the enrolled Native role, with one allowed owner peer per inlet."""
     release = pinned_sha(release_sha256)
     require(_uid(native_uid) != _uid(owner_uid) and callable(read_native)
+            and (read_result is None or callable(read_result))
             and type(timeout) is int and 1 <= timeout <= 60, 'ordinary_completion_read_binding')
 
     def serve(sock):
@@ -50,6 +88,13 @@ def bind_native_completion_page_ingress(*, native_uid, owner_uid, release_sha256
             _peer_equals(sock, owner_uid)
             raw = _read_deadline(sock, timeout)
             message = decode(raw, limit=_LIMIT)
+            if message.get('schema') == _RESULT_SCHEMA:
+                require(read_result is not None and message.keys() == {'schema', 'notice'},
+                        'ordinary_completion_result_unavailable')
+                signal = _hint(wire(message['notice']), _COMPLETION, release)
+                require(raw == _result_request(release, signal), 'ordinary_completion_result_request')
+                sock.sendall(_result_response(raw, signal, read_result(signal)))
+                return
             require(type(message) is dict and message.keys() == {
                 'schema','release_sha256','limit','cursor'
             }, 'ordinary_completion_read_request')
@@ -85,5 +130,42 @@ def bind_native_completion_page_client(*, endpoint, owner_uid, release_sha256, t
             for item in result['items']), result['next_cursor'], result['held'])
         require(raw == _response(sent, release, page, limit, cursor), 'ordinary_completion_read_reply')
         return page
+
+    return read
+
+
+def bind_native_completion_result_client(*, endpoint, owner_uid, release_sha256, timeout=5):
+    """Read the exact retained result from the enrolled Native peer."""
+    release = pinned_sha(release_sha256)
+    require(type(endpoint) is OwnerEndpoint and endpoint.uid != _uid(owner_uid)
+            and type(timeout) is int and 1 <= timeout <= 60, 'ordinary_completion_result_binding')
+
+    def read(signal):
+        require(os.geteuid() == owner_uid, 'ordinary_completion_result_role')
+        sent = _result_request(release, signal)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            sock.connect(str(endpoint.path))
+            _peer_equals(sock, endpoint.uid)
+            sock.sendall(sent)
+            sock.shutdown(socket.SHUT_WR)
+            raw = _read_deadline(sock, timeout, limit=_RESULT_LIMIT)
+        reply = decode(raw, limit=_RESULT_LIMIT)
+        require(reply.keys() == {'schema', 'request_sha256', 'native_result'}
+                and reply['request_sha256'] == sha256(sent).hexdigest(),
+                'ordinary_completion_result_reply')
+        fields = reply['native_result']
+        result = None
+        if fields is not None:
+            try:
+                report = fields['report']
+                operation = Operation(**{**report, 'fence': _fence(report['fence'])}) if report else None
+                result = ProtectedOrdinaryResult(signal, fields['native_original_id'],
+                    b64decode(fields['intent'], validate=True), b64decode(fields['result'], validate=True),
+                    fields['text'], operation, fields['report_disposition'])
+            except (TypeError, KeyError, ValueError, Base64Error):
+                raise Hold('ordinary_completion_result_reply') from None
+        require(raw == _result_response(sent, signal, result), 'ordinary_completion_result_reply')
+        return result
 
     return read

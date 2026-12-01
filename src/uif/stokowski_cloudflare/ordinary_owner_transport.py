@@ -36,16 +36,16 @@ def _peer_equals(connection, uid):
     require(peer_uid == uid, 'ordinary_owner_transport_peer')
 
 
-def _read_deadline(connection, timeout):
+def _read_deadline(connection, timeout, *, limit=_LIMIT):
     # Nonblocking peers cannot extend the timeout one byte at a time.
     import time
     deadline = time.monotonic() + timeout
     out = bytearray()
-    while len(out) <= _LIMIT:
+    while len(out) <= limit:
         remaining = deadline - time.monotonic()
         require(remaining > 0, 'ordinary_owner_transport_timeout')
         connection.settimeout(remaining)
-        chunk = connection.recv(min(4096, _LIMIT + 1 - len(out)))
+        chunk = connection.recv(min(4096, limit + 1 - len(out)))
         if not chunk:
             return bytes(out)
         out.extend(chunk)

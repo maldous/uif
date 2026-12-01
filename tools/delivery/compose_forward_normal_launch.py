@@ -143,8 +143,52 @@ def _bind_ordinary_ports(prefix, startup, stage, pin):
     return prefix, startup
 
 
+def _native_role_options(value):
+    if type(value) is not dict or value.keys() - {'config_sha256'} != {
+        'schema', 'manifest', 'manifest_sha256', 'site', 'site_sha256', 'recovery_interval'
+    } or value['schema'] != 'uif.selected-native-role/1':
+        raise ValueError('expected reviewed selected Native role binding')
+    for name in ('manifest', 'site'):
+        raw = value[name]
+        if type(raw) is not str:
+            raise ValueError('expected protected selected Native input path')
+        path = PurePosixPath(raw)
+        if not path.is_absolute() or '..' in path.parts or path.as_posix() != raw or path == PurePosixPath('/'):
+            raise ValueError('expected protected selected Native input path')
+        pin = value[name + '_sha256']
+        if type(pin) is not str or not re.fullmatch(r'[a-f0-9]{64}', pin):
+            raise ValueError('expected reviewed selected Native input digest')
+    if type(value['recovery_interval']) is not int or not 1 <= value['recovery_interval'] <= 3600:
+        raise ValueError('expected approved selected Native recovery interval')
+    config_pin = value.get('config_sha256')
+    if 'config_sha256' in value and (type(config_pin) is not str
+                                    or not re.fullmatch(r'[a-f0-9]{64}', config_pin)):
+        raise ValueError('expected reviewed selected Native config digest')
+    return {name: item for name, item in value.items() if name not in ('schema', 'config_sha256')}
+
+
+def _bind_selected_native_role(prefix, binding):
+    entry = '        runpy.run_module("stokowski",run_name="__main__")\n'
+    owner_start = '        return await _native_owner_start(owner)\n'
+    if prefix.count(entry) != 1 or prefix.count(owner_start) != 1:
+        raise ValueError('unrecognized selected Native entry')
+    options = _native_role_options(binding)
+    config = ''
+    if 'config_sha256' in binding:
+        config = (f"        import os as _ordinary_role_os\n"
+                  f"        _ordinary_role_os.environ['UIF_FOO_NATIVE_CONFIG_SHA256']"
+                  f" = {binding['config_sha256']!r}\n")
+    registered = prefix.replace(owner_start, '''        _RemoteComposition.register_ordinary_native_owner(owner)
+        return await _native_owner_start(owner)
+''')
+    return registered.replace(entry, f'''{config}        from uif.stokowski_cloudflare.ordinary_role_launch import serve_selected_native_role
+        with serve_selected_native_role(composition=_RemoteComposition, **{options!r}):
+            runpy.run_module("stokowski",run_name="__main__")
+''')
+
+
 def compose(source, stage, pins, *, commissioned_source, managed_codex_pin, polling=None,
-            ordinary_owner_ports_pin=None):
+            ordinary_owner_ports_pin=None, ordinary_native_role=None):
     if sha256(source).hexdigest() != PREIMAGE:
         raise ValueError('Unrecognized #216 commissioned launcher bytes')
     stage = check_normal_stage(stage)
@@ -177,6 +221,10 @@ def compose(source, stage, pins, *, commissioned_source, managed_codex_pin, poll
         if polling is None:
             raise ValueError('ordinary owner ports require reviewed polling scope')
         prefix, startup = _bind_ordinary_ports(prefix, startup, stage, ordinary_owner_ports_pin)
+    if ordinary_native_role is not None:
+        if ordinary_owner_ports_pin is None:
+            raise ValueError('selected Native role requires reviewed ordinary owner ports')
+        prefix = _bind_selected_native_role(prefix, ordinary_native_role)
     rendered = (prefix + startup + previous[len(previous.rstrip()):]).encode()
     compile(rendered, 'commissioned-forward-launch.py', 'exec')
     return rendered
@@ -301,12 +349,17 @@ def main():
     parser.add_argument('--ordinary-owner-ports', metavar='REVIEWED_PATH',
                         help='include the pinned client-only release member in the detached fragment')
     parser.add_argument('--ordinary-owner-ports-sha256', metavar='REVIEWED_SHA256')
+    parser.add_argument('--ordinary-native-role', metavar='REVIEWED_BINDING_JSON')
+    parser.add_argument('--ordinary-native-role-sha256', metavar='REVIEWED_SHA256')
     args = parser.parse_args()
     if (args.polling_inputs is None) != (args.polling_inputs_sha256 is None):
         parser.error('--polling-inputs and --polling-inputs-sha256 are required together')
     if ((args.ordinary_owner_ports is None) != (args.ordinary_owner_ports_sha256 is None)
             or args.ordinary_owner_ports is not None and args.polling_inputs is None):
         parser.error('ordinary owner ports path and digest require reviewed polling inputs')
+    if ((args.ordinary_native_role is None) != (args.ordinary_native_role_sha256 is None)
+            or args.ordinary_native_role is not None and args.ordinary_owner_ports is None):
+        parser.error('selected Native role path and digest require reviewed ordinary owner ports')
     pins = (args.launcher_pin, args.composition_pin, args.transport_pin,
             args.source_pin, args.native_pin, args.turn_pin)
     kwargs = {'commissioned_source': args.commissioned_source,
@@ -328,8 +381,19 @@ def main():
             compile(ports, 'ordinary_owner_ports.py', 'exec')
         finally:
             os.close(fd)
+    native_role = None
+    if args.ordinary_native_role is not None:
+        path = Path(args.ordinary_native_role).absolute()
+        if path.parent.resolve(strict=True) != path.parent:
+            raise ValueError('expected exact reviewed selected Native binding path')
+        fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            native_role = _object(_pinned_input(fd, path.name, args.ordinary_native_role_sha256, 8192))
+        finally:
+            os.close(fd)
     rendered = compose(Path(args.preimage).read_bytes(), args.stage, pins, polling=polling,
-                       ordinary_owner_ports_pin=args.ordinary_owner_ports_sha256, **kwargs)
+                       ordinary_owner_ports_pin=args.ordinary_owner_ports_sha256,
+                       ordinary_native_role=native_role, **kwargs)
     _publish_fragment(args.output, rendered, polling, ordinary_owner_ports=ports)
 
 

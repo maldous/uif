@@ -31,8 +31,12 @@ class ReviewerAuthorshipTest(unittest.TestCase):
         }
         self.launch = replace(self.f.launch, role_policy_sha256=self.profile.role_policy_sha256,
                               launch_sha256=digest(self.launch_record))
+        self.event = {'schema':'uif.ordinary-guarded-stock-decision/1',
+                      'request_sha256':self.launch.launch_sha256,
+                      'thread_id':self.f.exit.evaluator_session, 'turn_id':'turn-1', 'accepted':True}
         self.manifest = {'workspace_sha256': '7' * 64, 'artifacts': {
             'stdout.jsonl': 'a' * 64, 'stderr.log': 'b' * 64, 'final-message.txt': 'c' * 64,
+            'decision-event.json': digest(self.event),
         }}
         self.terminal_record = {'state': 'exited-clean', 'request': self.launch.launch_sha256,
                                 'output_sha256': digest(self.manifest), 'exit_code': 0}
@@ -40,7 +44,7 @@ class ReviewerAuthorshipTest(unittest.TestCase):
                                launch_sha256=self.launch.launch_sha256, outputs_sha256=digest(self.manifest),
                                terminal_sha256=digest(self.terminal_record))
         self.proof = module.GuardedProjectionObservation(self.launch, self.stopped, '7' * 64, '7' * 64,
-            wire(self.manifest), wire(self.launch_record), wire(self.terminal_record))
+            wire(self.manifest), wire(self.launch_record), wire(self.terminal_record), wire(self.event))
         self.projection = Mock(return_value=self.proof)
         self.binding = '8' * 64
         self.author = module.ReviewerAuthoredDecision(
@@ -171,15 +175,11 @@ class ReviewerAuthorshipTest(unittest.TestCase):
             self.publish()
         self.assertFalse(self.leaf.exists())
 
-    def test_replay_is_same_receipt_only_and_rejection_stays_rejection(self):
+    def test_event_bound_acceptance_cannot_be_replayed_as_rejection(self):
         negative = replace(self.author, accepted=False)
-        self.assertEqual(self.publish(negative), b'{"retained":true}')
-        before = self.leaf.stat()
-        self.assertEqual(self.publish(negative), b'{"retained":true}')
-        self.assertEqual(self.leaf.stat().st_ino, before.st_ino)
-        with self.assertRaisesRegex(Hold, 'original_changed'):
-            self.publish(self.author)
-        self.assertFalse(self.observe(self.launch, self.stopped).accepted)
+        with self.assertRaisesRegex(Hold, 'decision_event'):
+            self.publish(negative)
+        self.assertFalse(self.leaf.exists())
 
     def test_kernel_peer_failure_precedes_parsing_or_reads(self):
         with patch.object(module, '_connected', side_effect=Hold('peer denied')):

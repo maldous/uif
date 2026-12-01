@@ -1,0 +1,330 @@
+"""Pinned Foo host adapter for the enrolled, no-write reviewer.
+
+The role configuration names no executable callbacks.  Its only credential
+field is the installed review credential *reference*; this module validates
+the reference's custody but never opens it.  The protected review service
+constructs ``ReviewerGuardBroker`` from its already authenticated guard and
+passes it at startup.  This keeps the current guarded reservation/projection
+in the trusted producer rather than rebuilding it from stdout or a historical
+review record.
+"""
+
+import asyncio
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import re
+import stat
+
+from ..effect_authority import AuthorityIdentity, pinned_sha
+from ..handoff_store import Hold, decode, digest, require
+from .ordinary_foo_reviewer_site import FooReviewerMaterial, FooReviewerSources
+from .ordinary_completion_recovery_transport import bind_native_completion_result_client
+from .ordinary_evaluator_finalizer import GuardedNoWriteLaunch
+from .ordinary_evaluator_receipts import GuardedEvaluatorReservation
+from .ordinary_guarded_evaluator import PreparedGuardedEvaluation
+from .ordinary_owner_transport import OwnerEndpoint
+from .ordinary_review_guard_transport import bind_controller_review_guard_client
+from .ordinary_review_journal import ReviewCustody
+from .ordinary_reviewer_decision import ReviewerAuthoredDecision
+from .ordinary_role_assembly import EnrolledAssembly
+from .remote_authority import protected_record
+from .stock_codex import StockCodexBinding, StockCodexRoute
+
+
+_CONFIG = Path('/etc/uif/ordinary-uif1348/reviewer.json')
+_PIN_ENV = 'UIF_FOO_REVIEWER_CONFIG_SHA256'
+_SCHEMA = 'uif.ordinary-foo-reviewer-host/1'
+_REVIEW_ROOT = Path('/var/lib/uif-role-attempts/review')
+
+
+def _path(value):
+    require(type(value) is str and Path(value).is_absolute() and value != '/'
+            and '..' not in Path(value).parts, 'ordinary_foo_reviewer_host_path')
+    return Path(value)
+
+
+def _identity(value):
+    require(type(value) is dict and set(value) == {
+        'authority_id', 'deployment_sha256', 'policy_sha256', 'session_id'},
+        'ordinary_foo_reviewer_host_identity')
+    return AuthorityIdentity(**value)
+
+
+def _endpoint(value):
+    require(type(value) is dict and set(value) == {'path', 'uid'},
+            'ordinary_foo_reviewer_host_endpoint')
+    return OwnerEndpoint(_path(value['path']), value['uid'])
+
+
+def _assert_auth_reference(path, reviewer_uid):
+    """Check the enrolled OAuth reference without reading its contents.
+
+    The retired shared ``/opt`` reference is intentionally not required: the
+    approved reviewer account is enrolled in a protected UID-883 home.  This
+    validates only the reference and its custody; no credential bytes enter
+    the release, config, or process logs.
+    """
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode) and info.st_uid == reviewer_uid and info.st_nlink == 1
+            and not info.st_mode & 0o077, 'ordinary_foo_reviewer_host_auth_custody')
+
+
+def _config():
+    pin = pinned_sha(os.environ.get(_PIN_ENV, ''))
+    value = protected_record(_CONFIG)
+    require(type(value) is dict and value.get('schema') == _SCHEMA and digest(value) == pin,
+            'ordinary_foo_reviewer_host_pin')
+    return value
+
+
+@dataclass(frozen=True)
+class ReviewerGuardBroker:
+    """Real ports supplied by the protected enrolled guard runtime.
+
+    ``build_decision`` must make a ``ReviewerAuthoredDecision`` from the
+    exact current reservation/projection and the live App Server turn IDs.
+    This is purposefully not a generic parser or a final-message adapter.
+    """
+
+    resolve_launch: object
+    read_projection: object
+    prepare_guarded: object
+    resolve_current: object
+    resource_check: object
+    runner_provenance: object
+    review_prompt: object
+    project_active: object
+    run_guarded_decision: object
+    recover_guarded: object
+    wait_for_terminal_projection: object
+    build_decision: object
+
+    def __post_init__(self):
+        require(all(callable(item) for item in (
+            self.resolve_launch, self.read_projection, self.prepare_guarded,
+            self.resolve_current, self.resource_check, self.runner_provenance,
+            self.review_prompt, self.project_active, self.run_guarded_decision,
+            self.recover_guarded,
+            self.wait_for_terminal_projection,
+            self.build_decision,
+        )), 'ordinary_foo_reviewer_guard_broker')
+
+
+class ReviewerStockCodexRunner:
+    """Guard-owned producer that authors only a structured current decision."""
+
+    def __init__(self, stock, broker):
+        require(type(stock) is StockCodexBinding and type(broker) is ReviewerGuardBroker,
+                'ordinary_foo_reviewer_stock_binding')
+        self._stock = stock
+        self._broker = broker
+        self._author = None
+
+    def provenance(self, mode):
+        require(mode == 'read-only', 'ordinary_foo_reviewer_stock_mode')
+        return self._broker.runner_provenance(mode)
+
+    def install_decision_callback(self, author):
+        require(callable(author) and self._author is None,
+                'ordinary_foo_reviewer_stock_callback')
+        self._author = author
+
+    def read_decision_callback(self):
+        return self._author
+
+    def recover_guarded(self, request):
+        outcome = self._broker.recover_guarded(request)
+        if outcome is None:
+            return None
+        require(callable(self._author) and type(outcome) is dict
+                and set(outcome) == {'accepted','thread_id','turn_id'},
+                'ordinary_foo_reviewer_stock_recovery')
+        self._author(self._broker.build_decision(request=request, **outcome))
+        return outcome
+
+    def run(self, *, workspace, directory, request, mode, stop, resource_check, model, effort):
+        """Run one guarded review; exit/logs have no return decision channel."""
+        del directory, effort
+        require(mode == 'read-only' and isinstance(workspace, Path)
+                and callable(stop) and callable(resource_check) and not stop(),
+                'ordinary_foo_reviewer_stock_run')
+        author = self._author
+        require(callable(author), 'ordinary_foo_reviewer_stock_callback')
+        # The enrolled guard owns admission.  A false result is a hold, not a
+        # reviewer rejection; only the typed App Server response reaches author.
+        require(resource_check() is not False and self._broker.resource_check() is not False,
+                'ordinary_foo_reviewer_stock_capacity')
+        # The App Server must execute *inside* the controller-owned typed
+        # helper child.  A local UID-883 socket connection followed by an
+        # unrelated helper observation is not same-run evidence.  The fixed
+        # broker therefore performs the guarded dispatch and returns only the
+        # current structured event it captured from that child.
+        outcome = self._broker.run_guarded_decision(
+            request=request, workspace=workspace, model=model, stop=stop)
+        require(type(outcome) is dict and set(outcome) == {'accepted', 'thread_id', 'turn_id'}
+                and type(outcome['accepted']) is bool and all(type(outcome[key]) is str and outcome[key]
+                for key in ('thread_id', 'turn_id')) and not stop(),
+                'ordinary_foo_reviewer_stock_decision_missing')
+        # App Server completion is deliberately insufficient.  The protected
+        # guard blocks here until its exact reservation has exited cleanly and
+        # its projection/terminal/manifest bytes are available for the author
+        # to validate again through read_projection.
+        require(self._broker.wait_for_terminal_projection(request) is not None,
+                'ordinary_foo_reviewer_stock_projection')
+        require(self._author is author and not stop(),
+                'ordinary_foo_reviewer_stock_callback_changed')
+        author(self._broker.build_decision(request=request, **outcome))
+        return outcome
+
+
+def _material(value):
+    try:
+        require(set(value) == {
+            'schema', 'release_binding_sha256', 'installation_sha256', 'profile_sha256',
+            'control_uid', 'projects', 'native_completion_endpoint', 'custody',
+            'auth_reference', 'stock_codex', 'controller_guard_endpoint', 'runner_provenance'}, 'ordinary_foo_reviewer_host_shape')
+        custody = value['custody']
+        require(type(custody) is dict and set(custody) == {
+            'directory', 'reviewer', 'reviewer_uid', 'native_uid'},
+            'ordinary_foo_reviewer_host_custody')
+        material = FooReviewerMaterial(
+            release_binding_sha256=pinned_sha(value['release_binding_sha256']),
+            installation_sha256=pinned_sha(value['installation_sha256']),
+            custody=ReviewCustody(_path(custody['directory']), _identity(custody['reviewer']),
+                                  custody['reviewer_uid'], custody['native_uid']),
+            profile_sha256=pinned_sha(value['profile_sha256']), control_uid=value['control_uid'],
+            projects=tuple(value['projects']), native_completion_endpoint=_endpoint(value['native_completion_endpoint']))
+        auth = _path(value['auth_reference'])
+        _assert_auth_reference(auth, material.custody.reviewer_uid)
+        stock = value['stock_codex']
+        require(type(stock) is dict and set(stock) == {
+            'auth_scope_id', 'model', 'user_id', 'plan_type', 'socket_path', 'included_only'},
+            'ordinary_foo_reviewer_host_stock')
+        return material, StockCodexBinding(
+            auth_scope_id=stock['auth_scope_id'],
+            route=StockCodexRoute(stock['model'], stock['user_id'], stock['plan_type']),
+            socket_path=_path(stock['socket_path']), included_only=stock['included_only']), \
+            _endpoint(value['controller_guard_endpoint']), value['runner_provenance']
+    except (KeyError, TypeError, ValueError):
+        raise Hold('ordinary_foo_reviewer_host_shape') from None
+
+
+def _fixed_broker(material, endpoint, provenance):
+    prepare, observe, start = bind_controller_review_guard_client(
+        endpoint=endpoint, reviewer_uid=material.custody.reviewer_uid, control_uid=endpoint.uid,
+        release_sha256=material.release_binding_sha256, profile_sha256=material.profile_sha256)
+    prepared, by_runner, proofs = {}, {}, {}
+
+    def ensure(request):
+        value = prepared.get(request.original_id)
+        if value is None:
+            value = prepare(request, None); prepared[request.original_id] = value
+            by_runner[digest(value.runner_request)] = request
+        require(value.evaluation == request, 'ordinary_foo_reviewer_host_guard')
+        return value
+
+    def resolve_launch(request):
+        record = ensure(request).runner_request
+        require(type(record) is dict and all(key in record for key in
+                ('launch_sha256', 'lease_id', 'role_policy_sha256')),
+                'ordinary_foo_reviewer_host_guard')
+        return GuardedNoWriteLaunch(request, record['launch_sha256'], record['lease_id'],
+                                    record['role_policy_sha256'])
+
+    def read_projection(reservation):
+        proof = observe(reservation.request)
+        if proof is not None:
+            require(proof.launch.request == reservation.request
+                    and proof.launch.run_id == reservation.evaluator_run_id,
+                    'ordinary_foo_reviewer_host_guard')
+            proofs[reservation.request.original_id] = proof
+        return proof
+
+    def run_guarded_decision(*, request, workspace, model, stop):
+        del workspace, model
+        require(type(request) is dict and digest(request) in by_runner,
+                'ordinary_foo_reviewer_host_guard')
+        request = by_runner[digest(request)]
+        start(request)
+        proof = read_projection(GuardedEvaluatorReservation(request, resolve_launch(request).run_id))
+        require(proof is not None and not stop(), 'ordinary_foo_reviewer_host_guard')
+        event = decode(proof.decision_event, limit=8192)
+        require(type(event) is dict and set(event) == {
+            'schema','request_sha256','thread_id','turn_id','accepted'}
+            and event['schema'] == 'uif.ordinary-guarded-stock-decision/1'
+            and type(event['accepted']) is bool and all(type(event[key]) is str and event[key]
+            for key in ('thread_id','turn_id')), 'ordinary_foo_reviewer_host_guard')
+        return {key:event[key] for key in ('accepted','thread_id','turn_id')}
+
+    def wait(request):
+        return proofs.get(request.original_id) or read_projection(
+            GuardedEvaluatorReservation(request, resolve_launch(request).run_id))
+
+    def recover(request):
+        proof = read_projection(GuardedEvaluatorReservation(request, resolve_launch(request).run_id))
+        if proof is None:
+            return None
+        event = decode(proof.decision_event, limit=8192)
+        require(type(event) is dict and set(event) == {
+            'schema','request_sha256','thread_id','turn_id','accepted'}
+            and type(event['accepted']) is bool, 'ordinary_foo_reviewer_host_guard')
+        return {key:event[key] for key in ('accepted','thread_id','turn_id')}
+
+    def build_decision(*, request, accepted, thread_id, turn_id):
+        del turn_id
+        proof = proofs.get(request.original_id)
+        require(proof is not None and proof.stopped.evaluator_session == thread_id,
+                'ordinary_foo_reviewer_host_guard')
+        return ReviewerAuthoredDecision(request.original_id, proof.launch.run_id, request.evidence_sha256,
+            proof.stopped.terminal_sha256, proof.stopped.outputs_sha256,
+            proof.returned_projection_sha256, thread_id, accepted)
+
+    return ReviewerGuardBroker(resolve_launch, read_projection, ensure,
+        bind_native_completion_result_client(endpoint=material.native_completion_endpoint,
+            owner_uid=material.custody.reviewer_uid, release_sha256=material.release_binding_sha256),
+        lambda: True, lambda mode: provenance, lambda request: '', lambda request: True,
+        run_guarded_decision, recover, wait, build_decision)
+
+
+def _prepared_scope(broker, request, prepared):
+    """Check the prospective slot without traversing the helper's private host path."""
+    require(type(prepared) is PreparedGuardedEvaluation and prepared.evaluation == request,
+            'ordinary_foo_reviewer_host_prepared_scope')
+    launch = broker.resolve_launch(request)
+    require(type(launch) is GuardedNoWriteLaunch and launch.request == request
+            and launch.launch_sha256 == prepared.runner_request.get('launch_sha256')
+            and launch.role_policy_sha256 == prepared.role_policy_sha256,
+            'ordinary_foo_reviewer_host_prepared_scope')
+    slot = digest({'schema': 'uif-role-slot/2', 'lease_id': launch.lease_id})
+    root = _REVIEW_ROOT / slot
+    workspace = _path(prepared.workspace)
+    directory = _path(prepared.directory)
+    return (re.fullmatch(r'UIF-[1-9][0-9]{0,11}', workspace.name) is not None
+            and workspace == root / 'workspaces' / workspace.name
+            and directory == root / 'attempts' / f'review-{workspace.name}-{slot[:16]}')
+
+
+def load_reviewer_host_binding(*, assembly, broker=None):
+    """Build the site ports from a separately pinned config and live guard.
+
+    The installed reviewer service must pass its authenticated broker at role
+    startup.  In particular, configuration cannot replace guarded projection
+    observation with a file, a legacy result, or a callable name.
+    """
+    require(type(assembly) is EnrolledAssembly, 'ordinary_foo_reviewer_guard_broker')
+    material, stock, endpoint, provenance = _material(_config())
+    require(os.getuid() == os.geteuid() == material.custody.reviewer_uid == 883
+            and assembly.role == 'reviewer' and assembly.uid == material.custody.reviewer_uid
+            and assembly.release_sha256 == material.release_binding_sha256
+            and assembly.installation_sha256 == material.installation_sha256,
+            'ordinary_foo_reviewer_host_assembly')
+    if broker is None:
+        broker = _fixed_broker(material, endpoint, provenance)
+    require(type(broker) is ReviewerGuardBroker, 'ordinary_foo_reviewer_guard_broker')
+    runner = ReviewerStockCodexRunner(stock, broker)
+    return material, FooReviewerSources(
+        broker.resolve_launch, broker.read_projection, runner, broker.prepare_guarded,
+        broker.resolve_current, broker.resource_check,
+        runner.install_decision_callback, runner.read_decision_callback, runner.recover_guarded,
+        lambda request, prepared: _prepared_scope(broker, request, prepared))

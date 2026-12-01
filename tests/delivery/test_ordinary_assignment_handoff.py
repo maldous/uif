@@ -3,7 +3,7 @@ import os
 import unittest
 from unittest.mock import Mock, patch
 
-from uif.handoff_store import Hold, digest, wire
+from uif.handoff_store import Hold, decode, digest, wire
 from uif.stokowski_cloudflare import ordinary_assignment_writer as writer
 from uif.stokowski_cloudflare import ordinary_provisioning as store
 from uif.stokowski_cloudflare.ordinary_provisioning_caller import ReviewedOrdinaryProvisioning
@@ -47,6 +47,10 @@ class AssignmentHandoffTest(unittest.TestCase):
         self.assertEqual(self.action(self.hint,self.reviewed),expected)
         self.notify.assert_called_once_with(self.hint)
         self.assertEqual(self.fx.calls.count('/v1/grant'),1)
+        key = digest({'scope':asdict(self.fx.original.scope), 'attempt':self.fx.original.attempt_id})
+        receipt = decode((self.fx.journal / key / writer._GRANT_RECEIPT).read_bytes())
+        self.assertEqual(receipt['grant_receipt'], {'grant_sha256':self.record['grant_sha256']})
+        self.assertEqual(receipt['reviewed']['grant'], self.fx.original.body())
 
     def test_ack_without_destination_does_not_prove_publication_or_retry(self):
         self.notify.side_effect = None

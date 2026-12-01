@@ -81,11 +81,12 @@ def bind_native_workspace_read_client(*, endpoint, control_uid, release_sha256, 
 
 
 def bind_native_workspace_read_ingress(*, native_uid, control_uid, release_sha256,
-                                        resolve_reviewed, observe_native, timeout=5):
+                                        resolve_reviewed, observe_native, evidence_ingress=None, timeout=5):
     """Read through the native custodian's exact resolver and original observer."""
     release = pinned_sha(release_sha256)
     require(_uid(native_uid) != _uid(control_uid) and callable(resolve_reviewed)
-            and callable(observe_native) and type(timeout) is int and 1 <= timeout <= 60,
+            and callable(observe_native) and (evidence_ingress is None or callable(evidence_ingress))
+            and type(timeout) is int and 1 <= timeout <= 60,
             'ordinary_workspace_transport_binding')
 
     def serve(sock):
@@ -95,6 +96,8 @@ def bind_native_workspace_read_ingress(*, native_uid, control_uid, release_sha25
             _peer_equals(sock, control_uid)
             raw = _read_deadline(sock, timeout)
             record = decode(raw, limit=_LIMIT)
+            if evidence_ingress is not None and evidence_ingress(sock, raw, record):
+                return
             require(type(record) is dict and record.keys() == {'schema','hint','workspace_sha256'}
                     and record['schema'] == _SCHEMA, 'ordinary_workspace_transport_request')
             hint = _hint(wire(record['hint']), _ADMISSION, release)
@@ -106,7 +109,8 @@ def bind_native_workspace_read_ingress(*, native_uid, control_uid, release_sha25
 
 
 def bind_evidenced_native_workspace_read(*, native_uid, control_uid, release_sha256,
-                                         evidence, journal_root, workspace_roots, timeout=5):
+                                         evidence, journal_root, workspace_roots, evidence_ingress=None,
+                                         timeout=5):
     """Compose the enrolled native read-only mount without exposing a writer."""
     from .ordinary_admission_evidence import OrdinaryAdmissionEvidence
     from .ordinary_owner_runtime import bind_evidenced_workspace_observer
@@ -117,4 +121,5 @@ def bind_evidenced_native_workspace_read(*, native_uid, control_uid, release_sha
                                                workspace_roots=roots, classify_absence=True)
     return bind_native_workspace_read_ingress(native_uid=native_uid, control_uid=control_uid,
         release_sha256=release_sha256, timeout=timeout, observe_native=observe,
-        resolve_reviewed=lambda hint: evidence.workspace_for_mount(hint, roots))
+        resolve_reviewed=lambda hint: evidence.workspace_for_mount(hint, roots),
+        evidence_ingress=evidence_ingress)

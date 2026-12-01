@@ -1,0 +1,115 @@
+import io
+import os
+from pathlib import Path
+from types import SimpleNamespace
+import tempfile
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+from uif.handoff_store import Hold, wire
+from uif.stokowski_cloudflare import ordinary_guarded_stock_child as child
+
+
+class GuardedStockChildTest(unittest.TestCase):
+    def _request(self, **changes):
+        value = {'schema':'uif.ordinary-guarded-stock-turn/1', 'request_sha256':'a'*64,
+                 'prompt':'review only the sealed candidate', 'model':'approved-model',
+                 'workspace':'/private/workspace', 'codex_home':'/private/attempt/codex-home',
+                 'callback_path':'/private/attempt/decision.json', 'timeout_seconds':60,
+                 'expected_user_id':'review-user', 'expected_plan_type':'plus'}
+        return wire({**value, **changes})
+
+    def test_accepts_only_canonical_sealed_request(self):
+        request = child._request(self._request())
+        self.assertEqual(request['callback_path'].name, 'decision.json')
+
+    def test_refuses_extra_fields_or_noncanonical_json(self):
+        with self.assertRaises(Hold):
+            child._request(wire({'schema':'uif.ordinary-guarded-stock-turn/1'}))
+        with self.assertRaises(Hold):
+            child._request(b'{"schema":"uif.ordinary-guarded-stock-turn/1", "request_sha256":"a"}')
+
+    def test_refuses_model_or_provider_reroute_before_decision(self):
+        process = Mock()
+        process.stdout.readline.return_value = wire({
+            'method':'model/rerouted', 'params':{'threadId':'thread-1','turnId':'turn-1'}}) + b'\n'
+        rpc = child._RPC(process)
+        rpc.request = Mock(return_value={'turn':{'id':'turn-1'}})
+        with self.assertRaisesRegex(Hold, 'reroute'):
+            rpc.turn('thread-1', 'approved-model', 'review')
+
+    def test_stream_adapter_emits_only_current_structured_decision(self):
+        thread = '00000000-0000-4000-8000-000000000004'
+        responses = [
+            {'id':1, 'result':{}},
+            {'id':2, 'result':{'userId':'review-user',
+             'account':{'type':'chatgpt','planType':'plus'}}},
+            {'id':3, 'result':{'thread':{'id':thread, 'ephemeral':True,
+             'modelProvider':'openai'}, 'model':'approved-model', 'modelProvider':'openai',
+             'approvalPolicy':'never', 'cwd':None, 'serviceTier':None,
+             'sandbox':{'type':'readOnly','networkAccess':False}}},
+            {'id':4, 'result':{'userId':'review-user',
+             'account':{'type':'chatgpt','planType':'plus'}}},
+            {'id':5, 'result':{'turn':{'id':'turn-1'}}},
+            {'method':'turn/completed', 'params':{'threadId':thread, 'turn':{
+             'id':'turn-1', 'status':'completed', 'error':None, 'itemsView':'summary',
+             'items':[{'type':'agentMessage', 'text':'{"accepted":true}'}]}}},
+        ]
+        class Writer(io.BytesIO):
+            closed_by_adapter = False
+            def close(self): self.closed_by_adapter = True
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root); attempt = root / 'attempt'; home = attempt / 'codex-home'
+            home.mkdir(parents=True); workspace = root / 'workspace'; workspace.mkdir()
+            callback = attempt / 'decision-event.json'
+            raw = self._request(workspace=str(workspace), codex_home=str(home),
+                                callback_path=str(callback))
+            responses[2]['result']['cwd'] = str(workspace)
+            reader = io.BytesIO(b''.join(wire(row) + b'\n' for row in responses))
+            writer = Writer()
+            polls = []
+            result = child.run_stream(reader=reader, writer=writer, raw=raw,
+                                      check_live=lambda: polls.append(True) or True)
+            self.assertEqual(result, {'accepted':True, 'thread_id':thread, 'turn_id':'turn-1'})
+            self.assertTrue(writer.closed_by_adapter)
+            self.assertGreater(len(polls), 1)
+            self.assertEqual(child.decode(callback.read_bytes()), {
+                'schema':'uif.ordinary-guarded-stock-decision/1', 'request_sha256':'a'*64,
+                'thread_id':thread, 'turn_id':'turn-1', 'accepted':True})
+
+    def test_refuses_free_entitlement_before_opening_stream(self):
+        with self.assertRaisesRegex(Hold, 'paid_entitlement'):
+            child._request(self._request(expected_plan_type='free'))
+
+    def test_real_pipe_stalled_partial_line_hits_absolute_deadline(self):
+        read_fd, write_fd = os.pipe()
+        reader = os.fdopen(read_fd, 'rb', buffering=0)
+        try:
+            os.write(write_fd, b'{"id":1')
+            rpc = child._RPC(reader, io.BytesIO(), time.monotonic() + 0.03)
+            with self.assertRaisesRegex(Hold, 'deadline'):
+                rpc._read()
+        finally:
+            reader.close()
+            os.close(write_fd)
+
+    def test_protected_callback_root_must_be_exact_root_witness(self):
+        root = Path('/protected/witness')
+        raw = self._request(codex_home='/protected/codex-home',
+                            callback_path=str(root / 'decision-event.json'))
+        metadata = SimpleNamespace(st_mode=0o40700, st_uid=0)
+        with patch.object(child.os, 'lstat', return_value=metadata):
+            request = child._request(raw, callback_root=root)
+        self.assertEqual(request['callback_path'], root / 'decision-event.json')
+        wrong = self._request(codex_home='/protected/codex-home',
+                              callback_path=str(root / 'other.json'))
+        with patch.object(child.os, 'lstat', return_value=metadata):
+            with self.assertRaisesRegex(Hold, 'callback_root'):
+                child._request(wrong, callback_root=root)
+
+    def test_liveness_checker_must_return_exact_true(self):
+        rpc = child._RPC(io.BytesIO(), io.BytesIO(), time.monotonic() + 1,
+                         check_live=lambda: 1)
+        with self.assertRaisesRegex(Hold, 'live'):
+            rpc._read()
