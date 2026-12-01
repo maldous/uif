@@ -27,6 +27,9 @@ from .remote_authority import protected_record
 _CONFIG = Path('/etc/uif/ordinary-uif1348/review-controller.json')
 _PREPARATION_SITE = _CONFIG.with_name('review-controller-preparation.py')
 _PIN_ENV = 'UIF_FOO_REVIEW_CONTROLLER_CONFIG_SHA256'
+_RECOVERY_ROOT = Path('/run/uif-1353-review-recovery')
+_RECOVERY_CONFIG = Path('/etc/uif/ordinary-uif1348/recovery/review-controller.json')
+_RECOVERY_PIN_ENV = 'UIF_FOO_HISTORICAL_REVIEW_CONTROLLER_CONFIG_SHA256'
 _SCHEMA = 'uif.ordinary-foo-review-controller-host/1'
 _POOL_SCHEMA = 'uif.ordinary-foo-review-controller-host/2'
 _CONTROLLER_UID = 879
@@ -71,11 +74,19 @@ class ControllerHostMaterial:
     listener: OwnerEndpoint
     preparation_site_sha256: str | None = None
     pool_endpoint: OwnerEndpoint | None = None
+    recovery: bool = False
 
     def __post_init__(self):
-        require((self.custody.reviewer_uid, self.custody.native_uid) == (_REVIEWER_UID, _NATIVE_UID)
+        expected_listener = (_RECOVERY_ROOT / 'controller/review-guard.sock'
+                             if self.recovery else _SOCKET)
+        expected_native = (_RECOVERY_ROOT / 'native/guard-source.sock'
+                           if self.recovery else _NATIVE_SOCKET)
+        expected_pool = (_RECOVERY_ROOT / 'native/review-pool.sock'
+                         if self.recovery else _POOL_SOCKET)
+        require(type(self.recovery) is bool
+                and (self.custody.reviewer_uid, self.custody.native_uid) == (_REVIEWER_UID, _NATIVE_UID)
                 and self.native_guard_source.uid == _NATIVE_UID and self.listener.uid == _CONTROLLER_UID
-                and self.listener.path == _SOCKET and self.native_guard_source.path == _NATIVE_SOCKET,
+                and self.listener.path == expected_listener and self.native_guard_source.path == expected_native,
                 'ordinary_foo_review_controller_host_material')
         for pin in (self.release_sha256, self.installation_sha256, self.profile_sha256,
                     self.role_policy_sha256):
@@ -83,21 +94,21 @@ class ControllerHostMaterial:
         if self.preparation_site_sha256 is not None:
             pinned_sha(self.preparation_site_sha256)
         if self.pool_endpoint is not None:
-            require(self.pool_endpoint == OwnerEndpoint(_POOL_SOCKET, _NATIVE_UID)
+            require(self.pool_endpoint == OwnerEndpoint(expected_pool, _NATIVE_UID)
                     and self.preparation_site_sha256 is None,
                     'ordinary_foo_review_controller_host_pool')
 
 
-def _config():
-    pin = pinned_sha(os.environ.get(_PIN_ENV, ''))
-    value = protected_record(_CONFIG)
+def _config(*, path=_CONFIG, pin_env=_PIN_ENV):
+    pin = pinned_sha(os.environ.get(pin_env, ''))
+    value = protected_record(path)
     require(type(value) is dict and value.get('schema') in (_SCHEMA, _POOL_SCHEMA)
             and digest(value) == pin,
             'ordinary_foo_review_controller_host_pin')
     return value
 
 
-def _material(value):
+def _material(value, *, recovery=False):
     try:
         pool = value['schema'] == _POOL_SCHEMA
         adapter = 'native_pool_endpoint' if pool else 'preparation_site_sha256'
@@ -122,7 +133,8 @@ def _material(value):
             TypedRoleHelper(_path(helper['path']), pinned_sha(helper['sha256']), _CONTROLLER_UID),
             _endpoint(value['listener_endpoint']),
             None if pool else pinned_sha(value['preparation_site_sha256']),
-            _endpoint(value['native_pool_endpoint']) if pool else None)
+            _endpoint(value['native_pool_endpoint']) if pool else None,
+            recovery)
     except (KeyError, TypeError, ValueError):
         raise Hold('ordinary_foo_review_controller_host_shape') from None
 
@@ -254,7 +266,7 @@ def build_controller_host(*, assembly, prepared_reader=None, material=None):
     return material, guard, listener
 
 
-def main():
+def _serve_controller(*, config_path, config_pin_env, recovery):
     """Mount the protected preparation producer under the installed Controller UID."""
     stage = 'invocation'
     try:
@@ -262,7 +274,7 @@ def main():
                 and os.getresuid() == os.getresgid() == (_CONTROLLER_UID,) * 3,
                 'ordinary_foo_review_controller_host_invocation')
         stage = 'protected configuration'
-        material = _material(_config())
+        material = _material(_config(path=config_path, pin_env=config_pin_env), recovery=recovery)
         prepared_reader = None
         if material.pool_endpoint is None:
             stage = 'protected preparation producer'
@@ -290,3 +302,14 @@ def main():
     except (OSError, Hold, SyntaxError, TypeError, ValueError):
         print(f'Ordinary review controller startup held at {stage}.', file=sys.stderr, flush=True)
         raise SystemExit(78) from None
+
+
+def main():
+    """Mount the ordinary protected preparation producer."""
+    _serve_controller(config_path=_CONFIG, config_pin_env=_PIN_ENV, recovery=False)
+
+
+def run_historical_recovery_controller():
+    """Mount only the isolated controller for the sealed recovery packet."""
+    _serve_controller(config_path=_RECOVERY_CONFIG, config_pin_env=_RECOVERY_PIN_ENV,
+                      recovery=True)

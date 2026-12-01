@@ -1,5 +1,6 @@
 """One guarded exact-result independent review, using the existing role lifecycle."""
 from dataclasses import asdict, dataclass
+from hashlib import sha256
 import os
 
 from ..effect_authority import AuthorityIdentity, pinned_sha
@@ -116,17 +117,17 @@ def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_cu
         'ordinary_review_worker_first_guarded_binding')
     profile = pinned_sha(evaluator_profile_sha256)
 
-    def recover_first_guarded(request, current, intent):
+    def recover_first_guarded(request, current, intent_sha256):
         """Permit only a proven, never-started preexisting exact intent once."""
         if first_guarded_recovery is None:
             return None
-        evidence = first_guarded_recovery.observe_first_guarded(request, intent.producer_sha256)
+        evidence = first_guarded_recovery.observe_first_guarded(request, intent_sha256)
         if evidence is None:
             return None
         require(type(evidence) is FirstGuardedRecoveryEvidence
                 and evidence.owner == first_guarded_recovery.owner
                 and evidence.request == request
-                and evidence.intent_sha256 == intent.producer_sha256
+                and evidence.intent_sha256 == intent_sha256
                 and evidence.evidence_sha256 == request.evidence_sha256
                 and evidence.evaluator_profile_sha256 == request.evaluator_profile_sha256
                 and evidence.authenticated is True
@@ -139,7 +140,7 @@ def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_cu
         require(type(eligibility) is FirstGuardedBootstrapEligibility
                 and eligibility.owner == first_guarded_recovery.owner
                 and eligibility.original_id == request.original_id
-                and eligibility.intent_sha256 == intent.producer_sha256
+                and eligibility.intent_sha256 == intent_sha256
                 and eligibility.evidence_sha256 == request.evidence_sha256
                 and eligibility.evaluator_profile_sha256 == request.evaluator_profile_sha256
                 and type(eligibility.created) is bool,
@@ -169,10 +170,19 @@ def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_cu
         request = ReviewEvaluationRequest(
             digest({'schema':'uif.ordinary-review-run/1','signal':asdict(signal)}),
             digest(pins),signal,custody.reviewer,profile)
+        name = request.original_id + '.evaluation-intent'
+        raw = wire({'schema': 'uif.ordinary-review-evaluation/1', 'request': asdict(request)})
         fd = _directory(custody)
         try:
-            intent = _retain_handoff_original(custody.directory,request.original_id+'.evaluation-intent',
-                wire({'schema':'uif.ordinary-review-evaluation/1','request':asdict(request)}),_LIMIT)
+            if first_guarded_recovery is not None and request.original_id == first_guarded_recovery.original_id:
+                # A scoped historical launch requires the *old* intent. Never
+                # recreate it and let the ordinary first-send branch run.
+                retained = _retained_handoff_bytes(fd, name, _LIMIT)
+                require(retained == raw, 'ordinary_review_worker_historical_intent')
+                intent_created, intent_sha256 = False, sha256(retained).hexdigest()
+            else:
+                intent = _retain_handoff_original(custody.directory, name, raw, _LIMIT)
+                intent_created, intent_sha256 = intent.created, intent.producer_sha256
             current_directory = custody.directory.stat(follow_symlinks=False)
             prior_directory = os.fstat(fd)
             require((current_directory.st_dev,current_directory.st_ino)==
@@ -180,17 +190,17 @@ def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_cu
         finally:
             os.close(fd)
         receipt = _retained_receipt(custody,request)
-        require(not intent.created or receipt is None,'ordinary_review_worker_receipt_unreserved')
-        if intent.created:
+        require(not intent_created or receipt is None,'ordinary_review_worker_receipt_unreserved')
+        if intent_created:
             try:
                 receipt = submit_evaluation(request,current)
             except OSError:
                 pass
-        if receipt is None and not intent.created:
+        if receipt is None and not intent_created:
             receipt = observe_evaluation(request)
             if receipt is None:
-                receipt = recover_first_guarded(request, current, intent)
-        if receipt is None and intent.created:
+                receipt = recover_first_guarded(request, current, intent_sha256)
+        if receipt is None and intent_created:
             receipt = observe_evaluation(request)
         if receipt is None:
             return None

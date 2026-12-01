@@ -45,7 +45,7 @@ def _private_directory(path):
             and stat.S_IMODE(info.st_mode) == 0o700, 'ordinary_foo_native_pool_stage')
 
 
-def bind_foo_native_pool(*, config, composition, projects):
+def build_foo_native_pool_owner(*, config, stock, projects):
     """Load only the selected release's fixed profile and installed capacity code."""
     require(type(config) is dict and set(config) == {
                 'schema', 'profile', 'profile_sha256', 'reviewer', 'review_custody',
@@ -59,7 +59,6 @@ def bind_foo_native_pool(*, config, composition, projects):
         profile = GuardedEvaluatorProfile(**config['profile'])
         pin = pinned_sha(config['profile_sha256'])
         quota_account = pinned_sha(config['quota_account_sha256'])
-        stock = composition.managed_codex
         require(profile.reviewer_uid == 883 and profile.fingerprint() == pin
                 and type(stock) is StockCodexBinding,
                 'ordinary_foo_native_pool_profile')
@@ -96,5 +95,11 @@ def bind_foo_native_pool(*, config, composition, projects):
         )
     except (KeyError, TypeError, OSError) as error:
         raise Hold('ordinary_foo_native_pool_config') from error
+    return pin, owner
+
+
+def bind_foo_native_pool(*, config, composition, projects):
+    pin, owner = build_foo_native_pool_owner(config=config, stock=composition.managed_codex,
+                                              projects=projects)
     composition.install_ordinary_pool_review_preparer(owner.prepare)
     return pin, owner.lookup, owner.settle

@@ -16,6 +16,7 @@ _SPLIT_SCHEMA = 'uif.ordinary-role-assembly/2'
 _ACL_SCHEMA = 'uif.ordinary-role-assembly/3'
 _GUARD_SCHEMA = 'uif.ordinary-role-assembly/4'
 _NATIVE_POOL_SCHEMA = 'uif.ordinary-role-assembly/5'
+HISTORICAL_NATIVE_SCHEMA = 'uif.ordinary-native-review-recovery/1'
 _PORTS = {
     'native': {'workspace', 'workspace-read', 'review-read', 'control-read'},
     'control': {'admission', 'completion'},
@@ -26,9 +27,11 @@ _SPLIT_PORTS = {**_PORTS, 'reviewer': _PORTS['reviewer'] | {'verdict-read'},
 _GUARD_PORTS = {**_SPLIT_PORTS,
                 'native': _SPLIT_PORTS['native'] | {'guard-source'}}
 _NATIVE_POOL_PORTS = {**_GUARD_PORTS, 'native': _GUARD_PORTS['native'] | {'review-pool'}}
+_HISTORICAL_NATIVE_PORTS = {'native': {'review-read', 'control-read', 'guard-source', 'review-pool'}}
 _PROFILES = {_SCHEMA: _PORTS, _SPLIT_SCHEMA: _SPLIT_PORTS, _ACL_SCHEMA: _SPLIT_PORTS,
-             _GUARD_SCHEMA: _GUARD_PORTS, _NATIVE_POOL_SCHEMA: _NATIVE_POOL_PORTS}
-_ACL_SCHEMAS = (_ACL_SCHEMA, _GUARD_SCHEMA, _NATIVE_POOL_SCHEMA)
+             _GUARD_SCHEMA: _GUARD_PORTS, _NATIVE_POOL_SCHEMA: _NATIVE_POOL_PORTS,
+             HISTORICAL_NATIVE_SCHEMA: _HISTORICAL_NATIVE_PORTS}
+_ACL_SCHEMAS = (_ACL_SCHEMA, _GUARD_SCHEMA, _NATIVE_POOL_SCHEMA, HISTORICAL_NATIVE_SCHEMA)
 
 
 def _role_port_names(schema, role, uid):

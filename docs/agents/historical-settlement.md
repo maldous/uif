@@ -39,6 +39,33 @@ authorized publication path. When historical completion is unavailable, record
 the missing action and the exact evidence that will reopen it; a repeated
 same-epoch read of an unchanged journal is not a recovery.
 
+## Review recovery while the predecessor is selected
+
+The Foo recovery archive entry `foo_historical_review_entry.py` can serve the
+one sealed UIF-1349 original on dedicated sockets while the ordinary roles
+keep their existing listeners. Use the independently pinned role inputs in
+`/etc/uif/ordinary-uif1348/recovery` and the enrolled Native (1000), review
+controller (879), reviewer (883), and Control (983) identities. The recovery
+binding uses the predecessor release identity and commissioned authority
+installation. The Native role uses the existing managed Codex account
+observation and the same durable Pool and exact per-original reservation.
+
+Provision the enrolled role directories below
+`/run/uif-1353-review-recovery` with only the approved peer traversal and
+socket ACLs. Verify Native and the guard controller's actual listeners
+before starting the reviewer. The reviewer reads the retained intent and
+uses the sealed first-guard proof to reserve the one start. Subsequent
+invocations read the same guard original and decision. Keep the reviewer and
+Native sockets available for the enrolled Control readback and the
+`control attest` action under the existing authority credential mount.
+Require the authenticated accepted decision and the matching Native result
+before attesting the exact historical completion. Verify the original native
+settlement and release from the selected runtime.
+
+This action is scoped to the one sealed packet. Keep unresolved originals
+in their existing custody. An unavailable peer, absent intent, unknown
+review outcome, or refusal leaves the corresponding issue held.
+
 ## Qualification cases
 
 | Case | Expected evidence |
