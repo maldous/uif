@@ -1546,6 +1546,18 @@
         "fixture": [],
         "required_live": "Independent effective selector and authority readback, authenticated role startup, and distinct UIF and OffMenu poll receipts after the fix-forward. Until then, outcome remains pending."
       }
+    },
+    {
+      "id": "OPS-09",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "The active v11 authority at 100% has authenticated Native and completed three independent managed Linear polls for each enabled project after the 07cc915b fix-forward.",
+      "action": "Retain the exact terminal and separately report current eligibility: OffMenu has 58 delivery-exception dashboard gates but zero runnable items, the standing store has zero approvals, and UIF-1332 remains administratively Done from its original receipt without replay.",
+      "response": "Repeated polls prove polling only. Do not manufacture work or promote an empty/held disposition into completion, refill, hosted Morgan wake-up, or a service-wide BAU claim.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Terminal 01a2308d-e543-af29-67f4-e26ce7a45b94 with authenticated Native, active v11 at 100%, and three managed Linear polls each for UIF and OffMenu. Fresh completion/refill or hosted Morgan evidence remains separately required."
+      }
     }
   ],
   "invariants": [

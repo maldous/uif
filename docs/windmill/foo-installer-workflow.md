@@ -1185,6 +1185,19 @@ same current release path and independently read back the effective selector,
 authority, authenticated role startup, and UIF and OffMenu polls. Until those
 live observations exist, the rollout outcome remains pending.
 
+Those observations subsequently arrived from the active v11 authority at 100%:
+the authenticated Native runtime completed three managed Linear polls for each
+of UIF and OffMenu in independent terminal
+[`01a2308d-e543-af29-67f4-e26ce7a45b94`](https://windmill.aldous.info/run/01a2308d-e543-af29-67f4-e26ce7a45b94?workspace=foo).
+That proves the `07cc915b` ordering/policy correction reached repeated active
+polling; it does not prove a completion lifecycle. The OffMenu dashboard had
+58 delivery-exception gates but zero actually runnable items, the standing
+approval store had zero approvals, and UIF-1332 was already administratively
+settled Done from its original receipt and was not replayed. No fresh
+completion/refill or hosted Morgan wake-up was observed. Report those as
+separate pending evidence, not as an empty-queue failure or a service-wide BAU
+claim.
+
 ## Dated verification example
 
 [OffMenu #346](https://github.com/maldous/offmenu/pull/346) merged at

@@ -290,6 +290,15 @@ not treat the historical rollback anchor in
 pending until independent effective selection, authenticated startup, and both
 project polls are observed.
 
+The corrected active v11 authority later produced three independent managed
+Linear polls for each enabled project at terminal
+[`01a2308d-e543-af29-67f4-e26ce7a45b94`](https://windmill.aldous.info/run/01a2308d-e543-af29-67f4-e26ce7a45b94?workspace=foo).
+That confirms Native polling, not a task lifecycle: the OffMenu dashboard's 58
+delivery-exception gates yielded zero runnable items, the standing store had
+zero approvals, and UIF-1332 remained administratively Done under its original
+receipt without replay. Keep fresh completion/refill and hosted Morgan wake-up
+unknown until their own evidence exists.
+
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
   state marker. A public stage announcement or tracker status mutation is not
   authorized under a no-write grant. Retain local progress instead; never
