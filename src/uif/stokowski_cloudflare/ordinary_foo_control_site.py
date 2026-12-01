@@ -151,7 +151,7 @@ def build_control_binding(*, material, sources):
         """Ask enrolled Native to prepare its exact workspace; ACK is not evidence."""
         del reviewed
         _notify(material.native_prepare_endpoint, material.release_binding_sha256,
-                _ADMISSION, hint, 5)
+                _ADMISSION, hint, 50 if sources.prepare_candidate is not None else 5)
 
     verdict = bind_reviewer_verdict_read_client(
         endpoint=material.reviewer_verdict_endpoint, reviewer=material.custody.reviewer,

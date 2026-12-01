@@ -130,7 +130,8 @@ def load_control_host_binding(*, assembly, broker=None):
     if broker is None:
         broker = NativeControlBroker(*bind_native_control_evidence_client(
             endpoint=material.native_workspace_endpoint, control_uid=material.control_uid,
-            release_sha256=material.release_binding_sha256))
+            release_sha256=material.release_binding_sha256,
+            timeout=25 if 'automatic_intake' in config else 5))
     require(type(broker) is NativeControlBroker, 'ordinary_foo_control_native_broker')
     read_explicit = bind_snapshot_policy_reader(snapshot_path=material.standing_policy_snapshot,
         baseline=material.baseline, projects=material.projects)
@@ -141,7 +142,7 @@ def load_control_host_binding(*, assembly, broker=None):
         from .ordinary_standing_source import SourceAuthority, bind_standing_source_selector
 
         policy = config['automatic_intake']
-        require(type(policy) is dict and set(policy) == {'source_root', 'repositories'}
+        require(type(policy) is dict and set(policy) - {'retained_release_sha256'} == {'source_root', 'repositories'}
                 and type(policy['repositories']) is dict
                 and set(policy['repositories']) == set(material.projects),
                 'ordinary_foo_control_automatic_intake_policy')
@@ -149,13 +150,13 @@ def load_control_host_binding(*, assembly, broker=None):
             authorities={name: SourceAuthority(repository) for name, repository in policy['repositories'].items()},
             observe_source=broker.observe_source)
         observe_candidate = bind_native_raw_candidate_client(endpoint=material.native_workspace_endpoint,
-            control_uid=material.control_uid, release_sha256=material.release_binding_sha256)
+            control_uid=material.control_uid, release_sha256=material.release_binding_sha256, timeout=25)
         lookup, prepare = bind_standing_intake(projects=material.projects,
             workspace_roots=material.workspace_roots, installation_sha256=material.installation_sha256,
             release_sha256=material.release_binding_sha256, coordinator_epoch=material.coordinator_epoch,
             worker_session=material.identity.session_id, observe_candidate=observe_candidate,
             select_source=select_source, journal_root=material.writer_journal_root,
-            control_uid=material.control_uid)
+            control_uid=material.control_uid, retained_release_sha256=policy.get('retained_release_sha256'))
 
         def approved(hint):
             entry = read_explicit(hint)

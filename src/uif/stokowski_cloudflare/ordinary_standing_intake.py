@@ -128,7 +128,8 @@ def _record_path(root, hint, installation):
     return Path(root) / (_key(hint, installation) + '.standing-admission')
 
 
-def _read_control_record(path, *, control_uid, hint, rule, coordinator_epoch, worker_session):
+def _read_control_record(path, *, control_uid, hint, rule, coordinator_epoch, worker_session,
+                         retained_release_sha256):
     """Credential-free reader for the Control-owned one-original journal."""
     root = path.parent
     root_info = root.lstat()
@@ -152,7 +153,10 @@ def _read_control_record(path, *, control_uid, hint, rule, coordinator_epoch, wo
             and type(value['record']) is dict and raw == wire(value), 'standing_intake_journal')
     from .ordinary_control_inputs import _plan
     record = value['record']
-    require(record.get('schema') == _SCHEMA and record.get('rule_roster_sha256') == rule.roster_sha256
+    accepted_releases = {rule.roster_sha256}
+    if retained_release_sha256 is not None:
+        accepted_releases.add(retained_release_sha256)
+    require(record.get('schema') == _SCHEMA and record.get('rule_roster_sha256') in accepted_releases
             and type(record.get('admission')) is dict, 'standing_intake_journal_binding')
     admission = _plan(record['admission'])
     require(admission.plan.project == hint.project and admission.plan.attempt.scope.key.issue_id == hint.issue_id
@@ -166,10 +170,13 @@ def _read_control_record(path, *, control_uid, hint, rule, coordinator_epoch, wo
 
 
 def bind_standing_intake_reader(*, projects, workspace_roots, installation_sha256, release_sha256,
-                                coordinator_epoch, worker_session, journal_root, control_uid):
+                                coordinator_epoch, worker_session, journal_root, control_uid,
+                                retained_release_sha256=None):
     """Return only retained plans.  This writer-safe port cannot mint originals."""
     allowed, roots = frozenset(projects), {k: Path(v) for k, v in dict(workspace_roots).items()}
     installation, release = pinned_sha(installation_sha256), pinned_sha(release_sha256)
+    if retained_release_sha256 is not None:
+        retained_release_sha256 = pinned_sha(retained_release_sha256)
     require(allowed == roots.keys() and allowed and type(coordinator_epoch) is int and coordinator_epoch > 0
             and type(worker_session) is str and worker_session and isinstance(journal_root, Path)
             and journal_root.is_absolute() and type(control_uid) is int and control_uid > 0,
@@ -179,18 +186,20 @@ def bind_standing_intake_reader(*, projects, workspace_roots, installation_sha25
         rule = StandingIntakeRule(hint.project, roots[hint.project], installation, 8_640_000_000_000, release)
         return _read_control_record(_record_path(journal_root, hint, installation), control_uid=control_uid,
                                     hint=hint, rule=rule, coordinator_epoch=coordinator_epoch,
-                                    worker_session=worker_session)
+                                    worker_session=worker_session,
+                                    retained_release_sha256=retained_release_sha256)
     return lookup
 
 
 def bind_standing_intake(*, projects, workspace_roots, installation_sha256, release_sha256,
                          coordinator_epoch, worker_session, observe_candidate, select_source,
-                         journal_root, control_uid, clock=time.time):
+                         journal_root, control_uid, retained_release_sha256=None, clock=time.time):
     """Build one deterministic first-turn candidate and retain it once as Control."""
     lookup = bind_standing_intake_reader(projects=projects, workspace_roots=workspace_roots,
         installation_sha256=installation_sha256, release_sha256=release_sha256,
         coordinator_epoch=coordinator_epoch, worker_session=worker_session,
-        journal_root=journal_root, control_uid=control_uid)
+        journal_root=journal_root, control_uid=control_uid,
+        retained_release_sha256=retained_release_sha256)
     require(callable(observe_candidate) and callable(select_source), 'standing_intake_observers')
     installation, release = pinned_sha(installation_sha256), pinned_sha(release_sha256)
     roots = {k: Path(v) for k, v in dict(workspace_roots).items()}

@@ -106,19 +106,23 @@ def _notify(endpoint, release, kind, hint, timeout):
     # A transport ACK must never become a protected assignment or approval.
 
 
-def native_owner_ports(*, admission, completion, release_sha256, timeout=5, reviewer=None):
+def native_owner_ports(*, admission, completion, release_sha256, timeout=5, reviewer=None,
+                       admission_timeout=None):
     """Client-only callbacks for the exact generated native launcher."""
 
     release = pinned_sha(release_sha256)
+    admission_timeout = timeout if admission_timeout is None else admission_timeout
     require(type(admission) is type(completion) is OwnerEndpoint and admission.path != completion.path
-            and type(timeout) is int and 1 <= timeout <= 60, 'ordinary_owner_transport_binding')
+            and type(timeout) is int and 1 <= timeout <= 60
+            and type(admission_timeout) is int and 1 <= admission_timeout <= 60,
+            'ordinary_owner_transport_binding')
     require(reviewer is None or (type(reviewer) is OwnerEndpoint
             and reviewer.path not in (admission.path, completion.path)
             and reviewer.uid not in (admission.uid, completion.uid)),
             'ordinary_owner_transport_review_independence')
 
     async def admit(hint):
-        await asyncio.to_thread(_notify, admission, release, _ADMISSION, hint, timeout)
+        await asyncio.to_thread(_notify, admission, release, _ADMISSION, hint, admission_timeout)
 
     def complete(hint):
         if reviewer is None:

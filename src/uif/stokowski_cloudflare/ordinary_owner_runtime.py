@@ -17,7 +17,8 @@ from .ordinary_owner_transport import (
 )
 
 
-def render_native_client_member(*, unit, stage, release_binding_sha256, admission, completion, reviewer=None):
+def render_native_client_member(*, unit, stage, release_binding_sha256, admission, completion, reviewer=None,
+                                admission_timeout=None):
     """Render the exact pinned client member from the reviewed owner record.
 
     The binding digest identifies the already approved owner/source/roster
@@ -35,6 +36,9 @@ def render_native_client_member(*, unit, stage, release_binding_sha256, admissio
             'ordinary_owner_runtime_review_independence')
     reviewer_arg = (f', reviewer=OwnerEndpoint(Path({str(reviewer.path)!r}), {reviewer.uid!r})'
                     if reviewer is not None else '')
+    require(admission_timeout is None or (type(admission_timeout) is int and 1 <= admission_timeout <= 60),
+            'ordinary_owner_runtime_admission_timeout')
+    timeout_arg = f', admission_timeout={admission_timeout!r}' if admission_timeout is not None else ''
     rendered = f'''"""Generated from the reviewed standing owner binding."""
 from pathlib import Path
 from uif.handoff_store import require
@@ -44,7 +48,7 @@ def build_ports(*, unit, stage):
     require((unit, stage) == ({unit!r}, {stage!r}), "ordinary_owner_runtime_release_binding")
     return native_owner_ports(admission=OwnerEndpoint(Path({str(admission.path)!r}), {admission.uid!r}),
         completion=OwnerEndpoint(Path({str(completion.path)!r}), {completion.uid!r}),
-        release_sha256={release!r}{reviewer_arg})
+        release_sha256={release!r}{reviewer_arg}{timeout_arg})
 '''.encode()
     compile(rendered, 'ordinary_owner_ports.py', 'exec')
     return rendered
@@ -278,7 +282,7 @@ def bind_refreshing_protected_control_admission(*, policy_path, baseline, projec
             and type(native_endpoint) is OwnerEndpoint and native_endpoint.uid == binding['native_uid'],
             'ordinary_owner_runtime_evidence_binding')
     native = bind_native_workspace_read_client(endpoint=native_endpoint, control_uid=control_uid,
-        release_sha256=binding['release_binding_sha256'])
+        release_sha256=binding['release_binding_sha256'], timeout=50 if resolve_approved else 5)
     common = dict(baseline=baseline, projects=projects, observe_native=native,
         observe_native_scope=observe_native_scope, observe_authority_issue=observe_authority_issue,
         observe_source=observe_source)

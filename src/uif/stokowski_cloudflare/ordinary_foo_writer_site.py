@@ -38,6 +38,7 @@ class FooWriterMaterial:
     baseline: ApprovedPolicyHead
     projects: tuple
     automatic_intake_epoch: int | None = None
+    retained_release_sha256: str | None = None
 
     def __post_init__(self):
         release, installation = (pinned_sha(self.release_binding_sha256),
@@ -54,6 +55,9 @@ class FooWriterMaterial:
         _path(self.standing_policy_snapshot)
         require(self.automatic_intake_epoch is None or (type(self.automatic_intake_epoch) is int
                 and self.automatic_intake_epoch > 0), 'ordinary_foo_writer_standing_epoch')
+        if self.retained_release_sha256 is not None:
+            require(self.automatic_intake_epoch is not None, 'ordinary_foo_writer_standing_release')
+            pinned_sha(self.retained_release_sha256)
         require(all(isinstance(root, Path) and _path(root) for root in self.workspace_roots.values()),
                 'ordinary_foo_writer_site_material')
 
@@ -72,7 +76,7 @@ def build_writer_inputs(*, material):
             workspace_roots=material.workspace_roots, installation_sha256=material.installation_sha256,
             release_sha256=material.release_binding_sha256, coordinator_epoch=material.automatic_intake_epoch,
             worker_session=material.identity.session_id, journal_root=material.writer_journal_root,
-            control_uid=material.control_uid)
+            control_uid=material.control_uid, retained_release_sha256=material.retained_release_sha256)
 
     def resolve_reviewed(hint):
         entry = approved(hint)

@@ -85,7 +85,7 @@ def build_native_inputs(*, material, sources, composition):
 
     broker = composition.install_ordinary_native_broker(
         projects=material.projects, approved_scope=approved_scope,
-        observe_source=sources.observe_source)
+        observe_source=sources.observe_source, timeout=25)
     evidence = OrdinaryAdmissionEvidence.from_owner_observations(
         authorization=sources.authorization, observe_native_scope=broker.observe_native_scope,
         observe_authority_issue=broker.observe_authority_issue,

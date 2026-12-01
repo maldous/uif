@@ -1,13 +1,17 @@
 from dataclasses import replace
+import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
+from uif.handoff_store import Hold
 from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from uif.stokowski_cloudflare.ordinary_admission_evidence import (
     CurrentOrdinaryIssue, CurrentOrdinarySource, OrdinaryAdmissionEvidence,
 )
 from uif.stokowski_cloudflare.ordinary_standing_intake import (
-    StandingAdmissionInputs, StandingIntakeRule, render_standing_admission, standing_record,
+    StandingAdmissionInputs, StandingIntakeRule, bind_standing_intake,
+    bind_standing_intake_reader, render_standing_admission, standing_record,
 )
 from tests.delivery.test_ordinary_admission_evidence import OrdinaryAdmissionEvidenceTest
 
@@ -49,3 +53,29 @@ class OrdinaryStandingIntakeTest(unittest.TestCase):
         expired = replace(self.rule, maximum_valid_until=self.inputs.grant.valid_until - 1)
         with self.assertRaisesRegex(Exception, 'standing_intake_current_facts'):
             render_standing_admission(hint=self.hint, rule=expired, inputs=self.inputs)
+
+    def test_release_reconciles_the_same_original_from_its_bound_predecessor(self):
+        if os.geteuid() == 0:
+            self.skipTest('standing originals have a non-root Control owner')
+        with TemporaryDirectory() as directory:
+            installation = self.rule.installation_sha256
+            project = self.rule.project
+            initial_release = self.rule.roster_sha256
+            inputs = self.inputs
+            ports = dict(projects=(project,), workspace_roots={project: self.rule.workspace_root},
+                         installation_sha256=installation, coordinator_epoch=inputs.issue.coordinator_epoch,
+                         worker_session=inputs.grant.worker_session, journal_root=Path(directory),
+                         control_uid=os.geteuid())
+            lookup, prepare = bind_standing_intake(**ports, release_sha256=initial_release,
+                select_source=lambda _: inputs.source, observe_candidate=lambda *_: inputs.issue,
+                clock=lambda: 100)
+            self.assertIsNone(lookup(self.hint))
+            retained = prepare(self.hint)
+            self.assertEqual(lookup(self.hint), retained)
+
+            moved = bind_standing_intake_reader(**ports, release_sha256='d' * 64,
+                                                 retained_release_sha256=initial_release)
+            self.assertEqual(moved(self.hint), retained)
+            unbound = bind_standing_intake_reader(**ports, release_sha256='d' * 64)
+            with self.assertRaisesRegex(Hold, 'standing_intake_journal'):
+                unbound(self.hint)
