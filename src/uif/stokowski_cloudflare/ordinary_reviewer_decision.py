@@ -237,3 +237,49 @@ def bind_enrolled_reviewer_decisions(*, custody, profile_sha256, binding_sha256,
             stopped.evaluator_session, decision.accepted)
 
     return (author if local_author else ingress), observe_decision
+
+
+def bind_same_role_no_write_evaluator(*, custody, profile_sha256, binding_sha256,
+                                      control_uid, resolve_launch, read_projection,
+                                      open_reviewer_connection, observe_reviewer_receipt):
+    """Connect protected authoring to the existing guarded-run publication.
+
+    This is the fixed same-UID composition for the enrolled reviewer whose
+    guarded evaluator is hosted in its own custody. The installed runner
+    supplies its authoritative launch/projection and the explicit decision.
+    These ports never infer a verdict or start a turn. A distinct evaluator
+    UID needs the existing authenticated cross-role bridge instead.
+    """
+    from .ordinary_evaluator_finalizer import bind_guarded_no_write_runtime
+
+    require(type(custody) is ReviewCustody
+            and all(callable(p) for p in (resolve_launch, read_projection,
+                open_reviewer_connection, observe_reviewer_receipt)),
+            'ordinary_reviewer_decision_binding')
+
+    def observe_exit(launch):
+        reservation = GuardedEvaluatorReservation(launch.request, launch.run_id)
+        proof = read_projection(reservation)
+        if proof is None:
+            return None
+        require(type(proof) is GuardedProjectionObservation and proof.launch == launch,
+                'ordinary_reviewer_decision_guard')
+        return proof.stopped
+
+    def observe_authored(launch, stopped):
+        return read_authored(launch, stopped)
+
+    reserve, resolve, publish = bind_guarded_no_write_runtime(
+        binding_sha256=binding_sha256, reviewer_uid=custody.reviewer_uid,
+        open_reviewer_connection=open_reviewer_connection,
+        observe_reviewer_receipt=observe_reviewer_receipt,
+        directory=custody.directory, evaluator_uid=custody.reviewer_uid,
+        native_uid=custody.native_uid, reviewer=custody.reviewer,
+        profile_sha256=profile_sha256, resolve_launch=resolve_launch,
+        observe_exit=observe_exit, observe_decision=observe_authored)
+    author, read_authored = bind_enrolled_reviewer_decisions(
+        custody=custody, profile_sha256=profile_sha256,
+        binding_sha256=binding_sha256, control_uid=control_uid,
+        resolve_reserved=resolve, read_projection=read_projection,
+        local_author=True)
+    return reserve, resolve, author, publish
