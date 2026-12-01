@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 SOURCE = Path(__file__).resolve().parents[2] / 'tools/delivery'
 with patch.object(sys, 'path', [str(SOURCE), *sys.path]):
     from compose_forward_normal_launch import bind_polling_workflow
-    from render_protected_polling_workflow import WORKFLOW_MEMBER, render_polling_members
+    from render_protected_polling_workflow import WORKFLOW_MEMBER, render_codex_polling_policy, render_polling_members
 
 
 STAGE = '/opt/uif-stokowski/uif-normal-polling-fixture'
@@ -48,6 +48,15 @@ def inputs():
 
 
 class ProtectedPollingWorkflowTest(unittest.TestCase):
+    def test_enabled_pollers_are_also_in_the_codex_only_allowlist(self):
+        baseline, roster = inputs()
+        workflow = render_polling_members(raw(baseline), raw(roster), ('UIF', 'OffMenu'), PROMPTS)
+        policy = {'provider_mode': 'codex', 'projects': ['OffMenu'],
+                  'accounts': {project: project for project in roster}, 'admissions': {}}
+        member, mode = render_codex_polling_policy(raw(policy), workflow[WORKFLOW_MEMBER][0])
+        self.assertEqual(json.loads(member), {**policy, 'projects': ['OffMenu', 'UIF']})
+        self.assertEqual(mode, 0o444)
+
     def test_roster_preserves_declaration_cap_and_forces_unselected_paused(self):
         baseline, roster = inputs()
         first = render_polling_members(raw(baseline), raw(roster), ('UIF', 'OffMenu'), PROMPTS)
@@ -59,6 +68,20 @@ class ProtectedPollingWorkflowTest(unittest.TestCase):
         self.assertEqual({r['name']: r['paused'] for r in value['projects']},
                          {'OffMenu': False, 'UIF': False, 'NewProject': True})
         self.assertTrue(all(mode == 0o444 for _, mode in first.values()))
+
+    def test_future_approved_project_is_enabled_and_paused_by_roster_only(self):
+        baseline, roster = inputs()
+        name = 'FutureTenant'
+        roster[name] = identity(name, 'future-tenant')
+        enabled = ('OffMenu', 'UIF', name)
+        on = render_polling_members(raw(baseline), raw(roster), enabled, PROMPTS)
+        off = render_polling_members(raw(baseline), raw(roster), enabled[:-1], PROMPTS)
+        effective_on = {r['name']: r for r in json.loads(on[WORKFLOW_MEMBER][0])['projects']}
+        effective_off = {r['name']: r for r in json.loads(off[WORKFLOW_MEMBER][0])['projects']}
+        self.assertEqual(effective_on[name], dict(roster[name], paused=False))
+        self.assertEqual(effective_off[name], dict(roster[name], paused=True))
+        self.assertEqual({k: v for k, v in effective_on.items() if k != name},
+                         {k: v for k, v in effective_off.items() if k != name})
 
     def test_missing_prompt_duplicate_roots_custody_drift_and_unknown_enable_reject(self):
         baseline, roster = inputs()

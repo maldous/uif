@@ -86,6 +86,38 @@ class FixedOrdinaryWorkspaceCaller:
         self._roots = {token(project): path for project, path in workspace_roots.items()}
         self._resolve = resolve_verified_workspace
 
+    def observe_retained(self):
+        """Read an exact already placed workspace under native custody; never place it."""
+        inputs = self._resolve()
+        require(type(inputs) is ReviewedOrdinaryWorkspace and inputs.plan.project in self._roots
+                and digest(inputs.preimage()) == inputs.approved_workspace_sha256,
+                'ordinary_workspace_verified_inputs')
+        plan = inputs.plan
+        root = self._roots[plan.project]
+        target = root / plan.issue_identifier
+        original = {**inputs.preimage(), 'workspace_root': str(root)}
+        with _handoff_directory(self._directory) as fd:
+            prior = _maybe_read(fd, _NATIVE_INTENT)
+            prepared = _maybe_read(fd, _PREPARED)
+            if prior is None and prepared is None:
+                return None
+            require(prior == wire(original) and prepared is not None,
+                    'ordinary_workspace_original_unresolved')
+            value = decode(prepared, limit=_LIMIT)
+            require(type(value) is dict and value.keys() == {'stage', 'observation'}
+                    and type(value['stage']) is str
+                    and re.fullmatch(r'\.uif-workspace-[a-z0-9_]{8}', value['stage'])
+                    and type(value['observation']) is dict,
+                    'ordinary_workspace_stage_record')
+            stage, observation = root / value['stage'], value['observation']
+            require(not stage.exists() and not stage.is_symlink()
+                    and target.is_dir() and not target.is_symlink(),
+                    'ordinary_workspace_placement_ambiguous')
+            current = observe_clean_assignment_workspace(target, plan.attempt.source,
+                                                         observation['git_config_sha256'])
+            require(current == {**observation, 'path':str(target)}, 'ordinary_workspace_placement_changed')
+            return {'workspace':current, 'workspace_receipt_sha256':digest(current)}
+
     def __call__(self):
         inputs = self._resolve()
         require(type(inputs) is ReviewedOrdinaryWorkspace and inputs.plan.project in self._roots

@@ -60,10 +60,17 @@ _NATIVE_ASSIGNMENT_ERRORS = {
 }
 
 
-def protected_record(path, *, secret=False):
+def protected_record(path, *, secret=False, systemd_unit=None):
     """Read one bounded regular file from a root-owned installation tree."""
     path = Path(path)
     require(path.is_absolute() and '..' not in path.parts, 'authority_config_path')
+    if systemd_unit is not None:
+        require(secret and type(systemd_unit) is str
+                and re.fullmatch(r'[a-zA-Z0-9_.@-]+\.service', systemd_unit)
+                and path.parent == Path('/run/credentials') / systemd_unit
+                and os.environ.get('CREDENTIALS_DIRECTORY') == str(path.parent)
+                and os.getuid() == os.geteuid() != 0,
+                'authority_credential_service_binding')
     for directory in path.parents:
         info = directory.lstat()
         require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
@@ -76,9 +83,16 @@ def protected_record(path, *, secret=False):
                 and not info.st_mode & (0o027 if secret else 0o022), 'authority_file_custody')
         if secret:
             mode = stat.S_IMODE(info.st_mode)
-            require(mode in (0o400, 0o600) or
-                    (mode in (0o440, 0o640) and info.st_gid == os.getegid() and info.st_gid != 0),
-                    'authority_credential_custody')
+            if systemd_unit is not None:
+                # systemd grants the enrolled UID read access through an ACL.
+                # Root remains the owner and the service sees a read-only mount.
+                require(mode in (0o400, 0o440) and info.st_gid == 0
+                        and os.fstatvfs(stream.fileno()).f_flag & os.ST_RDONLY,
+                        'authority_credential_service_custody')
+            else:
+                require(mode in (0o400, 0o600) or
+                        (mode in (0o440, 0o640) and info.st_gid == os.getegid() and info.st_gid != 0),
+                        'authority_credential_custody')
         return decode(stream.read(128_001), limit=128_000)
 
 
@@ -133,9 +147,10 @@ def _metadata_retry_delay(header):
 
 
 class AccessTransport:
-    def __init__(self, origin, credential_file):
+    def __init__(self, origin, credential_file, *, systemd_credential_unit=None):
         self.host = _origin(origin)
         self._credential_file = Path(credential_file)
+        self._systemd_credential_unit = systemd_credential_unit
         self._dispatch_permit = ContextVar("fresh_assessment_dispatch_permit", default=None)
         self._recipient_permit = ContextVar('recipient_recovery_permit', default=None)
 
@@ -146,7 +161,11 @@ class AccessTransport:
     def _request(self, path, data=None, *, timeout=4, allow_absent=False, provider=False):
         require(path == '/v1/claim/no-write' or re.fullmatch(r'/v1/[a-z/]+', path),
                 'authority_route')
-        record = protected_record(self._credential_file, secret=True)
+        if self._systemd_credential_unit is None:
+            record = protected_record(self._credential_file, secret=True)
+        else:
+            record = protected_record(self._credential_file, secret=True,
+                                      systemd_unit=self._systemd_credential_unit)
         require(record.keys() == {'client_id', 'client_secret'} and
                 all(isinstance(v, str) and 0 < len(v) <= 1024 and v.isascii()
                     and all(33 <= ord(c) <= 126 for c in v) for v in record.values()),

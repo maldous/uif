@@ -2,6 +2,7 @@ import asyncio
 from contextlib import redirect_stderr
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
+from errno import EACCES, EPERM
 from hashlib import sha256
 import io
 import json
@@ -484,9 +485,15 @@ def build_binding(*, path, unit, stage):
             self.assertEqual(len(set(challenges)), len(challenges))
 
     def test_commissioned_no_route_remains_alive_and_reports_authority_recovery(self):
-        with TemporaryDirectory() as scratch, socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as notify:
+        with TemporaryDirectory() as scratch:
             address = str(Path(scratch) / 'notify')
-            notify.bind(address)
+            try:
+                notify = self.enterContext(socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM))
+                notify.bind(address)
+            except OSError as exc:
+                if exc.errno in (EACCES, EPERM):
+                    self.skipTest('Sandbox denies Unix datagram socket creation or bind')
+                raise
             notify.settimeout(5)
             env = os.environ | {'NOTIFY_SOCKET': address,
                                 'PYTHONPATH': str(SOURCE.parents[1] / 'src')}

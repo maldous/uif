@@ -1,0 +1,263 @@
+"""Fixed Foo site adapter for the commissioned standing Control listener.
+
+This module is deliberately a composition boundary.  The host binding supplies
+the already enrolled Native observations and the existing reviewer custody;
+this site turns those typed sources into the two Control listeners and its
+bounded recovery tick.  It does not derive an approval from Linear, load a
+credential value, or turn an empty standing-policy snapshot into a grant.
+"""
+
+from dataclasses import dataclass
+from dataclasses import asdict
+import os
+from pathlib import Path
+import re
+
+from ..effect_authority import AuthorityIdentity, pinned_sha
+from ..handoff_store import require
+from .ordinary_completion_recovery import bind_control_completion_recovery
+from .ordinary_completion_reconcile import bind_completion_reconciliation
+from .ordinary_completion_recovery_transport import (
+    bind_native_completion_page_client,
+    bind_native_completion_result_client,
+)
+from .ordinary_control_approved_plan_transport import bind_control_approved_plan_completion_ingress
+from .ordinary_control_inputs import bind_snapshot_policy_reader
+from .ordinary_control_inputs import ApprovedPolicyHead
+from .ordinary_control_launch import ControlLaunchBinding
+from .ordinary_owner_transport import OwnerEndpoint, _ADMISSION, _notify
+from .ordinary_review_evidence import resolve_ordinary_review
+from .ordinary_review_journal import ReviewCustody
+from .ordinary_review_read_transport import bind_reviewer_verdict_read_client
+from .remote_authority import AccessTransport
+from .standing_policy_store import bind_standing_policy_snapshot
+
+
+def _path(value):
+    require(isinstance(value, Path) and value.is_absolute() and value != Path('/')
+            and '..' not in value.parts, 'ordinary_foo_control_site_path')
+    return value
+
+
+@dataclass(frozen=True)
+class FooControlMaterial:
+    """Pinned non-secret Foo values from the enrolled host binding.
+
+    ``credential_file`` is a protected *reference*.  ``AccessTransport`` reads
+    it only during its authenticated request; this adapter neither reads nor
+    copies the credential.
+    """
+
+    release_binding_sha256: str
+    installation_sha256: str
+    coordinator_epoch: int
+    native_uid: int
+    control_uid: int
+    identity: AuthorityIdentity
+    control_identity: AuthorityIdentity
+    authority_origin: str
+    credential_file: Path
+    systemd_credential_unit: str | None
+    workspace_roots: dict
+    native_prepare_endpoint: OwnerEndpoint
+    native_workspace_endpoint: OwnerEndpoint
+    native_completion_endpoint: OwnerEndpoint
+    reviewer_verdict_endpoint: OwnerEndpoint
+    writer_endpoint: OwnerEndpoint
+    writer_journal_root: Path
+    decision_root: Path
+    completion_root: Path
+    standing_policy_snapshot: Path
+    baseline: ApprovedPolicyHead
+    projects: tuple
+    custody: ReviewCustody
+
+    def __post_init__(self):
+        release, installation = (pinned_sha(self.release_binding_sha256),
+                                 pinned_sha(self.installation_sha256))
+        require(release == self.release_binding_sha256 and installation == self.installation_sha256
+                and type(self.coordinator_epoch) is int and self.coordinator_epoch > 0
+                and type(self.native_uid) is int and type(self.control_uid) is int
+                and self.native_uid != self.control_uid
+                and type(self.identity) is AuthorityIdentity
+                and type(self.control_identity) is AuthorityIdentity
+                and type(self.authority_origin) is str and self.authority_origin.startswith('https://')
+                and (self.systemd_credential_unit is None or
+                     (type(self.systemd_credential_unit) is str
+                      and re.fullmatch(r'[A-Za-z0-9_.@-]+\.service', self.systemd_credential_unit)))
+                and type(self.native_prepare_endpoint) is OwnerEndpoint
+                and self.native_prepare_endpoint.uid == self.native_uid
+                and type(self.native_workspace_endpoint) is OwnerEndpoint
+                and self.native_workspace_endpoint.uid == self.native_uid
+                and type(self.native_completion_endpoint) is OwnerEndpoint
+                and self.native_completion_endpoint.uid == self.native_uid
+                and len({self.native_prepare_endpoint.path, self.native_workspace_endpoint.path,
+                         self.native_completion_endpoint.path}) == 3
+                and type(self.reviewer_verdict_endpoint) is OwnerEndpoint
+                and type(self.writer_endpoint) is OwnerEndpoint and self.writer_endpoint.uid == 0
+                and type(self.baseline) is ApprovedPolicyHead
+                and self.baseline.installation_sha256 == installation
+                and type(self.projects) is tuple and bool(self.projects)
+                and len(set(self.projects)) == len(self.projects)
+                and set(self.projects) == set(self.workspace_roots)
+                and type(self.custody) is ReviewCustody
+                and self.reviewer_verdict_endpoint.uid == self.custody.reviewer_uid
+                and (self.custody.native_uid, self.custody.reviewer_uid) !=
+                    (self.native_uid, self.control_uid), 'ordinary_foo_control_site_material')
+        for path in (self.credential_file, self.writer_journal_root, self.decision_root,
+                     self.completion_root, self.standing_policy_snapshot, self.custody.directory):
+            _path(path)
+        require(all(isinstance(root, Path) and _path(root) for root in self.workspace_roots.values()),
+                'ordinary_foo_control_site_material')
+        if self.systemd_credential_unit is not None:
+            require(self.credential_file == Path('/run/credentials') / self.systemd_credential_unit /
+                    'authority-access.json', 'ordinary_foo_control_site_credential_mount')
+
+
+@dataclass(frozen=True)
+class FooControlSources:
+    """Actual owner-installed readers/actions; no caller supplies these.
+
+    Native scope and authority issue/source reads must be authenticated callbacks from the enrolled host
+    runtime.  Passing a tracker client, a Linear status reader, or a generic
+    callable discovered from a request is intentionally not supported here.
+    """
+
+    observe_native_scope: object
+    observe_authority_issue: object
+    observe_source: object
+    resolve_approved: object = None
+    prepare_candidate: object = None
+
+    def __post_init__(self):
+        require(all(callable(value) for value in (
+            self.observe_native_scope, self.observe_authority_issue, self.observe_source,
+        )), 'ordinary_foo_control_site_sources')
+        require((self.resolve_approved is None and self.prepare_candidate is None)
+                or (callable(self.resolve_approved) and callable(self.prepare_candidate)),
+                'ordinary_foo_control_site_standing_sources')
+
+
+def build_control_binding(*, material, sources):
+    """Compose the real Control binding from fixed host material and sources."""
+    require(type(material) is FooControlMaterial and type(sources) is FooControlSources,
+            'ordinary_foo_control_site_binding')
+    transport = _transport(material)
+    resolve_current_result = bind_native_completion_result_client(
+        endpoint=material.native_completion_endpoint, owner_uid=material.control_uid,
+        release_sha256=material.release_binding_sha256)
+
+    def prepare_workspace(hint, reviewed):
+        """Ask enrolled Native to prepare its exact workspace; ACK is not evidence."""
+        del reviewed
+        _notify(material.native_prepare_endpoint, material.release_binding_sha256,
+                _ADMISSION, hint, 50 if sources.prepare_candidate is not None else 5)
+
+    verdict = bind_reviewer_verdict_read_client(
+        endpoint=material.reviewer_verdict_endpoint, reviewer=material.custody.reviewer,
+        control_uid=material.control_uid, release_sha256=material.release_binding_sha256)
+    read_approved = sources.resolve_approved
+    if read_approved is None:
+        read_approved = bind_snapshot_policy_reader(snapshot_path=material.standing_policy_snapshot,
+            baseline=material.baseline, projects=material.projects)
+    def resolve_reviewed(signal):
+        approval = verdict(signal)
+        if approval is None:
+            return None
+        return resolve_ordinary_review(
+            signal, resolve_current=resolve_current_result,
+            resolve_approval=lambda _: approval, reviewer_identity=material.custody.reviewer)
+
+    reconcile = bind_completion_reconciliation(
+        root=material.completion_root, transport=transport,
+        control_identity=material.control_identity,
+        installation_sha256=material.installation_sha256, projects=material.projects,
+        resolve_reviewed=resolve_reviewed,
+    )
+    completion = bind_control_approved_plan_completion_ingress(
+        control_uid=material.control_uid, native_uid=material.native_uid,
+        release_sha256=material.release_binding_sha256, root=material.completion_root,
+        projects=material.projects, transport=transport,
+        control_identity=material.control_identity,
+        installation_sha256=material.installation_sha256,
+        read_approved=read_approved, resolve_reviewed=resolve_reviewed)
+    read_native = bind_native_completion_page_client(
+        endpoint=material.native_completion_endpoint, owner_uid=material.control_uid,
+        release_sha256=material.release_binding_sha256)
+    recovery = bind_control_completion_recovery(
+        control_uid=material.control_uid, custody=material.custody,
+        projects=material.projects, read_native=read_native, reconcile=reconcile)
+    return ControlLaunchBinding(
+        release_binding_sha256=material.release_binding_sha256,
+        installation_sha256=material.installation_sha256,
+        expected_coordinator_epoch=material.coordinator_epoch,
+        native_uid=material.native_uid, control_uid=material.control_uid,
+        identity=material.identity, control_identity=material.control_identity,
+        transport=transport, workspace_roots=dict(material.workspace_roots),
+        native_endpoint=material.native_workspace_endpoint,
+        writer_endpoint=material.writer_endpoint,
+        writer_journal_root=material.writer_journal_root,
+        decision_root=material.decision_root,
+        standing_policy_snapshot=material.standing_policy_snapshot,
+        baseline=material.baseline, projects=material.projects,
+        observe_native_scope=sources.observe_native_scope,
+        observe_authority_issue=sources.observe_authority_issue,
+        observe_source=sources.observe_source,
+        prepare_workspace=prepare_workspace,
+        completion_ingress=completion, recovery_tick=recovery,
+        resolve_approved=sources.resolve_approved, prepare_candidate=sources.prepare_candidate)
+
+
+def _transport(material):
+    require(type(material) is FooControlMaterial, 'ordinary_foo_control_site_binding')
+    args = {} if material.systemd_credential_unit is None else {
+        'systemd_credential_unit': material.systemd_credential_unit,
+    }
+    return AccessTransport(material.authority_origin, material.credential_file, **args)
+
+
+def verify_control_startup(material):
+    """Verify the actual Control authority and policy before listeners bind.
+
+    This is a read-only GET plus an atomic policy read.  In particular an empty
+    snapshot is returned as zero entries, not converted into eligibility or an
+    approval.  It needs none of the Native issue/result callbacks, so an
+    enrolled host can prove its Control credential mount before completing the
+    separate Native source adapter.
+    """
+    require(type(material) is FooControlMaterial
+            and os.getuid() == os.geteuid() == material.control_uid,
+            'ordinary_foo_control_site_role')
+    status = _transport(material).request('/v1/status')
+    require(type(status) is dict
+            and all(status.get(key) == value for key, value in asdict(material.control_identity).items())
+            and status.get('role') == 'control'
+            and status.get('installation_sha256') == material.installation_sha256
+            and status.get('commissioned_sha256') == material.installation_sha256
+            and status.get('coordinator_epoch') == material.coordinator_epoch
+            and status.get('stopped') is False,
+            'ordinary_foo_control_site_authority')
+    head, envelope = bind_standing_policy_snapshot(
+        snapshot_path=material.standing_policy_snapshot,
+        installation_sha256=material.installation_sha256,
+        projects=material.projects)()
+    require(head.generation > material.baseline.generation or head == material.baseline,
+            'ordinary_foo_control_site_policy_rollback')
+    return {'role': 'control', 'installation_sha256': material.installation_sha256,
+            'coordinator_epoch': material.coordinator_epoch,
+            'policy_generation': head.generation, 'policy_sha256': head.policy_sha256,
+            'approved_entries': len(envelope['entries'])}
+
+
+def get_inputs(*, assembly, stop):
+    """Return Control launch inputs from the fixed enrolled Foo host adapter.
+
+    The adapter is fixed in the installed package rather than selected by a
+    manifest or site record.  It is responsible for returning the protected
+    non-secret material plus the real Native/authority callbacks above.
+    """
+    del stop
+    from .ordinary_foo_control_host_binding import load_control_host_binding
+
+    material, sources = load_control_host_binding(assembly=assembly)
+    return {'binding': build_control_binding(material=material, sources=sources)}

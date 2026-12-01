@@ -4,9 +4,11 @@ import asyncio
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
+import time
 import uuid
 
-from ..handoff_store import Hold, decode, require, wire
+from ..codex_quota_observation import parse_account_rate_limits
+from ..handoff_store import Hold, decode, digest, require, wire
 from .budget import BudgetRefused
 
 _REPLY_LIMIT = 256 * 1024
@@ -14,6 +16,12 @@ _COOLDOWN = timedelta(minutes=5)
 _TURN_PROFILE_EVENTS = frozenset({
     'model/rerouted', 'modelProvider/authRecoveryStarted', 'modelProvider/authRecoveryCompleted',
 })
+_REVIEWER_DECISION_SCHEMA = {
+    'type': 'object',
+    'additionalProperties': False,
+    'required': ['accepted'],
+    'properties': {'accepted': {'type': 'boolean'}},
+}
 
 
 @dataclass(frozen=True)
@@ -56,6 +64,38 @@ class StockCodexBinding:
         # The native composition owns the durable intent, result and hold.
         return True
 
+    async def pool_provider_proof(self, *, session_ceiling, limit_id, account_sha256):
+        """Read current included allowance on the already authenticated Native route."""
+        require(type(session_ceiling) is int and session_ceiling > 0,
+                'authority_stock_codex_pool_policy')
+        async with asyncio.timeout(5):
+            async with self._connect(self.socket_path, uri='ws://localhost/rpc', proxy=None,
+                                     max_size=_REPLY_LIMIT, close_timeout=1) as socket:
+                rpc = _StockRPC(socket, self.route.plan_type)
+                await rpc.request('initialize', {
+                    'clientInfo': {'name': 'uif-pool-review', 'version': '1'},
+                    'capabilities': {'experimentalApi': False},
+                })
+                await socket.send(wire({'method': 'initialized'}).decode())
+                self._verify_account(await rpc.request('account/read', {'refreshToken': False}))
+                limits = await rpc.request('account/rateLimits/read', {})
+                self._verify_account(await rpc.request('account/read', {'refreshToken': False}))
+        checked = time.time()
+        # The quota response identifies the subscription account, while
+        # account/read proves the user on either side of the same observation.
+        account = limits.get('accountId')
+        require(type(account) is str and bool(account) and digest(account) == account_sha256,
+                'authority_stock_codex_pool_quota_account')
+        observation = parse_account_rate_limits(
+            wire(limits), account=account,
+            limit_id=limit_id, now_epoch_seconds=int(checked))
+        require(observation is not None and observation.ordinary_usage_allowed is True
+                and observation.spend_control_reached is False
+                and all(window.used_percent < 100 for window in observation.windows),
+                'authority_stock_codex_pool_allowance')
+        return {'route': 'codex-chatgpt', 'available': True, 'checked_at': checked,
+                'session_ceiling': session_ceiling}
+
     async def dispatch(self, *, clock, seconds, model, claim, journal, attempt, attempt_id,
                        prompt, workspace, project_active):
         deadline = self.ready(clock(), seconds, model=model)
@@ -65,7 +105,7 @@ class StockCodexBinding:
         entered = False
         preflight_done = False
         try:
-            async with asyncio.timeout(seconds):
+            async with asyncio.timeout(seconds) as submission:
                 async with self._connect(self.socket_path, uri='ws://localhost/rpc', proxy=None,
                                          max_size=_REPLY_LIMIT, close_timeout=1) as socket:
                     rpc = _StockRPC(socket, self.route.plan_type)
@@ -93,16 +133,23 @@ class StockCodexBinding:
                     thread_id = str(uuid.UUID(thread['thread']['id']))
                     self._verify_account(await rpc.request('account/read', {'refreshToken': False}))
 
-                    async def invoke():
-                        nonlocal entered
-                        require(project_active(), 'authority_stock_codex_project_paused')
-                        entered = True
-                        result, exhausted = await rpc.turn(thread_id, model, prompt)
-                        if exhausted:
-                            self._cooldown_until = clock() + _COOLDOWN
+                    def started():
                         attempt.session_id = attempt_id
                         attempt.turn_count += 1
                         attempt.model = model
+                        attempt.status = 'running'
+
+                    async def invoke():
+                        nonlocal entered
+                        require(project_active(), 'authority_stock_codex_project_paused')
+                        require(clock() < deadline, 'authority_stock_codex_submission_expired')
+                        # The original is recorded and validated before this
+                        # callback. Codex now owns the timing of its completion.
+                        submission.reschedule(None)
+                        entered = True
+                        result, exhausted = await rpc.turn(thread_id, model, prompt, on_started=started)
+                        if exhausted:
+                            self._cooldown_until = clock() + _COOLDOWN
                         attempt.status = 'failed' if exhausted else 'succeeded'
                         attempt.result_text = result
                         attempt.completed_at = clock()
@@ -120,6 +167,68 @@ class StockCodexBinding:
             if preflight_done:
                 raise
             raise BudgetRefused('Stock Codex refused before turn submission') from None
+        finally:
+            self._busy = False
+
+    async def dispatch_reviewer_decision(self, *, clock, seconds, model, prompt, workspace,
+                                         project_active, capture_decision):
+        """Capture one structured no-write review decision from a live turn event.
+
+        This path is deliberately separate from ordinary author dispatch.  It
+        requests a boolean-only final response from the authenticated App
+        Server and hands the typed result to the guarded producer immediately
+        from the matching ``turn/completed`` event.  The producer must wait for
+        its independently observed same-run terminal projection before it calls
+        the enrolled author.  This method never opens, parses, or writes a
+        legacy stdout or final-message artifact.
+        """
+        require(callable(project_active) and callable(capture_decision)
+                and type(prompt) is str and bool(prompt.strip())
+                and isinstance(workspace, Path), 'authority_stock_codex_reviewer_binding')
+        deadline = self.ready(clock(), seconds, model=model)
+        if deadline is None:
+            raise BudgetRefused('Stock Codex reviewer admission unavailable')
+        self._busy = True
+        entered = False
+        try:
+            async with asyncio.timeout(seconds):
+                async with self._connect(self.socket_path, uri='ws://localhost/rpc', proxy=None,
+                                         max_size=_REPLY_LIMIT, close_timeout=1) as socket:
+                    rpc = _StockRPC(socket, self.route.plan_type)
+                    await rpc.request('initialize', {
+                        'clientInfo': {'name': 'uif-reviewer', 'version': '1'},
+                        'capabilities': {'experimentalApi': False},
+                    })
+                    await socket.send(wire({'method': 'initialized'}).decode())
+                    self._verify_account(await rpc.request('account/read', {'refreshToken': False}))
+                    thread = await rpc.request('thread/start', {
+                        'model': model, 'modelProvider': 'openai', 'cwd': str(workspace),
+                        'approvalPolicy': 'never', 'sandbox': 'read-only', 'ephemeral': True,
+                        'serviceTier': None,
+                    })
+                    require(thread.get('modelProvider') == 'openai' and thread.get('model') == model
+                            and thread.get('approvalPolicy') == 'never'
+                            and thread.get('cwd') == str(workspace)
+                            and thread.get('thread', {}).get('ephemeral') is True
+                            and thread.get('thread', {}).get('modelProvider') == 'openai'
+                            and thread.get('sandbox', {}).get('type') == 'readOnly'
+                            and thread.get('sandbox', {}).get('networkAccess') is False,
+                            'authority_stock_codex_reviewer_profile')
+                    thread_id = str(uuid.UUID(thread['thread']['id']))
+                    self._verify_account(await rpc.request('account/read', {'refreshToken': False}))
+                    require(project_active(), 'authority_stock_codex_project_paused')
+                    entered = True
+                    accepted, turn_id = await rpc.reviewer_decision(
+                        thread_id, model, prompt, _REVIEWER_DECISION_SCHEMA)
+                    # Capture only ephemeral, authenticated current-turn input.
+                    # It is not yet a reviewer decision: guard terminal and
+                    # projection evidence are verified by the producer later.
+                    capture_decision(accepted=accepted, thread_id=thread_id, turn_id=turn_id)
+                    return {'accepted': accepted, 'thread_id': thread_id, 'turn_id': turn_id}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, self._connection_error):
+            if entered:
+                raise Hold('authority_stock_codex_reviewer_original_unresolved') from None
+            raise BudgetRefused('Stock Codex reviewer refused before turn submission') from None
         finally:
             self._busy = False
 
@@ -164,13 +273,14 @@ class _StockRPC:
                 require(len(self.early_events) < 32, 'authority_stock_codex_early_events')
                 self.early_events.append(message)
 
-    async def turn(self, thread_id, model, prompt):
+    async def turn(self, thread_id, model, prompt, *, on_started):
         start = await self.request('turn/start', {
             'threadId': thread_id, 'input': [{'type': 'text', 'text': prompt, 'textElements': []}],
             'approvalPolicy': 'never', 'model': model, 'serviceTierForTurn': 'default',
         })
         turn_id = start['turn']['id']
         require(type(turn_id) is str and bool(turn_id), 'authority_stock_codex_turn_identity')
+        on_started()
         while True:
             message = self.early_events.pop(0) if self.early_events else await self.receive()
             require('id' not in message, 'authority_stock_codex_unexpected_server_request')
@@ -201,3 +311,40 @@ class _StockRPC:
             final = items[0].get('text')
             require(type(final) is str and bool(final.strip()), 'authority_stock_codex_terminal_result')
             return final, False
+
+    async def reviewer_decision(self, thread_id, model, prompt, output_schema):
+        """Return only the current turn's schema-constrained explicit verdict."""
+        require(type(output_schema) is dict and output_schema == _REVIEWER_DECISION_SCHEMA,
+                'authority_stock_codex_reviewer_schema')
+        start = await self.request('turn/start', {
+            'threadId': thread_id, 'input': [{'type': 'text', 'text': prompt, 'textElements': []}],
+            'approvalPolicy': 'never', 'model': model, 'serviceTierForTurn': 'default',
+            'outputSchema': output_schema,
+        })
+        turn_id = start['turn']['id']
+        require(type(turn_id) is str and bool(turn_id), 'authority_stock_codex_turn_identity')
+        while True:
+            message = self.early_events.pop(0) if self.early_events else await self.receive()
+            require('id' not in message, 'authority_stock_codex_unexpected_server_request')
+            params = message.get('params')
+            if type(params) is not dict or params.get('threadId') != thread_id:
+                continue
+            if message.get('method') != 'turn/completed':
+                continue
+            turn = params.get('turn', {})
+            if turn.get('id') != turn_id:
+                continue
+            require(turn.get('status') == 'completed' and turn.get('error') is None,
+                    'authority_stock_codex_reviewer_terminal')
+            items = turn.get('items')
+            require(turn.get('itemsView') == 'summary' and type(items) is list and len(items) == 1
+                    and type(items[0]) is dict and items[0].get('type') == 'agentMessage'
+                    and items[0].get('phase') in (None, 'final_answer'),
+                    'authority_stock_codex_reviewer_terminal')
+            raw = items[0].get('text')
+            require(type(raw) is str and bool(raw.strip()), 'authority_stock_codex_reviewer_decision')
+            decision = decode(raw.encode(), limit=4096)
+            require(type(decision) is dict and set(decision) == {'accepted'}
+                    and type(decision['accepted']) is bool,
+                    'authority_stock_codex_reviewer_decision')
+            return decision['accepted'], turn_id

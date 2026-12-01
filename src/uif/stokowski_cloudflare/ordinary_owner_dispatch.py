@@ -5,7 +5,7 @@ import os
 import stat
 from pathlib import Path
 
-from ..effect_authority import Scope
+from ..effect_authority import ClaimFence, Scope, pinned_sha
 from ..handoff_store import decode, digest, require, wire
 from ..quota_handoff import token
 from ..shared_issue_coordinator import _fence
@@ -13,11 +13,11 @@ from .native_composition import _handoff_directory, _retained_handoff_bytes
 from .ordinary_completion_caller import (
     FixedOrdinaryCompletionCaller, ReviewedOrdinaryCompletion, _LIMIT, _NAME,
 )
-from .ordinary_grant_caller import FixedOrdinaryGrantCaller
+from .ordinary_grant_caller import FirstOrdinaryGrant, FixedOrdinaryGrantCaller
 from .ordinary_provisioning import OrdinaryProvisioner
 from .ordinary_provisioning_caller import (
     FixedOrdinaryProvisioningCaller, FixedOrdinaryWorkspaceCaller,
-    ReviewedOrdinaryProvisioning, ReviewedOrdinaryWorkspace, _retain,
+    ReviewedOrdinaryProvisioning, ReviewedOrdinaryWorkspace, _PUBLISH_INTENT, _retain,
 )
 
 
@@ -89,6 +89,60 @@ def mount_workspace_owner(*, root, workspace_roots, resolve_reviewed):
                                      resolve_verified_workspace=resolve), key)
 
 
+def mount_workspace_observer(*, root, workspace_roots, resolve_reviewed, classify_absence=False):
+    """Read the exact native original or explicitly classify novel admission."""
+    roots = dict(workspace_roots)
+    require(isinstance(root, Path) and root.is_absolute() and '..' not in root.parts
+            and callable(resolve_reviewed), 'ordinary_dispatch_mount')
+
+    def observe(hint, *, expected_workspace_sha256=None):
+        from .launcher import OrdinaryAdmissionCandidate
+        require(type(hint) is OrdinaryAdmissionCandidate and hint.project in roots,
+                'ordinary_dispatch_intake_hint')
+        reviewed = resolve_reviewed(hint)
+        require(type(reviewed) is ReviewedOrdinaryWorkspace, 'ordinary_dispatch_intake_unresolved')
+        require(expected_workspace_sha256 is None or
+                reviewed.approved_workspace_sha256 == expected_workspace_sha256,
+                'ordinary_dispatch_observation_plan_changed')
+        plan = reviewed.plan
+        require((plan.project, plan.attempt.scope.key.issue_id, plan.attempt.scope_sha256) ==
+                    (hint.project, hint.issue_id, hint.scope_sha256)
+                and digest(reviewed.preimage()) == reviewed.approved_workspace_sha256,
+                'ordinary_dispatch_intake_scope_changed')
+        key = _plan_key('workspace', plan)
+        directory = root / digest(key)
+        with _dispatch_root(root) as root_fd:
+            try:
+                os.stat(directory.name, dir_fd=root_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                if not classify_absence:
+                    return None
+                # The existing writer creates the original directory before
+                # any stage, so an absent directory and target are the only
+                # novel disposition. Its no-replace locks still arbitrate a
+                # race after this observation.
+                with _dispatch_root(roots[hint.project]) as workspace_fd:
+                    try:
+                        os.stat(plan.issue_identifier, dir_fd=workspace_fd,
+                                follow_symlinks=False)
+                    except FileNotFoundError:
+                        from .ordinary_admission_reconcile import WorkspaceAbsent
+                        return WorkspaceAbsent(hint, reviewed.approved_workspace_sha256)
+                require(False, 'ordinary_dispatch_workspace_target_occupied')
+            try:
+                with _handoff_directory(directory) as fd:
+                    marker = _retained_handoff_bytes(fd, 'ordinary-dispatch.original', _LIMIT)
+            except FileNotFoundError:
+                # A created-but-incomplete original is not absence.
+                return None
+        require(marker == wire({'key':key, 'preimage_sha256':digest(reviewed.preimage())}),
+                'ordinary_dispatch_retained_workspace_changed')
+        return FixedOrdinaryWorkspaceCaller(original_directory=directory, workspace_roots=roots,
+            resolve_verified_workspace=lambda: reviewed).observe_retained()
+
+    return observe
+
+
 def mount_provisioning_owner(*, root, workspace_roots, workspace_uid, identity,
                               transport, control_identity, installation_sha256, resolve_reviewed):
     roots = dict(workspace_roots)
@@ -110,6 +164,44 @@ def mount_provisioning_owner(*, root, workspace_roots, workspace_uid, identity,
     return _OwnerDispatch(root, resolve_reviewed, action, key)
 
 
+def _ordinary_intake(workspace_roots, resolve_reviewed, reviewed_type, mount):
+    """Restrict a role's standing receiver to its own exact authorized input."""
+    from .launcher import OrdinaryAdmissionCandidate
+
+    roots = dict(workspace_roots)
+    require(bool(roots) and callable(resolve_reviewed), 'ordinary_dispatch_intake_mount')
+
+    def receive(hint):
+        require(type(hint) is OrdinaryAdmissionCandidate and hint.project in roots,
+                'ordinary_dispatch_intake_hint')
+        reviewed = resolve_reviewed(hint)
+        require(type(reviewed) is reviewed_type, 'ordinary_dispatch_intake_unresolved')
+        plan = reviewed.plan
+        require(plan.project == hint.project and plan.attempt.scope.key.issue_id == hint.issue_id
+                and plan.attempt.scope_sha256 == hint.scope_sha256,
+                'ordinary_dispatch_intake_scope_changed')
+        # The resolver selected once. Per-original journalling and authority
+        # checks remain in the established owner action, not in this receiver.
+        return mount(workspace_roots=roots, resolve_reviewed=lambda: reviewed)()
+
+    return receive
+
+
+def mount_workspace_intake(*, root, workspace_roots, resolve_reviewed):
+    """Use only inside the installed native workspace custodian boundary."""
+    return _ordinary_intake(workspace_roots, resolve_reviewed, ReviewedOrdinaryWorkspace,
+                            lambda **kwargs: mount_workspace_owner(root=root, **kwargs))
+
+
+def mount_provisioning_intake(*, root, workspace_roots, workspace_uid, identity,
+                              transport, control_identity, installation_sha256, resolve_reviewed):
+    """Use only inside the installed Control boundary with an authenticated ingress."""
+    return _ordinary_intake(workspace_roots, resolve_reviewed, ReviewedOrdinaryProvisioning,
+        lambda **kwargs: mount_provisioning_owner(root=root, workspace_uid=workspace_uid,
+            identity=identity, transport=transport, control_identity=control_identity,
+            installation_sha256=installation_sha256, **kwargs))
+
+
 def mount_completion_owner(*, root, transport, control_identity,
                            installation_sha256, resolve_reviewed):
     def key(inputs):
@@ -122,6 +214,141 @@ def mount_completion_owner(*, root, transport, control_identity,
         FixedOrdinaryCompletionCaller(transport, control_identity=control_identity,
             installation_sha256=installation_sha256, original_directory=directory,
             resolve_reviewed_original=resolve), key)
+
+
+def mount_completion_intake(*, root, transport, control_identity, installation_sha256,
+                            projects, resolve_reviewed):
+    """Bind an independent review to the exact native completion notification."""
+    from .native_composition import OrdinaryCompletionSignal
+
+    enabled = frozenset(token(project) for project in projects)
+    require(bool(enabled) and callable(resolve_reviewed), 'ordinary_dispatch_completion_mount')
+
+    def receive(signal):
+        require(type(signal) is OrdinaryCompletionSignal and signal.project in enabled,
+                'ordinary_dispatch_completion_signal')
+        selected = resolve_reviewed(signal)
+        require(type(selected) is tuple and len(selected) == 3,
+                'ordinary_dispatch_completion_unresolved')
+        project, scope_sha256, reviewed = selected
+        require(project == signal.project and scope_sha256 == signal.scope_sha256
+                and type(reviewed) is ReviewedOrdinaryCompletion and reviewed.fence == signal.fence
+                and (reviewed.attempt_id, reviewed.claim_request_id, reviewed.grant_sha256,
+                     reviewed.run) == (signal.attempt_id, signal.claim_request_id,
+                                       signal.grant_sha256, signal.run)
+                and reviewed.request()[1] == signal.completion_sha256,
+                'ordinary_dispatch_completion_original_changed')
+        return mount_completion_owner(root=root, transport=transport, control_identity=control_identity,
+            installation_sha256=installation_sha256, resolve_reviewed=lambda: reviewed)()
+
+    return receive
+
+
+@dataclass(frozen=True)
+class RetainedOrdinaryProvisioning:
+    """Exact scope and attempt from the installed owner's original selector."""
+
+    scope: Scope
+    attempt_id: str
+
+    effective_grant_sha256: str | None = None
+    request_id: str | None = None
+
+    def key(self):
+        require(type(self.scope) is Scope, 'ordinary_dispatch_retained_provisioning_scope')
+        return {'stage': 'provision', 'scope': asdict(self.scope), 'attempt': token(self.attempt_id)}
+
+
+def mount_provisioning_observer(*, root, transport, control_identity,
+                                installation_sha256, resolve_retained):
+    """Read the exact prior grant after restart, without selection or publication."""
+    require(isinstance(root, Path) and root.is_absolute() and '..' not in root.parts
+            and callable(resolve_retained), 'ordinary_dispatch_mount')
+
+    def observe():
+        selector = resolve_retained()
+        require(type(selector) is RetainedOrdinaryProvisioning,
+                'ordinary_dispatch_retained_provisioning_selector')
+        key = selector.key()
+        directory = root / digest(key)
+        try:
+            with _dispatch_root(root), _handoff_directory(directory) as fd:
+                marker = _retained_handoff_bytes(fd, 'ordinary-dispatch.original', _LIMIT)
+                retained = _retained_handoff_bytes(fd, _PUBLISH_INTENT, _LIMIT)
+        except FileNotFoundError:
+            require(False, 'ordinary_dispatch_retained_provisioning_missing')
+        original = decode(retained, limit=_LIMIT)
+        try:
+            require(type(original) is dict and original.keys() == {'plan', 'grant', 'workspace'}
+                    and retained == wire(original)
+                    and marker == wire({'key': key, 'preimage_sha256': digest(original)}),
+                    'ordinary_dispatch_retained_provisioning_changed')
+            body = original['grant']
+            grant = body['grant']
+            require(grant['scope'] == key['scope'] and grant['attempt_ids'] == [key['attempt']],
+                    'ordinary_dispatch_retained_provisioning_changed')
+            request_id = token(body['request_id'])
+            grant_sha256 = digest(grant)
+            require((selector.effective_grant_sha256 is None
+                     or grant_sha256 == pinned_sha(selector.effective_grant_sha256))
+                    and (selector.request_id is None or request_id == token(selector.request_id)),
+                    'ordinary_dispatch_retained_provisioning_changed')
+        except (TypeError, KeyError, ValueError):
+            require(False, 'ordinary_dispatch_retained_provisioning_changed')
+        return FixedOrdinaryGrantCaller(transport, control_identity=control_identity,
+            installation_sha256=installation_sha256, original_directory=directory).observe_retained(
+                request_id=request_id, expected_grant_sha256=grant_sha256)
+
+    return observe
+
+
+@dataclass(frozen=True)
+class ClaimedOrdinaryGrant:
+    """Current same-original claim+grant from the installed authenticated owner reader."""
+    project: str
+    scope_sha256: str
+    installation_sha256: str
+    fence: ClaimFence
+    attempt_id: str
+    grant: FirstOrdinaryGrant
+
+
+def mount_claimed_provisioning_observer(*, root, transport, control_identity,
+                                       installation_sha256, resolve_claimed):
+    """Recover an already-claimed grant by readback, not fresh admission.
+
+    resolve_claimed(hint) must read the exact current claim plus its bound
+    grant and attempt from the enrolled source. Foreign, expired, uncertain
+    or missing originals must not be returned as ClaimedOrdinaryGrant.
+    """
+    from .launcher import OrdinaryAdmissionCandidate
+
+    require(callable(resolve_claimed), 'ordinary_dispatch_claimed_observer_mount')
+    installation = pinned_sha(installation_sha256)
+
+    def observe(hint):
+        require(type(hint) is OrdinaryAdmissionCandidate, 'ordinary_dispatch_claimed_hint')
+        current = resolve_claimed(hint)
+        require(type(current) is ClaimedOrdinaryGrant and type(current.fence) is ClaimFence
+                and type(current.grant) is FirstOrdinaryGrant,
+                'ordinary_dispatch_claimed_original_unverified')
+        fence, grant = current.fence, current.grant
+        require((current.project, fence.scope.key.issue_id, pinned_sha(current.scope_sha256),
+                 pinned_sha(current.installation_sha256))
+                == (hint.project, hint.issue_id, pinned_sha(hint.scope_sha256), installation)
+                and (fence.scope, fence.source, fence.owner_session, current.attempt_id)
+                == (grant.scope, grant.source, grant.worker_session, grant.attempt_id)
+                and (fence.authority_id, fence.deployment_sha256, fence.policy_sha256)
+                == (control_identity.authority_id, control_identity.deployment_sha256,
+                    control_identity.policy_sha256)
+                and fence.owner_session != control_identity.session_id,
+                'ordinary_dispatch_claimed_original_changed')
+        retained = RetainedOrdinaryProvisioning(grant.scope, grant.attempt_id,
+            digest(grant.body()['grant']), grant.request_id)
+        return mount_provisioning_observer(root=root, transport=transport, control_identity=control_identity,
+            installation_sha256=installation, resolve_retained=lambda: retained)()
+
+    return observe
 
 
 @dataclass(frozen=True)

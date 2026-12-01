@@ -53,7 +53,7 @@
       "id": "POLL-01",
       "from_state": "Configured",
       "to_state": "Polling",
-      "context": "Project appears in reviewed roster and is enabled for this actor.",
+      "context": "Project appears in reviewed roster and is enabled for this actor; authority enrollment and a rendered-but-unselected workflow do not establish the effective native tracker.",
       "action": "Start the selected native workflow using the same durable ledger.",
       "response": "Only enabled projects start cleanup and polling.",
       "evidence": {
@@ -61,7 +61,7 @@
           "tests/delivery/test_protected_polling_workflow.py",
           "tests/delivery/test_forward_polling_package_cli.py"
         ],
-        "required_live": "Selected effective manager plus distinct native poll readback for each enabled project. The selected package must bind the workflow and the current enabled-project policy separately."
+        "required_live": "Selected effective manager, installed native parser output matching the approved tracker/workspace/paused bindings, and distinct poll readback for each enabled project. Reconcile a missing selected row through the existing paired upgrade, not authority reenrollment or another project's tracker."
       }
     },
     {
@@ -475,6 +475,668 @@
       }
     },
     {
+      "id": "CLM-05",
+      "from_state": "Candidate",
+      "to_state": "ClaimAbsent",
+      "context": "Authenticated current authority read confirms absence for the exact enrolled project, immutable issue and scope.",
+      "action": "Route through existing enrolled Control intake when its standing binding is verified for the candidate.",
+      "response": "Absence is not a claim, permission to engineer or dispatch, or authority for a substitute grant.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Current role and epoch, exact scope and authenticated explicit absence."
+      }
+    },
+    {
+      "id": "CLM-06",
+      "from_state": "Candidate",
+      "to_state": "ClaimUnknown",
+      "context": "Exact claim read is denied, unavailable or inconclusive.",
+      "action": "Record the scoped failure; reconcile through the existing authority, preserving any retained original.",
+      "response": "Hold dependent effects; do not infer absence or block unrelated authorized work.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact failed read and its scope or named unavailable proof."
+      }
+    },
+    {
+      "id": "OWN-01",
+      "from_state": "Candidate",
+      "to_state": "OwnerRouteUnverified",
+      "context": "No verified reusable enrolled owner invocation is available for the candidate.",
+      "action": "Read existing release handoff and reconcile the original once before staging; record the missing role, action, input and readback.",
+      "response": "Do not infer a mount from a runner, staged launcher or historical receipt.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Candidate and effective installation identity, owner role and unavailable binding evidence."
+      }
+    },
+    {
+      "id": "OWN-02",
+      "from_state": "OwnerRouteUnverified",
+      "to_state": "OwnerRouteUnbound",
+      "context": "Effective configuration confirms the reusable owner action is not mounted for the candidate.",
+      "action": "Record the exact absent binding and continue independent authorized work.",
+      "response": "No substitute action or new grant; this is narrower than an inconclusive read.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Effective configuration and scoped negative binding readback."
+      }
+    },
+    {
+      "id": "OWN-03",
+      "from_state": "Candidate",
+      "to_state": "HistoricalOnly",
+      "context": "Authenticated one-shot owner action is verified only for a different retained original.",
+      "action": "Read the retained scope and receipt without invoking the old action; preserve custody.",
+      "response": "The receipt is not a standing intake route or a new grant; do not replay.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact original, role, action, scope and installation pins."
+      }
+    },
+    {
+      "id": "OWN-04",
+      "from_state": "Candidate",
+      "to_state": "StandingRouteBound",
+      "context": "Existing enrolled reusable owner route is verified and bound to this exact candidate.",
+      "action": "Use the existing release-bound selector, native custodian and Control receiver; read protected assignment and current claim separately. Reconcile uncertain replies by exact original.",
+      "response": "The route is callable but does not prove grant, claim, completion or refill.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Actual invocation locator, current commissioned role and roster, then exact grant/assignment, claim, independent completion and different-item pickup when observed."
+      }
+    },
+    {
+      "id": "OWN-06",
+      "from_state": "OwnerRouteUnbound",
+      "to_state": "OwnerInstallRouteUnverified",
+      "context": "Exact source qualifies but effective readback confirms the standing route is absent; predecessor remains selected.",
+      "action": "Reconcile the current protected release handoff and any retained original receipt once. Locate the enrolled owner's supported installer and check its scope; do not invoke a historical action.",
+      "response": "Keep the predecessor selected and preserve independent work. A missing receiver cannot authorize its own installation.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact candidate and effective negative binding readback or the authenticated fixed-original scope; protected handoff reference."
+      }
+    },
+    {
+      "id": "OWN-07",
+      "from_state": "HistoricalOnly",
+      "to_state": "OwnerInstallRouteUnverified",
+      "context": "Only a historical fixed-original action is verified; the new scope has no standing owner route.",
+      "action": "Reconcile the current protected release handoff and any retained original receipt once. Locate the enrolled owner's supported installer and check its scope; do not invoke a historical action.",
+      "response": "Keep the predecessor selected and preserve independent work. A missing receiver cannot authorize its own installation.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact candidate and effective negative binding readback or the authenticated fixed-original scope; protected handoff reference."
+      }
+    },
+    {
+      "id": "OWN-12",
+      "from_state": "OwnerInstallRouteUnverified",
+      "to_state": "OwnerInstallRouteVerified",
+      "context": "The current protected handoff identifies a callable installer for the enrolled owner and exact candidate.",
+      "action": "Match the installed identity, route and existing authorized scope, and reconcile any prior installation original.",
+      "response": "Use the existing owner path only. Installer verification is not installation.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Protected handoff, callable locator, enrolled role, authorized scope and exact candidate."
+      }
+    },
+    {
+      "id": "OWN-13",
+      "from_state": "OwnerInstallRouteUnverified",
+      "to_state": "OwnerInstallRouteUnverified",
+      "context": "The installer locator, identity or scope is inaccessible, denied, or not yet verified; authenticated absence is handled by COM-01.",
+      "action": "Record the exact missing capability and owning role in the handoff; reconcile through the established owner channel.",
+      "response": "Retain the predecessor; do not substitute generic host access. Continue independent authorized work.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Scoped absence or access result and reference to the existing owner handoff."
+      }
+    },
+    {
+      "id": "COM-01",
+      "from_state": "OwnerInstallRouteUnverified",
+      "to_state": "CommissioningActionAbsent",
+      "context": "The exact candidate and enrolled roles are known, and protected role handoff or effective binding readback confirms the required action is missing or historical-only. A work catalogue without a matching callable is not an authority for absence.",
+      "action": "Stop searching unchanged records. Open one scoped create-only commissioning original; separate native read, Control verification, and reviewer profile/observer work.",
+      "response": "Keep the predecessor selected. No grant, claim, evaluation, or selector change.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Effective scoped absence, exact candidate, enrolled role proofs, and the scoped original."
+      }
+    },
+    {
+      "id": "COM-02",
+      "from_state": "BootstrapRouteUnavailable",
+      "to_state": "CommissioningActionAbsent",
+      "context": "Claim absence and missing routine intake are established, effective readback confirms the maintenance action is absent or historical-only, and scoped bootstrap authorization is verified.",
+      "action": "Use the authorized, bounded maintenance bootstrap; separate source preparation from protected installation and only apply the original within the exact approved role scope.",
+      "response": "Bootstrap does not itself confer Control or native authority. Do not replay a previous grant.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Current claim and project readback, owner-approved bootstrap scope and non-historical original."
+      }
+    },
+    {
+      "id": "COM-03",
+      "from_state": "CommissioningActionAbsent",
+      "to_state": "CommissioningInputsPrepared",
+      "context": "Existing enrolled role identities and allowed maintenance transport are verified.",
+      "action": "Use the exact protected sources and independently pinned owner records. Bind the native reader to its installed tracker, Control to the exact fresh request, and the no-write evaluator profile to the existing reviewer guard.",
+      "response": "Independent inputs may be prepared in parallel. A staged package or request is not a live binding. If an input is missing, identify that input with its owner.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact input pins, role/custody and transport scope. Verified native tracker, fresh approved original, reviewer profile and authenticated observer provenance."
+      }
+    },
+    {
+      "id": "COM-04",
+      "from_state": "CommissioningInputsPrepared",
+      "to_state": "CommissionedActionsUnverified",
+      "context": "The approved original and all exact role inputs are available.",
+      "action": "Run only the fixed create-only maintenance actions under the enrolled roles through the approved Foo carrier. Keep old originals and the running release unchanged.",
+      "response": "Record success separately for each role; preserve the same original after an uncertain result.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Terminal create-only receipts and exact mounted locator, principal and applied pins for native, Control and reviewer."
+      }
+    },
+    {
+      "id": "COM-05",
+      "from_state": "CommissioningInputsPrepared",
+      "to_state": "CommissioningOutcomeUnknown",
+      "context": "A commissioning write was submitted and delivery or outcome is uncertain.",
+      "action": "Retain the role, candidate, pins and exact commissioning original. Observe its receipts and effective custody; never substitute an install or review original.",
+      "response": "No duplicate registration or activation.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact original and same-original observation."
+      }
+    },
+    {
+      "id": "COM-06",
+      "from_state": "CommissionedActionsUnverified",
+      "to_state": "OwnerInstallRouteVerified",
+      "context": "The native, Control and reviewer actions have terminal create-only registration receipts for the same candidate; all three independently observed role bindings match.",
+      "action": "Compare native exact tracker/workspace readback, Control verify-only current binding, and reviewer profile plus authenticated observer connection to the same exact candidate. A partial join cannot advance.",
+      "response": "The action can be called. This is not a live grant, independent result verdict, claim, or cutover.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Native exact scope and roster readback; Control current identity and approved binding without a grant; independent reviewer profile and authenticated same-original observation path, all matching candidate."
+      }
+    },
+    {
+      "id": "COM-07",
+      "from_state": "CommissioningOutcomeUnknown",
+      "to_state": "CommissionedActionsUnverified",
+      "context": "The exact same commissioning original is authoritatively reconciled as complete.",
+      "action": "Use its immutable receipts and recheck the installed role bindings independently before using them.",
+      "response": "No replay, grant, or selector change.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Matching terminal commissioning receipts and exact effective installed role bindings."
+      }
+    },
+    {
+      "id": "COM-08",
+      "from_state": "CommissioningOutcomeUnknown",
+      "to_state": "CommissioningInputsPrepared",
+      "context": "The commissioning original has a terminal no-effect receipt and exact unchanged role readback.",
+      "action": "Document the no-effect result and return to the reviewed inputs for this role.",
+      "response": "Only then may the normal procedure prepare a new original.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Authoritative no-effect receipt and matching unchanged candidate/role."
+      }
+    },
+    {
+      "id": "COM-09",
+      "from_state": "CommissioningOutcomeUnknown",
+      "to_state": "OutcomeHeld",
+      "context": "Reconciliation shows a foreign, conflicting or mismatched effective role binding.",
+      "action": "Preserve the original and affected evidence; require the enrolled owner to reconcile the specific conflict.",
+      "response": "Hold only the affected role. Do not overwrite its record or submit a replacement.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Same-original conflict and exact mismatched role/candidate evidence."
+      }
+    },
+    {
+      "id": "COM-10",
+      "from_state": "CommissioningOutcomeUnknown",
+      "to_state": "CommissioningOutcomeUnknown",
+      "context": "There is no conclusive outcome and no verified conflict for the same commissioning original.",
+      "action": "Continue observing the retained original through the authorized readback only.",
+      "response": "Do not retry, switch or advance to a verified role.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Same-original pending/unknown observation."
+      }
+    },
+    {
+      "id": "COM-11",
+      "from_state": "CommissionedActionsUnverified",
+      "to_state": "CommissionedActionsUnverified",
+      "context": "At least one role readback is absent, mismatched, denied or unobserved.",
+      "action": "Record the distinct role and outcome; restore its scoped binding or read access without changing the other roles. For a verified reviewer profile without a live caller or authenticated observer, follow the runbook recovery for that missing connection rather than repeating registration.",
+      "response": "Do not treat a partial match or registration alone as a verified join.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact role disposition and the missing or mismatched candidate evidence."
+      }
+    },
+    {
+      "id": "COM-12",
+      "from_state": "CommissioningActionAbsent",
+      "to_state": "ProducerBuildOnly",
+      "context": "Reviewed producer sources and artifact exist but the enrolled host has no candidate-bound caller, source route or recovery tick.",
+      "action": "Follow the create-and-commission runbook action table. Select the disposition per role: build missing site launcher/adapter, assemble an absent manifest against existing authorized inputs, restore denied authenticated read, or retain explicit missing authority input. Continue independent assembly and do not rebuild the same package.",
+      "response": "Retain the predecessor and continue role-by-role assembly under existing maintenance authority.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Candidate and target authority pins; scoped absence, known historical-only result or exact unbound role readback."
+      }
+    },
+    {
+      "id": "COM-13",
+      "from_state": "ProducerBuildOnly",
+      "to_state": "CommissioningInputsPrepared",
+      "context": "The enrolled role and existing maintenance scope are verified and an exact candidate-bound host assembly and authoritative inputs are available.",
+      "action": "Record the actual installed command calling the role driver with a fixed reviewed source adapter, exact create and verify invocations, counterpart peer, current authority input, recovery cadence and original. Use COM-04 to commission; a binder returning callbacks is not an executable launcher.",
+      "response": "Host assembly is not installed readback, selection, grant, or evaluation.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Protected role manifest and command locator with pins, operator authority and same-original plan."
+      }
+    },
+    {
+      "id": "COM-14",
+      "from_state": "ProducerBuildOnly",
+      "to_state": "CommissioningAuthorityInputUnverified",
+      "context": "The code or callable can be assembled but an authoritative current input cannot be read or has no approved decision for the exact scope.",
+      "action": "Name the input and existing enrolled producer; restore that precise authenticated read route or obtain the actual authorized record. Continue independent assembly without regenerating the input from the request.",
+      "response": "Hold only dependent effects; keep prior roles and the predecessor. A new endpoint does not manufacture authority.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Scope, owning producer, and exact missing, denied or unmatched input observation."
+      }
+    },
+    {
+      "id": "COM-15",
+      "from_state": "CommissioningAuthorityInputUnverified",
+      "to_state": "CommissioningInputsPrepared",
+      "context": "The missing enrolled runtime input (not a topology approval pin) is independently visible and matches the same prepared candidate, scope and owner.",
+      "action": "Bind the authenticated native/Control input, reviewer decision source or recovery source to the actual enrolled launcher and reconcile the original.",
+      "response": "Resume existing COM-04/COM-06 without reenrolling unrelated roles or replaying old outcomes.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact input and current producer readback matched to the candidate and role manifest."
+      }
+    },
+    {
+      "id": "COM-16",
+      "from_state": "Polling",
+      "to_state": "FirstLiveEvidencePending",
+      "context": "A verified paired selection is polling correctly but the authority has no fresh eligible unclaimed original.",
+      "action": "Report selection and empty eligibility separately. Observe current enrollment and claim readbacks; wait for or qualify a fresh authorized original under ordinary admission.",
+      "response": "No replay, manufactured approval, or forced mutation. First-live settlement and refill remain unproved.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Effective pair and project poll receipts plus current exact eligibility disposition."
+      }
+    },
+    {
+      "id": "COM-17",
+      "from_state": "FirstLiveEvidencePending",
+      "to_state": "Candidate",
+      "context": "A fresh candidate becomes eligible within the selected approved project and enrolled authority scope.",
+      "action": "Recheck scope, current source and claim disposition, then resume existing ordinary admission.",
+      "response": "No reuse of historical work or proof until the actual new result settles and capacity refills.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "New issue/scope and original identity with authoritative eligibility and matching live polling evidence."
+      }
+    },
+    {
+      "id": "COM-18",
+      "from_state": "DraftOwnerTopology",
+      "to_state": "PlannedOwnerBinding",
+      "context": "The candidate and required enrolled roles are identified, but the side-by-side listeners do not yet exist.",
+      "action": "Prepare the planned fixed topology from current enrolled identities, protected endpoint ownership, candidate and roster; resolve any missing role through its authoritative enrollment. Independently pin the planned record using existing owner control, then render detached client and launcher members.",
+      "response": "The role topology describes planned endpoints, not live authentication. A missing role or approval does not authorize a substitute; keep other preparation independent.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_render_ordinary_owner_ports.py"
+        ],
+        "required_live": "Reviewed planned binding, exact authoritative principal and reserved path custody, independent record pin and detached output. No live verdict or grant required for rendering."
+      }
+    },
+    {
+      "id": "COM-19",
+      "from_state": "PlannedOwnerBinding",
+      "to_state": "CommissioningInputsPrepared",
+      "context": "The detached candidate binding is pinned, and actual role launchers and authorized sources are available under the same enrolled identities.",
+      "action": "Use the same planned binding and candidate-only launcher for COM-04, then read back live peer identity, input authority and recovery cadence independently.",
+      "response": "A live mismatch holds only that role; observe the same original. Never change the planned pin to fit an observed peer or treat planned proof as deployed proof.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Pinned plan and candidate launch original, authenticated current source routes and exact verified effective role bindings."
+      }
+    },
+    {
+      "id": "COM-20",
+      "from_state": "ProducerBuildOnly",
+      "to_state": "DraftOwnerTopology",
+      "context": "The exact build and known enrolled roles allow a proposed side-by-side topology.",
+      "action": "Prepare and retain exact proposed endpoint and role bytes; label any unknown role and identify the enrolled approver.",
+      "response": "A custody checksum is not approval. No live binding, rendering authorization or selection is inferred.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Draft location and digest, exact candidate, verified known principals and unresolved inputs."
+      }
+    },
+    {
+      "id": "COM-21",
+      "from_state": "DraftOwnerTopology",
+      "to_state": "CommissioningAuthorityInputUnverified",
+      "context": "The draft lacks an exact independently approved pin or authenticated owner input.",
+      "action": "Apply COM-14 to the exact role and use its existing protected handoff.",
+      "response": "The draft remains non-authorizing. Continue unaffected work.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Role and candidate, draft digest, named missing input, protected handoff and enrolled producer."
+      }
+    },
+    {
+      "id": "COM-22",
+      "from_state": "PlannedOwnerBinding",
+      "to_state": "CommissioningAuthorityInputUnverified",
+      "context": "A pinned topology exists but its current enrolled source or role input is missing, denied, unmatched or unknown.",
+      "action": "Apply COM-14 to the affected role without rewriting the approved pin; observe the same original if one exists.",
+      "response": "Hold the dependent action only. Do not report a matching live binding.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact candidate, plan pin, role, original if known, and separate source disposition."
+      }
+    },
+    {
+      "id": "COM-23",
+      "from_state": "CommissioningAuthorityInputUnverified",
+      "to_state": "CommissioningAuthorityInputUnverified",
+      "context": "The existing handoff lacks an authenticated current response or no verified source locator is visible.",
+      "action": "The release writer checks the same protected handoff and enrolled source when a response arrives or on the existing next observation. Record handoff delivery separately from source or effect. The enrolled producer owns supplying the missing input.",
+      "response": "Silence is not absence or no effect. Preserve the predecessor, continue independent work, and do not duplicate requests or uncertain originals. Resume through COM-15 on exact verified input; for a returned topology pin, use COM-24.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Candidate and role, original handoff and source locator if available, delivery and source dispositions, exact missing input, accountable parties and next observation trigger."
+      }
+    },
+    {
+      "id": "COM-24",
+      "from_state": "CommissioningAuthorityInputUnverified",
+      "to_state": "PlannedOwnerBinding",
+      "context": "An independently held approval pin for the exact retained topology draft is now verifiable.",
+      "action": "Validate the pin against the retained draft and complete the existing COM-18 rendering steps. Use COM-19 only when the actual role inputs and launchers are ready.",
+      "response": "Do not replace the original draft or infer approval of runtime inputs or live connectivity.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Authenticated exact topology approval, matching draft and candidate, and rendered client readback."
+      }
+    },
+    {
+      "id": "COM-25",
+      "from_state": "CommissioningAuthorityInputUnverified",
+      "to_state": "ControlCredentialRecoveryPending",
+      "context": "The same enrolled Control identity matches installed and target authority, but supported candidate credential delivery is not verified.",
+      "action": "Use non-secret role metadata and the enrolled custodian record. Verify a supported custody-preserving transfer or same-identity rotation with protected delivery and rollback.",
+      "response": "Do not read or move secret bytes through the session and do not infer a new identity, approval or reviewer source.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Installed/target role match, delegated custodian, expected protected destination and provider operation."
+      }
+    },
+    {
+      "id": "COM-26",
+      "from_state": "ControlCredentialRecoveryPending",
+      "to_state": "ControlCredentialRecoveryPending",
+      "context": "A protected delivery route, permitted issuer or safe overlap and rollback cannot be verified.",
+      "action": "Preserve the current credential. Observe the existing enrolled custodian record for a verifiable route, and continue unaffected work. If recovery is genuinely unavailable, scope a distinct authority migration.",
+      "response": "Do not rotate, create replacement credentials, change the trust anchor, or switch the dependent candidate.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact missing route and scope, custodian with existing handoff and observation reference."
+      }
+    },
+    {
+      "id": "COM-27",
+      "from_state": "ControlCredentialRecoveryPending",
+      "to_state": "ControlCredentialRecoveryPending",
+      "context": "Credential rotation or delivery was submitted but its outcome is uncertain.",
+      "action": "Observe the same provider operation, actual protected-store version and effective role status without exposing secret values. Use COM-31 on proven failure or conflict, or COM-32 if the incumbent cannot authenticate.",
+      "response": "No new rotation while the original is uncertain; a restored file alone is not recovered authentication.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Original operation, protected version readback, overlap deadline and predecessor status without secret bytes."
+      }
+    },
+    {
+      "id": "COM-28",
+      "from_state": "ControlCredentialRecoveryPending",
+      "to_state": "CommissioningAuthorityInputUnverified",
+      "context": "The candidate runtime uses a supported protected binding and authenticated status matches the original Control role and expected installation; the predecessor can still authenticate.",
+      "action": "Record both readbacks and continue COM-15 only for exact authoritative inputs that are now visible. Recover the independent reviewer separately.",
+      "response": "Credential recovery is not an admission approval, grant, reviewer enrollment, verdict, or cutover.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Protected binding reference and matching candidate and predecessor role, installation and epoch receipts."
+      }
+    },
+    {
+      "id": "COM-29",
+      "from_state": "OwnerInstallRouteVerified",
+      "to_state": "OwnerInstallRouteVerified",
+      "context": "A new candidate reuses an unchanged standing enrolled role capability.",
+      "action": "Read the role in custody and compare effective installation, credential and scope pins; independently qualify only changed bindings.",
+      "response": "Do not rotate a working credential or reuse a prior decision, verdict or install receipt.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Role readback and same-vs-changed pin dispositions on the exact candidate."
+      }
+    },
+    {
+      "id": "COM-30",
+      "from_state": "ControlCredentialRecoveryPending",
+      "to_state": "ControlCredentialRecoveryPending",
+      "context": "A synthetic transfer proves transport or file access, but there is no verified production credential receipt.",
+      "action": "Record the synthetic result and reconcile the independently pinned receiver, supported protected delivery and in-role verify with the existing custodian.",
+      "response": "No live authentication, enrollment or grant is inferred.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Fixture, exact role-approved recipient and actual credential delivery evidence when present, separately."
+      }
+    },
+    {
+      "id": "COM-31",
+      "from_state": "ControlCredentialRecoveryPending",
+      "to_state": "ControlCredentialRecoveryPending",
+      "context": "Replacement authentication has failed or observed versions conflict while the previous credential may still be valid.",
+      "action": "Reconcile issuer, vault and runtime versions. Restore the previously bound reference only within verified validity and confirm authentication in that role.",
+      "response": "Do not call a file rollback restored service; use COM-32 if predecessor authentication fails.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Terminal failure or conflicting refs, verified validity, and predecessor in-role result."
+      }
+    },
+    {
+      "id": "COM-32",
+      "from_state": "ControlCredentialRecoveryPending",
+      "to_state": "ControlCustodianRecoveryRequired",
+      "context": "The previous credential expired, was revoked, or the predecessor still fails authenticated status.",
+      "action": "Use the enrolled custodian incident recovery. If inaccessible, record exact operation scope and transition to separate recovery work without an additional speculative rotation.",
+      "response": "Do not report rollback or service restoration.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Provider status, effective runtime failure, missing custodian route or terminal recovery receipt."
+      }
+    },
+    {
+      "id": "COM-33",
+      "from_state": "CommissioningAuthorityInputUnverified",
+      "to_state": "CommissioningCandidateSuperseded",
+      "context": "Candidate source, authority, roster, or a role pin changes while evidence is pending.",
+      "action": "Reconcile outstanding original effects at old scope before reusing any unchanged capability; start successor preparation with its exact pins.",
+      "response": "Do not let a late prior receipt qualify the successor, or replay an uncertain original.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Prior and successor pins, prior disposition, and changed input references."
+      }
+    },
+    {
+      "id": "COM-34",
+      "from_state": "ControlCustodianRecoveryRequired",
+      "to_state": "ControlCredentialRecoveryPending",
+      "context": "The enrolled custodian makes the exact recovery operation available or returns current credential recovery evidence.",
+      "action": "Observe the existing original; reconcile actual candidate and predecessor authentication through COM-28 or COM-31.",
+      "response": "Access to a callable is not recovery evidence.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Enrolled original and independent in-role status, or precisely scoped failure."
+      }
+    },
+    {
+      "id": "COM-35",
+      "from_state": "CommissioningCandidateSuperseded",
+      "to_state": "ProducerBuildOnly",
+      "context": "Prior candidate effects are terminal or isolated and successor source and scope are verified.",
+      "action": "Continue the successor preparation with current role ownership and preserve all old receipts at original scope.",
+      "response": "No new install original if prior effect is still uncertain.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Old operation disposition and exact successor candidate scope."
+      }
+    },
+    {
+      "id": "OPS-05",
+      "from_state": "ReleaseEvidencePrepared",
+      "to_state": "ReleaseActivationUnverified",
+      "context": "Installer selection, authority version or effective activation does not agree, or startup/poll readback is missing.",
+      "action": "Observe the same installer original; use its existing recover or rollback action and read back effective selector, authority, role authentication and per-project polling.",
+      "response": "Partial activation, authenticated idle and restored service are different. No unchanged rebuild or blind resubmission.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact original, effective pair/selector and independent manager, role and poll receipts."
+      }
+    },
+    {
+      "id": "OPS-06",
+      "from_state": "ReleaseActivationUnverified",
+      "to_state": "ReleaseEvidencePrepared",
+      "context": "The same-original recovery or verified prior reselection reaches a terminal result.",
+      "action": "Reconcile the effective pair and each independent startup/poll readback; use OPS-03 only when observations match.",
+      "response": "Do not claim the hotfix is operating if prior selection was restored instead.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Terminal original linked to known selected pair and separate authentication/poll observations."
+      }
+    },
+    {
+      "id": "REV-15",
+      "from_state": "ReviewEvaluationRetained",
+      "to_state": "ReviewOutcomeHeld",
+      "context": "The reserved evaluation has an authenticated negative terminal decision or mismatched evidence.",
+      "action": "Record the exact rejection or conflict under reviewer custody. Hold the affected original and let Control observe its disposition.",
+      "response": "No accepted verdict, replacement evaluation or settlement for this original absent the existing recovery action.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Same original, reviewed decision or mismatch, and separate Control readback."
+      }
+    },
+    {
+      "id": "REV-16",
+      "from_state": "ReviewEvaluationRetained",
+      "to_state": "ReviewEvaluationRetained",
+      "context": "The reserved run is pending or its authenticated terminal evidence is unavailable.",
+      "action": "Observe the same guarded reservation and terminal locator; restore the enrolled read route if denied.",
+      "response": "Neither timeout nor lack of a receipt authorizes a new evaluator run.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Same run locator, terminal or unavailable status and next observation trigger."
+      }
+    },
+    {
+      "id": "REV-17",
+      "from_state": "Reviewed",
+      "to_state": "Reviewed",
+      "context": "The role-owned verdict is retained but the completion consumer acknowledgement is unknown or absent.",
+      "action": "Observe the exact written verdict and the completion consumer decision independently; use the existing completion recovery path.",
+      "response": "A retained verdict does not prove consumed release; do not rerun evaluation.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Independent verdict and Control consumer receipts at the same original."
+      }
+    },
+    {
+      "id": "OWN-14",
+      "from_state": "OwnerInstallRouteVerified",
+      "to_state": "OwnerInstallOutcomeUnknown",
+      "context": "Installation was submitted but its outcome is ambiguous.",
+      "action": "Retain and inspect the same installation original and read back the effective binding.",
+      "response": "Do not resubmit or allocate a replacement while the original is uncertain.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Original installation identifier, recorded uncertainty and effective binding observation."
+      }
+    },
+    {
+      "id": "OWN-15",
+      "from_state": "OwnerInstallRouteVerified",
+      "to_state": "StandingRouteBound",
+      "context": "The enrolled owner completed installation for the exact scoped receiver.",
+      "action": "Verify the original installation receipt and independently read back the effective callable binding.",
+      "response": "Binding is not a grant or claim. Verify those separately through the existing intake path.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Original installation receipt and independent effective identity, scope and candidate binding."
+      }
+    },
+    {
+      "id": "OWN-16",
+      "from_state": "OwnerInstallOutcomeUnknown",
+      "to_state": "StandingRouteBound",
+      "context": "The same installation original is independently reconciled as completed.",
+      "action": "Match the original receipt and independently observed effective binding for the exact scoped receiver.",
+      "response": "Resume from the verified binding without replay. A grant and a claim remain separate.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Same-original success receipt and independent effective identity, scope and candidate binding."
+      }
+    },
+    {
+      "id": "OWN-17",
+      "from_state": "OwnerInstallOutcomeUnknown",
+      "to_state": "OwnerInstallRouteVerified",
+      "context": "Authoritative reconciliation conclusively proves the original did not install the receiver.",
+      "action": "Verify the terminal original receipt and the unchanged effective binding; return to the existing owner procedure.",
+      "response": "An absent receipt alone is not proof of no effect. Keep the predecessor selected.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Terminal no-effect receipt and independently verified unchanged binding."
+      }
+    },
+    {
+      "id": "OWN-08",
+      "from_state": "StandingRouteBound",
+      "to_state": "ReleaseEvidencePrepared",
+      "context": "The standing owner route and exact candidate have been qualified together.",
+      "action": "Record the accepted archive and authority pairing and use the established paired registration and upgrade with verified predecessor and rollback.",
+      "response": "Prepared or registered is not selected or live-accepted. No new approval or per-poll gate.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Accepted archive digest, exact authority version, registered upgrade original and verified rollback; OPS-03 joins later active-pair and per-project readback."
+      }
+    },
+    {
       "id": "REV-02",
       "from_state": "ResultRetained",
       "to_state": "ResultRetained",
@@ -487,6 +1149,463 @@
         ],
         "required_live": "A mounted receiver and independent outcome; show original notification and authenticated completion readback, including lost reply and separate next issue."
       }
+    },
+    {
+      "id": "OWN-05",
+      "from_state": "Candidate",
+      "to_state": "Candidate",
+      "context": "The selected native workflow offers a stage-entry hook but the candidate has not been admitted.",
+      "action": "Keep native selection and stage entry. Resolve pre-dispatch eligibility, source, workspace and grant with the enrolled owner.",
+      "response": "A post-admission hook does not create the first assignment or replace the shared claim.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_ordinary_owner_port.py"
+        ],
+        "required_live": "Installed hook phase and native pickup readback for the authorized scope."
+      }
+    },
+    {
+      "id": "REV-03",
+      "from_state": "ResultRetained",
+      "to_state": "CompletionNoticeRetained",
+      "context": "An ordinary no-write result has no authoritative completion and the notification is reserved.",
+      "action": "Read the exact native notification from its verified workspace using the existing native custodian. Compare bytes to the current expected original.",
+      "response": "A matching reservation is only evidence for independent review. It is not delivery, acceptance, settlement or permission to notify again.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_ordinary_completion_signal.py"
+        ],
+        "required_live": "Exact notification, claim, attempt, current scope and native-custody readback."
+      }
+    },
+    {
+      "id": "REV-04",
+      "from_state": "CompletionNoticeRetained",
+      "to_state": "Reviewed",
+      "context": "The independent reviewer and existing Control owner have authorized exact-result evidence.",
+      "action": "Compare the reviewer disposition and exact retained original. Use the enrolled completion interface and observe the same owner original on an uncertain reply.",
+      "response": "Advance only on independent exact acceptance; the scheduler cannot self-accept.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_owner_dispatch.py",
+          "tests/delivery/test_ordinary_completion_caller.py"
+        ],
+        "required_live": "Independent reviewed result and authenticated completion receipt matching the exact original."
+      }
+    },
+    {
+      "id": "REV-05",
+      "from_state": "ResultRetained",
+      "to_state": "OutcomeHeld",
+      "context": "The exact native notification is missing after a successful custody read, changed, or unreadable.",
+      "action": "Record the precise outcome and reconcile native custody or the owner original. Distinguish confirmed missing evidence from an inaccessible observation.",
+      "response": "Do not replay, infer acceptance or prevent disjoint work.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_native_ordinary_completion_signal.py"
+        ],
+        "required_live": "Disposition tied to the exact retained scope, attempt and current original."
+      }
+    },
+    {
+      "id": "MOR-03",
+      "from_state": "Configured",
+      "to_state": "HostedTriggerUnverified",
+      "context": "An authorized hosted continuation and run readback work, but no recurring trigger is proven for the enrolled Morgan task.",
+      "action": "Reuse hosted send and exact history observation. Verify the actual recurring owner-bound trigger and its original run identity separately.",
+      "response": "One-time messaging, local scheduling and monitor-only wakes are not production recurrence.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_morgan_hosted_history.py",
+          "tests/delivery/test_morgan_owner_start.py"
+        ],
+        "required_live": "Enrolled target and platform-issued run identity from a genuine scheduled occurrence."
+      }
+    },
+    {
+      "id": "MOR-04",
+      "from_state": "HostedTriggerUnverified",
+      "to_state": "MorganAwake",
+      "context": "An authenticated enrolled hosted occurrence and exact run can now be observed.",
+      "action": "Use the supported observer to match the same stable dispatch to the platform-issued run. Preserve one coordinator.",
+      "response": "A verified occurrence does not imply a shared claim, result or refill.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_morgan_hosted_history.py"
+        ],
+        "required_live": "Exact recurring occurrence, target and original run readback."
+      }
+    },
+    {
+      "id": "ADM-06",
+      "from_state": "OwnerOriginalBound",
+      "to_state": "OwnerOriginalBound",
+      "context": "The enrolled Control owner reserved initial provisioning, then lost its grant response or restarted.",
+      "action": "Select the retained scope and attempt in the existing protected journal; observe the exact authority grant receipt without recomputing or resending.",
+      "response": "Verified grant is a distinct fact, not protected assignment or current shared claim. Unavailable original remains unknown; independent Morgan and Foo work continues.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_owner_dispatch.py",
+          "tests/delivery/test_ordinary_grant_caller.py",
+          "services/shared-authority/test/authority.test.mjs"
+        ],
+        "required_live": "Same original, grant digest and authenticated Control read under the exact installed scope; separate assignment/claim and disjoint peer evidence."
+      }
+    },
+    {
+      "id": "OWN-09",
+      "from_state": "StandingRouteBound",
+      "to_state": "OwnerOriginalBound",
+      "context": "The mounted admission owner receives a typed exact candidate and has independent current source, scope and workspace evidence.",
+      "action": "Match enrolled source and claim disposition to the approved plan; join the independently observed native issue scope to the current authority issue record, then verify the original native workspace receipt.",
+      "response": "Only matching evidence can enter existing provisioning. A hint, unknown claim, receipt mismatch or changed branch cannot authorize the effect.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_admission_evidence.py",
+          "tests/delivery/test_ordinary_current_issue_observer.py",
+          "tests/delivery/test_ordinary_provisioning_caller.py"
+        ],
+        "required_live": "Exact approved source and canonical current source read, authenticated native issue scope receipt matching current authority eligibility and claim disposition, and original workspace receipt from the enrolled custodian."
+      }
+    },
+    {
+      "id": "REV-06",
+      "from_state": "CompletionNoticeRetained",
+      "to_state": "Reviewed",
+      "context": "The native custodian has verified the exact current retained result and the enrolled distinct reviewer records a verdict.",
+      "action": "Read the protected original with the native-role observer, recompute result and report-disposition evidence, and bind the distinct reviewer approval before existing Control attestation.",
+      "response": "A self-review, changed result or unknown report cannot settle. Exact existing attestation is observed after uncertainty.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_review_evidence.py",
+          "tests/delivery/test_native_ordinary_completion_signal.py"
+        ],
+        "required_live": "Authenticated native current no-write proof and independent approved exact original, joined to the exact Control attestation receipt."
+      }
+    },
+    {
+      "id": "OWN-10",
+      "from_state": "StandingRouteBound",
+      "to_state": "WorkspacePrepareAcknowledged",
+      "context": "A native preparation operation is requested or its transport acknowledges receipt.",
+      "action": "Check the effective native mount and private root against approved project custody and plan. Prepare only on typed absence from the enrolled observer: both the exact journal and target are absent. A partial original or missing reply is unresolved, not absence.",
+      "response": "Do not prepare on a mismatched root. A transport acknowledgement does not attest a prepared workspace or authorize Control.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Mounted project root and custodian identity, exact request and prepare acknowledgement if observed."
+      }
+    },
+    {
+      "id": "OWN-11",
+      "from_state": "WorkspacePrepareAcknowledged",
+      "to_state": "WorkspaceReceiptVerified",
+      "context": "The authorized custodian can independently observe the exact prepared original.",
+      "action": "Read and verify the authenticated custody receipt against source, issue, attempt and workspace device/inode. The enrolled Control policy binds its independently approved provisioning preimage to that post-placement identity before provisioning.",
+      "response": "Only exact receipt evidence supports the ordinary provisioning action; retain unknown or changed originals without replacement.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Authenticated same-original workspace receipt and exact Control input/readback."
+      }
+    },
+    {
+      "id": "REV-07",
+      "from_state": "CompletionNoticeRetained",
+      "to_state": "CompletionDeliveryUnverified",
+      "context": "The persisted notice has not been shown delivered to the enrolled reviewer.",
+      "action": "Use the existing native custody observation to read the same notice and result. Recover independent review or its late verdict without resending the notice.",
+      "response": "Reservation is not delivery or a verdict. Keep only dependent effects held when evidence is missing.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact retained notice/result and delivery readback or missing/uncertain disposition."
+      }
+    },
+    {
+      "id": "REV-08",
+      "from_state": "CompletionDeliveryUnverified",
+      "to_state": "Reviewed",
+      "context": "A late independent verdict exists for the exact recovered original.",
+      "action": "Verify the distinct enrolled reviewer, protected custody and matching verdict; continue existing Control attestation and observe the same outcome.",
+      "response": "A verified verdict can advance; it is not itself settlement, release or permission to replay.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Original identity, reviewer principal and exact authenticated verdict, then distinct Control attestation."
+      }
+    },
+    {
+      "id": "REV-09",
+      "from_state": "CompletionNoticeRetained",
+      "to_state": "ReviewIndependenceUnverified",
+      "context": "Native and reviewer roles resolve to the same effective OS principal or do not have distinct protected custody.",
+      "action": "Compare existing authenticated role enrollment and actual principal and custody; use only the already enrolled distinct reviewer.",
+      "response": "Aliases under one principal cannot supply independence. Hold dependent acceptance only.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Effective principals, enrollment and distinct protected verdict custody; no inference from labels, aliases or transport."
+      }
+    },
+    {
+      "id": "REV-10",
+      "from_state": "ReviewIndependenceUnverified",
+      "to_state": "ReviewPrincipalPresent",
+      "context": "The host verifies a distinct existing reviewer principal, but no verified standing no-write evaluator or verdict route is mounted.",
+      "action": "Read the current protected role-launch record and compare permitted input, distinct effective identity, executable and private verdict custody against the no-write result contract.",
+      "response": "Account presence does not authorize invoking the historical reviewer or a written-report stage for fresh no-write results.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_review_journal.py"
+        ],
+        "required_live": "Existing reviewer and executor identities plus scoped role-launch record or exact evidence the standing route is absent."
+      }
+    },
+    {
+      "id": "REV-11",
+      "from_state": "ReviewPrincipalPresent",
+      "to_state": "ReviewerBindingVerified",
+      "context": "The existing reviewer is authorized for the standing no-write scope and the release-bound exact-result route and verdict custody are available.",
+      "action": "Bind the protected native result reader, independent evaluator and reviewer verdict journal under the existing role. Read back the separate Control consumer and test exact-original recovery in the existing lifecycle.",
+      "response": "Verified callable review binding is not an accepted verdict. If the existing role lacks authority or no supported evaluator is available, retain the precise commissioning hold without creating a new identity or approval gate.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_review_journal.py",
+          "tests/delivery/test_ordinary_completion_reconcile.py"
+        ],
+        "required_live": "Actual installed owner binding, native custody and distinct reviewer invocation proof, plus exact eligible verdict and independently verified Control receipt when exercised."
+      }
+    },
+    {
+      "id": "REV-12",
+      "from_state": "ReviewerBindingVerified",
+      "to_state": "ReviewEvaluationRetained",
+      "context": "A verified existing evaluator receives one approved no-write original from the distinct enrolled reviewer.",
+      "action": "Pin its exact protected result, evaluator profile and stable run identity; retain before first submission. Observe the same evaluator run after an uncertain response.",
+      "response": "An acknowledgement or missing receipt is not a verdict. A replacement never submits again for the retained run.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_review_worker.py"
+        ],
+        "required_live": "Bound reviewer/evaluator role and authenticated exact evaluator run and original receipt."
+      }
+    },
+    {
+      "id": "REV-13",
+      "from_state": "ReviewEvaluationRetained",
+      "to_state": "Reviewed",
+      "context": "The existing independent reviewer has an authenticated affirmative evaluator receipt matching the exact reserved run.",
+      "action": "Verify the exact evidence, evaluator profile and retained receipt before writing the immutable role-owned verdict. Recover from the retained receipt if the verdict write was interrupted.",
+      "response": "Only a verified affirmative verdict allows independent acceptance. Use REV-15 for a rejection or conflict, REV-16 for an unavailable result, and REV-17 to reconcile delivery of a retained verdict.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_review_worker.py",
+          "tests/delivery/test_ordinary_review_journal.py"
+        ],
+        "required_live": "Exact authenticated evaluator receipt joined to the independently retained verdict, with separate Control attestation evidence."
+      }
+    },
+    {
+      "id": "REV-14",
+      "from_state": "ReviewPrincipalPresent",
+      "to_state": "ReviewerBindingVerified",
+      "context": "The separate no-write profile and authenticated same-original observation connection are independently verified under the enrolled reviewer; the historical written-report action is not reused.",
+      "action": "Keep the historical profile intact, read the independently pinned no-write profile in enrolled reviewer custody and bind the existing guarded read-only runner to the exact original and authenticated observer.",
+      "response": "Role readback and exact evaluator receipt qualify the standing binding without reusing historical authorization or treating a runner return as a verdict.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_ordinary_guarded_evaluator.py",
+          "tests/delivery/test_ordinary_review_worker.py",
+          "tests/delivery/test_review_profile_bootstrap.py"
+        ],
+        "required_live": "Exact independently pinned profile registration, installed reviewer and guard pins, and authenticated same-original observer binding. The eventual real verdict has a separate authenticated evaluation receipt."
+      }
+    },
+    {
+      "id": "BST-01",
+      "from_state": "ClaimAbsent",
+      "to_state": "BootstrapRouteUnavailable",
+      "context": "The project is enrolled and routine intake is the component under repair; the standing receiver cannot provide the first claim.",
+      "action": "Reconcile the protected handoff for a separate enrolled Control maintenance action and exact reviewed inputs.",
+      "response": "If an action is confirmed absent follow COM-02 once; if access is unknown or denied retain the predecessor and address that exact dependency without repeating checks.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_control_bootstrap.py"
+        ],
+        "required_live": "Exact claim absence, project enrollment and missing owner capability."
+      }
+    },
+    {
+      "id": "BST-02",
+      "from_state": "BootstrapRouteUnavailable",
+      "to_state": "ControlBootstrapRegistered",
+      "context": "An existing or newly commissioned and independently verified Control maintenance callable matches the exact fresh independently reviewed and pinned original.",
+      "action": "Register the pinned launcher and exact original once in new private custody. If interrupted, reconcile the same registration before making it callable.",
+      "response": "No grant, claim, selector or service change from registration.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_control_bootstrap.py"
+        ],
+        "required_live": "Original registration receipt and exact launcher and registration fingerprints in owner custody."
+      }
+    },
+    {
+      "id": "BST-03",
+      "from_state": "ControlBootstrapRegistered",
+      "to_state": "ControlBootstrapVerified",
+      "context": "The registration and pinned launcher are installed in enrolled Control custody.",
+      "action": "Read them independently and use verify-only to match the live Control identity, commissioning digest, epoch and project binding.",
+      "response": "Verified ability to invoke is not a grant or an owned issue.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_control_bootstrap.py"
+        ],
+        "required_live": "Exact installed readback and authenticated current status and enrolled repository binding."
+      }
+    },
+    {
+      "id": "BST-04",
+      "from_state": "ControlBootstrapVerified",
+      "to_state": "BootstrapGrantVerified",
+      "context": "The exact registered original is approved for one initial ordinary grant.",
+      "action": "Issue once through the existing fixed grant caller. After an uncertain reply observe the retained original and do not resend.",
+      "response": "An authenticated grant allows only its existing scope; no claim or launch has yet been proved.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_control_bootstrap.py"
+        ],
+        "required_live": "Matching original grant receipt and digest; no replacement or duplicate action."
+      }
+    },
+    {
+      "id": "BST-05",
+      "from_state": "BootstrapGrantVerified",
+      "to_state": "Claimed",
+      "context": "The assigned peer has the verified grant for the exact scope, source, worker and attempt.",
+      "action": "Use the existing shared claim protocol for that original and read back current ownership separately.",
+      "response": "Continue only with the verified scoped owner. Do not infer ownership from a grant or registration.",
+      "evidence": {
+        "fixture": [
+          "tests/delivery/test_control_bootstrap.py"
+        ],
+        "required_live": "Current authority claim receipt with exact scope, source, worker, attempt and epoch."
+      }
+    },
+    {
+      "id": "COM-36",
+      "from_state": "CommissioningInputsPrepared",
+      "to_state": "CommissioningInputsPrepared",
+      "context": "A successor archive is being assembled beside a current predecessor, while source, disk closure, role profile, account metadata or selector evidence is still being reconciled.",
+      "action": "Retain the exact successor source head/tree separately from the selected predecessor; compare the canonical archive/role-profile digests with independently read disk hashes, and bind the standard fixed normal-stage prefix and protected UID-specific data references without copying credentials or account identifiers.",
+      "response": "A sanitized subscription/account metadata view is not the quota-account proof, and a matching disk hash is not canonical archive acceptance. Do not rediscover a restart path, promote a retired writer over the current Native Pool, or replay a test or historical queue.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Exact successor source/tree and canonical artifact/profile pins, current predecessor selector readback, Native Pool identity, protected UID data-reference custody, and separately retained sanitized account and quota-account metadata evidence."
+      }
+    },
+    {
+      "id": "REV-18",
+      "from_state": "ReviewPrincipalPresent",
+      "to_state": "ReviewerBindingVerified",
+      "context": "UID 883 has a separately approved no-write profile and registration/readback, but no eligible review original has been submitted.",
+      "action": "Verify the enrolled UID 883 profile fingerprint, guarded-runner provenance, Native Pool reservation/projection and authenticated terminal-decision callback against the exact role pins. Keep registration and current-account metadata distinct from an evaluator run and its quota-account proof.",
+      "response": "Profile registration/readback proves neither a decision nor work completion. A successful exit, log, old verdict, synthetic result, retired writer or copied credential cannot stand in for authenticated terminal proof for a current run.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Actual UID 883 role/profile registration, distinct Native Pool and guarded terminal/projection readbacks, callback identity readback, and an authenticated terminal decision only when real eligible work exists."
+      }
+    },
+    {
+      "id": "OPS-07",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "A paired successor/predecessor rollout has an effective selected pair or a verified rollback, and UIF/OffMenu polling must be observed without manufacturing work.",
+      "action": "Read the same installation original and independently compare effective selector, authority version, authenticated role startup and each enabled project's current poll. Preserve rollback evidence and reconcile an uncertain original before any retry.",
+      "response": "Activation and polling are reported separately from completed/reviewed/published/released/refilled proof. If no fresh eligible work exists, retain that absence; do not restart discovery, replay UIF-1332, or use an old/test queue as a refill surrogate.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Paired install/rollback original, effective selector and authority readbacks, authenticated role startup, and distinct UIF and OffMenu poll receipts. Live completion/refill requires a separate real eligible-work lifecycle receipt."
+      }
+    },
+    {
+      "id": "COM-37",
+      "from_state": "CommissioningInputsPrepared",
+      "to_state": "CommissionedActionsUnverified",
+      "context": "A guarded-anchor readback proves the current guard differs from a predecessor's historical stage approval, and the release owner creates one immutable paired original for the unchanged final archive and v11 beside the active predecessor.",
+      "action": "Retain the guarded-anchor distinction and reconcile the same paired original through registration and stage readback. Preserve the predecessor and archive pins; do not substitute the predecessor's historical approval for the current guard or mint another original after a lost reply.",
+      "response": "Registration and `staged` are distinct from selection, effective authority, service start, polling, or completed/refilled work. This recovery example adds no operational gate and supplies no cutover claim.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Guarded-anchor readback 01a23062-2a5b-bf96-ef75-0e687f26b6b8; immutable paired original 70517cfeb8e126b117bf426a4ff9bf289435bf6370806f40de27c4bb790a6432; and terminal registration/stage readback 01a23064-6705-b5f8-38f2-b0b15f14743b. Independently read back later selection, authority, startup and polling before claiming them."
+      }
+    },
+    {
+      "id": "OPS-08",
+      "from_state": "CommissionedActionsUnverified",
+      "to_state": "CommissionedActionsUnverified",
+      "context": "An authenticated listener repair and 64-slot dashboard readback exist, but registration through the Native broker read owner.cfg before the conductor first loaded a real workflow, and parked provider policy covered OffMenu but not the also-enabled UIF project.",
+      "action": "Use the supported fix-forward at 07cc915b: align the provider policy for both enabled projects and register only after the first successful real workflow load, without adding another load. Reconcile the existing current release path and preserve rollback history.",
+      "response": "Listener deployment or dashboard capacity is not poll proof. The historical/current rollback-anchor mismatch at 01a23082-a398-f5da-0664-43875459444d is not approval for the correction. This evidence adds no operational gate and does not claim selection, startup, polling, or service restoration.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Independent effective selector and authority readback, authenticated role startup, and distinct UIF and OffMenu poll receipts after the fix-forward. Until then, outcome remains pending."
+      }
+    },
+    {
+      "id": "OPS-09",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "The active v11 authority at 100% has authenticated Native and completed three independent managed Linear polls for each enabled project after the 07cc915b fix-forward.",
+      "action": "Retain the exact terminal and separately report current eligibility: OffMenu has 58 delivery-exception dashboard gates but zero runnable items, the standing store has zero approvals, and UIF-1332 remains administratively Done from its original receipt without replay.",
+      "response": "Repeated polls prove polling only. Do not manufacture work or promote an empty/held disposition into completion, refill, hosted Morgan wake-up, or a service-wide BAU claim.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Terminal 01a2308d-e543-af29-67f4-e26ce7a45b94 with authenticated Native, active v11 at 100%, and three managed Linear polls each for UIF and OffMenu. Fresh completion/refill or hosted Morgan evidence remains separately required."
+      }
+    },
+    {
+      "id": "ADM-18",
+      "from_state": "Polling",
+      "to_state": "Candidate",
+      "context": "A normal Native Linear issue/current-source read is available under protected project policy; routine work must not depend on manually entered standing snapshots.",
+      "action": "Control UID 983 deterministically derives the bounded no-write plan, records the exact original, and invokes existing /v1/grant for its own per-issue receipt. Retain the single atomic shared claim fence between Morgan and Stokowski. Explicit snapshot entries remain for exceptional plans.",
+      "response": "This corrects deployment architecture only. It neither creates a user requirement nor proves a live grant, and preserves write, review, publication, pause and hold boundaries.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Authenticated Native issue/current-source and protected policy readback, exact original, grant receipt, and current atomic claim. Staged selector receipt 01a230ac-481e-6e69-8b5a-3b9dd15b63da and source candidate 9013 are not substitutes. The real 29,894,399-byte bundle is streamed through the shared 512 MiB workspace verifier; no synthetic proof or live outcome is claimed."
+      }
+    },
+    {
+      "id": "OPS-10",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "Installed 9013 held real proof serialization on Path versus PosixPath type identity; b4 sustained three immutable Control plans with explicit narrow root-owned existing-assignment custody and typed joins at 2.25, 4.29, 15.404 and 25 seconds.",
+      "action": "Retain type identity, immutable-plan, custody and original boundaries. Recognize the protected 8e8024c7c367b1a2df91ae5253e801048ec9f7f7 receipts for automatic publication and Native shared-claim dispatch across UIF and OffMenu, without widening the claim.",
+      "response": "The 64 shared scheduler ceiling is distinct from StockCodexBinding._busy’s one adapter turn in flight. App Server started three under the 60-second cap; at least two timed out and the earlier third remains diagnostic. An ephemeral thread cannot recover terminal state through includeTurns/thread/turns/list: retain the original and do not replay. Reviewer, release/refill and recurring Morgan remain unverified.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Protected release receipt comment e732d1f1-9cf8-4767-86aa-47da293112d3, separate reviewer decision, release/refill and recurring Morgan evidence. Do not promote dispatch evidence into those outcomes."
+      }
+    },
+    {
+      "id": "OPS-11",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "Event-driven author candidate 6f4f1d1245380ce46ca95df1569fca66e194736a passed 1,167 runnable entries (1,118 passed, 49 skipped), covering a real Unix websocket beyond the start window, exact same-claim renewal and custody-loss hold.",
+      "action": "Keep pre-start network bounds, authority renewal and a completion event as distinct evidence. Do not apply while Foo remains 8e and the paired driver's true quiescence (running/retrying/queued = 0 and zero pool) cannot be reached because no supported drain exists for dashboard-held retries.",
+      "response": "The candidate is installed/activated under protected pair a3503b8d99f4b78c08ceeccfb85c6da9ae0ca180d836972834e1f81528923243 and authority v11 remains unchanged at 100%. Authenticated startup and repeated UIF/OffMenu polls under invocation 36ce941c42b54f8097cbc1ea308fb5e6 are verified by terminal 01a23104-4a76-4ff2-aef8-58f0afc56cd7. UIF-1349 was accepted into Codex once (20:50; running/turn count 1 at 20:51); terminal, reviewer and refill remain unverified.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Protected installer/activation and authenticated startup/poll receipts. Separate terminal, reviewer result, completion/refill and recurring Morgan evidence remains required. UIF-1349 tracks same-issue successor work."
+      }
+    },
+    {
+      "id": "REC-19",
+      "from_state": "OutcomeHeld",
+      "to_state": "OutcomeHeld",
+      "context": "All three account-authenticated App Server ephemeral threads are no longer loaded; Native returns HistoricalClaimRequired because the exact persisted originals have expired leases. Only local .ordinary-start/.codex-intent markers remain, with no result or publication.",
+      "action": "Use the user-authorized scoped abandonment route: enrolled Control /v1/attest records kind=completion, accepted=false as immutable scoped operator-decline evidence; enrolled Native /v1/release accepts false with the same exact fact and reconciled() zero in-flight effects. For any later fresh attempt retain the prior completion SHA, release exact prior, reconstruct, create new attempt and satisfy previous-grant CAS.",
+      "response": "All three exact declines/releases succeeded, then same-selection restart reached authenticated invocation ac59a82d64c34113977074b677e0e1e1 with zero running/retrying/queued at 01a230f9-788a-a4c4-d758-bf0957c138da. Decline remains neither result nor approval; old journals remain and no independent review is fabricated. The first producer/projection requires previous is None, so no automatic successor admission follows.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Authenticated original 01a230f3-09db-6a88-2a98-c8c06609cab6, Control 01a230f5-b4e1-c2c3-0855-2f911ef807ae, Native release 01a230f7-1b1d-70d0-baae-8920253bb329 and independent restart/zero-work receipt 01a230f9-788a-a4c4-d758-bf0957c138da. Fresh pairing's predecessor observation, successor admission/reclaim and real finish/refill require separate evidence; the preceding registered original is unapplied and never reused."
+      }
     }
   ],
   "invariants": [
@@ -494,6 +1613,7 @@
     "A known test is not production evidence; missing live ports stay held.",
     "A scoped hold does not create a duplicate claim or suspend disjoint eligible work.",
     "White-room reconciliation reuses existing startup and recovery controls; it is not a new approval or a per-poll gate.",
-    "Qualification states describe evidence, not runtime admission or an added production gate."
+    "Qualification states describe evidence, not runtime admission or an added production gate.",
+    "Foo-local notifications are not a dependency for hosted Morgan. Native and Morgan use one shared claim store, with at most one current owner of the same immutable issue."
   ]
 }

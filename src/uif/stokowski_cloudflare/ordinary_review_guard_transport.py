@@ -1,0 +1,168 @@
+"""Fixed UID-883 to UID-879 transport for typed guarded review records.
+
+The controller alone owns the typed helper and creates/observes a role slot.
+The reviewer can request preparation for its exact Native evidence or observe
+that same reservation; it cannot select a helper action, slot, credential, or
+role executable.
+"""
+
+from base64 import b64decode, b64encode
+from dataclasses import asdict
+import os
+import socket
+
+from ..effect_authority import AuthorityIdentity, pinned_sha
+from ..handoff_store import Hold, decode, require, wire
+from ..shared_issue_coordinator import _fence
+from .native_composition import OrdinaryCompletionSignal
+from .ordinary_evaluator_finalizer import GuardedNoWriteExit, GuardedNoWriteLaunch
+from .ordinary_guarded_evaluator import PreparedGuardedEvaluation
+from .ordinary_owner_transport import OwnerEndpoint, _peer_equals, _read_deadline
+from .ordinary_reviewer_decision import GuardedProjectionObservation
+from .ordinary_review_worker import ReviewEvaluationRequest
+
+_SCHEMA = 'uif.foo-review-guard/1'
+_LIMIT = 512 * 1024
+
+
+def _request(value):
+    require(type(value) is dict and value.get('schema') == _SCHEMA, 'ordinary_review_guard_transport')
+    return wire(value)
+
+
+def _review(value):
+    try:
+        signal = value['signal']
+        return ReviewEvaluationRequest(
+            value['original_id'], value['evidence_sha256'],
+            OrdinaryCompletionSignal(**{**signal, 'fence': _fence(signal['fence'])}),
+            AuthorityIdentity(**value['reviewer']), value['evaluator_profile_sha256'])
+    except (KeyError, TypeError, ValueError):
+        raise Hold('ordinary_review_guard_transport_request') from None
+
+
+def _prepared(value):
+    try:
+        evaluation = _review(value['evaluation'])
+        out = PreparedGuardedEvaluation(evaluation, value['reviewer_uid'], value['guard_sha256'],
+            value['dropper_sha256'], value['runtime_sha256'], value['role_policy_sha256'],
+            value['workspace'], value['directory'], value['runner_request'], value['runner_request_sha256'])
+    except (KeyError, TypeError, ValueError):
+        raise Hold('ordinary_review_guard_transport_prepared') from None
+    require(value == asdict(out), 'ordinary_review_guard_transport_prepared')
+    return out
+
+
+def _projection(value):
+    try:
+        launch = GuardedNoWriteLaunch(_review(value['launch']['request']),
+            value['launch']['launch_sha256'], value['launch']['lease_id'], value['launch']['role_policy_sha256'])
+        stopped = GuardedNoWriteExit(**value['stopped'])
+        out = GuardedProjectionObservation(launch, stopped, value['source_projection_sha256'],
+            value['returned_projection_sha256'], b64decode(value['output_manifest'], validate=True),
+            b64decode(value['launch_record'], validate=True), b64decode(value['terminal_record'], validate=True),
+            b64decode(value['decision_event'], validate=True))
+    except (KeyError, TypeError, ValueError):
+        raise Hold('ordinary_review_guard_transport_projection') from None
+    return out
+
+
+def _projection_wire(value):
+    require(type(value) is GuardedProjectionObservation, 'ordinary_review_guard_transport_projection')
+    return {'launch': asdict(value.launch), 'stopped': asdict(value.stopped),
+            'source_projection_sha256': value.source_projection_sha256,
+            'returned_projection_sha256': value.returned_projection_sha256,
+            'output_manifest': b64encode(value.output_manifest).decode(),
+            'launch_record': b64encode(value.launch_record).decode(),
+            'terminal_record': b64encode(value.terminal_record).decode(),
+            'decision_event': b64encode(value.decision_event).decode()}
+
+
+def bind_controller_review_guard_ingress(*, control_uid, reviewer_uid, release_sha256,
+                                         profile_sha256, prepare, observe, start, timeout=10):
+    """Controller endpoint: expose only sealed preparation and observation."""
+    require(type(control_uid) is int and type(reviewer_uid) is int and control_uid != reviewer_uid
+            and callable(prepare) and callable(observe) and callable(start)
+            and pinned_sha(release_sha256) == release_sha256
+            and pinned_sha(profile_sha256) == profile_sha256, 'ordinary_review_guard_transport_binding')
+
+    def serve(connection):
+        with connection:
+            require(os.geteuid() == control_uid, 'ordinary_review_guard_transport_role')
+            _peer_equals(connection, reviewer_uid)
+            raw = _read_deadline(connection, timeout, limit=_LIMIT)
+            body = decode(raw, limit=_LIMIT)
+            require(raw == _request(body) and set(body) == {
+                'schema', 'release_sha256', 'profile_sha256', 'action', 'request', 'current'},
+                'ordinary_review_guard_transport_request')
+            require(body['release_sha256'] == release_sha256 and body['profile_sha256'] == profile_sha256,
+                    'ordinary_review_guard_transport_pin')
+            request = _review(body['request'])
+            require(asdict(request) == body['request'] and request.evaluator_profile_sha256 == profile_sha256,
+                    'ordinary_review_guard_transport_profile')
+            if body['action'] == 'prepare':
+                # Controller independently resolves the exact Native result;
+                # reviewer bytes cannot select or replace that source.
+                require(body['current'] is None, 'ordinary_review_guard_transport_request')
+                result = prepare(request)
+                require(type(result) is PreparedGuardedEvaluation and result.evaluation == request,
+                        'ordinary_review_guard_transport_prepared')
+                reply = {'schema': _SCHEMA, 'prepared': asdict(result), 'projection': None}
+            elif body['action'] == 'start':
+                require(body['current'] is None, 'ordinary_review_guard_transport_request')
+                # Start is idempotent only for this exact controller-sealed
+                # original; the controller owns the durable one-shot fence.
+                result = start(request)
+                require(result is None, 'ordinary_review_guard_transport_start')
+                reply = {'schema': _SCHEMA, 'prepared': None, 'projection': None}
+            else:
+                require(body['action'] == 'observe' and body['current'] is None,
+                        'ordinary_review_guard_transport_request')
+                result = observe(request)
+                require(result is None or type(result) is GuardedProjectionObservation,
+                        'ordinary_review_guard_transport_projection')
+                reply = {'schema': _SCHEMA, 'prepared': None,
+                         'projection': None if result is None else _projection_wire(result)}
+            connection.sendall(_request(reply))
+    return serve
+
+
+def bind_controller_review_guard_client(*, endpoint, reviewer_uid, control_uid, release_sha256,
+                                        profile_sha256, timeout=10):
+    """Reviewer client for its one exact controller-owned guarded run."""
+    require(type(endpoint) is OwnerEndpoint and endpoint.uid == control_uid
+            and type(reviewer_uid) is int and reviewer_uid != control_uid,
+            'ordinary_review_guard_transport_binding')
+    require(pinned_sha(release_sha256) == release_sha256
+            and pinned_sha(profile_sha256) == profile_sha256,
+            'ordinary_review_guard_transport_binding')
+
+    def call(action, request, current=None):
+        require(type(request) is ReviewEvaluationRequest and current is None,
+                'ordinary_review_guard_transport_request')
+        sent = _request({'schema': _SCHEMA, 'release_sha256': release_sha256,
+                         'profile_sha256': profile_sha256, 'action': action,
+                         'request': asdict(request), 'current': None})
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(timeout); connection.connect(str(endpoint.path)); _peer_equals(connection, control_uid)
+            connection.sendall(sent); connection.shutdown(socket.SHUT_WR)
+            raw = _read_deadline(connection, timeout, limit=_LIMIT)
+        reply = decode(raw, limit=_LIMIT)
+        require(raw == _request(reply) and set(reply) == {'schema', 'prepared', 'projection'},
+                'ordinary_review_guard_transport_reply')
+        return reply
+
+    def prepare_guarded(request, current):
+        # ``bind_guarded_evaluator`` already authenticates this value locally.
+        # It is deliberately not transmitted to the controller.
+        del current
+        return _prepared(call('prepare', request)['prepared'])
+
+    def observe(request):
+        result = call('observe', request)['projection']
+        return None if result is None else _projection(result)
+
+    def start(request):
+        require(call('start', request)['prepared'] is None, 'ordinary_review_guard_transport_start')
+
+    return prepare_guarded, observe, start

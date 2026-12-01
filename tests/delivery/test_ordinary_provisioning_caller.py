@@ -71,6 +71,18 @@ class WorkspaceOwnerTest(unittest.TestCase):
         self.assertEqual(prepare.call_count, 1)
         self.assertFalse(self.target.exists())
 
+    def test_workspace_observer_never_places_or_recreates_a_workspace(self):
+        self.assertIsNone(self.action.observe_retained())
+        exact = self.action()
+        self.assertEqual(self.action.observe_retained(), exact)
+        separate = self.target.with_name('saved-final')
+        self.target.rename(separate)
+        with patch.object(caller, 'place_prepared_workspace') as place:
+            with self.assertRaisesRegex(Hold, 'placement_ambiguous'):
+                self.action.observe_retained()
+            place.assert_not_called()
+        self.assertFalse(self.target.exists())
+
     def test_wrong_approved_bundle_does_not_reserve(self):
         self.inputs = replace(self.inputs, bundle_sha256='0'*64)
         with self.assertRaisesRegex(Hold, 'ordinary_workspace_verified_inputs'):

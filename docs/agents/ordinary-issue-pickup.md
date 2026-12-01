@@ -109,7 +109,265 @@ occurrence and dispatch identity, exact durable target and original platform run
   scope and missing mounts distinct. Do not replay a write, change eligibility
   or extend permissions because a status report is stale or incomplete.
 
+### Reconcile claim and owner route before staging
+
+Claim readback and owner-route readback are independent. Read the exact enrolled
+project, immutable issue and scope through the existing authority. Use the
+current release handoff to identify the owner route and reconcile any known
+original once before staging. Classify the evidence without changing policy:
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| Authenticated authority confirms there is no current claim | Route the eligible candidate through the documented enrolled Control intake when that route is verified for this scope. | **ClaimAbsent** is not an engineering claim, a dispatch permission, or an alternative grant. | Authenticated absence for the exact project, issue and scope, with current role and epoch. |
+| Claim read is denied, unavailable or inconclusive | Preserve the exact failure and reconcile through the existing authority; do not assume no owner. | **ClaimUnknown**; hold dependent effects without affecting independent authorized work. | Scoped read failure or unsatisfied proof, not an empty queue or a Linear status. |
+| Reusable owner invocation is not verified, or effective configuration shows it is not mounted | Record the missing enrolled role, scoped action or input and expected readback; do not treat a runner or staged launcher as the owner port. | **OwnerRouteUnverified** when unclear; **OwnerRouteUnbound** only when effective configuration confirms no mount for this scope. | Candidate and installation identity, role/route readback, and the exact absent or unverified binding. |
+| An authenticated one-shot action exists for a different original | Read its retained scope and original without invoking it. Preserve the receipt; do not substitute it for standing intake. | **HistoricalOnly** is custody evidence, not a reusable route for the new candidate. No replay. | Exact original and action receipt, installation and scope, and the actual supported invocation. |
+| The enrolled owner's standing route is bound to this candidate | Use the reviewed release-bound selector with the existing native workspace custodian and enrolled Control receiver. Read the protected assignment and current authority separately; reconcile the same original if a reply is uncertain. | **StandingRouteBound** is not a claim or delivery proof. Advance on the distinct receipts for grant, claim, execution, independent completion and refill. | Actual invocation locator, current commissioned role and enabled roster, and exact grant/assignment, claim, completion and distinct next pickup when observed. |
+
+If normal intake is itself the item being repaired, a confirmed
+**ClaimAbsent** and missing standing receiver select the
+[first Control bootstrap](../windmill/foo-installer-workflow.md#register-the-first-control-bootstrap-when-standing-intake-is-unavailable),
+not normal claim retry. Keep registration, verify-only readback, grant and
+worker claim separate (`BST-01` through `BST-05`). Only an existing
+authorized maintenance route and reviewed fixed original can bootstrap;
+record **BootstrapRouteUnavailable** if either is absent. Do not replay a
+historical original or use the release installer as Control authority.
+
+These outcomes describe the existing intake and recovery proofs, not an extra
+approval, production gate, or reason to repeat an already settled operation.
+
+### Commission a missing maintenance action without waiting on normal intake
+
+Use `COM-01`–`COM-11` and the [find-or-create procedure](../windmill/foo-installer-workflow.md#find-or-create-an-enrolled-commissioning-action) after one reconciliation. Separate a confirmed absence
+or a historical-only scope from inaccessible records or a denied call.
+If the action is absent, prepare a bounded owner-side action from the pinned
+reviewed source. Use the existing authorized Foo maintenance carrier only
+as transport, keeping enrolled identities, credentials and guarded role
+operations in place. A generic root command is not the enrolled actor.
+
+| Owner | Fixed action | Receipt before selection |
+| --- | --- | --- |
+| Native custodian | Bind `NativeScopeReadback` to exact UIF tracker scope and the existing authenticated native issue reader; use the native workspace custodian for the trusted workspace observation. | Native tracker/issue scope and workspace observation under the selected candidate binding. No admission from a digest. |
+| Control | Register the independently pinned fresh original through `register_control_bootstrap`; independently invoke its verify-only action. | Exact installed locator and current role, project, scope, and original fingerprint. Do not send a grant during preflight. |
+| Enrolled reviewer | Use `register_guarded_profile` with the existing reviewer guard and independently pinned no-write profile. Read it back and verify the authenticated same-original observer before attaching the Control verdict reader. | Distinct reviewer identity and custody, profile fingerprint and observation connection. No executor acknowledgement or historical written report is a verdict. |
+
+Keep the predecessor selected while preparing or verifying actions. Never
+reuse an original for a different scope. If a write response is uncertain,
+recover the same original and its effective readback. If a required role,
+authorization or protected input cannot be obtained, record that exact
+dependency and continue independent authorized work; an acknowledgment
+without a receipt does not resolve it. After the three role bindings verify,
+continue the existing paired install and confirm real independent verdicts,
+settlement and refill after selection. This correction describes existing
+authority and evidence, not an additional approval or runtime gate.
+
+### Resolve the authoritative commissioning inputs
+
+Use the current protected release handoff to identify the exact candidate,
+existing role enrollment, and independent source of every pin. Do not use
+a ticket, model output, synthetic record, or another role to supply the
+production facts for that role.
+
+| Input | Authoritative producer and callable | If absent or mismatched |
+| --- | --- | --- |
+| Native tracker and workspace receipt | The enrolled native custodian resolves the approved roster and repository scope, reads the issue with the installed native tracker client through `NativeScopeReadback`, and observes the exact workspace original through the protected workspace observer. | Restore the existing enrolled read binding against the current approved tracker and workspace row. Do not use a different project's client, reuse a historical digest, or infer eligibility. |
+| Fresh Control original and evidence | The existing admission approval source supplies the reviewed exact issue/source/worker/attempt and reconstruction; the enrolled Control owner consumes the native scope and workspace receipts and the independently pinned typed original. Use the fixed bootstrap launcher `register` and then `verify` under the existing protected carrier. | If only the action is absent, prepare the bounded bootstrap. If the reviewed assignment or pin is missing, send that exact missing input to the enrolled assignment authority; do not mint or replay a grant. |
+| Reviewer profile and independent observation | The existing enrolled reviewer and protected commissioning maintainer use the current role record for the pinned guard, dropper, runtime and policy. The approved no-write configuration supplies its independently retained canonical fingerprint. Run `review_profile_bootstrap register` and then `verify`; mount the guarded same-original observer under the reviewer's existing custody. | If the profile is missing, derive a candidate from the approved role policy and separately obtain its exact review pin. If the observer is missing, bind the authenticated runner observation; a process exit, profile verify, historical written report, or copied credential is not a receipt. |
+
+Track each role as matched, absent/historical-only, mismatch, or unknown/denied.
+Only authenticated absence advances to an already authorized bootstrap.
+Unknown or denied reads require resolving the exact permission or evidence,
+not another install. Record the operation kind, role, candidate and pins with
+each original. Commissioning success still needs independent role readback.
+Only an authoritative no-effect outcome with unchanged readback permits a
+new operation; conflict holds that exact scope. A final release TAR digest
+is not the pre-existing owner/source/roster binding digest. Assemble and
+register the pair through the existing installer after verifying the role
+bindings, then observe the production verdict and refill separately.
+
+### Recover a confirmed unbound route before cutover
+
+Keep the predecessor selected when detached qualification passes but the
+standing owner route is confirmed unbound or only a historical one-shot is
+verified. The release writer coordinates the existing native custodian,
+enrolled Control issuer and independent reviewer. Reuse native selection,
+review and authority interfaces first; implement or connect only the missing
+owner-side resolution and authenticated transport. Scheduler hints never
+carry credentials, owner decisions or protected paths.
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| **OwnerRouteUnbound** or **HistoricalOnly** | Locate the supported owner-side installer in the [protected release handoff](../windmill/foo-installer-workflow.md#admit-the-first-ordinary-issue-independently-of-startup); reconcile any recorded installation original once. Do not invoke the old grant. | **OwnerInstallRouteUnverified** until the installer and enrolled scope are verified. Keep the predecessor selected. | Effective absence or historical scope, exact candidate, and protected handoff reference. |
+| **OwnerInstallRouteUnverified** | Match the callable installer to the enrolled role, exact scope and candidate. Send authenticated absence to COM-01; record exact mismatch, unknown or denied separately. | **OwnerInstallRouteVerified** on an exact match. Generic host access is not owner authority. | Protected invocation locator, installed owner identity and approved scope, or scoped evidence of the blocker. |
+| **OwnerInstallRouteVerified** or **OwnerInstallOutcomeUnknown** | The enrolled owner installs through the verified path. If submission is uncertain, retain its original identity and inspect the same receipt and effective binding; do not submit another installation while uncertain. | **StandingRouteBound** only on an exact installation receipt and independent effective readback. Return to the installer path only after authoritative proof the prior original had no effect. An absent receipt is not that proof. | Original installation receipt and independent readback of the exact scoped receiver, or terminal no-effect proof and unchanged binding. |
+| **StandingRouteBound** (qualification) | Exercise the actual generated launcher against the exact proposed authority build through the attached owner actions. Verify scoped grant and assignment, single claim and independent same-original completion observation. | Installation does not prove grant, claim or readiness. Do not infer release qualification from callbacks, fixtures or CI. | Candidate source/tree, approved roster, launcher/client and authority pins, and separate grant, claim and completion evidence. |
+| **StandingRouteBound** | Prepare and register the exact archive and authority pair with its predecessor and rollback through the existing paired installer. | **ReleaseEvidencePrepared**; registration is not selection or live acceptance. | Accepted archive digest, exact authority version, registered upgrade original and verified rollback. |
+| Registered pair selected through the existing upgrade | Independently read back both active sides and each enabled project's real poll. Observe a distinct eligible issue through claim, completion, settlement and release, then a different eligible pickup. | Report selected and live-accepted scope separately. No broadened permissions, replay or added approval. | Effective installed identities and recognized original receipts for live polling, completion, release and distinct refill. |
+
+### Reuse native and hosted interfaces before adding an adapter
+
+Use the selected runtime to verify that the existing interface covers the
+required actor, phase, input, permission and output. Reuse native polling,
+dispatch, review, publication and settlement. A stage-entry hook runs after
+initial selection and is not a substitute for pre-dispatch owner admission.
+Reuse the existing hosted send and exact-run observation interfaces for the
+enrolled hosted target. A successful one-off run is not evidence of a
+recurring trigger; qualify the actual recurrence separately.
+
+When a no-write completion notification is lost before it reaches the
+reviewer, the authorized native custodian can use
+`observe_ordinary_completion_signal` with the already verified workspace
+and exact current original. A matching reservation is not review, completion
+or permission to resend it. Continue independent review of that original
+only through the existing role; if an owner effect was already reserved,
+observe the same owner original and authoritative receipt. An authenticated
+missing marker and a changed or inaccessible marker are different outcomes.
+No new claim, scheduler, review queue or grant is introduced by this lookup.
+
+### Preserve one original across restart and both peers
+
+The owner transport is a notification, not a durable queue. Linear remains
+the issue intake, and the shared authority remains the only cross-peer claim
+store. A Foo-local listener must never be required for Morgan's hosted
+intake, ownership observation or other authorized work. Use qualified
+independent hosted wake/observe for Morgan and the same authority for both
+peers. A race for the same immutable issue has one winner; disjoint current
+claims remain independent when either peer is unavailable.
+
+If initial provisioning reserved a grant before a crash or lost reply, use
+the installed Control owner’s `mount_provisioning_observer` on the exact
+retained scope and attempt. It verifies the journal-bound request and reads
+the original authority receipt without reconstructing an approval, selecting
+a new issue, resending the grant or publishing the assignment. A verified
+receipt does not itself prove assignment, shared claim or safe refill.
+Continue the existing owner procedure only from the exact current evidence;
+retain a missing or uncertain original and continue independent work.
+
+### Distinguish handoff, evidence and independent verdict
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| Native preparation is requested or acknowledges arrival | Before preparing, compare the selected mount and private root with approved project custody and the current plan. Read the exact prepared original through the authenticated custodian action; Control verifies that receipt against the same scope and workspace identity. | **WorkspacePrepareAcknowledged** is not **WorkspaceReceiptVerified**. Only typed absence from the enrolled observer permits first preparation; a partial journal or missing reply is unresolved. An ACK alone cannot authorize the grant or assignment. The enrolled Control policy must bind the approved provisioning digest to the device and inode observed after placement. | Effective root and custodian identity, exact source, issue, attempt, original and workspace device/inode in the independently authenticated receipt. |
+| Result notice is retained, but reviewer delivery is missing or uncertain | Recover the exact persisted notice and result through the authorized custodian; let the enrolled reviewer independently inspect that original or read back a late verdict. Do not resend the notification. | **CompletionDeliveryUnverified** is not review or acceptance. A late independent verdict for the same original can continue through existing Control attestation; a missing or mismatched verdict keeps only dependent effects held. | Exact native notice/result, review custody and original verdict identity, then distinct authenticated Control completion. |
+| Native and reviewer names resolve to the same operating-system principal or share write custody | Compare effective principals and protected custody, not display names or role aliases. Require the existing distinct enrolled reviewer and its independently protected verdict before accepting a result. | **ReviewIndependenceUnverified**; a second alias, peer label or process under the same principal does not establish independent review. | Effective principal and enrollment readbacks, independent custody and verdict bound to the exact original. |
+
+Apply these distinctions on Foo and hosted Morgan under their respective
+owner interfaces and the same shared authority. Foo-local transport is not
+a Morgan prerequisite. These are proof and recovery distinctions for
+existing controls, not a new gate or an assertion that either route is
+installed.
+
+### Distinguish reviewer identity from commissioning
+
+A distinct OS account is necessary for local custody but does not establish
+a standing no-write review role. Read its existing protected role-launch
+record and separately verify exact-result readback, an independent
+evaluation profile, the verdict journal and the Control consumer.
+Commission the existing reviewer under its authorized profile if available;
+otherwise record the exact missing authority or interface. Do not treat
+historical-only custody, an account name or a role alias as acceptance.
+See [the reviewer commissioning steps](../windmill/protected-project-polling.md#commission-the-existing-independent-reviewer).
+
 ### Diagnose before calling the next action
+
+For a replacement ordinary release, report authenticated startup and each
+enabled project's poll independently of the outcome of a real eligible issue.
+An empty protected approval store can support a polling proof. Completion and
+refill need real eligible work. Leave settled issues such as UIF-1332 closed and
+retain the same original on uncertain outcomes. Record Foo selection, authority
+version, reviewer decision, publication, release, and refill at the point each
+becomes observable. [Foo rollout runbook](../windmill/foo-installer-workflow.md#uif-1348-rollout-evidence-distinctions)
+
+An authenticated listener deployment and a dashboard capacity readback do not
+prove that an orchestrator polled. In the UIF-1348 false start, registration
+through the Native broker read `owner.cfg` before the conductor first loaded a
+real workflow; the parked provider policy consequently covered OffMenu only,
+despite the same archive enabling UIF. The corrective source `07cc915b` aligns
+both enabled projects and registers after the first successful real load,
+without an extra load. Use the existing fix-forward/reconciliation path; do
+not treat the historical rollback anchor in
+`01a23082-a398-f5da-0664-43875459444d` as current approval. This remains
+pending until independent effective selection, authenticated startup, and both
+project polls are observed.
+
+The corrected active v11 authority later produced three independent managed
+Linear polls for each enabled project at terminal
+[`01a2308d-e543-af29-67f4-e26ce7a45b94`](https://windmill.aldous.info/run/01a2308d-e543-af29-67f4-e26ce7a45b94?workspace=foo).
+That confirms Native polling, not a task lifecycle: the OffMenu dashboard's 58
+delivery-exception gates yielded zero runnable items, the standing store had
+zero approvals, and UIF-1332 remained administratively Done under its original
+receipt without replay. Keep fresh completion/refill and hosted Morgan wake-up
+unknown until their own evidence exists.
+
+Routine intake does not require a manually entered standing snapshot. Under the
+protected project policy, Control UID 983 derives a deterministic bounded
+no-write plan from the authenticated Native issue and current source, records
+the original, then uses `/v1/grant`, which stamps the per-issue receipt. The
+atomic shared claim still fences Morgan/Stokowski; explicit snapshot entries
+remain exceptional plans. Preserve all write, review, publication and
+pause/hold boundaries. The correction is deployment architecture, not a user
+requirement or a current grant claim. The valid source bundle is 29,894,399
+bytes—not the former 4 MiB assumption—and candidate 9013 uses the shared 512
+MiB streaming workspace verifier. Staging selector readback
+`01a230ac-481e-6e69-8b5a-3b9dd15b63da` does not prove live intake.
+
+For the CARE recovery lens, preserve type and custody distinctions at the real
+boundary: installed 9013 correctly held proof serialization on `Path` versus
+`PosixPath` type identity; `b4` sustained three immutable Control plans and a
+narrow root-owned existing assignment, with typed joins at 2.25, 4.29, 15.404
+and 25 seconds. Release
+`8e8024c7c367b1a2df91ae5253e801048ec9f7f7` has protected evidence of
+automatic publication and Native shared-claim dispatch across UIF/OffMenu, but
+not reviewer, release/refill, or recurring Morgan proof. Treat the 64 shared
+scheduler ceiling separately from `StockCodexBinding._busy`'s one adapter turn
+in flight. App Server's three starts are bounded at 60 seconds; at least two
+timed out and an ephemeral thread cannot recover terminal state through
+`includeTurns`, `thread`, `turns`, or `list`. Preserve the original and do not
+replay the diagnostic third turn.
+
+Prefer an event-driven completion path to a replacement broad poll loop. Author
+candidate `6f4f1d1245380ce46ca95df1569fca66e194736a` passed 1,167 runnable
+entries (1,118 passed, 49 skipped), including real Unix-websocket coverage past
+the start window, same-claim renewal and custody-loss hold. Keep pre-start
+network bounds, authority renewal and completion events distinct. Foo is still
+8e: its paired apply requires running/retrying/queued = 0 and a zero pool, yet
+has no supported drain for dashboard-held retries and all three exact orders
+remain unresolved. The guarded reviewer’s 600-second maximum is a separate
+read-only audit/qualification item, not changed deployed behavior.
+
+The event release `6f4f1d1245380ce46ca95df1569fca66e194736a` is installed
+and activated under protected pair
+`a3503b8d99f4b78c08ceeccfb85c6da9ae0ca180d836972834e1f81528923243`
+(installer `01a230fe-f01c-b2de-ee6f-86e2b5f7827b`; activation
+`uif1348-6f4f1d12-normal-activation-v1` terminal
+`01a23100-3850-9464-261a-4e2523d198d3`). Authority v11 is unchanged at
+100%. Authenticated startup and repeated UIF/OffMenu polls are verified under
+invocation `36ce941c42b54f8097cbc1ea308fb5e6` at terminal
+`01a23104-4a76-4ff2-aef8-58f0afc56cd7`. UIF-1349 was accepted into Codex once
+(20:50 dispatch; running, turn count 1 at 20:51); terminal, reviewer and refill
+remain unverified. Same-issue successor work is tracked by
+[UIF-1349](https://linear.app/maldous/issue/UIF-1349).
+
+For expired ephemeral work, preserve the original and evidence boundary. The
+three exact App Server threads may be absent from thread/read while Native
+returns `HistoricalClaimRequired`: the persisted original's lease expired, and
+local `.ordinary-start`/`.codex-intent` markers alone are not a result or
+publication. The user-authorized abandonment route is an operator decline via
+Control `/v1/attest` with `kind=completion, accepted=false`, yielding an
+immutable scoped digest—not approval or a result—then matching Native
+`/v1/release false` with `reconciled()` zero in-flight effects. A future
+attempt requires exact-prior release, retained completion SHA, reconstruction,
+new attempt and previous-grant CAS; the first protected producer/projection
+requires `previous is None`. Dashboard retry is only in-memory and may be
+cleared by approved routine restart after durable release/zero-live readback.
+All three exact declines/releases then completed, followed by independent
+same-selection restart to authenticated invocation
+`ac59a82d64c34113977074b677e0e1e1` at zero running/retrying/queued; see
+[UIF-1348](https://linear.app/maldous/issue/UIF-1348#comment-d2286d7e-8bf1-4c11-a7d1-9ea25ca63564).
+Old journals remain and no independent review was fabricated. The same archive
+is only being freshly paired to a new predecessor-manager observation: its
+earlier registered original remains unapplied and is never reused. Do not
+claim successor admission/reclaim wiring or genuine finish/refill yet.
 
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
   state marker. A public stage announcement or tracker status mutation is not

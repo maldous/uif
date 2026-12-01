@@ -88,6 +88,28 @@ class FixedOrdinaryGrantTest(unittest.TestCase):
         with self.assertRaisesRegex(Hold, 'ordinary_grant_original_changed'):
             self.caller(replace(self.original, attempt_id='attempt-other'))
 
+    def test_restarted_observer_never_sends_or_reconstructs_an_original(self):
+        args = {'request_id':self.original.request_id, 'expected_grant_sha256':self.expected['grant_sha256']}
+        with self.assertRaisesRegex(Hold, 'original_unretained'):
+            self.caller.observe_retained(**args)
+        self.assertFalse(self.calls)
+        def lost():
+            raise AuthorityUnavailable('lost')
+        self.submit = lost
+        with self.assertRaises(AuthorityUnavailable):
+            self.caller(self.original)
+        fresh = FixedOrdinaryGrantCaller(self.transport, control_identity=self.identity,
+            installation_sha256=self.installation, original_directory=self.directory)
+        with self.assertRaisesRegex(AuthorityUnavailable, 'original_outcome_unknown'):
+            fresh.observe_retained(**args)
+        self.known = self.expected
+        self.assertEqual(fresh.observe_retained(**args), self.expected)
+        with self.assertRaisesRegex(Hold, 'original_changed'):
+            fresh.observe_retained(**{**args, 'request_id':'different'})
+        with self.assertRaisesRegex(Hold, 'original_changed'):
+            fresh.observe_retained(**{**args, 'expected_grant_sha256':'0'*64})
+        self.assertEqual(self.calls.count('/v1/grant'), 1)
+
     def test_unverified_grant_receipt(self):
         self.submit = lambda: {'grant_sha256': '0' * 64}
         with self.assertRaisesRegex(Hold, 'ordinary_grant_receipt_unverified'):

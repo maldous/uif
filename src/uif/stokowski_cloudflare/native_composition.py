@@ -18,7 +18,7 @@ from inspect import Parameter, getsource, signature
 from pathlib import Path
 from secrets import token_hex
 from tempfile import NamedTemporaryFile
-from threading import Event, current_thread
+from threading import Event, RLock, current_thread
 import subprocess
 import os
 import re
@@ -454,6 +454,19 @@ class NativeComposition:
         self._provider_discovery = None
         self._prepare_marked_reviews = None
         self._source_free_terminal = None
+        # These are deliberately process-local references. They are not a
+        # recovery ledger: after a Native restart there is no hydrated result
+        # to hand to another role until the normal lifecycle observes it again.
+        self._ordinary_completion_lock = RLock()
+        self._ordinary_completion_candidates = {}
+        self._ordinary_completion_recovery_enabled = False
+        self._ordinary_native_broker = None
+        # A separately enrolled Pool-owner preparation adapter may consume a
+        # live no-write completion.  It is process-local and keyed to the
+        # actual native owner; remote callers never provide a workspace path
+        # or select this callback.
+        self._ordinary_review_preparers = {}
+        self._ordinary_pool_review_preparer = None
 
     def installation(self):
         record = protected_record(self.path)
@@ -2380,6 +2393,193 @@ class NativeComposition:
                 'authority_read_only_owner')
         return grant, original
 
+    def install_ordinary_native_broker(self, *, projects, approved_scope, observe_source=None, timeout=5):
+        """Install the separately approved live Native evidence provider."""
+        from .ordinary_native_source import NativeEvidenceBroker
+
+        broker = NativeEvidenceBroker(composition=self, projects=projects,
+                                      approved_scope=approved_scope, observe_source=observe_source,
+                                      timeout=timeout)
+        require(self._ordinary_native_broker is None, 'ordinary_native_broker_replaced')
+        self._ordinary_native_broker = broker
+        self._ordinary_completion_recovery_enabled = True
+        return broker
+
+    def register_ordinary_native_owner(self, owner):
+        """Attach one started enrolled project owner to the installed broker."""
+        require(self._ordinary_native_broker is not None, 'ordinary_native_broker_unconfigured')
+        self._ordinary_native_broker.register_owner(owner)
+        if self._ordinary_pool_review_preparer is not None and owner.project_name in ('UIF', 'OffMenu'):
+            self.register_ordinary_pool_review_preparer(owner, self._ordinary_pool_review_preparer)
+
+    def install_ordinary_pool_review_preparer(self, prepare):
+        """Attach selected Native Pool preparation before project owners start."""
+        require(callable(prepare) and self._ordinary_pool_review_preparer is None,
+                'authority_ordinary_review_preparer_binding')
+        self._ordinary_pool_review_preparer = prepare
+
+    def ordinary_native_broker(self):
+        require(self._ordinary_native_broker is not None, 'ordinary_native_broker_unconfigured')
+        return self._ordinary_native_broker
+
+    def retain_ordinary_completion_candidate(self, owner, issue, attempt, grant, original):
+        """Retain one exact current no-write original for the role readers."""
+        from .ordinary_completion_recovery import NativeCompletionCandidate
+
+        pair = self.ordinary_read_only_context(owner, issue, attempt)
+        require(pair is not None and pair[0] is grant and pair[1] is original
+                and owner.running.get(issue.id) is attempt
+                and original.project == owner.project_name
+                and original.attempt_id == attempt.session_id
+                and grant.attempts == (attempt.session_id,),
+                'authority_ordinary_completion_current')
+        key = grant.claim(self.remote.identity).request_id
+        candidate = NativeCompletionCandidate(owner, issue, attempt, grant, original)
+        with self._ordinary_completion_lock:
+            # Finished attempts are no longer live custody. Prune only by the
+            # native owner's in-memory identity/state; do not consult a ledger
+            # or manufacture a historical candidate to refill this registry.
+            self._ordinary_completion_candidates = {
+                current_key: current for current_key, current
+                in self._ordinary_completion_candidates.items()
+                if (current.owner.running.get(current.issue.id) is current.attempt
+                    and isinstance(getattr(current.attempt, 'settlement_record', None), dict)
+                    and current.attempt.settlement_record.get('phase') == 'report-unknown')
+            }
+            existing = self._ordinary_completion_candidates.get(key)
+            require(existing is None or existing is candidate
+                    or (existing.owner is owner and existing.issue is issue
+                        and existing.attempt is attempt and existing.grant is grant
+                        and existing.original is original),
+                    'authority_ordinary_completion_original_changed')
+            require(existing is not None or len(self._ordinary_completion_candidates) < 64,
+                    'authority_ordinary_completion_capacity')
+            self._ordinary_completion_candidates[key] = candidate
+
+    def read_current_ordinary_completion(self, limit, cursor=None):
+        """Return only current in-memory Native completion candidates."""
+        from .ordinary_completion_recovery import CompletionRecoveryPage
+        from ..quota_handoff import token
+
+        require(type(limit) is int and 1 <= limit <= 64, 'authority_ordinary_completion_limit')
+        if cursor is not None:
+            token(cursor)
+        with self._ordinary_completion_lock:
+            keys = tuple(sorted(self._ordinary_completion_candidates))
+            start = 0
+            if cursor is not None:
+                require(cursor in self._ordinary_completion_candidates,
+                        'authority_ordinary_completion_cursor')
+                start = keys.index(cursor) + 1
+            selected = keys[start:start + limit]
+            return CompletionRecoveryPage(tuple(self._ordinary_completion_candidates[key]
+                                                for key in selected),
+                                          keys[start + limit - 1]
+                                          if start + limit < len(keys) else None)
+
+    def resolve_current_ordinary_result(self, signal):
+        """Return a protected result only for the exact current live signal."""
+        from .ordinary_review_evidence import ProtectedOrdinaryResult
+
+        require(type(signal) is OrdinaryCompletionSignal,
+                'authority_ordinary_completion_signal')
+        with self._ordinary_completion_lock:
+            candidates = tuple(self._ordinary_completion_candidates.values())
+        for candidate in candidates:
+            try:
+                observed = self.read_only_completion_inputs(
+                    candidate.owner, candidate.issue, candidate.attempt,
+                    candidate.grant, candidate.original, evidence_for=signal)
+            except Hold:
+                continue
+            require(type(observed) is ProtectedOrdinaryResult and observed.retained_signal == signal,
+                    'authority_ordinary_completion_result')
+            return observed
+        return None
+
+    def register_ordinary_pool_review_preparer(self, owner, prepare):
+        """Attach one installed Pool-owner review preparer to its live owner.
+
+        The callback receives one typed in-process preparation only after
+        Native has selected and revalidated its private workspace.  It is not
+        an RPC callback and cannot be selected by a reviewer or controller.
+        """
+        project = getattr(owner, 'project_name', None)
+        pool = getattr(owner, 'pool', None)
+        require(type(project) is str and bool(project) and pool is not None
+                and callable(getattr(pool, 'is_paused', None)) and callable(prepare),
+                'authority_ordinary_review_preparer_binding')
+        with self._ordinary_completion_lock:
+            prior = self._ordinary_review_preparers.get(project)
+            require(prior is None or prior == (owner, prepare),
+                    'authority_ordinary_review_preparer_changed')
+            self._ordinary_review_preparers[project] = (owner, prepare)
+
+    def prepare_current_ordinary_review(self, signal, request):
+        """Give the registered Pool owner exact live Native review inputs.
+
+        This does not reserve capacity, launch a role, or issue approval.  It
+        verifies the current claim and source checkout immediately before and
+        after the local producer runs, so a stale completion, changed claim,
+        or caller-provided workspace cannot create a prepared review.
+        """
+        from .ordinary_completion_recovery import NativeCompletionCandidate
+        from .ordinary_guarded_evaluator import PreparedGuardedEvaluation
+        from .ordinary_review_evidence import ProtectedOrdinaryResult
+        from .ordinary_review_worker import ReviewEvaluationRequest
+        from .ordinary_native_source import NativeReviewPreparation
+
+        require(type(signal) is OrdinaryCompletionSignal and type(request) is ReviewEvaluationRequest
+                and request.signal == signal, 'authority_ordinary_review_preparer_request')
+        with self._ordinary_completion_lock:
+            candidates = tuple(self._ordinary_completion_candidates.values())
+        for candidate in candidates:
+            require(type(candidate) is NativeCompletionCandidate,
+                    'authority_ordinary_review_preparer_candidate')
+            owner, issue, attempt, grant, original = (candidate.owner, candidate.issue,
+                candidate.attempt, candidate.grant, candidate.original)
+            if (getattr(owner, 'project_name', None), getattr(attempt, 'session_id', None)) != (
+                    signal.project, signal.attempt_id):
+                continue
+            try:
+                current = self.read_only_completion_inputs(owner, issue, attempt, grant, original,
+                                                           evidence_for=signal)
+                require(type(current) is ProtectedOrdinaryResult
+                        and current.retained_signal == signal,
+                        'authority_ordinary_review_preparer_current')
+                active = self.remote.read_claim(owner.project_name, attempt.session_id, True)
+                require(type(active) is NativeClaim and active == original
+                        and active.lease.fence == signal.fence
+                        and self.remote.clock().timestamp() < active.lease.expires_at
+                        and owner.running.get(issue.id) is attempt
+                        and grant.source == signal.fence.source and grant.scope == signal.fence.scope,
+                        'authority_ordinary_review_preparer_claim')
+                with self._ordinary_completion_lock:
+                    registered = self._ordinary_review_preparers.get(owner.project_name)
+                require(registered is not None and registered[0] is owner
+                        and owner.pool is not None and not owner.pool.is_paused(owner.project_name),
+                        'authority_ordinary_review_preparer_pool')
+                # The path originates only from the checked Native workspace
+                # selector, never request bytes or an endpoint packet.
+                workspace = self.verify_workspace(owner, issue, grant)
+                preparation = NativeReviewPreparation(request, current, signal, grant.source,
+                    digest(asdict(grant.source)), active, workspace, workspace_recovery_digest(workspace))
+                prepared = registered[1](preparation)
+                require(type(prepared) is PreparedGuardedEvaluation and prepared.evaluation == request,
+                        'authority_ordinary_review_preparer_result')
+                # A provider/role producer is allowed no stale handoff: recheck
+                # the exact result and active lease after it has prepared.
+                require(self.read_only_completion_inputs(owner, issue, attempt, grant, original,
+                                                         evidence_for=signal) == current
+                        and self.remote.read_claim(owner.project_name, attempt.session_id, True) == active
+                        and owner.running.get(issue.id) is attempt
+                        and self.verify_workspace(owner, issue, grant) == workspace,
+                        'authority_ordinary_review_preparer_changed')
+                return prepared
+            except Hold:
+                continue
+        raise Hold('authority_ordinary_review_preparer_unavailable')
+
     def _historical_no_write_fence(self, grant, fence):
         identity = self.remote.identity
         require(fence.scope == grant.scope and fence.source == grant.source
@@ -2560,7 +2760,7 @@ class NativeComposition:
                 and type(result['no_write']) is bool, 'authority_read_only_grant_observation')
         return result['no_write']
 
-    def read_only_completion_inputs(self, owner, issue, attempt, grant, original):
+    def read_only_completion_inputs(self, owner, issue, attempt, grant, original, *, evidence_for=None):
         from .read_only_settlement import completion_digest, verified_native_result
 
         record = attempt.settlement_record
@@ -2580,6 +2780,7 @@ class NativeComposition:
             intent_sha256, result_sha256 = verified_native_result(intent_raw, result_raw, fence,
                 attempt.session_id, original_id, attempt.result_text)
             body = record.get('expected_report_body')
+            operation = None
             if body is None:
                 require(record.get('no_write_report_suppressed') is True,
                         'authority_read_only_report_disposition')
@@ -2605,8 +2806,29 @@ class NativeComposition:
                 # existing row or a transport error is not absence.
                 require(receipt is None, 'authority_read_only_report_not_absent')
                 disposition = {'kind': 'exact-original-absent', 'operation_sha256': sha256(saved).hexdigest()}
-        return path, completion_digest(fence=fence, attempt_id=attempt.session_id, run=record['run'],
+        expected = completion_digest(fence=fence, attempt_id=attempt.session_id, run=record['run'],
             intent_sha256=intent_sha256, result_sha256=result_sha256, report_disposition=disposition)
+        if evidence_for is None:
+            return path, expected
+        from .ordinary_review_evidence import ProtectedOrdinaryResult
+        require(type(evidence_for) is OrdinaryCompletionSignal
+                and (evidence_for.project, evidence_for.fence, evidence_for.attempt_id,
+                     evidence_for.claim_request_id, evidence_for.grant_sha256, evidence_for.scope_sha256,
+                     evidence_for.run, evidence_for.completion_sha256) ==
+                    (owner.project_name, fence, attempt.session_id,
+                     grant.claim(self.remote.identity).request_id, grant.expected_grant_sha256,
+                     grant.scope_sha256, record['run'], expected)
+                and original.project == owner.project_name
+                and original.attempt_id == attempt.session_id
+                and original.lease.fence.scope == grant.scope
+                and original.lease.fence.source == grant.source
+                and owner.running.get(issue.id) is attempt and attempt.settlement_record is record
+                and self.current_no_write(original),
+                'authority_ordinary_review_current_original')
+        retained = observe_ordinary_completion_signal(path, evidence_for)
+        require(retained is not None, 'authority_ordinary_review_notice_missing')
+        return ProtectedOrdinaryResult(retained, original_id, intent_raw, result_raw, attempt.result_text,
+                                       operation, disposition['kind'])
 
     def managed_codex_original_retained(self, issue_id, attempt_id):
         directory, original = self._managed_codex_original(issue_id, attempt_id)
@@ -2668,7 +2890,7 @@ class NativeComposition:
                     'authority_managed_codex_claim_changed')
             remaining = int((deadline - self.remote.clock().timestamp()) * 1000)
             require(remaining > 0, 'authority_managed_codex_original_deadline')
-            result = await invoke(remaining)
+            result = await invoke(remaining, current)
             status, result_text = result.status, result.result_text
             require(type(status) is str and status in {'succeeded', 'failed', 'stalled', 'timed_out', 'cancelled', 'canceled'}
                     and type(result_text) is str,
@@ -2690,18 +2912,48 @@ class NativeComposition:
                     'authority_stock_codex_turn_scope')
 
             async def stock_journal(*, invoke, stock_thread_id):
-                async def bounded(remaining):
-                    async with asyncio.timeout(remaining / 1000):
-                        return await invoke()
+                heartbeat = None
 
-                return await journaled_invocation(bounded, stock_thread_id=stock_thread_id)
+                async def observe_lease(current):
+                    # This timer is for custody renewal. Only Codex's event can
+                    # settle the submitted read-only turn.
+                    while True:
+                        remaining = current.lease.expires_at - self.remote.clock().timestamp()
+                        if remaining <= 0:
+                            return
+                        delay = remaining - 90 if remaining > 100 else min(10, remaining / 2)
+                        await asyncio.sleep(delay)
+                        try:
+                            current = await asyncio.to_thread(self.current, issue.id)
+                        except (OSError, Hold):
+                            # Allow the existing authority read and same-fence
+                            # renewal to recover without interrupting Codex.
+                            continue
+
+                async def observe(_, current):
+                    nonlocal heartbeat
+                    heartbeat = asyncio.create_task(observe_lease(current))
+                    return await invoke()
+
+                try:
+                    result = await journaled_invocation(observe, stock_thread_id=stock_thread_id)
+                finally:
+                    if heartbeat is not None:
+                        heartbeat.cancel()
+                        await asyncio.gather(heartbeat, return_exceptions=True)
+                # A terminal event remains durable evidence even if custody
+                # changed. Only the current owner can send it for settlement.
+                current = await asyncio.to_thread(self.current, issue.id)
+                require(current.lease.fence == claim.lease.fence and current.attempt_id == attempt_id
+                        and project_active(), 'authority_stock_codex_settlement_custody')
+                return result
 
             result = await self.managed_codex.dispatch(clock=self.remote.clock, seconds=seconds, model=model,
                 claim=claim, journal=stock_journal, attempt=attempt, attempt_id=attempt_id,
                 prompt=prompt, workspace=workspace, project_active=project_active)
         else:
             async def legacy_journal(*, environment, maximum_runtime_ms):
-                async def bounded(remaining):
+                async def bounded(remaining, _):
                     return await run_native(environment=environment,
                                             maximum_runtime_ms=min(remaining, maximum_runtime_ms))
 
@@ -3256,11 +3508,36 @@ class OrdinaryCompletionSignal:
     completion_sha256: str
 
 
+_ORDINARY_COMPLETION_SIGNAL_LIMIT = 8192
+
+
+def _ordinary_completion_signal_member(signal):
+    require(type(signal) is OrdinaryCompletionSignal, 'authority_ordinary_completion_signal_identity')
+    return pinned_sha(signal.claim_request_id) + '.ordinary-completion-signal'
+
+
+def observe_ordinary_completion_signal(path, expected):
+    """Read the native owner's retained notice for a verified exact workspace.
+
+    The caller resolves the workspace and expected current original within
+    the existing native custody. Neither is request-provided authority.
+    A notice proves reservation of notification, not delivery or review.
+    """
+    name = _ordinary_completion_signal_member(expected)
+    with _handoff_directory(path / '.git/uif-original-effects') as fd:
+        try:
+            raw = _retained_handoff_bytes(fd, name, _ORDINARY_COMPLETION_SIGNAL_LIMIT)
+        except FileNotFoundError:
+            return None
+    require(raw == wire(asdict(expected)), 'authority_ordinary_completion_signal_original_changed')
+    return expected
+
+
 def _signal_ordinary_completion(path, signal, port):
     # A transport failure and a crash after reservation are observe-only.
     # The recipient independently loads and reviews the protected original.
     kept = _retain_handoff_original(path / '.git/uif-original-effects',
-        signal.claim_request_id + '.ordinary-completion-signal', wire(asdict(signal)), 8192)
+        _ordinary_completion_signal_member(signal), wire(asdict(signal)), _ORDINARY_COMPLETION_SIGNAL_LIMIT)
     if kept.created:
         port(signal)
 
@@ -3750,6 +4027,9 @@ def install_sinks(orchestration, composition, *, ordinary_completion_signal=None
         if not no_write:
             require('no_write_report_suppressed' not in record, 'authority_read_only_grant_changed')
             return None
+        if composition._ordinary_completion_recovery_enabled:
+            await asyncio.to_thread(composition.retain_ordinary_completion_candidate,
+                                    owner, issue, attempt, grant, original)
         path, expected = await asyncio.to_thread(
             composition.read_only_completion_inputs, owner, issue, attempt, grant, original)
         attested = await asyncio.to_thread(composition.remote.transport.request, '/v1/completion/read',

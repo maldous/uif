@@ -1409,6 +1409,22 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             raise ValueError('Expected the installed native polling and hold readers')
         polling = ContextVar('ordinary_owner_candidate_poll', default=None)
 
+        def fresh_ordinary_candidate(owner, issue):
+            if (owner.project_name not in projects or owner.pool is None
+                    or owner.pool.is_paused(owner.project_name)
+                    or not owner._has_slot()[0] or not native_allowed(owner, issue, selecting=True)
+                    or not original_eligible(owner, issue)
+                    or issue.id in owner._input_hold_repairs
+                    or orchestration.state_key(issue.state) not in {'todo', 'ready', 'active', 'inprogress'}
+                    or owner._issue_state_runs.get(issue.id, 1) != 1
+                    or owner._entry_state_for(issue) != 'investigate' or admissions(owner, issue)):
+                return False
+            state, stage = dispatch_stage(owner, issue)
+            return (state == 'investigate' and stage is not None and stage.type == 'agent'
+                    and stage.session == 'fresh' and not stage.admission_review
+                    and not getattr(stage.hooks, 'on_stage_enter', None)
+                    and codex_stage(state, stage, {'write_roots': []}, None))
+
         async def tick(owner):
             saved = polling.set((owner, asyncio.current_task(), set()))
             try:
@@ -1427,20 +1443,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             if snapshot is None or snapshot[0] is not issue or issue.id in bound[2]:
                 return
             try:
-                if (owner.project_name not in projects or owner.pool is None
-                        or owner.pool.is_paused(owner.project_name)
-                        or not owner._has_slot()[0] or not native_allowed(owner, issue, selecting=True)
-                        or not original_eligible(owner, issue)
-                        or issue.id in owner._input_hold_repairs
-                        or orchestration.state_key(issue.state) not in {'todo', 'ready', 'active', 'inprogress'}
-                        or owner._issue_state_runs.get(issue.id, 1) != 1
-                        or owner._entry_state_for(issue) != 'investigate' or admissions(owner, issue)):
-                    return
-                state, stage = dispatch_stage(owner, issue)
-                if (state != 'investigate' or stage is None or stage.type != 'agent'
-                        or stage.session != 'fresh' or stage.admission_review
-                        or getattr(stage.hooks, 'on_stage_enter', None)
-                        or not codex_stage(state, stage, {'write_roots': []}, None)):
+                if not fresh_ordinary_candidate(owner, issue):
                     return
                 hint = OrdinaryAdmissionCandidate(owner.project_name, issue.id, publication.scope(issue))
                 bound[2].add(issue.id)
@@ -1453,6 +1456,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
 
         owner_type._refresh_management_holds = refresh
         owner_type._tick = tick
+        owner_type._uif_fresh_ordinary_candidate = fresh_ordinary_candidate
 
     async def start(owner):
         if managed_only and hasattr(owner, 'config') and hasattr(owner, 'pool'):
