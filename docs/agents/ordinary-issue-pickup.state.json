@@ -1595,7 +1595,6 @@
         "required_live": "Candidate qualification plus a supported quiescence readback and later independent reviewer-timeout qualification. Candidate suite evidence is not applied-release proof."
       }
     }
-    }
   ],
   "invariants": [
     "Configuration, polling, eligibility, grant, claim, result and publication are distinct.",
