@@ -10,7 +10,7 @@ import os
 from ..handoff_store import decode, digest, require, wire
 from .ordinary_review_journal import ReviewCustody, verified_review_verdict
 from .ordinary_review_worker import ReviewEvaluationRequest
-from .ordinary_reviewer_decision import GuardedProjectionObservation
+from .ordinary_reviewer_decision import GuardedProjectionObservation, read_guarded_review_decision
 from .ordinary_guarded_evaluator import PreparedGuardedEvaluation
 
 
@@ -78,14 +78,10 @@ class ControllerReviewGuard:
                 and proof.stopped.child_tree_gone is True and proof.stopped.turn_completed is True
                 and proof.stopped.no_write_scope_verified is True,
                 'ordinary_foo_review_controller_projection')
-        event = decode(proof.decision_event, limit=8192)
-        require(proof.decision_event == wire(event) and type(event) is dict and set(event) == {
-            'schema', 'request_sha256', 'thread_id', 'turn_id', 'accepted'}
-                and event['schema'] == 'uif.ordinary-guarded-stock-decision/1'
-                and event['request_sha256'] == proof.launch.launch_sha256
-                and event['thread_id'] == proof.stopped.evaluator_session
-                and type(event['turn_id']) is str and type(event['accepted']) is bool,
-                'ordinary_foo_review_controller_decision_event')
+        # Same decoder as reviewer authorship: schema-2 adds the exact
+        # evaluation binding, while legacy schema-1 remains only for legacy
+        # non-ledger launches. No controller-local event interpretation.
+        read_guarded_review_decision(proof)
         return proof
 
 

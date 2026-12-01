@@ -1,10 +1,4 @@
-"""Fixed UID-879 assembly for the independent guarded reviewer controller.
-
-This host owns neither an approval nor a reviewer decision.  It reads the
-exact Native result over Native's guard-source endpoint, then hands an already
-prepared immutable controller/Pool reservation to the installed typed helper.
-The legacy producer remains the sole creator of that reservation.
-"""
+"""Fixed UID-879 assembly over Native's Pool and the guarded review helper."""
 
 from dataclasses import dataclass
 import os
@@ -21,6 +15,7 @@ from .ordinary_foo_review_controller import ControllerReviewGuard, bind_controll
 from .ordinary_foo_review_guard import TypedRoleHelper, observe_typed_review
 from .ordinary_guarded_evaluator import PreparedGuardedEvaluation
 from .ordinary_owner_transport import OwnerEndpoint
+from .ordinary_pool_review_transport import bind_native_pool_review_client
 from .ordinary_review_evidence import ProtectedOrdinaryResult
 from .ordinary_review_journal import ReviewCustody
 from .ordinary_review_worker import ReviewEvaluationRequest
@@ -33,11 +28,13 @@ _CONFIG = Path('/etc/uif/ordinary-uif1348/review-controller.json')
 _PREPARATION_SITE = _CONFIG.with_name('review-controller-preparation.py')
 _PIN_ENV = 'UIF_FOO_REVIEW_CONTROLLER_CONFIG_SHA256'
 _SCHEMA = 'uif.ordinary-foo-review-controller-host/1'
+_POOL_SCHEMA = 'uif.ordinary-foo-review-controller-host/2'
 _CONTROLLER_UID = 879
 _REVIEWER_UID = 883
 _NATIVE_UID = 1000
 _SOCKET = Path('/run/uif-1348-7cf1f8ae/controller/review-guard.sock')
 _NATIVE_SOCKET = Path('/run/uif-1348-7cf1f8ae/native/guard-source.sock')
+_POOL_SOCKET = _NATIVE_SOCKET.with_name('review-pool.sock')
 
 
 def _path(value):
@@ -63,6 +60,7 @@ class ControllerHostMaterial:
     helper: TypedRoleHelper
     listener: OwnerEndpoint
     preparation_site_sha256: str | None = None
+    pool_endpoint: OwnerEndpoint | None = None
 
     def __post_init__(self):
         require((self.custody.reviewer_uid, self.custody.native_uid) == (_REVIEWER_UID, _NATIVE_UID)
@@ -74,22 +72,29 @@ class ControllerHostMaterial:
             pinned_sha(pin)
         if self.preparation_site_sha256 is not None:
             pinned_sha(self.preparation_site_sha256)
+        if self.pool_endpoint is not None:
+            require(self.pool_endpoint == OwnerEndpoint(_POOL_SOCKET, _NATIVE_UID)
+                    and self.preparation_site_sha256 is None,
+                    'ordinary_foo_review_controller_host_pool')
 
 
 def _config():
     pin = pinned_sha(os.environ.get(_PIN_ENV, ''))
     value = protected_record(_CONFIG)
-    require(type(value) is dict and value.get('schema') == _SCHEMA and digest(value) == pin,
+    require(type(value) is dict and value.get('schema') in (_SCHEMA, _POOL_SCHEMA)
+            and digest(value) == pin,
             'ordinary_foo_review_controller_host_pin')
     return value
 
 
 def _material(value):
     try:
+        pool = value['schema'] == _POOL_SCHEMA
+        adapter = 'native_pool_endpoint' if pool else 'preparation_site_sha256'
         require(set(value) == {
             'schema', 'release_binding_sha256', 'installation_sha256', 'profile_sha256',
             'role_policy_sha256', 'custody', 'native_guard_source_endpoint', 'typed_helper',
-            'listener_endpoint', 'preparation_site_sha256'},
+            'listener_endpoint', adapter},
             'ordinary_foo_review_controller_host_shape')
         custody = value['custody']
         require(type(custody) is dict and set(custody) == {
@@ -105,7 +110,9 @@ def _material(value):
                           custody['reviewer_uid'], custody['native_uid']),
             _endpoint(value['native_guard_source_endpoint']),
             TypedRoleHelper(_path(helper['path']), pinned_sha(helper['sha256']), _CONTROLLER_UID),
-            _endpoint(value['listener_endpoint']), pinned_sha(value['preparation_site_sha256']))
+            _endpoint(value['listener_endpoint']),
+            None if pool else pinned_sha(value['preparation_site_sha256']),
+            _endpoint(value['native_pool_endpoint']) if pool else None)
     except (KeyError, TypeError, ValueError):
         raise Hold('ordinary_foo_review_controller_host_shape') from None
 
@@ -118,17 +125,18 @@ class PreparedControllerReview:
     prepared_reader: object
     _prepared: dict = None
     _started: set = None
+    prepared_lookup: object = None
+    settle_pool: object = None
 
     def __post_init__(self):
         require(callable(self.prepared_reader), 'ordinary_foo_review_controller_host_prepared_reader')
         self._prepared = {} if self._prepared is None else self._prepared
         self._started = set() if self._started is None else self._started
 
-    def prepare(self, request, current):
+    def _validate(self, request, current, candidate):
         require(type(request) is ReviewEvaluationRequest and type(current) is ProtectedOrdinaryResult
                 and current.retained_signal == request.signal,
                 'ordinary_foo_review_controller_host_prepared')
-        candidate = self.prepared_reader(request, current)
         require(type(candidate) is PreparedGuardedEvaluation and candidate.evaluation == request
                 and candidate.reviewer_uid == self.material.custody.reviewer_uid
                 and candidate.role_policy_sha256 == self.material.role_policy_sha256
@@ -144,14 +152,20 @@ class PreparedControllerReview:
         require(prior == candidate, 'ordinary_foo_review_controller_host_prepared_drift')
         return prior
 
+    def prepare(self, request, current):
+        return self._validate(request, current, self.prepared_reader(request, current))
+
     def _existing(self, request, current):
-        value = self.prepare(request, current)
-        require(value.evaluation.original_id == request.original_id,
-                'ordinary_foo_review_controller_host_original')
-        return value
+        if self.prepared_lookup is None:
+            return self.prepare(request, current)
+        candidate = self._prepared.get(request.original_id)
+        if candidate is None:
+            candidate = self.prepared_lookup(request)
+        return None if candidate is None else self._validate(request, current, candidate)
 
     def start(self, request, current):
         prepared = self._existing(request, current)
+        require(prepared is not None, 'ordinary_foo_review_controller_host_original')
         key = prepared.runner_request_sha256
         if key in self._started:
             # A lost reply is reconciled by observation, never a second start.
@@ -169,19 +183,20 @@ class PreparedControllerReview:
 
     def observe(self, request, current):
         prepared = self._existing(request, current)
+        if prepared is None:
+            return None
         runner = prepared.runner_request
+        reply = self.material.helper.call('observe', runner['slot'])
+        if self.settle_pool is not None and 'terminal' in reply:
+            self.settle_pool(request, {field: reply[field] for field in (
+                'state', 'request_sha256', 'receipt_sha256', 'exit_code', 'terminal')})
         return observe_typed_review(self.material.helper, evaluation=request, slot=runner['slot'],
                                     launch_sha256=runner['launch_sha256'], lease_id=runner['lease_id'],
-                                    role_policy_sha256=runner['role_policy_sha256'])
+                                    role_policy_sha256=runner['role_policy_sha256'], reply=reply)
 
 
-def build_controller_host(*, assembly, prepared_reader, material=None):
-    """Build Controller-only hooks from a protected legacy prepared-record reader.
-
-    ``prepared_reader`` is deliberately required: the checked live broker's
-    original native-review launcher is the only producer of an immutable Pool
-    lease/projection. This module never reconstructs one from Native data.
-    """
+def build_controller_host(*, assembly, prepared_reader=None, material=None):
+    """Connect the root-pinned controller to the active Pool owner."""
     require(type(assembly) is EnrolledAssembly and assembly.role == 'review-controller'
             and assembly.uid == _CONTROLLER_UID, 'ordinary_foo_review_controller_host_assembly')
     material = _material(_config()) if material is None else material
@@ -199,7 +214,15 @@ def build_controller_host(*, assembly, prepared_reader, material=None):
                 'ordinary_foo_review_controller_host_native')
         return current
 
-    prepared = PreparedControllerReview(material, prepared_reader)
+    if material.pool_endpoint is None:
+        prepared = PreparedControllerReview(material, prepared_reader)
+    else:
+        require(prepared_reader is None, 'ordinary_foo_review_controller_host_pool')
+        prepare, lookup, settle = bind_native_pool_review_client(
+            endpoint=material.pool_endpoint, controller_uid=_CONTROLLER_UID, native_uid=_NATIVE_UID,
+            release_sha256=material.release_sha256, profile_sha256=material.profile_sha256)
+        prepared = PreparedControllerReview(material, lambda request, _current: prepare(request),
+                                            prepared_lookup=lookup, settle_pool=settle)
     guard = ControllerReviewGuard(_CONTROLLER_UID, _REVIEWER_UID, material.custody,
         read_current, prepared.prepare, prepared.start, prepared.observe)
     listener = bind_controller_review_guard_listener(guard=guard,
@@ -216,9 +239,11 @@ def main():
                 'ordinary_foo_review_controller_host_invocation')
         stage = 'protected configuration'
         material = _material(_config())
-        stage = 'protected preparation producer'
-        site = _load_site_inputs(_PREPARATION_SITE, material.preparation_site_sha256)
-        prepared_reader = site(material=material)
+        prepared_reader = None
+        if material.pool_endpoint is None:
+            stage = 'protected preparation producer'
+            site = _load_site_inputs(_PREPARATION_SITE, material.preparation_site_sha256)
+            prepared_reader = site(material=material)
         assembly = EnrolledAssembly('review-controller', _CONTROLLER_UID, _CONTROLLER_UID,
             material.release_sha256, material.installation_sha256, (('review-guard', material.listener),))
         _, _, ingress = build_controller_host(assembly=assembly, prepared_reader=prepared_reader, material=material)

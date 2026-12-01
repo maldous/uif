@@ -43,7 +43,7 @@ def _config():
 
 
 def _material(value):
-    require(set(value) == {'schema', 'release_binding_sha256', 'installation_sha256',
+    require(set(value) - {'review_pool'} == {'schema', 'release_binding_sha256', 'installation_sha256',
             'native_uid', 'control_uid', 'projects', 'workspace_roots', 'journal_root',
             'endpoints', 'source_records'}, 'ordinary_foo_native_host_shape')
     endpoints, roots = value['endpoints'], value['workspace_roots']
@@ -104,10 +104,10 @@ def _control_receipt_required(_hint):
     raise Hold('ordinary_native_workspace_control_receipt_required')
 
 
-def load_native_host_binding(*, assembly):
+def load_native_host_binding(*, assembly, config=None):
     """Load root-pinned non-secret material and protected Control approval client."""
     require(type(assembly) is EnrolledAssembly, 'ordinary_foo_native_host_assembly')
-    material, completion, source_records = _material(_config())
+    material, completion, source_records = _material(_config() if config is None else config)
     require(assembly.role == 'native' and assembly.uid == material.native_uid
             and assembly.release_sha256 == material.release_binding_sha256
             and assembly.installation_sha256 == material.installation_sha256,

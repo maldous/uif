@@ -158,12 +158,13 @@ class TypedRoleHelper:
         return reply
 
 
-def observe_typed_review(helper, *, evaluation, slot, launch_sha256, lease_id, role_policy_sha256):
+def observe_typed_review(helper, *, evaluation, slot, launch_sha256, lease_id, role_policy_sha256, reply=None):
     """Join the helper's authenticated clean observation and typed decision bytes."""
     require(type(helper) is TypedRoleHelper and type(evaluation) is ReviewEvaluationRequest,
             'ordinary_foo_review_guard_observer')
     launch = GuardedNoWriteLaunch(evaluation, launch_sha256, lease_id, role_policy_sha256)
-    reply = helper.call('observe', slot)
+    if reply is None:
+        reply = helper.call('observe', slot)
     require(reply['request_sha256'] == launch.launch_sha256, 'ordinary_foo_review_guard_original')
     if 'ordinary_proof' not in reply:
         return None

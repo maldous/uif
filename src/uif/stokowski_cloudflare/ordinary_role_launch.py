@@ -21,6 +21,7 @@ from .ordinary_completion_recovery_transport import (
 )
 from .ordinary_owner_runtime import bind_evidenced_workspace
 from .ordinary_native_source import bind_live_native_completion_source
+from .ordinary_pool_review_transport import bind_native_pool_review_ingress
 from .ordinary_role_driver import drive_enrolled_role
 from .ordinary_workspace_transport import bind_evidenced_native_workspace_read
 
@@ -30,7 +31,7 @@ _ROLES = ('native', 'control', 'reviewer', 'writer')
 
 def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots,
                             projects, composition, read_current=None, read_result=None,
-                            evidence_ingress=None):
+                            evidence_ingress=None, review_pool=None):
     """Mount Native's enrolled workspace and retained-completion interfaces."""
     peers = dict(assembly.peer_uids)
     control_uid = peers['control-read']
@@ -38,9 +39,13 @@ def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots
     require(control_uid != reviewer_uid and peers['workspace'] == peers['workspace-read'] == control_uid,
             'ordinary_native_launch_peers')
     guard_uid = peers.get('guard-source')
-    require((assembly.schema != 'uif.ordinary-role-assembly/4' and guard_uid is None)
+    guarded = assembly.schema in ('uif.ordinary-role-assembly/4', 'uif.ordinary-role-assembly/5')
+    pool = assembly.schema == 'uif.ordinary-role-assembly/5'
+    require((not guarded and guard_uid is None)
             or (guard_uid == 879 and guard_uid not in (control_uid, reviewer_uid)),
             'ordinary_native_guard_source')
+    require((pool and review_pool is not None and peers.get('review-pool') == guard_uid)
+            or (not pool and review_pool is None), 'ordinary_native_review_pool')
     require(set(projects) <= workspace_roots.keys(), 'ordinary_native_launch_roster')
     roots = {project: workspace_roots[project] for project in projects}
     binding = {'native_uid': assembly.uid, 'release_sha256': assembly.release_sha256}
@@ -64,10 +69,16 @@ def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots
         'control-read': bind_native_completion_page_ingress(
             owner_uid=control_uid, read_native=read, read_result=read_result, **binding),
     }
-    if assembly.schema == 'uif.ordinary-role-assembly/4':
+    if guarded:
         require(callable(read_result), 'ordinary_native_guard_source')
         ports['guard-source'] = bind_native_completion_result_ingress(
             owner_uid=guard_uid, read_result=read_result, **binding)
+    if pool:
+        profile_sha256, lookup, settle = review_pool
+        ports['review-pool'] = bind_native_pool_review_ingress(
+            controller_uid=guard_uid, profile_sha256=profile_sha256,
+            prepare=lambda request: composition.prepare_current_ordinary_review(request.signal, request),
+            lookup=lookup, settle=settle, **binding)
     return ports, None
 
 
@@ -126,7 +137,8 @@ def run_role(*, role, manifest, manifest_sha256, site, site_sha256, recovery_int
 
     def make_ports(assembly):
         require(assembly.role == role and assembly.schema in (
-                    'uif.ordinary-role-assembly/3', 'uif.ordinary-role-assembly/4'),
+                    'uif.ordinary-role-assembly/3', 'uif.ordinary-role-assembly/4',
+                    'uif.ordinary-role-assembly/5'),
                 'ordinary_role_launch_manifest_role')
         site_inputs = _load_site_inputs(site, site_sha256)
         if role == 'native' and native_composition is not None:

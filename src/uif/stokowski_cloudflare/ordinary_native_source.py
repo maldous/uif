@@ -6,12 +6,14 @@ Native lifecycle can retain while it is handling that exact original.
 """
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import os
+from pathlib import Path
 from threading import RLock
 
 from ..effect_authority import Scope, SourcePin, pinned_sha
-from ..handoff_store import Hold, require
+from ..handoff_store import Hold, digest, require
+from .shared_admission import NativeClaim
 from .ordinary_completion_recovery import CompletionRecoveryPage, bind_native_completion_recovery_source
 from .ordinary_admission_evidence import CurrentOrdinaryIssue, CurrentOrdinarySource
 from .launcher import OrdinaryAdmissionCandidate
@@ -33,6 +35,39 @@ class ApprovedNativeScope:
                 and type(self.coordinator_epoch) is int and self.coordinator_epoch > 0
                 and type(self.eligible) is bool, 'ordinary_native_approved_scope')
         pinned_sha(self.installation_sha256)
+
+
+@dataclass(frozen=True)
+class NativeReviewPreparation:
+    """Native-selected exact inputs for a local Pool-owner preparer.
+
+    This is an in-process Native-to-Pool-owner value, never guard-source wire
+    data.  Thus it can contain the Native-selected private workspace while no
+    remote caller gets to supply or read that path.
+    """
+
+    request: object
+    current: object
+    signal: object
+    source: SourcePin
+    source_sha256: str
+    claim: NativeClaim
+    workspace: Path
+    workspace_projection_sha256: str
+
+    def __post_init__(self):
+        from .native_composition import OrdinaryCompletionSignal
+        from .ordinary_review_evidence import ProtectedOrdinaryResult
+        from .ordinary_review_worker import ReviewEvaluationRequest
+        require(type(self.request) is ReviewEvaluationRequest and type(self.current) is ProtectedOrdinaryResult
+                and self.request.signal == self.signal and self.current.retained_signal == self.signal
+                and type(self.signal) is OrdinaryCompletionSignal and type(self.source) is SourcePin
+                and type(self.claim) is NativeClaim and self.claim.lease.fence == self.signal.fence
+                and self.source == self.signal.fence.source and isinstance(self.workspace, Path)
+                and self.workspace.is_absolute() and self.source_sha256 == digest(asdict(self.source)),
+                'ordinary_native_review_preparation')
+        pinned_sha(self.source_sha256)
+        pinned_sha(self.workspace_projection_sha256)
 
 
 class NativeEvidenceBroker:

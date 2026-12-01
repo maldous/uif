@@ -105,7 +105,16 @@ def get_inputs(*, assembly, stop, composition=None):
     """Load only fixed, root-pinned Native host material for this assembly."""
     del stop
     require(composition is not None, 'ordinary_foo_native_site_composition')
-    from .ordinary_foo_native_host_binding import load_native_host_binding
+    from .ordinary_foo_native_host_binding import _config, load_native_host_binding
 
-    material, sources = load_native_host_binding(assembly=assembly)
-    return build_native_inputs(material=material, sources=sources, composition=composition)
+    config = _config()
+    material, sources = load_native_host_binding(assembly=assembly, config=config)
+    inputs = build_native_inputs(material=material, sources=sources, composition=composition)
+    if assembly.schema == 'uif.ordinary-role-assembly/5':
+        from .ordinary_foo_native_pool import bind_foo_native_pool
+
+        inputs['review_pool'] = bind_foo_native_pool(config=config.get('review_pool'),
+            composition=composition, projects=material.projects)
+    else:
+        require('review_pool' not in config, 'ordinary_foo_native_site_review_pool')
+    return inputs

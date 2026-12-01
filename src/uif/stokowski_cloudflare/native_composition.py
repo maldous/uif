@@ -461,6 +461,12 @@ class NativeComposition:
         self._ordinary_completion_candidates = {}
         self._ordinary_completion_recovery_enabled = False
         self._ordinary_native_broker = None
+        # A separately enrolled Pool-owner preparation adapter may consume a
+        # live no-write completion.  It is process-local and keyed to the
+        # actual native owner; remote callers never provide a workspace path
+        # or select this callback.
+        self._ordinary_review_preparers = {}
+        self._ordinary_pool_review_preparer = None
 
     def installation(self):
         record = protected_record(self.path)
@@ -2403,6 +2409,14 @@ class NativeComposition:
         """Attach one started enrolled project owner to the installed broker."""
         require(self._ordinary_native_broker is not None, 'ordinary_native_broker_unconfigured')
         self._ordinary_native_broker.register_owner(owner)
+        if self._ordinary_pool_review_preparer is not None and owner.project_name in ('UIF', 'OffMenu'):
+            self.register_ordinary_pool_review_preparer(owner, self._ordinary_pool_review_preparer)
+
+    def install_ordinary_pool_review_preparer(self, prepare):
+        """Attach selected Native Pool preparation before project owners start."""
+        require(callable(prepare) and self._ordinary_pool_review_preparer is None,
+                'authority_ordinary_review_preparer_binding')
+        self._ordinary_pool_review_preparer = prepare
 
     def ordinary_native_broker(self):
         require(self._ordinary_native_broker is not None, 'ordinary_native_broker_unconfigured')
@@ -2482,6 +2496,89 @@ class NativeComposition:
                     'authority_ordinary_completion_result')
             return observed
         return None
+
+    def register_ordinary_pool_review_preparer(self, owner, prepare):
+        """Attach one installed Pool-owner review preparer to its live owner.
+
+        The callback receives one typed in-process preparation only after
+        Native has selected and revalidated its private workspace.  It is not
+        an RPC callback and cannot be selected by a reviewer or controller.
+        """
+        project = getattr(owner, 'project_name', None)
+        pool = getattr(owner, 'pool', None)
+        require(type(project) is str and bool(project) and pool is not None
+                and callable(getattr(pool, 'is_paused', None)) and callable(prepare),
+                'authority_ordinary_review_preparer_binding')
+        with self._ordinary_completion_lock:
+            prior = self._ordinary_review_preparers.get(project)
+            require(prior is None or prior == (owner, prepare),
+                    'authority_ordinary_review_preparer_changed')
+            self._ordinary_review_preparers[project] = (owner, prepare)
+
+    def prepare_current_ordinary_review(self, signal, request):
+        """Give the registered Pool owner exact live Native review inputs.
+
+        This does not reserve capacity, launch a role, or issue approval.  It
+        verifies the current claim and source checkout immediately before and
+        after the local producer runs, so a stale completion, changed claim,
+        or caller-provided workspace cannot create a prepared review.
+        """
+        from .ordinary_completion_recovery import NativeCompletionCandidate
+        from .ordinary_guarded_evaluator import PreparedGuardedEvaluation
+        from .ordinary_review_evidence import ProtectedOrdinaryResult
+        from .ordinary_review_worker import ReviewEvaluationRequest
+        from .ordinary_native_source import NativeReviewPreparation
+
+        require(type(signal) is OrdinaryCompletionSignal and type(request) is ReviewEvaluationRequest
+                and request.signal == signal, 'authority_ordinary_review_preparer_request')
+        with self._ordinary_completion_lock:
+            candidates = tuple(self._ordinary_completion_candidates.values())
+        for candidate in candidates:
+            require(type(candidate) is NativeCompletionCandidate,
+                    'authority_ordinary_review_preparer_candidate')
+            owner, issue, attempt, grant, original = (candidate.owner, candidate.issue,
+                candidate.attempt, candidate.grant, candidate.original)
+            if (getattr(owner, 'project_name', None), getattr(attempt, 'session_id', None)) != (
+                    signal.project, signal.attempt_id):
+                continue
+            try:
+                current = self.read_only_completion_inputs(owner, issue, attempt, grant, original,
+                                                           evidence_for=signal)
+                require(type(current) is ProtectedOrdinaryResult
+                        and current.retained_signal == signal,
+                        'authority_ordinary_review_preparer_current')
+                active = self.remote.read_claim(owner.project_name, attempt.session_id, True)
+                require(type(active) is NativeClaim and active == original
+                        and active.lease.fence == signal.fence
+                        and self.remote.clock().timestamp() < active.lease.expires_at
+                        and owner.running.get(issue.id) is attempt
+                        and grant.source == signal.fence.source and grant.scope == signal.fence.scope,
+                        'authority_ordinary_review_preparer_claim')
+                with self._ordinary_completion_lock:
+                    registered = self._ordinary_review_preparers.get(owner.project_name)
+                require(registered is not None and registered[0] is owner
+                        and owner.pool is not None and not owner.pool.is_paused(owner.project_name),
+                        'authority_ordinary_review_preparer_pool')
+                # The path originates only from the checked Native workspace
+                # selector, never request bytes or an endpoint packet.
+                workspace = self.verify_workspace(owner, issue, grant)
+                preparation = NativeReviewPreparation(request, current, signal, grant.source,
+                    digest(asdict(grant.source)), active, workspace, workspace_recovery_digest(workspace))
+                prepared = registered[1](preparation)
+                require(type(prepared) is PreparedGuardedEvaluation and prepared.evaluation == request,
+                        'authority_ordinary_review_preparer_result')
+                # A provider/role producer is allowed no stale handoff: recheck
+                # the exact result and active lease after it has prepared.
+                require(self.read_only_completion_inputs(owner, issue, attempt, grant, original,
+                                                         evidence_for=signal) == current
+                        and self.remote.read_claim(owner.project_name, attempt.session_id, True) == active
+                        and owner.running.get(issue.id) is attempt
+                        and self.verify_workspace(owner, issue, grant) == workspace,
+                        'authority_ordinary_review_preparer_changed')
+                return prepared
+            except Hold:
+                continue
+        raise Hold('authority_ordinary_review_preparer_unavailable')
 
     def _historical_no_write_fence(self, grant, fence):
         identity = self.remote.identity

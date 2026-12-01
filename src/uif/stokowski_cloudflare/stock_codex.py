@@ -4,9 +4,11 @@ import asyncio
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
+import time
 import uuid
 
-from ..handoff_store import Hold, decode, require, wire
+from ..codex_quota_observation import parse_account_rate_limits
+from ..handoff_store import Hold, decode, digest, require, wire
 from .budget import BudgetRefused
 
 _REPLY_LIMIT = 256 * 1024
@@ -61,6 +63,38 @@ class StockCodexBinding:
     def original_clear(self, issue_id, attempt_id):
         # The native composition owns the durable intent, result and hold.
         return True
+
+    async def pool_provider_proof(self, *, session_ceiling, limit_id, account_sha256):
+        """Read current included allowance on the already authenticated Native route."""
+        require(type(session_ceiling) is int and session_ceiling > 0,
+                'authority_stock_codex_pool_policy')
+        async with asyncio.timeout(5):
+            async with self._connect(self.socket_path, uri='ws://localhost/rpc', proxy=None,
+                                     max_size=_REPLY_LIMIT, close_timeout=1) as socket:
+                rpc = _StockRPC(socket, self.route.plan_type)
+                await rpc.request('initialize', {
+                    'clientInfo': {'name': 'uif-pool-review', 'version': '1'},
+                    'capabilities': {'experimentalApi': False},
+                })
+                await socket.send(wire({'method': 'initialized'}).decode())
+                self._verify_account(await rpc.request('account/read', {'refreshToken': False}))
+                limits = await rpc.request('account/rateLimits/read', {})
+                self._verify_account(await rpc.request('account/read', {'refreshToken': False}))
+        checked = time.time()
+        # The quota response identifies the subscription account, while
+        # account/read proves the user on either side of the same observation.
+        account = limits.get('accountId')
+        require(type(account) is str and bool(account) and digest(account) == account_sha256,
+                'authority_stock_codex_pool_quota_account')
+        observation = parse_account_rate_limits(
+            wire(limits), account=account,
+            limit_id=limit_id, now_epoch_seconds=int(checked))
+        require(observation is not None and observation.ordinary_usage_allowed is True
+                and observation.spend_control_reached is False
+                and all(window.used_percent < 100 for window in observation.windows),
+                'authority_stock_codex_pool_allowance')
+        return {'route': 'codex-chatgpt', 'available': True, 'checked_at': checked,
+                'session_ceiling': session_ceiling}
 
     async def dispatch(self, *, clock, seconds, model, claim, journal, attempt, attempt_id,
                        prompt, workspace, project_active):

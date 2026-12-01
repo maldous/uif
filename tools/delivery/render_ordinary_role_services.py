@@ -127,13 +127,19 @@ def render(plan, *, expected_sha256):
 
     ports = _PORT_PEERS
     controller = plan.get('review_controller')
+    native_pool = False
     if 'review_controller' in plan:
-        require(type(controller) is dict and controller.keys() == {'config_sha256'},
+        require(type(controller) is dict and controller.keys() in (
+                   {'config_sha256'}, {'config_sha256', 'native_pool'})
+                and ('native_pool' not in controller or controller['native_pool'] is True),
                 'ordinary_commissioning_review_controller')
         pinned_sha(controller['config_sha256'])
+        native_pool = controller.get('native_pool') is True
         principals['controller'] = _PRINCIPALS['controller'][0]
         ports = {**_PORT_PEERS, 'controller': {'review-guard': 'reviewer'},
                  'native': {**_PORT_PEERS['native'], 'guard-source': 'controller'}}
+        if native_pool:
+            ports['native']['review-pool'] = 'controller'
     files = {'ordinary-role-entry.py': _suite_entry(stage),
              'uif1348-role-directories.conf': _role_directories(sock_root, ports)}
     interpreter = stage / 'venv/bin/python3.12'
@@ -148,7 +154,10 @@ def render(plan, *, expected_sha256):
         raw = _site(role)
         require(sha256(raw).hexdigest() == row['site_sha256'], 'ordinary_commissioning_site_pin')
         files[site.name] = raw
-        schema = 'uif.ordinary-role-assembly/4' if role == 'native' and controller is not None else 'uif.ordinary-role-assembly/3'
+        version = 3
+        if role == 'native' and controller is not None:
+            version = 5 if native_pool else 4
+        schema = f'uif.ordinary-role-assembly/{version}'
         cfg = {'schema': schema, 'role': role,
                'uid': row['uid'], 'gid': row['gid'], 'release_sha256': binding,
                'installation_sha256': installation, 'endpoints': {}}

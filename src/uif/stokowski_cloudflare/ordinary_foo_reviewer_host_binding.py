@@ -257,9 +257,11 @@ def _fixed_broker(material, endpoint, provenance):
             GuardedEvaluatorReservation(request, resolve_launch(request).run_id))
 
     def recover(request):
-        proof = read_projection(GuardedEvaluatorReservation(request, resolve_launch(request).run_id))
+        proof = observe(request)
         if proof is None:
             return None
+        require(proof.launch.request == request, 'ordinary_foo_reviewer_host_guard')
+        proofs[request.original_id] = proof
         event = read_guarded_review_decision(proof)
         return {key:event[key] for key in ('accepted','thread_id','turn_id')}
 

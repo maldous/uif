@@ -1,0 +1,100 @@
+"""Bind the enrolled ordinary reviewer to Foo's active Native Pool."""
+
+import asyncio
+from hashlib import sha256
+import os
+from pathlib import Path
+import stat
+from types import ModuleType
+
+from ..effect_authority import AuthorityIdentity, pinned_sha
+from ..handoff_store import Hold, decode, require
+from .ordinary_guarded_evaluator import GuardedEvaluatorProfile
+from .ordinary_pool_owner_review import OrdinaryPoolReviewOwner, OrdinaryPoolReviewTrust
+from .ordinary_pool_review_launch import bind_pool_review_launch
+from .ordinary_review_journal import ReviewCustody
+from .stock_codex import StockCodexBinding
+
+_POOL = Path('/var/lib/uif-stokowski/runtime/pool')
+_STAGE = _POOL.parent / 'ordinary-review'
+_POLICY = Path('/etc/uif-stokowski/capacity-policy.json')
+_CAPACITY = Path('/opt/uif-stokowski/releases/2d2782862330fdc738ebce6d125a9e254ca80f44/capacity/symphony_capacity.py')
+
+
+def _protected_bytes(path, pin):
+    for directory in path.parents:
+        info = directory.lstat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
+                'ordinary_foo_native_pool_path')
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                and not info.st_mode & 0o022 and 0 < info.st_size <= 128_000,
+                'ordinary_foo_native_pool_custody')
+        raw = stream.read(128_001)
+    require(len(raw) == info.st_size and sha256(raw).hexdigest() == pinned_sha(pin),
+            'ordinary_foo_native_pool_pin')
+    return raw
+
+
+def _private_directory(path):
+    path.mkdir(mode=0o700, exist_ok=True)
+    info = path.lstat()
+    require(stat.S_ISDIR(info.st_mode) and (info.st_uid, info.st_gid) == (1000, 1000)
+            and stat.S_IMODE(info.st_mode) == 0o700, 'ordinary_foo_native_pool_stage')
+
+
+def bind_foo_native_pool(*, config, composition, projects):
+    """Load only the selected release's fixed profile and installed capacity code."""
+    require(type(config) is dict and set(config) == {
+                'schema', 'profile', 'profile_sha256', 'reviewer', 'review_custody',
+                'capacity_module_sha256', 'capacity_policy_sha256', 'quota_limit_id',
+                'quota_account_sha256', 'timeout_seconds'}
+            and config['schema'] == 'uif.ordinary-foo-native-pool/1'
+            and set(projects) == {'UIF', 'OffMenu'}
+            and os.getresuid() == os.getresgid() == (1000,) * 3,
+            'ordinary_foo_native_pool_config')
+    try:
+        profile = GuardedEvaluatorProfile(**config['profile'])
+        pin = pinned_sha(config['profile_sha256'])
+        quota_account = pinned_sha(config['quota_account_sha256'])
+        stock = composition.managed_codex
+        require(profile.reviewer_uid == 883 and profile.fingerprint() == pin
+                and type(stock) is StockCodexBinding,
+                'ordinary_foo_native_pool_profile')
+        custody = ReviewCustody(Path(config['review_custody']),
+                                AuthorityIdentity(**config['reviewer']), profile.reviewer_uid, 1000)
+        policy = decode(_protected_bytes(_POLICY, config['capacity_policy_sha256']), limit=128_000)
+        symphony = policy['symphony']
+        require(symphony['pool_path'] == str(_POOL), 'ordinary_foo_native_pool_policy')
+        capacity = ModuleType('_uif_foo_capacity')
+        capacity.__file__ = str(_CAPACITY)
+        exec(compile(_protected_bytes(_CAPACITY, config['capacity_module_sha256']), str(_CAPACITY),
+                     'exec', dont_inherit=True), capacity.__dict__)
+        for directory in (_STAGE, _STAGE / 'operations', _STAGE / 'records'):
+            _private_directory(directory)
+
+        def provider():
+            try:
+                return asyncio.run(stock.pool_provider_proof(
+                    session_ceiling=symphony['provider_session_ceiling'],
+                    limit_id=config['quota_limit_id'], account_sha256=quota_account))
+            except (TimeoutError, OSError, stock._connection_error):
+                raise Hold('ordinary_foo_native_pool_provider_unavailable') from None
+
+        owner = OrdinaryPoolReviewOwner(
+            custody=custody,
+            trust=OrdinaryPoolReviewTrust(
+                owner_uid=1000, pool_root=_POOL, capacity=policy, provider=provider,
+                host=lambda: capacity.host_snapshot(_POOL), resources=symphony['default_resources'],
+                role_policy_sha256=profile.role_policy_sha256, profile_sha256=pin,
+                reviewer_uid=profile.reviewer_uid, operation_root=_STAGE / 'operations'),
+            record_root=_STAGE / 'records', pool_class=capacity.Pool,
+            prepare_launch=bind_pool_review_launch(
+                profile=profile, allow_review=True, timeout_seconds=config['timeout_seconds']),
+        )
+    except (KeyError, TypeError, OSError) as error:
+        raise Hold('ordinary_foo_native_pool_config') from error
+    composition.install_ordinary_pool_review_preparer(owner.prepare)
+    return pin, owner.lookup, owner.settle

@@ -1,8 +1,12 @@
+from contextlib import asynccontextmanager
+import time
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
-from uif.handoff_store import Hold
-from uif.stokowski_cloudflare.stock_codex import _REVIEWER_DECISION_SCHEMA, _StockRPC
+from uif.handoff_store import Hold, digest
+from uif.stokowski_cloudflare.stock_codex import (
+    StockCodexBinding, StockCodexRoute, _REVIEWER_DECISION_SCHEMA, _StockRPC,
+)
 
 
 class StockCodexReviewerDecisionTest(unittest.IsolatedAsyncioTestCase):
@@ -45,6 +49,34 @@ class StockCodexReviewerDecisionTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Hold, 'reviewer_schema'):
             await self._rpc('{"accepted":true}').reviewer_decision(
                 'thread-1', 'approved-model', 'review', {'type': 'object'})
+
+    async def test_pool_proof_requires_the_quota_account_on_the_authenticated_user_connection(self):
+        binding = object.__new__(StockCodexBinding)
+        binding.route = StockCodexRoute('model', 'reader-user', 'pro')
+        binding.socket_path = '/chosen/stock-codex.sock'
+        socket = AsyncMock()
+
+        @asynccontextmanager
+        async def connect(*args, **kwargs):
+            yield socket
+
+        binding._connect = connect
+        user = {'account': {'type': 'chatgpt', 'planType': 'pro'}, 'userId': 'reader-user'}
+        quota = {'accountId': 'subscription-account', 'ordinaryUsageAllowed': True,
+                 'rateLimitsByLimitId': {'codex': {
+                     'limitId': 'codex', 'spendControlReached': False, 'secondary': None,
+                     'primary': {'usedPercent': 50, 'windowDurationMins': 300,
+                                 'resetsAt': int(time.time()) + 1000}}}}
+        with patch.object(_StockRPC, 'request', AsyncMock(side_effect=[{}, user, quota, user])) as rpc:
+            result = await binding.pool_provider_proof(session_ceiling=64, limit_id='codex',
+                                                       account_sha256=digest('subscription-account'))
+            self.assertEqual(result['session_ceiling'], 64)
+            self.assertEqual([item.args[0] for item in rpc.call_args_list],
+                             ['initialize', 'account/read', 'account/rateLimits/read', 'account/read'])
+        with patch.object(_StockRPC, 'request', AsyncMock(side_effect=[{}, user, quota, user])):
+            with self.assertRaisesRegex(Hold, 'pool_quota_account'):
+                await binding.pool_provider_proof(session_ceiling=64, limit_id='codex',
+                                                  account_sha256=digest('reader-user'))
 
 
 if __name__ == '__main__':

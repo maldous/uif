@@ -44,7 +44,16 @@ def check_guarded_review_launch(record, launch):
             'ordinary_reviewer_decision_launch_record')
     key = record['key']
     ledger = record.get('schema') == 'uif-role-launch/2'
-    if ledger:
+    ordinary = record.get('schema') == 'uif-role-launch/3'
+    if ordinary:
+        require(set(record) == fields | {'schema', 'role'} and record['role'] == 'review'
+                and set(key) == {'original_id', 'issue_id', 'intent_sha256', 'lease_id'}
+                and key['original_id'] == launch.request.original_id
+                and key['issue_id'] == launch.request.signal.fence.scope.key.issue_id
+                and record['slot'] == digest({'schema': 'uif-role-slot/2', 'lease_id': launch.lease_id}),
+                'ordinary_reviewer_decision_launch_record')
+        pinned_sha(key['intent_sha256'])
+    elif ledger:
         task = key.get('task')
         require(set(record) == fields | {'schema', 'role'} and record['role'] == 'review'
                 and set(key) == {'task', 'workspace_key', 'invocation_id', 'intent_sha256', 'lease_id'}
@@ -61,7 +70,7 @@ def check_guarded_review_launch(record, launch):
                 'ordinary_reviewer_decision_launch_record')
     require(key.get('lease_id') == launch.lease_id and record['policy_sha256'] == launch.role_policy_sha256
             and digest(record) == launch.launch_sha256, 'ordinary_reviewer_decision_launch_record')
-    return ledger
+    return ledger or ordinary
 
 
 def read_guarded_review_decision(proof):

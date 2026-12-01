@@ -15,6 +15,7 @@ _SCHEMA = 'uif.ordinary-role-assembly/1'
 _SPLIT_SCHEMA = 'uif.ordinary-role-assembly/2'
 _ACL_SCHEMA = 'uif.ordinary-role-assembly/3'
 _GUARD_SCHEMA = 'uif.ordinary-role-assembly/4'
+_NATIVE_POOL_SCHEMA = 'uif.ordinary-role-assembly/5'
 _PORTS = {
     'native': {'workspace', 'workspace-read', 'review-read', 'control-read'},
     'control': {'admission', 'completion'},
@@ -24,8 +25,10 @@ _SPLIT_PORTS = {**_PORTS, 'reviewer': _PORTS['reviewer'] | {'verdict-read'},
                 'writer': {'assignment'}}
 _GUARD_PORTS = {**_SPLIT_PORTS,
                 'native': _SPLIT_PORTS['native'] | {'guard-source'}}
+_NATIVE_POOL_PORTS = {**_GUARD_PORTS, 'native': _GUARD_PORTS['native'] | {'review-pool'}}
 _PROFILES = {_SCHEMA: _PORTS, _SPLIT_SCHEMA: _SPLIT_PORTS, _ACL_SCHEMA: _SPLIT_PORTS,
-             _GUARD_SCHEMA: _GUARD_PORTS}
+             _GUARD_SCHEMA: _GUARD_PORTS, _NATIVE_POOL_SCHEMA: _NATIVE_POOL_PORTS}
+_ACL_SCHEMAS = (_ACL_SCHEMA, _GUARD_SCHEMA, _NATIVE_POOL_SCHEMA)
 
 
 def _role_port_names(schema, role, uid):
@@ -63,7 +66,7 @@ def load_enrolled_assembly(path, *, expected_sha256):
     endpoints = record['endpoints']
     require(type(endpoints) is dict and endpoints.keys() == names, 'ordinary_role_assembly_endpoints')
     peers = {}
-    if record['schema'] in (_ACL_SCHEMA, _GUARD_SCHEMA):
+    if record['schema'] in _ACL_SCHEMAS:
         for name, item in endpoints.items():
             require(type(item) is dict and item.keys() == {'path','peer_uid'}
                     and type(item['peer_uid']) is int and 0 < item['peer_uid'] < 2**32-1
@@ -99,7 +102,7 @@ def activate_enrolled_assembly(assembly, *, make_ports):
             and (tick is None if assembly.role in ('native','writer') else callable(tick)),
             'ordinary_role_assembly_ports')
     peers = dict(assembly.peer_uids)
-    require(peers.keys() == names if assembly.schema in (_ACL_SCHEMA, _GUARD_SCHEMA) else not peers,
+    require(peers.keys() == names if assembly.schema in _ACL_SCHEMAS else not peers,
             'ordinary_role_assembly_peer')
     with ExitStack() as stack:
         listeners = {}
