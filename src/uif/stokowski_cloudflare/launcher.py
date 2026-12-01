@@ -57,6 +57,22 @@ class _RecipientDispatch:
     stage: str = 'assess'
 
 
+def _handoff_stock_dispatch_reservation(owner, issue_id, previous, reservation, release):
+    """Give a reservation to exactly the task registered by this dispatch.
+
+    A failed dispatcher may not leave the next issue blocked.  Conversely, a
+    task that was not registered for this owner/issue cannot release the
+    reservation belonging to the actual registered task.
+    """
+    current = owner.running.get(issue_id)
+    task = owner._tasks.get(issue_id)
+    if current is None or current is previous or not isinstance(task, asyncio.Task):
+        release(reservation)
+        return False
+    task.add_done_callback(lambda _done: release(reservation))
+    return True
+
+
 def _recipient_native_prologue(orchestration, dispatch, worker, authority):
     """Qualify the native prologue and the reconciliation it relies on."""
     native = orchestration.Orchestrator
@@ -1041,6 +1057,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             owner._release_slot(issue.id)
             return None
         selected_openrouter = None
+        codex_eligible = False
         if stage and stage.type == 'agent':
             try:
                 if authority_lifecycle is not None and authority_lifecycle.managed_codex_original_retained(
@@ -1094,6 +1111,20 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 _idle_notify(f'STATUS=Stokowski blocked: {reason}; no new agent claim')
                 owner._release_slot(issue.id)
                 return None
+        stock_reservation = None
+        # Reserve before `bind_dispatch` can acquire a shared claim.  A full
+        # stock sender must never leave a freshly claimed issue with no worker
+        # merely because the task has not run far enough to set `_busy` yet.
+        if managed_only and codex_eligible:
+            turn_config, _ = orchestration.merge_state_config(
+                stage, owner.cfg.claude, owner.cfg.hooks)
+            _, seconds = managed_turn_timeout(turn_config)
+            stock_reservation = authority_lifecycle.reserve_managed_codex_dispatch(
+                issue, record['attempt'], seconds, model=turn_config.model)
+            if stock_reservation is None:
+                _idle_notify('STATUS=Stokowski blocked: free_route_or_quota_unavailable; no new agent claim')
+                owner._release_slot(issue.id)
+                return None
         previous = owner.running.get(issue.id)
         binding = (authority_lifecycle.bind_dispatch(owner, issue, record['scope_sha256'], record, stage=state)
                    if authority_lifecycle is not None and selected_recipient is None else nullcontext())
@@ -1108,7 +1139,16 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     source = authority_lifecycle.source_receiver(issue.id, record)
                     if source.list()['sealed']:
                         raise ValueError('Original source candidate already checkpointed')
-                result = original_dispatch(owner, issue, attempt_num)
+                reservation_context = (
+                    authority_lifecycle.managed_codex_dispatch_context(stock_reservation)
+                    if stock_reservation is not None else nullcontext())
+                with reservation_context:
+                    result = original_dispatch(owner, issue, attempt_num)
+                if stock_reservation is not None:
+                    _handoff_stock_dispatch_reservation(
+                        owner, issue.id, previous, stock_reservation,
+                        authority_lifecycle.release_managed_codex_dispatch)
+                    stock_reservation = None
                 if selected_recipient is not None:
                     current = owner.running.get(issue.id)
                     task = owner._tasks.get(issue.id)
@@ -1131,6 +1171,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             owner._release_slot(issue.id)
             return None
         finally:
+            if stock_reservation is not None:
+                authority_lifecycle.release_managed_codex_dispatch(stock_reservation)
             openrouter_selection.reset(text_token)
             recipient.reset(recipient_token)
         current = owner.running.get(issue.id)

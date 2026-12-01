@@ -471,6 +471,7 @@ class NativeComposition:
             self._openrouter_text = (decode(wire(route)), adapter)
         self._codex_metadata = codex_metadata
         self._running = ContextVar('shared_native_effect_assignment', default=None)
+        self._managed_codex_reservation = ContextVar('native_stock_codex_dispatch_reservation', default=None)
         self._review_checkpoint_context = ContextVar('native_review_checkpoint_owner', default=None)
         self._slot = ContextVar('native_original_linear_effect', default=None)
         self._recipient_execution = ContextVar('native_recipient_first_entry', default=None)
@@ -2319,9 +2320,48 @@ class NativeComposition:
         return self.remote.account_ports[name].open_fenced_connection(call)
 
 
-    def managed_codex_ready(self, seconds, *, model):
-        return self.managed_codex is not None and self.managed_codex.ready(
-            self.remote.clock(), seconds, model=model) is not None
+    def managed_codex_ready(self, seconds, *, model, issue_id=None, attempt_id=None):
+        if self.managed_codex is None:
+            return False
+        from .stock_codex import StockCodexBinding
+        now = self.remote.clock()
+        reservation = self._managed_codex_reservation.get()
+        if type(self.managed_codex) is StockCodexBinding and reservation is not None:
+            if type(issue_id) is not str or type(attempt_id) is not str:
+                return False
+            return self.managed_codex.reservation_ready(
+                reservation, seconds, model=model, issue_id=issue_id,
+                attempt_id=attempt_id) is not None
+        return self.managed_codex.ready(now, seconds, model=model) is not None
+
+    def reserve_managed_codex_dispatch(self, issue, attempt_id, seconds, *, model):
+        """Take the one stock launch place before Native registers its task.
+
+        The returned private capability is consumed only by the inherited
+        dispatch context.  It is not provider allowance: Stock Codex still
+        verifies its authenticated account and effective profile at send.
+        """
+        from .stock_codex import StockCodexBinding
+        if type(self.managed_codex) is not StockCodexBinding:
+            return None
+        return self.managed_codex.reserve_dispatch(self.remote.clock(), seconds,
+                                                   model=model, issue_id=issue.id,
+                                                   attempt_id=attempt_id)
+
+    def release_managed_codex_dispatch(self, reservation):
+        from .stock_codex import StockCodexBinding
+        if type(self.managed_codex) is not StockCodexBinding:
+            return False
+        return self.managed_codex.release_dispatch(reservation)
+
+    @contextmanager
+    def managed_codex_dispatch_context(self, reservation):
+        """Carry one pre-registration stock reservation into its worker task."""
+        token = self._managed_codex_reservation.set(reservation)
+        try:
+            yield
+        finally:
+            self._managed_codex_reservation.reset(token)
 
     def _managed_codex_original(self, issue_id, attempt_id):
         item = self.installation()['assignments'].get(issue_id)
@@ -3001,7 +3041,8 @@ class NativeComposition:
             result = await self.managed_codex.dispatch(clock=self.remote.clock, seconds=seconds, model=model,
                 claim=claim, journal=stock_journal, attempt=attempt, attempt_id=attempt_id,
                 prompt=prompt, workspace=workspace, project_active=project_active,
-                on_unresolved=retain_stock_observation)
+                on_unresolved=retain_stock_observation,
+                reservation=self._managed_codex_reservation.get(), issue=issue)
         else:
             async def legacy_journal(*, environment, maximum_runtime_ms):
                 async def bounded(remaining, _):
