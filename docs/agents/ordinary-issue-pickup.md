@@ -325,6 +325,16 @@ timed out and an ephemeral thread cannot recover terminal state through
 `includeTurns`, `thread`, `turns`, or `list`. Preserve the original and do not
 replay the diagnostic third turn.
 
+Prefer an event-driven completion path to a replacement broad poll loop. Author
+candidate `6f4f1d1245380ce46ca95df1569fca66e194736a` passed 1,167 runnable
+entries (1,118 passed, 49 skipped), including real Unix-websocket coverage past
+the start window, same-claim renewal and custody-loss hold. Keep pre-start
+network bounds, authority renewal and completion events distinct. Foo is still
+8e: its paired apply requires running/retrying/queued = 0 and a zero pool, yet
+has no supported drain for dashboard-held retries and all three exact orders
+remain unresolved. The guarded reviewer’s 600-second maximum is a separate
+read-only audit/qualification item, not changed deployed behavior.
+
 - **Fresh no-write turn:** Prove first entry from an issue with no retained
   state marker. A public stage announcement or tracker status mutation is not
   authorized under a no-write grant. Retain local progress instead; never

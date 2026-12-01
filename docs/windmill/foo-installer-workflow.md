@@ -1236,6 +1236,18 @@ recover a terminal result through `includeTurns`, `thread`, `turns`, or `list`;
 retain the original and do not replay. Actual reviewer, release/refill, and
 recurring Morgan evidence remain unverified.
 
+The user preference is event-driven progression, not another broad poll loop.
+Author candidate `6f4f1d1245380ce46ca95df1569fca66e194736a` passed 1,167 runnable
+suite entries (1,118 passed, 49 skipped), including a fixture with a real Unix
+websocket beyond the start window, exact same-claim renewal, and custody-loss
+hold. It separates pre-start network bounds, authority renewal, and a
+completion event. It is not deployed proof: Foo remains on 8e, all three exact
+orders remain unresolved, and the paired apply driver's real quiescence check
+requires running/retrying/queued = 0 and a zero pool. Current 8e has no
+supported drain for dashboard-held retries. The enrolled guarded reviewer also
+has a separate 600-second maximum; audit any adjustment independently and do
+not infer a deployed behavior change.
+
 ## Dated verification example
 
 [OffMenu #346](https://github.com/maldous/offmenu/pull/346) merged at

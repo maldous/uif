@@ -1582,6 +1582,19 @@
         "fixture": [],
         "required_live": "Protected release receipt comment e732d1f1-9cf8-4767-86aa-47da293112d3, separate reviewer decision, release/refill and recurring Morgan evidence. Do not promote dispatch evidence into those outcomes."
       }
+    },
+    {
+      "id": "OPS-11",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "Event-driven author candidate 6f4f1d1245380ce46ca95df1569fca66e194736a passed 1,167 runnable entries (1,118 passed, 49 skipped), covering a real Unix websocket beyond the start window, exact same-claim renewal and custody-loss hold.",
+      "action": "Keep pre-start network bounds, authority renewal and a completion event as distinct evidence. Do not apply while Foo remains 8e and the paired driver's true quiescence (running/retrying/queued = 0 and zero pool) cannot be reached because no supported drain exists for dashboard-held retries.",
+      "response": "All three exact orders remain unresolved. The guarded reviewer’s separate 600-second maximum requires independent later audit/qualification; no deployed behavior change is claimed.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Candidate qualification plus a supported quiescence readback and later independent reviewer-timeout qualification. Candidate suite evidence is not applied-release proof."
+      }
+    }
     }
   ],
   "invariants": [
