@@ -1153,6 +1153,19 @@ That observation is not yet proof of a single cause, a working listener, or a
 production outcome; reproduce the custody readback in the effective service
 environment and retain the same original before any recovery retry.
 
+The enrolled d62 Control test then reached a terminal no-effect listener
+qualification (`01a23075-2749-a040-6d02-2d650d148421`): authenticated
+authority, the zero-entry standing store, and both sockets' kernel peers were
+read back from Native UID 1000. The named-ACL listener repair is pinned at
+`91d562270df72bf0ed0e2015be9d13f502e13e89`. That evidence confirms the
+particular Control/Native peer path, not a selected release or service
+restoration. Its false start also established that the selected Native process
+inherits effective systemd `UMask=0077`; do not enshrine `0007` as that
+process's default. The separately rendered role units use `0007`, but their
+directories and listener sockets still require actual mode, named-ACL and
+kernel-peer readback under the effective service identities. No source-level
+default substitutes for that same-environment custody evidence.
+
 ## Dated verification example
 
 [OffMenu #346](https://github.com/maldous/offmenu/pull/346) merged at
