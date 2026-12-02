@@ -1728,6 +1728,18 @@
         "fixture": [],
         "required_live": "The failed original or exact advisory route/error and the later authenticated readback for the same scope. UIF-1348 comment 492a5030-fd07-4e9f-8092-f54618734f9f records a continued Native status 503 and zero Worker subrequests after the expected reset."
       }
+    },
+    {
+      "id": "REV-21",
+      "from_state": "OutcomeHeld",
+      "to_state": "OutcomeHeld",
+      "context": "The UIF-1353 host update restores the inherited interpreter pin and cgroup, but the independent reviewer helper still refuses typed review on a neutral-role ownership defect before Guard/Pool preparation. Read-only source develop is allowed for OffMenu #350 while UIF #270 remains a refused Pool-readiness hold.",
+      "action": "Retain the same review original and reconcile the existing helper owner path and role/ownership readback. Do not fork, re-exec as another role, synthesize a helper result, or use the OffMenu source observation as a UIF reviewer permit.",
+      "response": "The host update and a read-only source observation are not reviewer readiness. Resume only through same-original Guard/Pool preparation and retain the requirement for a final authenticated reviewer decision; this adds no operational gate.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-1353 comment 7703ce3e-837d-4047-833b-9744b0a3d816, enrolled helper role/ownership readback, same-original Guard/Pool preparation, and the final authenticated decision."
+      }
     }
   ],
   "invariants": [
@@ -1738,6 +1750,7 @@
     "Qualification states describe evidence, not runtime admission or an added production gate.",
     "Foo-local notifications are not a dependency for hosted Morgan. Native and Morgan use one shared claim store, with at most one current owner of the same immutable issue.",
     "A protected enrollment receipt, a source merge and an absence packet describe distinct evidence classes; none settles an ordinary issue lifecycle.",
-    "A quota response, predicted reset or elapsed time is not authenticated authority recovery and does not authorize replay or a replacement original."
+    "A quota response, predicted reset or elapsed time is not authenticated authority recovery and does not authorize replay or a replacement original.",
+    "A restored host interpreter/cgroup or a read-only source observation does not replace same-original reviewer preparation or a final authenticated decision."
   ]
 }
