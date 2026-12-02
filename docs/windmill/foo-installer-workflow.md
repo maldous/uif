@@ -1315,3 +1315,52 @@ application effects. [Installed module pin readback](https://windmill.aldous.inf
 matched the selected application-preparation and upgrade modules. These are
 dated installed **verifier** and compatibility facts, not an application
 packet, acceptance, replacement receipt, or normal BAU verification.
+
+### CARE: installed Pool readiness after sealed projection
+
+UIF-1358 retained author result `bad0ef752…` reached sealed projection before
+the installed Pool's unconditional branch allow-list rejected literal `develop`
+for the already-bound `native-review-read-only` profile. That is an installed
+runtime binding observation, not permission to replay the author, write a
+state directly, or replace its same reviewer original. Use the issue's
+supported typed recovery command to read/repair the selected Pool binding and
+read back the actual enrolled role and endpoint.
+
+A Control-writer status warning can be an intentional no-op; rely on the
+expected authenticated tracker receipt rather than the warning alone. Pool
+readiness remains distinct from the required final reviewer decision, release
+and refill. This is a scoped evidence/recovery note, not a deployment gate.
+[UIF-1348 record](https://linear.app/maldous/issue/UIF-1348#comment-8bf4f3f5-c3de-400a-9437-9525d59ab35d)
+
+### CARE: interpreter diagnostics preserve closed-stage custody
+
+A diagnostic that looked read-only ran the live predecessor interpreter without
+`-B`, producing two root-owned `__pycache__` directories and 35 bytecode files.
+The protected installer then rejected the archive as `normal stage directory
+unexpected or unprotected`. Run protected-runtime diagnostics with `-I -S -B`
+and verify source-byte equality before a stop. Treat any generated cache as a
+stage mutation: put it and the unselected stage into protected reversible
+custody.
+
+The failed stop/restart advances manager history but does not select the
+unchanged reviewed archive. Retain the failed originals and rebind only through
+the distinct manager original required by that advance; reconcile the existing
+original before recovery. It remains separate from activation, reviewer,
+release and refill evidence. [Failure](https://windmill.aldous.info/run/01a2350e-8207-cf39-41eb-1fab8c17de9e?workspace=foo) · [cache read](https://windmill.aldous.info/run/01a23510-c405-6ceb-4055-e287710c6b22?workspace=foo)
+
+### CARE: reviewer callback repair after durable reservation
+
+The authenticated broad production run `6ea95720` proved live/nonce only.
+UIF-1314 subsequently started, completed its author turn, and was admitted and
+durably reserved by Pool before the reviewer adapter raised `TypeError`. That
+reserve and exception are not a guarded run or a terminal decision. Preserve
+the same original and author result; do not reuse an old claim or manufacture a
+terminal outcome. UID 883 history distinguishes UIF-1314's retained
+`.guarded-run` (`592a…`) from UIF-1358's evaluation-intent-only record.
+
+PR #285 (`2e044fdd`) repairs the callback path in source; production rollout is
+still underway. Retain normal installer custody and read back the actual
+same-original guarded run and callback after rollout. Final reviewer decision,
+release and refill retain their own authenticated receipts. [UIF-1348
+record](https://linear.app/maldous/issue/UIF-1348#comment-f1c292bb) · [UID 883
+history](https://windmill.aldous.info/run/01a23528-78ee-c580-dc14-6f3b93894ed6?workspace=foo) · [Native authority proof](https://windmill.aldous.info/run/01a23523-af2c-54da-09eb-c04ab2b5e4e0?workspace=foo)
