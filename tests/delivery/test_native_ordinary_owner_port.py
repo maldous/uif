@@ -44,11 +44,17 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
                 self._issue_current_state = {}
                 self.issues = [held, liar, gated, valid]
                 self.full = False
+                self.after_refresh = None
 
             async def _tick(self):
                 for issue in self.issues:
                     await self._refresh_management_holds([issue], snapshots={issue.id:(issue, [])})
                     decisions.append((issue.id, self._is_eligible(issue)))
+                    if self.after_refresh is not None:
+                        entered, release = self.after_refresh
+                        self.after_refresh = None
+                        entered.set()
+                        await release.wait()
 
             async def stop(self):
                 self.stop_called = True
@@ -235,6 +241,121 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
         await first.stop()
         await second.stop()
 
+    async def test_notification_waits_for_all_competing_intake_ticks(self):
+        seen = []
+        first_entered = asyncio.Event()
+        second_entered = asyncio.Event()
+        release_first = asyncio.Event()
+        release_second = asyncio.Event()
+
+        async def owner_port(hint):
+            seen.append(hint.issue_id)
+
+        _, Owner, _, issues, _, _, dispatch_spy = self.setup_native(port=owner_port)
+        first = Owner()
+        second = Owner()
+        second.issues = [SimpleNamespace(
+            id='00000000-0000-0000-0000-000000000012', identifier='UIF-12',
+            title='Second owner', state='Todo', blocked_by=[], scope='c' * 64)]
+        first.after_refresh = (first_entered, release_first)
+        second.after_refresh = (second_entered, release_second)
+
+        first_tick = asyncio.create_task(first._tick())
+        await asyncio.wait_for(first_entered.wait(), timeout=0.2)
+        second_tick = asyncio.create_task(second._tick())
+        await asyncio.wait_for(second_entered.wait(), timeout=0.2)
+        self.assertEqual(seen, [])
+
+        release_first.set()
+        await first_tick
+        await asyncio.sleep(0)
+        self.assertEqual(seen, [])
+
+        release_second.set()
+        await second_tick
+        await asyncio.sleep(0)
+        self.assertEqual(len(seen), 4)
+        dispatch_spy.assert_not_called()
+        await first.stop()
+        await second.stop()
+
+    async def test_stop_drops_unsent_deferred_notification(self):
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        seen = []
+
+        async def owner_port(hint):
+            seen.append(hint.issue_id)
+
+        _, Owner, _, _, _, _, dispatch_spy = self.setup_native(port=owner_port)
+        owner = Owner()
+        owner.after_refresh = (entered, release)
+        tick = asyncio.create_task(owner._tick())
+        await asyncio.wait_for(entered.wait(), timeout=0.2)
+        await owner.stop()
+        release.set()
+        await tick
+        await asyncio.sleep(0)
+        self.assertTrue(owner.stop_called)
+        self.assertEqual(seen, [])
+        dispatch_spy.assert_not_called()
+
+    async def test_later_tick_waits_for_released_cohort_before_refreshing(self):
+        seen = []
+        cohort_started = asyncio.Event()
+        cohort_release = asyncio.Event()
+        first_entered = asyncio.Event()
+        second_entered = asyncio.Event()
+        later_entered = asyncio.Event()
+        release_first = asyncio.Event()
+        release_second = asyncio.Event()
+        release_later = asyncio.Event()
+
+        async def owner_port(hint):
+            seen.append(hint.issue_id)
+            if not cohort_started.is_set():
+                cohort_started.set()
+                await cohort_release.wait()
+                raise Hold('bounded_cohort_hold')
+
+        _, Owner, _, _, _, _, dispatch_spy = self.setup_native(port=owner_port)
+        first = Owner()
+        second = Owner()
+        later = Owner()
+        second.issues = [SimpleNamespace(
+            id='00000000-0000-0000-0000-000000000012', identifier='UIF-12',
+            title='Second owner', state='Todo', blocked_by=[], scope='c' * 64)]
+        later.issues = [SimpleNamespace(
+            id='00000000-0000-0000-0000-000000000013', identifier='UIF-13',
+            title='Later owner', state='Todo', blocked_by=[], scope='b' * 64)]
+        first.after_refresh = (first_entered, release_first)
+        second.after_refresh = (second_entered, release_second)
+        later.after_refresh = (later_entered, release_later)
+
+        first_tick = asyncio.create_task(first._tick())
+        await asyncio.wait_for(first_entered.wait(), timeout=0.2)
+        second_tick = asyncio.create_task(second._tick())
+        await asyncio.wait_for(second_entered.wait(), timeout=0.2)
+        release_first.set()
+        await first_tick
+        release_second.set()
+        await second_tick
+        await asyncio.wait_for(cohort_started.wait(), timeout=0.2)
+
+        later_tick = asyncio.create_task(later._tick())
+        await asyncio.sleep(0)
+        self.assertFalse(later_entered.is_set())
+
+        cohort_release.set()
+        await asyncio.wait_for(later_entered.wait(), timeout=0.2)
+        release_later.set()
+        await later_tick
+        self.assertTrue(seen)
+        dispatch_spy.assert_not_called()
+        await first.stop()
+        await second.stop()
+        await later.stop()
+
     async def test_stop_waits_for_active_and_drops_same_owner_queue(self):
         started = asyncio.Event()
         release = asyncio.Event()
@@ -261,9 +382,9 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         self.assertFalse(stopping.done())
 
-        await second._tick()
         release.set()
         await stopping
+        await second._tick()
         await asyncio.sleep(0.05)
 
         self.assertTrue(first.stop_called)

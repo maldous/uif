@@ -1464,9 +1464,12 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         # never create a fleet of slow owner calls.
         admission_entries = {}
         admission_queue = OrderedDict()
+        deferred_admission_queue = OrderedDict()
         admission_drain_task = None
+        admission_handoff_task = None
         stopping_owners = set()
         tick_locks = {}
+        active_ticks = set()
         refill_tasks = {}
         admission_capacity = 64
 
@@ -1521,6 +1524,51 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             finally:
                 admission_drain_task = None
 
+        def drain_deferred_notifications():
+            """Release the retained FIFO only after every intake tick yields.
+
+            The Control callback re-enters Native to read the exact raw
+            candidate.  It must never do so while another project is in the
+            synchronous predecessor dispatch portion of its intake tick.
+            Deferral changes neither local eligibility nor admission custody:
+            it only delays the existing advisory notification.
+            """
+            nonlocal admission_drain_task, admission_handoff_task
+            if active_ticks:
+                return
+            while deferred_admission_queue:
+                key, entry = deferred_admission_queue.popitem(last=False)
+                owner, _, _, finished = entry
+                if owner in stopping_owners or admission_entries.get(key) is not entry:
+                    admission_entries.pop(key, None)
+                    finished.set()
+                    continue
+                admission_queue[key] = entry
+            if admission_queue and (admission_drain_task is None or admission_drain_task.done()):
+                admission_drain_task = asyncio.create_task(drain_owner_notifications())
+            # The Native callback from this cohort re-enters the owner loop
+            # for its exact raw-candidate read. A later intake tick must not
+            # start in the gap between this enqueue and that bounded existing
+            # admission call completing, or it can recreate the same loop
+            # starvation. This task is a handoff, not another controller:
+            # all work remains in the established FIFO and transport.
+            if admission_queue and admission_drain_task is not None:
+                admission_handoff_task = admission_drain_task
+
+        async def await_admission_handoff():
+            task = admission_handoff_task
+            if task is None or task.done():
+                return
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                # The established drain converts a bounded owner Hold into an
+                # empty completed cohort. A later intake tick may continue;
+                # it will independently re-observe eligibility.
+                return
+
         def schedule_owner_notification(owner, issue, hint):
             nonlocal admission_drain_task
             observe_capacity(owner)
@@ -1532,6 +1580,9 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 return
             finished = asyncio.Event()
             admission_entries[key] = (owner, issue, hint, finished)
+            if active_ticks:
+                deferred_admission_queue[key] = admission_entries[key]
+                return
             admission_queue[key] = admission_entries[key]
             if admission_drain_task is None or admission_drain_task.done():
                 admission_drain_task = asyncio.create_task(drain_owner_notifications())
@@ -1547,6 +1598,11 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             for key, (bound_owner, _, _, finished) in tuple(admission_queue.items()):
                 if bound_owner is owner:
                     admission_queue.pop(key, None)
+                    admission_entries.pop(key, None)
+                    finished.set()
+            for key, (bound_owner, _, _, finished) in tuple(deferred_admission_queue.items()):
+                if bound_owner is owner:
+                    deferred_admission_queue.pop(key, None)
                     admission_entries.pop(key, None)
                     finished.set()
             for bound_owner, _, _, finished in tuple(admission_entries.values()):
@@ -1574,13 +1630,17 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         async def tick(owner):
             lock = tick_locks.setdefault(owner, asyncio.Lock())
             async with lock:
+                await await_admission_handoff()
                 if owner in stopping_owners:
                     return None
                 saved = polling.set((owner, asyncio.current_task(), set()))
+                active_ticks.add(owner)
                 try:
                     return await original_tick(owner)
                 finally:
+                    active_ticks.discard(owner)
                     polling.reset(saved)
+                    drain_deferred_notifications()
 
         def request_refill(owner):
             if (owner in stopping_owners or owner in refill_tasks or owner.pool is None

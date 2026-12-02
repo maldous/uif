@@ -25,6 +25,30 @@ from .launcher import OrdinaryAdmissionCandidate
 _SETTLEMENT_WAKE_LIMIT = 64
 
 
+def _raw_candidate_tracker_hold(error):
+    """Return a bounded public disposition for a private tracker failure.
+
+    The native evidence socket must not disclose a Linear payload, exception
+    text, or scheduler internals. It can distinguish identity, eligibility,
+    owner-loop wait, and read failures for safe retry decisions.
+    """
+    if isinstance(error, TimeoutError):
+        return 'ordinary_native_raw_candidate_tracker_wait'
+    if isinstance(error, Hold):
+        reason = str(error)
+        if reason in {
+                'ordinary_native_raw_candidate_tracker_identity',
+                'ordinary_native_raw_candidate_tracker_eligibility',
+                'ordinary_native_raw_candidate_tracker_wait',
+                'ordinary_native_raw_candidate_tracker_read'}:
+            return reason
+        if reason == 'ordinary_native_raw_candidate_tracker':
+            return 'ordinary_native_raw_candidate_tracker_identity'
+        if reason == 'ordinary_native_raw_candidate_ineligible':
+            return 'ordinary_native_raw_candidate_tracker_eligibility'
+    return 'ordinary_native_raw_candidate_tracker_read'
+
+
 @dataclass(frozen=True)
 class ApprovedNativeScope:
     """Separately approved scope facts; never inferred from a Linear state."""
@@ -734,7 +758,7 @@ class NativeEvidenceBroker:
             return future.result(self._timeout)
         except Exception as error:
             future.cancel()
-            raise Hold('ordinary_native_raw_candidate_tracker') from error
+            raise Hold(_raw_candidate_tracker_hold(error)) from error
 
     def observe_raw_ordinary_candidates(self, expectations):
         """Observe at most sixteen raw candidates through one advisory read.
@@ -770,10 +794,15 @@ class NativeEvidenceBroker:
                     observation = self.observe_source(item.source)
                     source_checks[item.source] = observation.current_develop == item.source.base
                 require(source_checks[item.source], 'ordinary_native_raw_candidate_source')
-                local[item] = self._raw_candidate_tracker(item.hint)
             except (Hold, OSError, RuntimeError, TypeError, ValueError):
                 result[item] = RawOrdinaryCandidateResult(item, None,
                     'ordinary_native_raw_candidate_local_hold')
+                continue
+            try:
+                local[item] = self._raw_candidate_tracker(item.hint)
+            except (Hold, OSError, RuntimeError, TypeError, ValueError) as error:
+                result[item] = RawOrdinaryCandidateResult(item, None,
+                    _raw_candidate_tracker_hold(error))
         selected = tuple(item for item in expectations if item in local)
         if selected:
             try:
