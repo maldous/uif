@@ -326,12 +326,15 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     if mode not in {'cloudflare', 'codex', 'both'}:
         raise ValueError('Unknown Stokowski provider mode')
     managed_only = authority_lifecycle is not None and mode == 'codex'
+    owner_admit_batch = getattr(ordinary_owner_admission, 'batch', None)
     if ordinary_owner_admission is not None:
         from .stock_codex import StockCodexBinding
         if (not managed_only or type(authority_lifecycle.managed_codex) is not StockCodexBinding
                 or not (iscoroutinefunction(ordinary_owner_admission)
                         or iscoroutinefunction(getattr(ordinary_owner_admission, '__call__', None)))):
             raise ValueError('Expected a trusted async ordinary owner admission port for stock Codex')
+        if owner_admit_batch is not None and not iscoroutinefunction(owner_admit_batch):
+            raise ValueError('Expected a trusted async ordinary owner batch admission port')
     accounts = config['accounts']
     projects = frozenset(config['projects'])
     if (not projects or (not managed_only and (not projects <= PROJECTS or not projects <= accounts.keys()))):
@@ -1446,6 +1449,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     orchestration.Orchestrator._run_worker = worker
 
     if ordinary_owner_admission is not None:
+        from .ordinary_owner_transport import ADMISSION_BATCH_LIMIT
+
         owner_type = orchestration.Orchestrator
         original_refresh = owner_type._refresh_management_holds
         original_tick = owner_type._tick
@@ -1460,7 +1465,6 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         admission_entries = {}
         admission_queue = OrderedDict()
         admission_drain_task = None
-        admission_inflight = None
         stopping_owners = set()
         admission_capacity = 64
 
@@ -1472,31 +1476,46 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 admission_capacity = min(admission_capacity, configured)
 
         async def drain_owner_notifications():
-            nonlocal admission_drain_task, admission_inflight
+            nonlocal admission_drain_task
+            batch_size = 1 if owner_admit_batch is None else ADMISSION_BATCH_LIMIT
             try:
                 while admission_queue:
-                    key, (owner, issue, hint, finished) = admission_queue.popitem(last=False)
-                    if owner in stopping_owners:
+                    batch = []
+                    seen = set()
+                    while admission_queue and len(batch) < batch_size:
+                        key = next(iter(admission_queue))
+                        if key[:2] in seen:
+                            break
+                        owner, issue, hint, finished = admission_queue.pop(key)
+                        # Recheck local eligibility immediately before the
+                        # protected notification. Only the owner can act.
+                        try:
+                            if owner not in stopping_owners and fresh_ordinary_candidate(owner, issue):
+                                batch.append((key, issue, hint, finished))
+                                seen.add(key[:2])
+                                continue
+                        except Exception as error:
+                            logger.warning('Ordinary owner admission held for %s (%s)',
+                                           issue.identifier, type(error).__name__)
                         admission_entries.pop(key, None)
                         finished.set()
+                    if not batch:
                         continue
-                    admission_inflight = (key, owner, finished)
                     try:
-                        # Recheck the same native eligibility immediately
-                        # before the protected owner notification. The
-                        # response is never an approval, claim, or dispatch
-                        # token.
-                        if fresh_ordinary_candidate(owner, issue):
-                            await ordinary_owner_admission(hint)
+                        if owner_admit_batch is None:
+                            await ordinary_owner_admission(batch[0][2])
+                        else:
+                            await owner_admit_batch(tuple(hint for _, _, hint, _ in batch))
                     except asyncio.CancelledError:
                         raise
                     except Exception as error:
-                        logger.warning('Ordinary owner admission held for %s (%s)',
-                                       issue.identifier, type(error).__name__)
+                        for _, issue, _, _ in batch:
+                            logger.warning('Ordinary owner admission held for %s (%s)',
+                                           issue.identifier, type(error).__name__)
                     finally:
-                        admission_entries.pop(key, None)
-                        admission_inflight = None
-                        finished.set()
+                        for key, _, _, finished in batch:
+                            admission_entries.pop(key, None)
+                            finished.set()
             finally:
                 admission_drain_task = None
 
@@ -1517,16 +1536,16 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
 
         async def stop(owner):
             stopping_owners.add(owner)
-            # Drop unsent hints for this owner. If its one active call is in
-            # flight, let that bounded transport operation finish; do not
-            # pretend cancelling the asyncio wrapper stops its socket thread.
+            # Drop unsent hints for this owner. Let its bounded in-flight
+            # transport finish before stopping the Native readers it can use.
             for key, (bound_owner, _, _, finished) in tuple(admission_queue.items()):
                 if bound_owner is owner:
                     admission_queue.pop(key, None)
                     admission_entries.pop(key, None)
                     finished.set()
-            if admission_inflight is not None and admission_inflight[1] is owner:
-                await admission_inflight[2].wait()
+            for bound_owner, _, _, finished in tuple(admission_entries.values()):
+                if bound_owner is owner:
+                    await finished.wait()
             await original_stop(owner)
 
         def fresh_ordinary_candidate(owner, issue):

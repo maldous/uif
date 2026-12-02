@@ -160,6 +160,27 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fixture.calls, [])
         self.assertFalse(fixture.filename.exists())
 
+    async def test_batched_advisory_uses_one_ordered_owner_notification_and_no_singleton_fallback(self):
+        batches = []
+
+        async def owner_port(hint):
+            self.fail('A paired batch port must not send singleton fallbacks')
+
+        async def notify_batch(hints):
+            batches.append(hints)
+            raise Hold('authority_unavailable')
+
+        owner_port.batch = notify_batch
+        fixture, Owner, decisions, issues, _, _, dispatch_spy = self.setup_native(port=owner_port)
+        held, liar, gated, valid = issues
+        await Owner()._tick()
+        await asyncio.sleep(0)
+        self.assertEqual([[hint.issue_id for hint in batch] for batch in batches],
+                         [[held.id, liar.id, valid.id]])
+        self.assertEqual(decisions, [(issue.id, False) for issue in (held, liar, gated, valid)])
+        self.assertEqual(fixture.calls, [])
+        dispatch_spy.assert_not_called()
+
     async def test_blocked_advisory_does_not_starve_later_candidates(self):
         blocked = asyncio.Event()
         seen = []

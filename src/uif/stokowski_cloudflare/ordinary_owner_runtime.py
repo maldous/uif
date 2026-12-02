@@ -6,7 +6,7 @@ import socket
 
 from ..effect_authority import pinned_sha
 from ..handoff_store import require
-from .ordinary_admission_evidence import OrdinaryAdmissionEvidence
+from .ordinary_admission_evidence import ApprovedOrdinaryAdmission, OrdinaryAdmissionEvidence
 from .ordinary_review_evidence import resolve_ordinary_review
 from .ordinary_review_journal import ReviewCustody, observe_review_verdict
 from .ordinary_owner_dispatch import (
@@ -18,7 +18,7 @@ from .ordinary_owner_transport import (
 
 
 def render_native_client_member(*, unit, stage, release_binding_sha256, admission, completion, reviewer=None,
-                                admission_timeout=None):
+                                admission_timeout=None, candidate_batch=False):
     """Render the exact pinned client member from the reviewed owner record.
 
     The binding digest identifies the already approved owner/source/roster
@@ -38,7 +38,9 @@ def render_native_client_member(*, unit, stage, release_binding_sha256, admissio
                     if reviewer is not None else '')
     require(admission_timeout is None or (type(admission_timeout) is int and 1 <= admission_timeout <= 60),
             'ordinary_owner_runtime_admission_timeout')
+    require(type(candidate_batch) is bool, 'ordinary_owner_runtime_candidate_batch')
     timeout_arg = f', admission_timeout={admission_timeout!r}' if admission_timeout is not None else ''
+    batch_arg = ', candidate_batch=True' if candidate_batch else ''
     rendered = f'''"""Generated from the reviewed standing owner binding."""
 from pathlib import Path
 from uif.handoff_store import require
@@ -48,7 +50,7 @@ def build_ports(*, unit, stage):
     require((unit, stage) == ({unit!r}, {stage!r}), "ordinary_owner_runtime_release_binding")
     return native_owner_ports(admission=OwnerEndpoint(Path({str(admission.path)!r}), {admission.uid!r}),
         completion=OwnerEndpoint(Path({str(completion.path)!r}), {completion.uid!r}),
-        release_sha256={release!r}{reviewer_arg}{timeout_arg})
+        release_sha256={release!r}{reviewer_arg}{timeout_arg}{batch_arg})
 '''.encode()
     compile(rendered, 'ordinary_owner_ports.py', 'exec')
     return rendered
@@ -186,7 +188,7 @@ def bind_reconciling_admission(*, release_binding_sha256, native_uid, evidence,
                                observe_workspace, prepare_workspace, workspace_roots,
                                identity, transport, control_identity, installation_sha256,
                                root=None, workspace_uid=None, publish_owner=None,
-                               prepare_candidate=None):
+                               prepare_candidate=None, prepare_candidates=None):
     """Standing Control action; its native custodian ports stay authenticated and distinct."""
     from .ordinary_admission_reconcile import reconcile_ordinary_admission
     require(type(evidence) is OrdinaryAdmissionEvidence and callable(observe_workspace)
@@ -208,14 +210,29 @@ def bind_reconciling_admission(*, release_binding_sha256, native_uid, evidence,
         resolve_provisioning=evidence.provisioning_from_observation,
         publish_provisioning=publish if publish_owner is None else publish_owner)
     require(prepare_candidate is None or callable(prepare_candidate), 'ordinary_standing_prepare')
+    require(prepare_candidates is None or callable(prepare_candidates), 'ordinary_standing_prepare')
 
     def receive(hint):
         if prepare_candidate is not None:
             prepare_candidate(hint)
         return reconcile(hint)
 
+    def batch_consume(hints):
+        require(callable(prepare_candidates) and type(hints) is tuple and 1 <= len(hints) <= 16,
+                'ordinary_standing_prepare')
+        prepared = prepare_candidates(hints)
+        require(type(prepared) is tuple and len(prepared) == len(hints)
+                and all(item is None or type(item) is ApprovedOrdinaryAdmission for item in prepared),
+                'ordinary_standing_prepare')
+        # A typed Native hold has no Control effect.  Accepted entries still
+        # take the existing reconciliation path, including its effect-boundary
+        # authorization and claim checks.
+        return tuple(None if item is None else reconcile(hint)
+                     for hint, item in zip(hints, prepared))
+
     return owner_ingress(kind=_ADMISSION, native_uid=native_uid,
-                         release_sha256=release_binding_sha256, receive=receive)
+                         release_sha256=release_binding_sha256, receive=receive,
+                         batch_consume=batch_consume if prepare_candidates is not None else None)
 
 
 def bind_enrolled_reconciling_admission(*, evidence, observe_native, read_policy_approval,

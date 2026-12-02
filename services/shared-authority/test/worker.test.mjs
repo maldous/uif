@@ -268,6 +268,31 @@ for (const fresh of [false, true]) test(fresh
       head: '2'.repeat(40),
       tree: '3'.repeat(40),
     };
+    const admissionStatus = await (await call(tokens.native, 'status')).json();
+    const candidateRead = {
+      installation_sha256: admissionStatus.installation_sha256,
+      expected_coordinator_epoch: admissionStatus.coordinator_epoch,
+      candidates: [{ project: 'OffMenu', issue_id: scope.key.issue_id, source }],
+    };
+    const candidateReply = await call(tokens.native, 'candidate/read', candidateRead);
+    assert.equal(candidateReply.status, 200);
+    assert.deepEqual(await candidateReply.json(), {
+      installation_sha256: admissionStatus.installation_sha256,
+      coordinator_epoch: admissionStatus.coordinator_epoch,
+      stopped: false,
+      candidates: [{ project: 'OffMenu', issue_id: scope.key.issue_id, source, scope,
+        disposition: 'unclaimed' }],
+    });
+    assert.equal((await call(tokens.morgan, 'candidate/read', candidateRead)).status, 403);
+    assert.equal((await call(tokens.native, 'candidate/read', {
+      ...candidateRead, expected_coordinator_epoch: 1,
+    })).status, 409);
+    assert.equal((await call(tokens.native, 'candidate/read', {
+      ...candidateRead,
+      candidates: [candidateRead.candidates[0], {
+        ...candidateRead.candidates[0], source: { ...source, head: '9'.repeat(40) },
+      }],
+    })).status, 400);
     const attempt = fresh ? 'cf-intake-' + 'c'.repeat(64) + '-assess' : 'one';
     const firstIntent = 'a'.repeat(64);
     const grant = {

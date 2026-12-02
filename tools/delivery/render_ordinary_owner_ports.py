@@ -25,17 +25,19 @@ def _endpoint(entry):
 def render(path, *, expected_sha256):
     """Only render a pinned reviewed record; do not install, probe, or assume authority."""
     entry = protected_record(path)
-    require(type(entry) is dict and entry.keys() == {
+    require(type(entry) is dict and entry.keys() - {'candidate_batch'} == {
         'schema', 'unit', 'stage', 'source_head', 'source_tree', 'roster_sha256',
         'admission', 'completion', 'reviewer',
     } and entry['schema'] == _SCHEMA and digest(entry) == pinned_sha(expected_sha256),
         'ordinary_client_binding_pin')
+    require(type(entry.get('candidate_batch', False)) is bool, 'ordinary_client_binding_batch')
     require(all(type(entry[k]) is str and re.fullmatch('[a-f0-9]{40}', entry[k])
                 for k in ('source_head','source_tree')), 'ordinary_client_source')
     pinned_sha(entry['roster_sha256'])
     member = render_native_client_member(unit=entry['unit'], stage=entry['stage'],
         release_binding_sha256=expected_sha256, admission=_endpoint(entry['admission']),
-        completion=_endpoint(entry['completion']), reviewer=_endpoint(entry['reviewer']))
+        completion=_endpoint(entry['completion']), reviewer=_endpoint(entry['reviewer']),
+        candidate_batch=entry.get('candidate_batch', False))
     return member, dict(binding_sha256=expected_sha256, client_member_sha256=sha256(member).hexdigest(),
                         source_head=entry['source_head'], stage=entry['stage'], configured_not_installed=True)
 

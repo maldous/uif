@@ -46,6 +46,31 @@ class OwnerTransportTest(unittest.TestCase):
                 ports._hint(ports._packet(ports._COMPLETION, self.release, invalid),
                             ports._COMPLETION, self.release)
 
+    def test_batch_envelope_is_ordered_release_bound_and_rejects_duplicate_issues(self):
+        another = replace(self.candidate, issue_id='00000000-0000-4000-8000-000000000079')
+        hints = (self.candidate, another)
+        body = ports._admission_batch(self.release, hints)
+        self.assertEqual(ports._batch_hints(body, decode(body), self.release), hints)
+        for invalid in ((), (self.candidate, replace(self.candidate, scope_sha256='a' * 64)),
+                        (self.candidate,) * (ports.ADMISSION_BATCH_LIMIT + 1)):
+            with self.assertRaises(Hold):
+                ports._admission_batch(self.release, invalid)
+        with self.assertRaises(Hold):
+            ports._batch_hints(body, decode(body), 'c' * 64)
+        with self.assertRaises(Hold):
+            ports._batch_hints(body + b' ', decode(body), self.release)
+
+    def test_batch_port_is_opt_in_and_shares_exact_owner_endpoint(self):
+        admission = ports.OwnerEndpoint(Path('/fixture/admit.sock'), 900)
+        completion = ports.OwnerEndpoint(Path('/fixture/control.sock'), 900)
+        options = dict(admission=admission, completion=completion, release_sha256=self.release)
+        single, _ = ports.native_owner_ports(**options)
+        self.assertFalse(hasattr(single, 'batch'))
+        batch, _ = ports.native_owner_ports(**options, candidate_batch=True)
+        with patch.object(ports, '_notify_body') as notify:
+            asyncio.run(batch.batch((self.candidate,)))
+        notify.assert_called_once_with(admission, ports._admission_batch(self.release, (self.candidate,)), 5)
+
     def test_independent_review_notice_has_distinct_peer_and_never_replaces_control(self):
         admission = ports.OwnerEndpoint(Path('/fixture/admit.sock'), 900)
         completion = ports.OwnerEndpoint(Path('/fixture/control.sock'), 900)

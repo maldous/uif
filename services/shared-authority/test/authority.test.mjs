@@ -3898,6 +3898,90 @@ test('additive live enrollment preserves commissioned originals and admits only 
   }), { project: 'UIF', attempt_id: uifRequest.attempt_id, lease: uifClaim.lease });
 });
 
+test('native candidate read batches exact registered SourcePins without mutating authority state', async () => {
+  const ctx = fixture();
+  await ctx.resume();
+  const uif = projectFixture('UIF', 'maldous/uif');
+  await ctx.call('control', 'project/enroll', projectEnrollment(uif.binding));
+  const held = await ctx.addGrant(uif.issue, 'uif-held', undefined, {}, undefined, undefined, uif.pin);
+  await ctx.call('native', 'claim', held);
+  const status = await ctx.call('native', 'status', {});
+  const body = {
+    installation_sha256: status.installation_sha256,
+    expected_coordinator_epoch: status.coordinator_epoch,
+    candidates: [
+      { project: 'OffMenu', issue_id: scope.key.issue_id, source },
+      { project: 'UIF', issue_id: uif.issue.key.issue_id, source: uif.pin },
+    ],
+  };
+  const before = {
+    claims: ctx.a.row('SELECT issue,attempt,lease,state FROM claims ORDER BY issue'),
+    receipts: ctx.a.row('SELECT count(*) AS count FROM receipts').count,
+    installation: ctx.a.row('SELECT realm,anchor FROM installation WHERE singleton=1'),
+  };
+  const put = ctx.a.put.bind(ctx.a);
+  ctx.a.put = () => { throw new Error('candidate_read_must_not_write'); };
+  let observed;
+  try {
+    observed = await ctx.call('native', 'candidate/read', body);
+  } finally {
+    ctx.a.put = put;
+  }
+  assert.deepEqual(observed, {
+    installation_sha256: status.installation_sha256,
+    coordinator_epoch: status.coordinator_epoch,
+    stopped: false,
+    candidates: [
+      { project: 'OffMenu', issue_id: scope.key.issue_id, source, scope, disposition: 'unclaimed' },
+      { project: 'UIF', issue_id: uif.issue.key.issue_id, source: uif.pin,
+        scope: uif.issue, disposition: 'held' },
+    ],
+  });
+  assert.deepEqual(ctx.a.row('SELECT issue,attempt,lease,state FROM claims ORDER BY issue'), before.claims);
+  assert.equal(ctx.a.row('SELECT count(*) AS count FROM receipts').count, before.receipts);
+  assert.deepEqual(ctx.a.row('SELECT realm,anchor FROM installation WHERE singleton=1'), before.installation);
+  assert.deepEqual(Object.keys(observed.candidates[1]).sort(),
+    ['disposition', 'issue_id', 'project', 'scope', 'source']);
+
+  await assert.rejects(ctx.call('morgan', 'candidate/read', body), /peer_role_not_granted/);
+  await assert.rejects(ctx.call('native', 'candidate/read', {
+    ...body, installation_sha256: hex('0'),
+  }), /admission_installation_or_epoch_changed/);
+  await assert.rejects(ctx.call('native', 'candidate/read', {
+    ...body, candidates: [body.candidates[0], body.candidates[0]],
+  }), /duplicate_candidate_read/);
+  await assert.rejects(ctx.call('native', 'candidate/read', {
+    ...body,
+    candidates: [body.candidates[0], {
+      ...body.candidates[0], source: { ...source, head: git('9') },
+    }],
+  }), /duplicate_candidate_read/);
+  await assert.rejects(ctx.call('native', 'candidate/read', {
+    ...body, candidates: [{ ...body.candidates[1], source }],
+  }), /scope_or_source_unbound/);
+  await ctx.call('control', 'control', {
+    request_id: 'candidate-read-stop', expected_coordinator_epoch: status.coordinator_epoch, stopped: true,
+  });
+  const stopped = await ctx.call('native', 'status', {});
+  assert.equal((await ctx.call('native', 'candidate/read', {
+    ...body,
+    installation_sha256: stopped.installation_sha256,
+    expected_coordinator_epoch: stopped.coordinator_epoch,
+  })).stopped, true);
+});
+
+test('candidate read is unavailable before commissioning and cannot initialize installation', async () => {
+  const ctx = fixture();
+  const body = {
+    installation_sha256: ctx.a.realm,
+    expected_coordinator_epoch: 1,
+    candidates: [{ project: 'OffMenu', issue_id: scope.key.issue_id, source }],
+  };
+  assert.equal(ctx.a.row('SELECT realm FROM installation WHERE singleton=1'), undefined);
+  await assert.rejects(ctx.call('native', 'candidate/read', body), /installation_recommission_required/);
+  assert.equal(ctx.a.row('SELECT realm FROM installation WHERE singleton=1'), undefined);
+});
+
 test('native assignment observation separates enrollment, grant, owned claim, and held original', async () => {
   const ctx = fixture();
   await ctx.resume();

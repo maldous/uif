@@ -45,3 +45,12 @@ class OwnerClientRenderTest(unittest.TestCase):
                 render.render(self.path, expected_sha256=pin)
             with self.assertRaisesRegex(Hold,'review_independence'):
                 render.render(self.path, expected_sha256=digest(self.data))
+
+    def test_batch_is_selected_by_the_same_protected_member_pin(self):
+        original_pin = digest(self.data)
+        self.data['candidate_batch'] = True
+        with patch.object(render, 'protected_record', return_value=self.data):
+            with self.assertRaisesRegex(Hold, 'binding_pin'):
+                render.render(self.path, expected_sha256=original_pin)
+            member, _ = render.render(self.path, expected_sha256=digest(self.data))
+        self.assertIn(b'candidate_batch=True', member)

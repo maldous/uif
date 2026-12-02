@@ -5,17 +5,23 @@ from hashlib import sha256
 import os
 import socket
 from pathlib import Path
+import re
 
 from ..effect_authority import Scope, SourcePin, pinned_sha
 from ..handoff_store import Hold, decode, require, wire
 from ..quota_handoff import LinearKey
 from .launcher import OrdinaryAdmissionCandidate
 from .ordinary_admission_evidence import CurrentOrdinaryIssue, CurrentOrdinarySource
+from .ordinary_candidate_authority_batch import (
+    InstalledProjectBinding, RawOrdinaryCandidateExpectation,
+)
 from .ordinary_owner_transport import OwnerEndpoint, _ADMISSION, _hint, _packet, _peer_equals, _read_deadline, _uid
 
 _SCHEMA = 'uif.ordinary-native-evidence/1'
 _LIMIT = 32_768
-_KINDS = frozenset(('scope', 'issue', 'source', 'candidate'))
+_KINDS = frozenset(('scope', 'issue', 'source', 'candidate', 'candidates'))
+_BATCH_LIMIT = 16
+_HOLD = re.compile(r'[a-z][a-z0-9_-]{0,127}')
 
 
 @dataclass(frozen=True)
@@ -33,6 +39,87 @@ class ApprovedNativeScope:
                 and type(self.coordinator_epoch) is int and self.coordinator_epoch > 0
                 and type(self.eligible) is bool, 'ordinary_native_evidence_expectation')
         pinned_sha(self.installation_sha256)
+
+
+@dataclass(frozen=True)
+class RawOrdinaryCandidateResult:
+    """Ordered Native outcome for one raw candidate; never a policy approval."""
+
+    expectation: RawOrdinaryCandidateExpectation
+    current: CurrentOrdinaryIssue | None
+    hold: str | None
+
+    def __post_init__(self):
+        require(type(self.expectation) is RawOrdinaryCandidateExpectation
+                and ((type(self.current) is CurrentOrdinaryIssue and self.hold is None)
+                     or (self.current is None and type(self.hold) is str
+                         and _HOLD.fullmatch(self.hold) is not None)),
+                'ordinary_native_evidence_candidates')
+
+
+def _candidate_expectation(value, release):
+    try:
+        hint = _hint(wire(value['hint']), _ADMISSION, release)
+        source = _source(value['source'])
+        installed = value['installed_binding']
+        expectation = RawOrdinaryCandidateExpectation(
+            hint, source, None if installed is None else InstalledProjectBinding(**installed))
+    except (KeyError, TypeError, ValueError):
+        raise Hold('ordinary_native_evidence_candidates') from None
+    require(value == _candidate_expectation_record(expectation, release),
+            'ordinary_native_evidence_candidates')
+    return expectation
+
+
+def _candidate_expectation_record(value, release):
+    require(type(value) is RawOrdinaryCandidateExpectation, 'ordinary_native_evidence_candidates')
+    return {'hint': decode(_packet(_ADMISSION, release, value.hint), limit=_LIMIT),
+            'source': asdict(value.source),
+            'installed_binding': None if value.installed_binding is None else asdict(value.installed_binding)}
+
+
+def _candidate_expectations(value, release):
+    require(type(value) is list and 1 <= len(value) <= _BATCH_LIMIT,
+            'ordinary_native_evidence_candidates')
+    expected = tuple(_candidate_expectation(item, release) for item in value)
+    keys = _candidate_keys(expected)
+    require(len(keys) == len(set(keys)) and value == [
+        _candidate_expectation_record(item, release) for item in expected],
+        'ordinary_native_evidence_candidates')
+    return expected
+
+
+def _candidate_keys(expectations):
+    return tuple((item.hint.project, item.hint.issue_id)
+                 for item in expectations)
+
+
+def _candidate_result_record(value, release):
+    require(type(value) is RawOrdinaryCandidateResult, 'ordinary_native_evidence_candidates')
+    return {'expectation': _candidate_expectation_record(value.expectation, release),
+            'current': None if value.current is None else _issue_record(value.current),
+            'hold': value.hold}
+
+
+def _candidate_result(value, expected, release):
+    try:
+        expectation = _candidate_expectation(value['expectation'], release)
+        current = value['current']
+        if current is not None:
+            current = CurrentOrdinaryIssue(current['project'], _scope(current['scope']),
+                current['issue_identifier'], current['scope_sha256'], current['eligible'],
+                current['claim_disposition'], current['coordinator_epoch'], current['installation_sha256'])
+        result = RawOrdinaryCandidateResult(expectation, current, value['hold'])
+    except (KeyError, TypeError, ValueError):
+        raise Hold('ordinary_native_evidence_candidates') from None
+    require(value == _candidate_result_record(result, release) and result.expectation == expected,
+            'ordinary_native_evidence_candidates')
+    if result.current is not None:
+        require((result.current.project, result.current.scope.key.issue_id,
+                 result.current.scope_sha256) == (expected.hint.project, expected.hint.issue_id,
+                                                   pinned_sha(expected.hint.scope_sha256)),
+                'ordinary_native_evidence_candidates')
+    return result
 
 
 def _expected(value):
@@ -68,6 +155,14 @@ def _request(release, kind, value, expected=None):
     if kind == 'source':
         require(type(value) is SourcePin, 'ordinary_native_evidence_source')
         body = {'schema': _SCHEMA, 'release_sha256': release, 'kind': kind, 'source': asdict(value)}
+    elif kind == 'candidates':
+        require(expected is None and type(value) is tuple and 1 <= len(value) <= _BATCH_LIMIT
+                and all(type(item) is RawOrdinaryCandidateExpectation for item in value),
+                'ordinary_native_evidence_candidates')
+        require(len(_candidate_keys(value)) == len(set(_candidate_keys(value))),
+                'ordinary_native_evidence_candidates')
+        body = {'schema': _SCHEMA, 'release_sha256': release, 'kind': kind,
+                'expectations': [_candidate_expectation_record(item, release) for item in value]}
     else:
         require(type(value) is OrdinaryAdmissionCandidate, 'ordinary_native_evidence_hint')
         body = {'schema': _SCHEMA, 'release_sha256': release, 'kind': kind,
@@ -101,6 +196,14 @@ def _reply(request, kind, value):
         body = value
     elif kind in ('issue', 'candidate'):
         body = _issue_record(value)
+    elif kind == 'candidates':
+        require(type(value) is tuple and 1 <= len(value) <= _BATCH_LIMIT
+                and all(type(item) is RawOrdinaryCandidateResult for item in value),
+                'ordinary_native_evidence_candidates')
+        request_body = decode(request, limit=_LIMIT)
+        release = request_body.get('release_sha256') if type(request_body) is dict else None
+        release = pinned_sha(release)
+        body = {'results': [_candidate_result_record(item, release) for item in value]}
     else:
         body = _source_record(value)
     raw = wire({'schema': _SCHEMA, 'request_sha256': sha256(request).hexdigest(),
@@ -111,7 +214,8 @@ def _reply(request, kind, value):
 
 def bind_native_control_evidence_ingress(*, native_uid, control_uid, release_sha256,
                                          observe_native_scope, observe_authority_issue,
-                                         observe_source, observe_raw_candidate=None):
+                                         observe_source, observe_raw_candidate=None,
+                                         observe_raw_candidates=None):
     """Serve three exact Native evidence reads over the existing workspace socket."""
     release = pinned_sha(release_sha256)
     require(_uid(native_uid) != _uid(control_uid) and all(callable(item) for item in (
@@ -135,6 +239,17 @@ def bind_native_control_evidence_ingress(*, native_uid, control_uid, release_sha
             result = observe_source(source)
             require(type(result) is CurrentOrdinarySource and result.source == source,
                     'ordinary_native_evidence_source')
+        elif kind == 'candidates':
+            require(set(record) == {'schema', 'release_sha256', 'kind', 'expectations'}
+                    and callable(observe_raw_candidates), 'ordinary_native_evidence_candidates')
+            expectations = _candidate_expectations(record['expectations'], release)
+            require(raw == _request(release, kind, expectations),
+                    'ordinary_native_evidence_candidates')
+            result = observe_raw_candidates(expectations)
+            require(type(result) is tuple and len(result) == len(expectations)
+                    and all(type(item) is RawOrdinaryCandidateResult for item in result)
+                    and all(item.expectation == expected for item, expected in zip(result, expectations)),
+                    'ordinary_native_evidence_candidates')
         else:
             expected = None
             expected_keys = {'schema', 'release_sha256', 'kind', 'hint'}
@@ -264,3 +379,36 @@ def bind_native_raw_candidate_client(*, endpoint, control_uid, release_sha256, t
                 'ordinary_native_evidence_candidate')
         return parsed
     return candidate
+
+
+def bind_native_raw_candidates_client(*, endpoint, control_uid, release_sha256, timeout=5):
+    """Read 1..16 ordered unapproved Native candidate observations once."""
+    release = pinned_sha(release_sha256)
+    require(type(endpoint) is OwnerEndpoint and endpoint.uid != _uid(control_uid)
+            and type(timeout) is int and 1 <= timeout <= 60,
+            'ordinary_native_evidence_binding')
+
+    def read_raw(expectations):
+        require(type(expectations) is tuple and 1 <= len(expectations) <= _BATCH_LIMIT
+                and all(type(item) is RawOrdinaryCandidateExpectation for item in expectations),
+                'ordinary_native_evidence_candidates')
+        keys = _candidate_keys(expectations)
+        require(len(keys) == len(set(keys)) and os.geteuid() == control_uid,
+                'ordinary_native_evidence_candidates')
+        sent = _request(release, 'candidates', expectations)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout); sock.connect(str(endpoint.path)); _peer_equals(sock, endpoint.uid)
+            sock.sendall(sent); sock.shutdown(socket.SHUT_WR); raw = _read_deadline(sock, timeout)
+        reply = decode(raw, limit=_LIMIT)
+        require(type(reply) is dict and set(reply) == {'schema', 'request_sha256', 'kind', 'result'}
+                and reply['schema'] == _SCHEMA and reply['request_sha256'] == sha256(sent).hexdigest()
+                and reply['kind'] == 'candidates' and type(reply['result']) is dict
+                and set(reply['result']) == {'results'} and type(reply['result']['results']) is list
+                and len(reply['result']['results']) == len(expectations),
+                'ordinary_native_evidence_candidates')
+        results = tuple(_candidate_result(item, expected, release)
+                        for item, expected in zip(reply['result']['results'], expectations))
+        require(raw == _reply(sent, 'candidates', results), 'ordinary_native_evidence_candidates')
+        return results
+
+    return read_raw

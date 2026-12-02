@@ -4,10 +4,12 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 
-from ..effect_authority import AuthorityIdentity, pinned_sha
+from ..effect_authority import AuthorityIdentity, SourcePin, pinned_sha
 from ..handoff_store import Hold, digest, require
 from .ordinary_control_inputs import ApprovedPolicyHead
 from .ordinary_control_inputs import bind_snapshot_policy_reader
+from .ordinary_admission_evidence import CurrentOrdinaryIssue
+from .launcher import OrdinaryAdmissionCandidate
 from .ordinary_foo_control_site import FooControlMaterial, FooControlSources
 from .ordinary_native_evidence_transport import (
     ApprovedNativeScope,
@@ -136,27 +138,62 @@ def load_control_host_binding(*, assembly, broker=None):
     read_explicit = bind_snapshot_policy_reader(snapshot_path=material.standing_policy_snapshot,
         baseline=material.baseline, projects=material.projects)
     approved = read_explicit
-    standing = ()
+    standing = {}
     if 'automatic_intake' in config:
         from .ordinary_standing_intake import bind_standing_intake
         from .ordinary_standing_source import SourceAuthority, bind_standing_source_selector
 
         policy = config['automatic_intake']
-        require(type(policy) is dict and set(policy) - {'retained_release_sha256'} == {'source_root', 'repositories'}
+        require(type(policy) is dict and set(policy) - {'retained_release_sha256', 'candidate_batch'}
+                    == {'source_root', 'repositories'}
                 and type(policy['repositories']) is dict
                 and set(policy['repositories']) == set(material.projects),
                 'ordinary_foo_control_automatic_intake_policy')
+        candidate_batch = policy.get('candidate_batch', False)
+        require(type(candidate_batch) is bool, 'ordinary_foo_control_automatic_intake_policy')
         select_source = bind_standing_source_selector(source_root=_path(policy['source_root']),
             authorities={name: SourceAuthority(repository) for name, repository in policy['repositories'].items()},
             observe_source=broker.observe_source)
         observe_candidate = bind_native_raw_candidate_client(endpoint=material.native_workspace_endpoint,
             control_uid=material.control_uid, release_sha256=material.release_binding_sha256, timeout=25)
+        observe_candidates = None
+        if candidate_batch:
+            from .ordinary_native_evidence_transport import (
+                RawOrdinaryCandidateExpectation, RawOrdinaryCandidateResult,
+                bind_native_raw_candidates_client,
+            )
+            read_raw = bind_native_raw_candidates_client(
+                endpoint=material.native_workspace_endpoint, control_uid=material.control_uid,
+                release_sha256=material.release_binding_sha256, timeout=25)
+
+            def observe_candidates(items):
+                require(type(items) is tuple and 1 <= len(items) <= 16
+                        and all(type(hint) is OrdinaryAdmissionCandidate and type(source) is SourcePin
+                                for hint, source in items),
+                        'ordinary_foo_control_candidate_batch')
+                expectations = tuple(RawOrdinaryCandidateExpectation(hint, source, None)
+                                     for hint, source in items)
+                results = read_raw(expectations)
+                require(type(results) is tuple and len(results) == len(expectations)
+                        and all(type(result) is RawOrdinaryCandidateResult
+                                for result in results),
+                        'ordinary_foo_control_candidate_batch')
+                accepted = []
+                for expected, result in zip(expectations, results):
+                    require(result.expectation == expected
+                            and ((type(result.current) is CurrentOrdinaryIssue and result.hold is None)
+                                 or (result.current is None and type(result.hold) is str and result.hold)),
+                            'ordinary_foo_control_candidate_batch')
+                    accepted.append(result.current)
+                return tuple(accepted)
+
         lookup, prepare = bind_standing_intake(projects=material.projects,
             workspace_roots=material.workspace_roots, installation_sha256=material.installation_sha256,
             release_sha256=material.release_binding_sha256, coordinator_epoch=material.coordinator_epoch,
             worker_session=material.identity.session_id, observe_candidate=observe_candidate,
             select_source=select_source, journal_root=material.writer_journal_root,
-            control_uid=material.control_uid, retained_release_sha256=policy.get('retained_release_sha256'))
+            control_uid=material.control_uid, retained_release_sha256=policy.get('retained_release_sha256'),
+            observe_candidates=observe_candidates)
 
         def approved(hint):
             entry = read_explicit(hint)
@@ -166,7 +203,18 @@ def load_control_host_binding(*, assembly, broker=None):
             if read_explicit(hint) is None:
                 prepare(hint)
 
-        standing = (approved, prepare_candidate)
+        def prepare_candidates(hints):
+            require(type(hints) is tuple and 1 <= len(hints) <= 16
+                    and all(type(hint) is OrdinaryAdmissionCandidate for hint in hints),
+                    'ordinary_foo_control_candidate_batch')
+            entries = tuple(read_explicit(hint) for hint in hints)
+            pending = tuple(hint for hint, entry in zip(hints, entries) if entry is None)
+            prepared = iter(prepare.candidates(pending)) if pending else iter(())
+            return tuple(entry if entry is not None else next(prepared) for entry in entries)
+
+        standing = {'resolve_approved': approved, 'prepare_candidate': prepare_candidate}
+        if candidate_batch:
+            standing['prepare_candidates'] = prepare_candidates
 
     def observe_issue(hint):
         entry = approved(hint)
@@ -178,4 +226,4 @@ def load_control_host_binding(*, assembly, broker=None):
         return broker.observe_authority_issue(hint, expected)
 
     return material, FooControlSources(
-        broker.observe_native_scope, observe_issue, broker.observe_source, *standing)
+        broker.observe_native_scope, observe_issue, broker.observe_source, **standing)

@@ -79,3 +79,26 @@ class OrdinaryStandingIntakeTest(unittest.TestCase):
             unbound = bind_standing_intake_reader(**ports, release_sha256='d' * 64)
             with self.assertRaisesRegex(Hold, 'standing_intake_journal'):
                 unbound(self.hint)
+
+    def test_batched_candidates_share_local_source_and_preserve_per_item_hold(self):
+        if os.geteuid() == 0:
+            self.skipTest('standing originals have a non-root Control owner')
+        held = OrdinaryAdmissionCandidate(self.hint.project,
+            '00000000-0000-4000-8000-000000000100', 'e' * 64)
+        calls, selected = [], []
+        with TemporaryDirectory() as directory:
+            _, prepare = bind_standing_intake(
+                projects=(self.hint.project,), workspace_roots={self.hint.project: self.rule.workspace_root},
+                installation_sha256=self.rule.installation_sha256, release_sha256=self.rule.roster_sha256,
+                coordinator_epoch=self.inputs.issue.coordinator_epoch,
+                worker_session=self.inputs.grant.worker_session, journal_root=Path(directory),
+                control_uid=os.geteuid(), clock=lambda: 100,
+                select_source=lambda project: selected.append(project) or self.inputs.source,
+                observe_candidate=lambda *_: self.inputs.issue,
+                observe_candidates=lambda items: calls.append(items) or (self.inputs.issue, None))
+            prepared = prepare.candidates((self.hint, held))
+        self.assertIsNotNone(prepared[0])
+        self.assertIsNone(prepared[1])
+        self.assertEqual(selected, [self.hint.project])
+        self.assertEqual(calls, [((self.hint, self.inputs.source.source),
+                                  (held, self.inputs.source.source))])

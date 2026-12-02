@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from types import ModuleType
 import unittest
 from unittest.mock import Mock, patch
+from contextlib import nullcontext
 
 from uif.effect_authority import AuthorityIdentity, Lease, Scope, SourcePin
 from uif.handoff_store import Hold
@@ -14,6 +15,9 @@ from uif.stokowski_cloudflare.ordinary_completion_recovery import NativeCompleti
 from uif.stokowski_cloudflare.ordinary_guarded_evaluator import PreparedGuardedEvaluation
 from uif.stokowski_cloudflare.ordinary_review_worker import ReviewEvaluationRequest
 from uif.stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinaryIssue, CurrentOrdinarySource
+from uif.stokowski_cloudflare.ordinary_candidate_authority_batch import (
+    RawOrdinaryCandidateDisposition, RawOrdinaryCandidateExpectation,
+)
 from uif.stokowski_cloudflare.ordinary_native_evidence_transport import _source_record
 from uif.stokowski_cloudflare.ordinary_completion_recovery import CompletionRecoveryPage
 from uif.stokowski_cloudflare.ordinary_native_source import (
@@ -26,6 +30,38 @@ from uif.quota_handoff import LinearKey
 
 
 class OrdinaryNativeSourceTest(unittest.TestCase):
+    def test_raw_batch_verifies_one_source_pin_and_preserves_individual_holds(self):
+        installation = 'a' * 64
+        source = SourcePin('maldous/uif', 'develop', 'a' * 40, 'a' * 40, 'b' * 40)
+        observed_source = CurrentOrdinarySource(source, source.base, Path('/private/bundle'), 'c' * 64)
+        remote = Mock(advisory_observation=lambda: nullcontext())
+        composition = SimpleNamespace(remote=remote, installation=lambda: {'coordinator_epoch': 2})
+        observe_source = Mock(return_value=observed_source)
+        broker = NativeEvidenceBroker(composition=composition, projects=('UIF',),
+                                      approved_scope=Mock(), observe_source=observe_source)
+        items = tuple(RawOrdinaryCandidateExpectation(OrdinaryAdmissionCandidate('UIF',
+            f'{index:08x}-0000-4000-8000-000000000000', 'd' * 64), source) for index in range(3))
+        ready, ineligible, claimed = items
+
+        def disposition(expected, state):
+            return RawOrdinaryCandidateDisposition(expected, Scope('repository-uif', LinearKey(
+                '11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222',
+                expected.hint.issue_id)), state)
+
+        read = Mock(return_value=(disposition(ready, 'unclaimed'), disposition(claimed, 'held')))
+        broker.install_raw_candidate_batch(read, installation_sha256=installation, coordinator_epoch=2)
+        with patch.object(broker, '_raw_candidate_tracker', side_effect=[SimpleNamespace(identifier='UIF-1'),
+                Hold('fixture_ineligible'), SimpleNamespace(identifier='UIF-3')]):
+            results = broker.observe_raw_ordinary_candidates(items)
+        observe_source.assert_called_once_with(source)
+        read.assert_called_once_with((ready, claimed))
+        self.assertEqual(results[0].current.claim_disposition, 'claim_absent')
+        self.assertEqual([result.hold for result in results[1:]],
+                         ['ordinary_native_raw_candidate_local_hold', 'ordinary_native_raw_candidate_claim_held'])
+        remote.status.assert_not_called()
+        remote.project_scope.assert_not_called()
+        remote.read_claim.assert_not_called()
+
     def test_source_receipt_serializes_native_path(self):
         source = SourcePin('maldous/uif', 'develop', 'a' * 40, 'a' * 40, 'b' * 40)
         bundle = Path('/var/lib/uif/source.bundle')

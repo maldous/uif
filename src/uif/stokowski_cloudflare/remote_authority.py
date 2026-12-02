@@ -66,7 +66,7 @@ _NATIVE_ASSIGNMENT_ERRORS = {
 # the explicitly marked no-write ordinary-candidate observation below, never
 # to a claim, renewal, publication, or original-effect reconciliation.
 _ADVISORY_READ_PATHS = frozenset({
-    '/v1/status', '/v1/project/read', '/v1/claim/read',
+    '/v1/status', '/v1/project/read', '/v1/claim/read', '/v1/candidate/read',
 })
 _ADVISORY_DEFAULT_COOLDOWN_SECONDS = 60
 _ADVISORY_MIN_COOLDOWN_SECONDS = 1

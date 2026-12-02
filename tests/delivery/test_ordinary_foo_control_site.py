@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
@@ -36,15 +37,18 @@ class FooControlSiteTest(unittest.TestCase):
 
     def test_composes_real_completion_and_recovery_from_typed_sources(self):
         completion, reconcile, read, result, verdict, recover = Mock(), Mock(), Mock(), Mock(), Mock(), Mock()
+        sources = replace(self.sources, resolve_approved=Mock(), prepare_candidate=Mock(),
+                          prepare_candidates=Mock())
         with patch.object(site, 'bind_control_approved_plan_completion_ingress', return_value=completion) as bind_completion, \
              patch.object(site, 'bind_completion_reconciliation', return_value=reconcile), \
              patch.object(site, 'bind_native_completion_page_client', return_value=read), \
              patch.object(site, 'bind_native_completion_result_client', return_value=result) as result_client, \
              patch.object(site, 'bind_reviewer_verdict_read_client', return_value=verdict) as reader, \
              patch.object(site, 'bind_control_completion_recovery', return_value=recover):
-            binding = site.build_control_binding(material=self.material, sources=self.sources)
+            binding = site.build_control_binding(material=self.material, sources=sources)
         self.assertIs(binding.completion_ingress, completion)
         self.assertIs(binding.recovery_tick, recover)
+        self.assertIs(binding.prepare_candidates, sources.prepare_candidates)
         self.assertIsInstance(binding.transport, site.AccessTransport)
         self.assertEqual(binding.transport.host, 'uif-shared-authority.uif-black-brook-8df3.workers.dev')
         self.assertEqual(bind_completion.call_args.kwargs['control_uid'], 1001)
