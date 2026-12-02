@@ -16,6 +16,7 @@ from threading import RLock
 
 from ..effect_authority import Scope, SourcePin, pinned_sha
 from ..handoff_store import Hold, digest, require
+from ..quota_handoff import LinearKey
 from .shared_admission import NativeClaim
 from .ordinary_completion_recovery import CompletionRecoveryPage, bind_native_completion_recovery_source
 from .ordinary_admission_evidence import CurrentOrdinaryIssue, CurrentOrdinarySource
