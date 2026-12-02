@@ -261,7 +261,11 @@ class AccessTransport:
         delay = _ADVISORY_DEFAULT_COOLDOWN_SECONDS if delay is None else min(
             _ADVISORY_MAX_COOLDOWN_SECONDS, max(_ADVISORY_MIN_COOLDOWN_SECONDS, delay))
         with self._advisory_lock:
-            self._advisory_until = self._advisory_clock() + delay
+            # Multiple no-write requests can already be in flight when the
+            # first unavailable reply closes the circuit.  A late shorter
+            # Retry-After must not move the shared not-before time backwards.
+            not_before = self._advisory_clock() + delay
+            self._advisory_until = max(self._advisory_until or not_before, not_before)
             self._advisory_recovery_marker = None
         return True
 

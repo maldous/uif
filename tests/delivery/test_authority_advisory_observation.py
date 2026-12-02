@@ -166,6 +166,21 @@ class AdvisoryObservationTest(unittest.TestCase):
         with self.transport.advisory_observation() as recovery_probe:
             self.assertTrue(recovery_probe)
 
+    def test_late_shorter_retry_after_cannot_shorten_existing_not_before(self):
+        # Both scopes existed before either reply.  Their exact 503 responses
+        # arrive in the opposite order to their Retry-After durations.
+        with self.transport.advisory_observation():
+            with self.transport.advisory_observation():
+                self.assertTrue(self.transport._record_advisory_unavailable(self.unavailable('120')))
+            self.assertTrue(self.transport._record_advisory_unavailable(self.unavailable('1')))
+        self.now[0] += 2
+        with self.assertRaisesRegex(AuthorityUnavailable, 'authority_advisory_observation_cooldown'):
+            with self.transport.advisory_observation():
+                self.transport.request('/v1/status')
+        self.now[0] += 118
+        with self.transport.advisory_observation() as recovery_probe:
+            self.assertTrue(recovery_probe)
+
 
 if __name__ == '__main__':
     unittest.main()
