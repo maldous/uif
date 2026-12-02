@@ -558,3 +558,20 @@ readback. Preserve the actual claim fence for mutations. Cloudflare still
 reported zero Durable Object subrequests after the expected reset and the
 enrolled Native read still returned `503`. Require a successful authenticated
 read before reporting recovery. [UIF-1348 incident readback](https://linear.app/maldous/issue/UIF-1348#comment-492a5030-fd07-4e9f-8092-f54618734f9f)
+
+### CARE: reviewer helper no-fork recovery
+
+The UIF-1353 host update restored the inherited interpreter pin and cgroup,
+but did not itself make the independent reviewer helper ready: a neutral-role
+ownership defect still refused typed review before a Guard/Pool reservation.
+Treat that as an exact no-fork host/role failure. Do not fork, re-exec under a
+different role, or manufacture a helper result; retain the review original and
+repair/read back the existing helper owner path.
+
+The read-only `develop` source observation remains allowed for OffMenu #350.
+It does not override the refused Pool-readiness hold for UIF #270 or authorize
+a reviewer submission. Resume only when the enrolled helper has a verified
+role/ownership readback and the same original receives its real Guard/Pool
+preparation. A final authenticated reviewer decision remains required for that
+original. This is a source-linked incident distinction, not a new operational
+gate. [UIF-1353 host-update record](https://linear.app/maldous/issue/UIF-1353#comment-7703ce3e-837d-4047-833b-9744b0a3d816)
