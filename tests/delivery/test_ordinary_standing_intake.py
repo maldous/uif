@@ -1,17 +1,21 @@
-from dataclasses import replace
+from dataclasses import asdict, replace
+from hashlib import sha256
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from uif.handoff_store import Hold
+from uif.handoff_store import Hold, decode, digest, wire
 from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from uif.stokowski_cloudflare.ordinary_admission_evidence import (
     CurrentOrdinaryIssue, CurrentOrdinarySource, OrdinaryAdmissionEvidence,
 )
 from uif.stokowski_cloudflare.ordinary_standing_intake import (
-    StandingAdmissionInputs, StandingIntakeRule, bind_standing_intake,
+    StandingAdmissionInputs, StandingIntakeRule, _key, bind_standing_intake,
     bind_standing_intake_reader, render_standing_admission, standing_record,
+)
+from uif.stokowski_cloudflare.ordinary_standing_withdrawal import (
+    SCHEMA as WITHDRAWAL_SCHEMA, StandingPregrantWithdrawal,
 )
 from tests.delivery.test_ordinary_admission_evidence import OrdinaryAdmissionEvidenceTest
 
@@ -30,6 +34,20 @@ class OrdinaryStandingIntakeTest(unittest.TestCase):
                                  plan.attempt.expected_coordinator_epoch, '9' * 64),
             f.source,
             plan.attempt, grant, grant.reconstruction_sha256, f.approved.approved_workspace_sha256)
+
+    def withdrawal(self, old, raw):
+        return StandingPregrantWithdrawal(
+            schema=WITHDRAWAL_SCHEMA, project=self.hint.project, issue_id=self.hint.issue_id,
+            scope_sha256=self.hint.scope_sha256, installation_sha256=self.rule.installation_sha256,
+            standing_sha256=sha256(raw).hexdigest(), standing_release_sha256=self.rule.roster_sha256,
+            source_head=old.plan.attempt.source.head, grant_request_id=old.grant.request_id,
+            grant_body_sha256=digest(old.grant.body()), absence_operation_id='absence-original',
+            absence_receipt_sha256='7' * 64)
+
+    def ports(self, root):
+        return dict(projects=(self.hint.project,), workspace_roots={self.hint.project: self.rule.workspace_root},
+            installation_sha256=self.rule.installation_sha256, coordinator_epoch=self.inputs.issue.coordinator_epoch,
+            worker_session=self.inputs.grant.worker_session, journal_root=root, control_uid=os.geteuid())
 
     def test_renders_no_write_investigation_candidate(self):
         admission = render_standing_admission(hint=self.hint, rule=self.rule, inputs=self.inputs)
@@ -102,3 +120,69 @@ class OrdinaryStandingIntakeTest(unittest.TestCase):
         self.assertEqual(selected, [self.hint.project])
         self.assertEqual(calls, [((self.hint, self.inputs.source.source),
                                   (held, self.inputs.source.source))])
+
+    def test_withdrawal_retains_immutable_prior_and_uses_successor_key(self):
+        if os.geteuid() == 0:
+            self.skipTest('standing originals have a non-root Control owner')
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, initial = bind_standing_intake(**self.ports(root), release_sha256=self.rule.roster_sha256,
+                select_source=lambda _: self.inputs.source, observe_candidate=lambda *_: self.inputs.issue,
+                clock=lambda: 100)
+            old = initial(self.hint)
+            old_path = root / (_key(self.hint, self.rule.installation_sha256) + '.standing-admission')
+            old_envelope = old_path.read_bytes()
+            raw = wire(decode(old_envelope)['record'])
+            withdrawal = self.withdrawal(old, raw)
+            pin = replace(self.inputs.source.source, head='f' * 40, base='f' * 40, tree='e' * 40)
+            fresh = replace(self.inputs.source, source=pin, current_develop=pin.base)
+            lookup, prepare = bind_standing_intake(**self.ports(root), release_sha256='d' * 64,
+                withdrawals={(self.hint.project, self.hint.issue_id): withdrawal},
+                decision_root=root,
+                select_source=lambda _: fresh, observe_candidate=lambda *_: self.inputs.issue, clock=lambda: 200)
+            writer_lookup = bind_standing_intake_reader(**self.ports(root), release_sha256='d' * 64,
+                withdrawals={(self.hint.project, self.hint.issue_id): withdrawal})
+            self.assertIsNone(lookup(self.hint))
+            self.assertIsNone(writer_lookup(self.hint))
+            successor = prepare(self.hint)
+            self.assertEqual(lookup(self.hint), successor)
+            self.assertEqual(writer_lookup(self.hint), successor)
+            self.assertNotEqual(successor.grant, old.grant)
+            self.assertNotEqual(successor.plan.attempt.attempts, old.plan.attempt.attempts)
+            self.assertEqual(old_path.read_bytes(), old_envelope)
+
+    def test_withdrawal_refuses_reused_source_and_old_writer_or_placement_effect(self):
+        if os.geteuid() == 0:
+            self.skipTest('standing originals have a non-root Control owner')
+        for effect in ('writer', 'placement'):
+            with self.subTest(effect=effect), TemporaryDirectory() as directory:
+                root = Path(directory)
+                _, initial = bind_standing_intake(**self.ports(root), release_sha256=self.rule.roster_sha256,
+                    select_source=lambda _: self.inputs.source, observe_candidate=lambda *_: self.inputs.issue,
+                    clock=lambda: 100)
+                old = initial(self.hint)
+                raw = wire(decode((root / (_key(self.hint, self.rule.installation_sha256)
+                    + '.standing-admission')).read_bytes())['record'])
+                withdrawal = self.withdrawal(old, raw)
+                decisions = root / 'decisions'
+                decisions.mkdir()
+                _, reused = bind_standing_intake(**self.ports(root), release_sha256='d' * 64,
+                    withdrawals={(self.hint.project, self.hint.issue_id): withdrawal},
+                    decision_root=decisions,
+                    select_source=lambda _: self.inputs.source, observe_candidate=lambda *_: self.inputs.issue,
+                    clock=lambda: 200)
+                with self.assertRaisesRegex(Hold, 'standing_intake_withdrawal_source_reused'):
+                    reused(self.hint)
+                writer_key = digest({'scope': asdict(old.plan.attempt.scope), 'attempt': old.grant.attempt_id})
+                effect_path = (root / writer_key if effect == 'writer'
+                               else decisions / (writer_key + '.placement-decision'))
+                effect_path.mkdir() if effect == 'writer' else effect_path.write_bytes(b'old')
+                pin = replace(self.inputs.source.source, head='f' * 40, base='f' * 40, tree='e' * 40)
+                fresh = replace(self.inputs.source, source=pin, current_develop=pin.base)
+                _, blocked = bind_standing_intake(**self.ports(root), release_sha256='d' * 64,
+                    withdrawals={(self.hint.project, self.hint.issue_id): withdrawal},
+                    decision_root=decisions,
+                    select_source=lambda _: fresh, observe_candidate=lambda *_: self.inputs.issue,
+                    clock=lambda: 200)
+                with self.assertRaisesRegex(Hold, 'standing_intake_withdrawal_writer_effect'):
+                    blocked(self.hint)

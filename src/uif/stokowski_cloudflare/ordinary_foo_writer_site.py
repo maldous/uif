@@ -39,6 +39,7 @@ class FooWriterMaterial:
     projects: tuple
     automatic_intake_epoch: int | None = None
     retained_release_sha256: str | None = None
+    standing_withdrawals: dict | None = None
 
     def __post_init__(self):
         release, installation = (pinned_sha(self.release_binding_sha256),
@@ -58,6 +59,8 @@ class FooWriterMaterial:
         if self.retained_release_sha256 is not None:
             require(self.automatic_intake_epoch is not None, 'ordinary_foo_writer_standing_release')
             pinned_sha(self.retained_release_sha256)
+        if self.standing_withdrawals:
+            require(self.automatic_intake_epoch is not None, 'ordinary_foo_writer_standing_withdrawal')
         require(all(isinstance(root, Path) and _path(root) for root in self.workspace_roots.values()),
                 'ordinary_foo_writer_site_material')
 
@@ -76,7 +79,8 @@ def build_writer_inputs(*, material):
             workspace_roots=material.workspace_roots, installation_sha256=material.installation_sha256,
             release_sha256=material.release_binding_sha256, coordinator_epoch=material.automatic_intake_epoch,
             worker_session=material.identity.session_id, journal_root=material.writer_journal_root,
-            control_uid=material.control_uid, retained_release_sha256=material.retained_release_sha256)
+            control_uid=material.control_uid, retained_release_sha256=material.retained_release_sha256,
+            withdrawals=material.standing_withdrawals)
 
     def resolve_reviewed(hint):
         entry = approved(hint)
