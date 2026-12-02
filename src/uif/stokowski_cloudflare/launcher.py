@@ -449,6 +449,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     logger = orchestration.logger
     recipient = ContextVar('native_recipient_dispatch', default=None)
     openrouter_selection = ContextVar('native_openrouter_selection', default=None)
+    polling = ContextVar('ordinary_owner_candidate_poll', default=None)
     recipient_prologue = None
     if (authority_lifecycle is not None and not managed_only
             and 'prepare_turn_thread' in NativeTurnBinding.__dataclass_fields__
@@ -938,6 +939,12 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         return False, None
 
     def eligible(owner, issue, **kwargs):
+        scan = polling.get()
+        if (scan is not None and scan[0] is owner and scan[1] is asyncio.current_task()
+                and scan[3].get(issue.id) is issue):
+            # This scan observed the exact retained original's historical hold.
+            # It supplied no positive claim evidence or permission to dispatch.
+            return False
         if (owner.project_name not in projects or not native_allowed(owner, issue, selecting=True)
                 or not original_eligible(owner, issue, **kwargs)):
             return False
@@ -1457,7 +1464,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         original_stop = owner_type.stop
         if not all(map(iscoroutinefunction, (original_refresh, original_tick))):
             raise ValueError('Expected the installed native polling and hold readers')
-        polling = ContextVar('ordinary_owner_candidate_poll', default=None)
+        prepare_retained_hold = getattr(authority_lifecycle, 'retained_ordinary_claim_hold_probe', None)
         # The owner port is advisory and may wait on a paced external reader
         # for up to its transport deadline. Keep notifications outside the
         # intake tick, but use one shared FIFO drain so the two project scans
@@ -1576,7 +1583,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             async with lock:
                 if owner in stopping_owners:
                     return None
-                saved = polling.set((owner, asyncio.current_task(), set()))
+                saved = polling.set((owner, asyncio.current_task(), set(), {}))
                 try:
                     return await original_tick(owner)
                 finally:
@@ -1602,9 +1609,24 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             await original_refresh(owner, candidates, snapshots=snapshots)
             bound = polling.get()
             if (bound is None or bound[0] is not owner or bound[1] is not asyncio.current_task()
-                    or len(candidates) != 1 or not snapshots):
+                    or len(candidates) != 1 or owner in stopping_owners):
                 return
             issue = candidates[0]
+            if (callable(prepare_retained_hold) and owner.project_name in projects
+                    and owner.pool is not None and not owner.pool.is_paused(owner.project_name)
+                    and original_eligible(owner, issue)):
+                try:
+                    probe = prepare_retained_hold(owner.project_name, issue.id, publication.scope(issue))
+                    if probe is not None and await asyncio.to_thread(probe) is True:
+                        bound[3][issue.id] = issue
+                        logger.info('Retained ordinary claim held for historical recovery: %s', issue.identifier)
+                        return
+                except (OSError, ValueError, KeyError, RuntimeError):
+                    # The ordinary path still validates every effect itself.
+                    # An inconclusive observation cannot choose a recovery path.
+                    pass
+            if not snapshots:
+                return
             snapshot = snapshots.get(issue.id)
             if snapshot is None or snapshot[0] is not issue or issue.id in bound[2]:
                 return

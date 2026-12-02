@@ -2,6 +2,7 @@
 from dataclasses import asdict
 import asyncio
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
@@ -14,7 +15,7 @@ from uif.stokowski_cloudflare.native_provisioned_assignments import verify_recor
 
 
 class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
-    def setup_native(self, *, port=None):
+    def setup_native(self, *, port=None, retained_probe=None):
         fixture = provisioning_fixture.OrdinaryProvisioningTest()
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
@@ -89,6 +90,9 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
             return protected_record()['admissions']
 
         composition.ordinary_admissions = readback
+        if retained_probe is not None:
+            composition.retained_ordinary_claim_hold_probe = retained_probe
+        self.composition = composition
         original_reader.side_effect = lambda *args: bool(readback(args[0], args[1].id, args[2]))
         orchestration = SimpleNamespace(Orchestrator=Owner,
             MultiOrchestrator=type('Multi', (), {'start': AsyncMock()}), logger=Mock(),
@@ -234,6 +238,53 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(seen), 4)
         await first.stop()
         await second.stop()
+
+    async def test_historical_claim_read_yields_and_hold_is_scoped_to_its_scan(self):
+        loop = asyncio.get_running_loop()
+        reading = asyncio.Event()
+        fresh_notified = asyncio.Event()
+        release_read = Event()
+        seen = []
+
+        def prepare(project, identifier, scope):
+            if (project, identifier, scope) != ('UIF', held.id, held.scope):
+                return None
+
+            def read():
+                loop.call_soon_threadsafe(reading.set)
+                release_read.wait()
+                return True
+
+            return read
+
+        async def owner_port(hint):
+            seen.append(hint.issue_id)
+            if hint.issue_id == valid.id:
+                fresh_notified.set()
+
+        fixture, Owner, decisions, issues, _, _, dispatch_spy = self.setup_native(
+            port=owner_port, retained_probe=prepare)
+        held, _, _, valid = issues
+        owner = Owner()
+        owner.issues = [valid, held]
+        readback = Mock(wraps=self.composition.ordinary_admissions)
+        self.composition.ordinary_admissions = readback
+        scan = asyncio.create_task(owner._tick())
+        try:
+            await asyncio.wait_for(reading.wait(), timeout=2)
+            await asyncio.wait_for(fresh_notified.wait(), timeout=2)
+            self.assertFalse(scan.done())
+        finally:
+            release_read.set()
+            await scan
+
+        self.assertEqual(seen, [valid.id])
+        self.assertEqual(decisions, [(valid.id, False), (held.id, False)])
+        self.assertNotIn(('UIF', held.id, held.scope), [call.args for call in readback.call_args_list])
+        owner._is_eligible(held)
+        self.assertIn(('UIF', held.id, held.scope), [call.args for call in readback.call_args_list])
+        self.assertEqual(fixture.calls, [])
+        dispatch_spy.assert_not_called()
 
     async def test_stop_waits_for_active_and_drops_same_owner_queue(self):
         started = asyncio.Event()

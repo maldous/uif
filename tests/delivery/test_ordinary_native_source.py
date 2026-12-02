@@ -24,7 +24,7 @@ from uif.stokowski_cloudflare.ordinary_native_evidence_transport import _source_
 from uif.stokowski_cloudflare.ordinary_completion_recovery import CompletionRecoveryPage
 from uif.stokowski_cloudflare.ordinary_native_source import (
     ApprovedNativeScope, HistoricalOrdinaryReviewBootstrap, HistoricalOrdinaryReviewProof, NativeEvidenceBroker,
-    bind_live_native_completion_source,
+    _raw_candidate_tracker_hold, bind_live_native_completion_source,
     read_historical_ordinary_review_bootstrap,
 )
 from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
@@ -55,16 +55,31 @@ class OrdinaryNativeSourceTest(unittest.TestCase):
         read = Mock(return_value=(disposition(ready, 'unclaimed'), disposition(claimed, 'held')))
         broker.install_raw_candidate_batch(read, installation_sha256=installation, coordinator_epoch=2)
         with patch.object(broker, '_raw_candidate_tracker', side_effect=[SimpleNamespace(identifier='UIF-1'),
-                Hold('fixture_ineligible'), SimpleNamespace(identifier='UIF-3')]):
+                Hold('ordinary_native_raw_candidate_ineligible'), SimpleNamespace(identifier='UIF-3')]):
             results = broker.observe_raw_ordinary_candidates(items)
         observe_source.assert_called_once_with(source)
         read.assert_called_once_with((ready, claimed))
         self.assertEqual(results[0].current.claim_disposition, 'claim_absent')
         self.assertEqual([result.hold for result in results[1:]],
-                         ['ordinary_native_raw_candidate_local_hold', 'ordinary_native_raw_candidate_claim_held'])
+                         ['ordinary_native_raw_candidate_tracker_eligibility',
+                          'ordinary_native_raw_candidate_claim_held'])
         remote.status.assert_not_called()
         remote.project_scope.assert_not_called()
         remote.read_claim.assert_not_called()
+
+    def test_raw_candidate_tracker_hold_is_bounded_and_redacted(self):
+        self.assertEqual(_raw_candidate_tracker_hold(
+            Hold('ordinary_native_raw_candidate_tracker')),
+            'ordinary_native_raw_candidate_tracker_identity')
+        self.assertEqual(_raw_candidate_tracker_hold(
+            Hold('ordinary_native_raw_candidate_ineligible')),
+            'ordinary_native_raw_candidate_tracker_eligibility')
+        self.assertEqual(_raw_candidate_tracker_hold(TimeoutError('secret scheduler detail')),
+            'ordinary_native_raw_candidate_tracker_wait')
+        self.assertEqual(_raw_candidate_tracker_hold(Hold('ordinary_native_raw_candidate_tracker_wait')),
+            'ordinary_native_raw_candidate_tracker_wait')
+        self.assertEqual(_raw_candidate_tracker_hold(ValueError('sensitive tracker response')),
+            'ordinary_native_raw_candidate_tracker_read')
 
     def test_source_receipt_serializes_native_path(self):
         source = SourcePin('maldous/uif', 'develop', 'a' * 40, 'a' * 40, 'b' * 40)
