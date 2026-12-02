@@ -26,6 +26,7 @@ class ControllerReviewGuard:
     start_role_launch: object
     observe_role_launch: object
     observe_prefork_role_launch: object = None
+    resume_prefork_role_launch: object = None
 
     def __post_init__(self):
         require(type(self.controller_uid) is int and type(self.reviewer_uid) is int
@@ -34,7 +35,10 @@ class ControllerReviewGuard:
                 and all(callable(item) for item in (self.read_native_result,
                     self.prepare_role_launch, self.start_role_launch, self.observe_role_launch))
                 and (self.observe_prefork_role_launch is None
-                     or callable(self.observe_prefork_role_launch)),
+                     or callable(self.observe_prefork_role_launch))
+                and (self.resume_prefork_role_launch is None
+                     or callable(self.resume_prefork_role_launch)
+                     and callable(self.observe_prefork_role_launch)),
                 'ordinary_foo_review_controller_binding')
 
     def _current(self, request):
@@ -103,6 +107,12 @@ class ControllerReviewGuard:
         require(type(result) is bool, 'ordinary_foo_review_controller_prefork')
         return result
 
+    def resume_prefork(self, request):
+        require(os.getuid() == os.geteuid() == self.controller_uid
+                and self.resume_prefork_role_launch is not None,
+                'ordinary_foo_review_controller_prefork_unavailable')
+        self.resume_prefork_role_launch(request, self._current(request))
+
 
 def bind_controller_review_guard_listener(*, guard, release_sha256, profile_sha256):
     """Mount the reviewer-only transport around this controller's fixed hooks."""
@@ -113,4 +123,5 @@ def bind_controller_review_guard_listener(*, guard, release_sha256, profile_sha2
         control_uid=guard.controller_uid, reviewer_uid=guard.reviewer_uid,
         release_sha256=release_sha256, profile_sha256=profile_sha256,
         prepare=guard.prepare, start=guard.start, observe=guard.observe,
-        observe_prefork=guard.observe_prefork if guard.observe_prefork_role_launch is not None else None)
+        observe_prefork=guard.observe_prefork if guard.observe_prefork_role_launch is not None else None,
+        resume_prefork=guard.resume_prefork if guard.resume_prefork_role_launch is not None else None)

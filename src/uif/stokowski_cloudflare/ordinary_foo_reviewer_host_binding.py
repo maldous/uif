@@ -377,6 +377,7 @@ class ReviewerGuardBroker:
     wait_for_terminal_projection: object
     build_decision: object
     observe_prefork: object = None
+    resume_prefork: object = None
 
     def __post_init__(self):
         require(all(callable(item) for item in (
@@ -386,7 +387,9 @@ class ReviewerGuardBroker:
             self.recover_guarded,
             self.wait_for_terminal_projection,
             self.build_decision,
-        )) and (self.observe_prefork is None or callable(self.observe_prefork)),
+        )) and (self.observe_prefork is None or callable(self.observe_prefork))
+                and (self.resume_prefork is None or callable(self.resume_prefork)
+                     and callable(self.observe_prefork)),
                 'ordinary_foo_reviewer_guard_broker')
 
 
@@ -463,7 +466,8 @@ def _material(value):
             'schema', 'release_binding_sha256', 'installation_sha256', 'profile_sha256',
             'control_uid', 'projects', 'native_completion_endpoint', 'custody',
             'auth_reference', 'stock_codex', 'controller_guard_endpoint', 'runner_provenance'}
-        optional = {'historical_first_guarded_sha256', 'control_review_ready_endpoint'}
+        optional = {'historical_first_guarded_sha256', 'control_review_ready_endpoint',
+                    'resume_reserved_prefork'}
         require(required <= set(value) <= required | optional,
                 'ordinary_foo_reviewer_host_shape')
         custody = value['custody']
@@ -479,7 +483,8 @@ def _material(value):
             projects=tuple(value['projects']), native_completion_endpoint=_endpoint(value['native_completion_endpoint']),
             control_review_ready_endpoint=(
                 _endpoint(value['control_review_ready_endpoint'])
-                if 'control_review_ready_endpoint' in value else None))
+                if 'control_review_ready_endpoint' in value else None),
+            resume_reserved_prefork=value.get('resume_reserved_prefork', False))
         auth = _path(value['auth_reference'])
         _assert_auth_reference(auth, material.custody.reviewer_uid)
         stock = value['stock_codex']
@@ -502,7 +507,8 @@ def _fixed_broker(material, endpoint, provenance, *, include_prefork=False):
     prepare, observe, start, *prefork = bind_controller_review_guard_client(
         endpoint=endpoint, reviewer_uid=material.custody.reviewer_uid, control_uid=endpoint.uid,
         release_sha256=material.release_binding_sha256, profile_sha256=material.profile_sha256,
-        include_prefork=include_prefork)
+        include_prefork=include_prefork or material.resume_reserved_prefork,
+        include_resume=material.resume_reserved_prefork)
     prepared, by_runner, proofs = {}, {}, {}
 
     def ensure(request, current=None):
@@ -582,7 +588,8 @@ def _fixed_broker(material, endpoint, provenance, *, include_prefork=False):
         bind_native_completion_result_client(endpoint=material.native_completion_endpoint,
             owner_uid=material.custody.reviewer_uid, release_sha256=material.release_binding_sha256),
         lambda: True, lambda mode: provenance, lambda request: '', lambda request: True,
-        run_guarded_decision, recover, wait, build_decision, prefork[0] if prefork else None)
+        run_guarded_decision, recover, wait, build_decision,
+        prefork[0] if prefork else None, prefork[1] if material.resume_reserved_prefork else None)
 
 
 def _prepared_scope(broker, request, prepared):
@@ -611,6 +618,8 @@ def _load_reviewer_host_binding(*, assembly, broker, config_path, config_pin_env
                                 recovery):
     material, stock, endpoint, provenance, historical_pin = _material(
         _config(path=config_path, pin_env=config_pin_env))
+    require(not material.resume_reserved_prefork or not recovery and historical_pin is None,
+            'ordinary_foo_reviewer_host_reserved_prefork_scope')
     require(os.getuid() == os.geteuid() == material.custody.reviewer_uid == 883
             and assembly.role == 'reviewer' and assembly.uid == material.custody.reviewer_uid
             and assembly.release_sha256 == material.release_binding_sha256
@@ -651,7 +660,9 @@ def _load_reviewer_host_binding(*, assembly, broker, config_path, config_pin_env
         runner.install_decision_callback, runner.read_decision_callback, runner.recover_guarded,
         lambda request, prepared: _prepared_scope(broker, request, prepared),
         _historical_binding(material, historical_pin,
-                            observe_prefork=broker.observe_prefork if recovery else None))
+                            observe_prefork=broker.observe_prefork if recovery else None),
+        broker.observe_prefork if material.resume_reserved_prefork else None,
+        broker.resume_prefork if material.resume_reserved_prefork else None)
 
 
 def load_reviewer_host_binding(*, assembly, broker=None):
