@@ -1466,6 +1466,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         admission_queue = OrderedDict()
         admission_drain_task = None
         stopping_owners = set()
+        tick_locks = {}
+        refill_tasks = {}
         admission_capacity = 64
 
         def observe_capacity(owner):
@@ -1536,6 +1538,10 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
 
         async def stop(owner):
             stopping_owners.add(owner)
+            refill = refill_tasks.pop(owner, None)
+            if refill is not None:
+                refill.cancel()
+                await asyncio.gather(refill, return_exceptions=True)
             # Drop unsent hints for this owner. Let its bounded in-flight
             # transport finish before stopping the Native readers it can use.
             for key, (bound_owner, _, _, finished) in tuple(admission_queue.items()):
@@ -1547,6 +1553,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 if bound_owner is owner:
                     await finished.wait()
             await original_stop(owner)
+            tick_locks.pop(owner, None)
 
         def fresh_ordinary_candidate(owner, issue):
             if (owner.project_name not in projects or owner.pool is None
@@ -1565,11 +1572,31 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     and codex_stage(state, stage, {'write_roots': []}, None))
 
         async def tick(owner):
-            saved = polling.set((owner, asyncio.current_task(), set()))
-            try:
-                return await original_tick(owner)
-            finally:
-                polling.reset(saved)
+            lock = tick_locks.setdefault(owner, asyncio.Lock())
+            async with lock:
+                if owner in stopping_owners:
+                    return None
+                saved = polling.set((owner, asyncio.current_task(), set()))
+                try:
+                    return await original_tick(owner)
+                finally:
+                    polling.reset(saved)
+
+        def request_refill(owner):
+            if (owner in stopping_owners or owner in refill_tasks or owner.pool is None
+                    or owner.pool.is_paused(owner.project_name)):
+                return
+
+            async def refill():
+                try:
+                    await tick(owner)
+                except (OSError, ValueError, RuntimeError) as error:
+                    logger.warning('Ordinary refill deferred for %s (%s)',
+                                   owner.project_name, type(error).__name__)
+                finally:
+                    refill_tasks.pop(owner, None)
+
+            refill_tasks[owner] = asyncio.create_task(refill())
 
         async def refresh(owner, candidates, *, snapshots=None):
             await original_refresh(owner, candidates, snapshots=snapshots)
@@ -1597,6 +1624,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         owner_type._tick = tick
         owner_type.stop = stop
         owner_type._uif_fresh_ordinary_candidate = fresh_ordinary_candidate
+        owner_type._uif_request_refill = request_refill
 
     async def start(owner):
         if managed_only and hasattr(owner, 'config') and hasattr(owner, 'pool'):

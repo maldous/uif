@@ -7,7 +7,7 @@ from ..effect_authority import AuthorityIdentity, pinned_sha
 from ..handoff_store import require, decode, digest, wire
 from ..quota_handoff import token
 from .native_composition import OrdinaryCompletionSignal, _retain_handoff_original, _retained_handoff_bytes
-from .ordinary_review_evidence import ProtectedOrdinaryResult
+from .ordinary_review_evidence import AuthenticatedOrdinaryReview, ProtectedOrdinaryResult
 from .ordinary_review_journal import (
     ReviewCustody, _directory, observe_review_verdict, retain_review_verdict, verified_review_verdict,
 )
@@ -31,6 +31,25 @@ class ReviewEvaluationReceipt:
     request: ReviewEvaluationRequest
     evaluator_run_id: str
     accepted: bool
+
+
+@dataclass(frozen=True)
+class ReviewerVerdictRetainedEvent:
+    """Non-authoritative wake hint emitted only after a verified verdict exists.
+
+    The event carries the exact completion signal and a pin of the retained
+    review, but never the decision itself. A recipient must independently
+    re-read the retained verdict; its acknowledgement is not a verdict or a
+    release.
+    """
+
+    signal: OrdinaryCompletionSignal
+    verdict_sha256: str
+
+    def __post_init__(self):
+        require(type(self.signal) is OrdinaryCompletionSignal
+                and pinned_sha(self.verdict_sha256) == self.verdict_sha256,
+                'ordinary_review_worker_retained_event')
 
 
 @dataclass(frozen=True)
@@ -96,7 +115,7 @@ def _retained_receipt(custody, request):
 
 def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_current,
                                 submit_evaluation, observe_evaluation,
-                                first_guarded_recovery=None):
+                                first_guarded_recovery=None, on_retained_verdict=None):
     """Resolve, reserve, evaluate or observe under the existing reviewer UID.
 
     The installed resolver obtains the authorized native original. Submit
@@ -119,7 +138,28 @@ def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_cu
             first_guarded_recovery.original_id is not None
             and callable(first_guarded_recovery.confirm_prefork)))),
         'ordinary_review_worker_first_guarded_binding')
+    require(on_retained_verdict is None or callable(on_retained_verdict),
+            'ordinary_review_worker_retained_hook')
     profile = pinned_sha(evaluator_profile_sha256)
+
+    def notify_retained(verdict):
+        """Best-effort one-way wake after durable retention.
+
+        The supplied hook must enqueue/ACK only. It must not synchronously
+        reconcile through Control while this reviewer handler owns its listener
+        or custody lock; the separately scheduled Control receiver does that.
+        """
+        require(type(verdict) is AuthenticatedOrdinaryReview,
+                'ordinary_review_worker_retained_verdict')
+        if on_retained_verdict is None:
+            return
+        event = ReviewerVerdictRetainedEvent(verdict.signal, digest(asdict(verdict)))
+        try:
+            on_retained_verdict(event)
+        except Exception:
+            # Delivery is non-authoritative. Keep the durable verdict for the
+            # existing reconciliation pass; never repeat provider review.
+            return
 
     def recover_first_guarded(request, current, intent_sha256):
         """Permit only a proven, never-started preexisting exact intent once."""
@@ -171,6 +211,7 @@ def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_cu
                 'ordinary_review_worker_role')
         stored = observe_review_verdict(custody,signal)
         if stored is not None:
+            notify_retained(stored)
             return stored
         current = resolve_current(signal)
         require(type(current) is ProtectedOrdinaryResult and current.retained_signal==signal,
@@ -228,6 +269,8 @@ def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_cu
                     (prior_directory.st_dev,prior_directory.st_ino),'ordinary_review_worker_directory')
         finally:
             os.close(fd)
-        return retain_review_verdict(custody,current,verdict=receipt.accepted)
+        verdict = retain_review_verdict(custody,current,verdict=receipt.accepted)
+        notify_retained(verdict)
+        return verdict
 
     return review

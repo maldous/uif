@@ -10,6 +10,38 @@ from uif.stokowski_cloudflare.ordinary_completion_recovery import CompletionReco
 
 
 class RoleDriverTest(unittest.TestCase):
+    def test_review_notice_wakes_recovery_without_consuming_scan_cursor(self):
+        stopped, scanned, wake = Event(), Event(), Event()
+        visits = []
+
+        def tick(cursor, *, wake_only=False):
+            visits.append((cursor, wake_only))
+            if wake_only:
+                stopped.set()
+                return CompletionRecoveryPage((), 'wake-does-not-advance-cursor')
+            scanned.set()
+            return CompletionRecoveryPage((), 'retained-scan-cursor')
+
+        tick.wake_event = wake
+
+        @contextmanager
+        def assembly(*_, **__):
+            yield {}, tick
+
+        def notify(_):
+            try:
+                self.assertTrue(scanned.wait(2))
+            except BaseException:
+                stopped.set()
+                raise
+            wake.set()
+
+        with patch.object(driver, 'load_enrolled_assembly'), \
+             patch.object(driver, 'activate_enrolled_assembly', assembly):
+            driver.drive_enrolled_role(manifest=Path('/etc/fixture/role.json'), manifest_sha256='1'*64,
+                make_ports=Mock(), stop=stopped, recovery_interval=3600, on_bound=notify, on_hold=Mock())
+        self.assertEqual(visits, [(None, False), ('retained-scan-cursor', True)])
+
     def test_independent_terminal_listener_can_finish_review_while_recovery_runs(self):
         stopped, entered_review, has_receipt, recovered = (Event() for _ in range(4))
         review_socket, terminal_socket = MagicMock(), MagicMock()

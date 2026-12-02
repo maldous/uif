@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 import os
 import unittest
@@ -77,3 +78,28 @@ class ControlHostBindingTest(unittest.TestCase):
                    return_value=Mock()):
             _, sources = host.load_control_host_binding(assembly=self.assembly, broker=self.broker)
         self.assertTrue(callable(sources.prepare_candidates))
+
+    def test_optional_native_completion_ready_is_pinned_to_native_only(self):
+        event_assembly = replace(self.assembly, schema='uif.ordinary-role-assembly/6')
+        configured = {**self.data, 'endpoints': {**self.data['endpoints'],
+            'native_completion_ready': {'path': '/run/uif/completion-ready.sock', 'uid': 1000}}}
+        with patch.object(host, 'protected_record', return_value=configured), \
+             patch.dict(os.environ, {host._PIN_ENV:digest(configured)}, clear=False):
+            material, _ = host.load_control_host_binding(assembly=event_assembly, broker=self.broker)
+        self.assertEqual(material.native_completion_ready_endpoint.uid, material.native_uid)
+
+        wrong = {**configured, 'endpoints': {**configured['endpoints'],
+            'native_completion_ready': {'path': '/run/uif/completion-ready.sock', 'uid': 1002}}}
+        with patch.object(host, 'protected_record', return_value=wrong), \
+             patch.dict(os.environ, {host._PIN_ENV:digest(wrong)}, clear=False):
+            with self.assertRaisesRegex(Exception, 'host_shape'):
+                host.load_control_host_binding(assembly=self.assembly, broker=self.broker)
+        misplaced = {**configured, 'endpoints': {**configured['endpoints'],
+            'native_completion_ready': {'path': '/run/other/completion-ready.sock', 'uid': 1000}}}
+        for data, assembly in ((self.data, event_assembly), (misplaced, event_assembly),
+                               (configured, self.assembly)):
+            with self.subTest(schema=assembly.schema, data=data), \
+                 patch.object(host, 'protected_record', return_value=data), \
+                 patch.dict(os.environ, {host._PIN_ENV:digest(data)}, clear=False):
+                with self.assertRaisesRegex(ValueError, 'host_settlement_wake'):
+                    host.load_control_host_binding(assembly=assembly, broker=self.broker)

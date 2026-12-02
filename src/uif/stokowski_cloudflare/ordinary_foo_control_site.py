@@ -24,8 +24,13 @@ from .ordinary_completion_recovery_transport import (
 from .ordinary_control_approved_plan_transport import bind_control_approved_plan_completion_ingress
 from .ordinary_control_inputs import bind_snapshot_policy_reader
 from .ordinary_control_inputs import ApprovedPolicyHead
-from .ordinary_control_launch import ControlLaunchBinding
-from .ordinary_owner_transport import OwnerEndpoint, _ADMISSION, _notify
+from .ordinary_control_launch import (
+    BoundedControlWakeInbox, ControlLaunchBinding, bind_control_settlement_recovery,
+)
+from .ordinary_owner_transport import (
+    CONTROL_OUTCOME_WAKE, REVIEWER_DECISION_WAKE, OwnerEndpoint, _ADMISSION, _notify,
+    settlement_wake_ingress, settlement_wake_port,
+)
 from .ordinary_review_evidence import resolve_ordinary_review
 from .ordinary_review_journal import ReviewCustody
 from .ordinary_review_read_transport import bind_reviewer_verdict_read_client
@@ -71,6 +76,7 @@ class FooControlMaterial:
     baseline: ApprovedPolicyHead
     projects: tuple
     custody: ReviewCustody
+    native_completion_ready_endpoint: OwnerEndpoint | None = None
 
     def __post_init__(self):
         release, installation = (pinned_sha(self.release_binding_sha256),
@@ -91,8 +97,14 @@ class FooControlMaterial:
                 and self.native_workspace_endpoint.uid == self.native_uid
                 and type(self.native_completion_endpoint) is OwnerEndpoint
                 and self.native_completion_endpoint.uid == self.native_uid
+                and (self.native_completion_ready_endpoint is None or (
+                    type(self.native_completion_ready_endpoint) is OwnerEndpoint
+                    and self.native_completion_ready_endpoint.uid == self.native_uid))
                 and len({self.native_prepare_endpoint.path, self.native_workspace_endpoint.path,
-                         self.native_completion_endpoint.path}) == 3
+                         self.native_completion_endpoint.path,
+                         *( () if self.native_completion_ready_endpoint is None
+                             else (self.native_completion_ready_endpoint.path,))}) ==
+                    (3 if self.native_completion_ready_endpoint is None else 4)
                 and type(self.reviewer_verdict_endpoint) is OwnerEndpoint
                 and type(self.writer_endpoint) is OwnerEndpoint and self.writer_endpoint.uid == 0
                 and type(self.baseline) is ApprovedPolicyHead
@@ -171,11 +183,18 @@ def build_control_binding(*, material, sources):
             signal, resolve_current=resolve_current_result,
             resolve_approval=lambda _: approval, reviewer_identity=material.custody.reviewer)
 
+    completion_wake = None
+    if material.native_completion_ready_endpoint is not None:
+        completion_wake = settlement_wake_port(
+            endpoint=material.native_completion_ready_endpoint,
+            release_sha256=material.release_binding_sha256, kind=CONTROL_OUTCOME_WAKE)
     reconcile = bind_completion_reconciliation(
         root=material.completion_root, transport=transport,
         control_identity=material.control_identity,
         installation_sha256=material.installation_sha256, projects=material.projects,
         resolve_reviewed=resolve_reviewed,
+        on_retained_completion=(None if completion_wake is None
+                                else lambda event: completion_wake(event.signal)),
     )
     completion = bind_control_approved_plan_completion_ingress(
         control_uid=material.control_uid, native_uid=material.native_uid,
@@ -190,6 +209,12 @@ def build_control_binding(*, material, sources):
     recovery = bind_control_completion_recovery(
         control_uid=material.control_uid, custody=material.custody,
         projects=material.projects, read_native=read_native, reconcile=reconcile)
+    inbox = BoundedControlWakeInbox(projects=material.projects)
+    review_ready = settlement_wake_ingress(
+        kind=REVIEWER_DECISION_WAKE, sender_uid=material.reviewer_verdict_endpoint.uid,
+        release_sha256=material.release_binding_sha256, receive=inbox.enqueue)
+    recovery = bind_control_settlement_recovery(
+        recovery=recovery, reconcile=reconcile, inbox=inbox)
     return ControlLaunchBinding(
         release_binding_sha256=material.release_binding_sha256,
         installation_sha256=material.installation_sha256,
@@ -208,6 +233,8 @@ def build_control_binding(*, material, sources):
         observe_source=sources.observe_source,
         prepare_workspace=prepare_workspace,
         completion_ingress=completion, recovery_tick=recovery,
+        reviewer_uid=material.reviewer_verdict_endpoint.uid,
+        review_ready_ingress=review_ready,
         resolve_approved=sources.resolve_approved, prepare_candidate=sources.prepare_candidate,
         prepare_candidates=sources.prepare_candidates)
 

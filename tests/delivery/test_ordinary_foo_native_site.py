@@ -27,11 +27,12 @@ class FooNativeSiteTest(unittest.TestCase):
         result = site.build_native_inputs(material=material, sources=sources,
                                           composition=composition)
         self.assertEqual(set(result), {'evidence', 'journal_root', 'workspace_roots', 'projects',
-                                       'evidence_ingress'})
+                                       'evidence_ingress', 'settlement_wake'})
         composition.install_ordinary_native_broker.assert_called_once()
         self.assertEqual(result['projects'], ('UIF',))
         self.assertTrue(callable(result['evidence_ingress']))
         broker.install_raw_candidate_batch.assert_not_called()
+        self.assertIsNone(result['settlement_wake'])
 
         composition.remote.transport = AccessTransport.__new__(AccessTransport)
         composition.installation.return_value = {'coordinator_epoch': 7}

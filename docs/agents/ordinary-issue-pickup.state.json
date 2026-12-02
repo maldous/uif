@@ -302,13 +302,15 @@
       "from_state": "Reviewed",
       "to_state": "Settled",
       "context": "Independent no-write verdict for the current retained result, with no authorized publication effect.",
-      "action": "Retain verified completion and the exact report disposition.",
+      "action": "Retain verified completion and the exact report disposition. In the paired settlement wake profile, use the enrolled wake to re-enter the same Native settlement handler after Control verifies completion.",
       "response": "Durably complete without posting or widening a no-write grant.",
       "evidence": {
         "fixture": [
           "tests/delivery/test_native_read_only_settlement.py",
           "tests/delivery/test_native_no_write_worker_wire.py",
-          "tests/delivery/test_ordinary_completion_caller.py"
+          "tests/delivery/test_ordinary_completion_caller.py",
+          "tests/delivery/test_ordinary_role_driver.py",
+          "tests/delivery/test_ordinary_settlement_events.py"
         ],
         "required_live": "Ordinary independent Control completion under new work; historical recovery is separate."
       }
@@ -359,11 +361,12 @@
       "from_state": "Released",
       "to_state": "Polling",
       "context": "A separated eligible item exists after verified release.",
-      "action": "Let the existing scheduler refill subject to the protected enabled set and pool.",
+      "action": "Wake the enrolled project's existing intake loop on verified release when the paired wake profile is active. The scheduler rechecks enabled scope and available Pool capacity.",
       "response": "One distinct eligible pickup; no old grant, issue or attempt is reused.",
       "evidence": {
         "fixture": [
-          "tests/delivery/test_native_dynamic_scheduler.py"
+          "tests/delivery/test_native_dynamic_scheduler.py",
+          "tests/delivery/test_ordinary_native_source.py"
         ],
         "required_live": "An unattended different issue admitted after the prior release."
       }

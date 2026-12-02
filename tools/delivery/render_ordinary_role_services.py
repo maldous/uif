@@ -127,19 +127,27 @@ def render(plan, *, expected_sha256):
 
     ports = _PORT_PEERS
     controller = plan.get('review_controller')
-    native_pool = False
+    native_pool = settlement_wakes = False
     if 'review_controller' in plan:
         require(type(controller) is dict and controller.keys() in (
-                   {'config_sha256'}, {'config_sha256', 'native_pool'})
-                and ('native_pool' not in controller or controller['native_pool'] is True),
+                   {'config_sha256'}, {'config_sha256', 'native_pool'},
+                   {'config_sha256', 'settlement_wakes'},
+                   {'config_sha256', 'native_pool', 'settlement_wakes'})
+                and ('native_pool' not in controller or controller['native_pool'] is True)
+                and ('settlement_wakes' not in controller or controller['settlement_wakes'] is True),
                 'ordinary_commissioning_review_controller')
         pinned_sha(controller['config_sha256'])
         native_pool = controller.get('native_pool') is True
+        settlement_wakes = controller.get('settlement_wakes') is True
+        require(not settlement_wakes or native_pool, 'ordinary_commissioning_settlement_wakes')
         principals['controller'] = _PRINCIPALS['controller'][0]
         ports = {**_PORT_PEERS, 'controller': {'review-guard': 'reviewer'},
                  'native': {**_PORT_PEERS['native'], 'guard-source': 'controller'}}
         if native_pool:
             ports['native']['review-pool'] = 'controller'
+        if settlement_wakes:
+            ports['native']['completion-ready'] = 'control'
+            ports['control']['review-ready'] = 'reviewer'
     files = {'ordinary-role-entry.py': _suite_entry(stage),
              'uif1348-role-directories.conf': _role_directories(sock_root, ports)}
     interpreter = stage / 'venv/bin/python3.12'
@@ -156,7 +164,9 @@ def render(plan, *, expected_sha256):
         files[site.name] = raw
         version = 3
         if role == 'native' and controller is not None:
-            version = 5 if native_pool else 4
+            version = 6 if settlement_wakes else 5 if native_pool else 4
+        elif role == 'control' and settlement_wakes:
+            version = 6
         schema = f'uif.ordinary-role-assembly/{version}'
         cfg = {'schema': schema, 'role': role,
                'uid': row['uid'], 'gid': row['gid'], 'release_sha256': binding,

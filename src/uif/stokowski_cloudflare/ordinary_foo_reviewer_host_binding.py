@@ -463,8 +463,9 @@ def _material(value):
             'schema', 'release_binding_sha256', 'installation_sha256', 'profile_sha256',
             'control_uid', 'projects', 'native_completion_endpoint', 'custody',
             'auth_reference', 'stock_codex', 'controller_guard_endpoint', 'runner_provenance'}
-        optional = {'historical_first_guarded_sha256'}
-        require(set(value) in (required, required | optional), 'ordinary_foo_reviewer_host_shape')
+        optional = {'historical_first_guarded_sha256', 'control_review_ready_endpoint'}
+        require(required <= set(value) <= required | optional,
+                'ordinary_foo_reviewer_host_shape')
         custody = value['custody']
         require(type(custody) is dict and set(custody) == {
             'directory', 'reviewer', 'reviewer_uid', 'native_uid'},
@@ -475,7 +476,10 @@ def _material(value):
             custody=ReviewCustody(_path(custody['directory']), _identity(custody['reviewer']),
                                   custody['reviewer_uid'], custody['native_uid']),
             profile_sha256=pinned_sha(value['profile_sha256']), control_uid=value['control_uid'],
-            projects=tuple(value['projects']), native_completion_endpoint=_endpoint(value['native_completion_endpoint']))
+            projects=tuple(value['projects']), native_completion_endpoint=_endpoint(value['native_completion_endpoint']),
+            control_review_ready_endpoint=(
+                _endpoint(value['control_review_ready_endpoint'])
+                if 'control_review_ready_endpoint' in value else None))
         auth = _path(value['auth_reference'])
         _assert_auth_reference(auth, material.custody.reviewer_uid)
         stock = value['stock_codex']
@@ -488,6 +492,8 @@ def _material(value):
             socket_path=_path(stock['socket_path']), included_only=stock['included_only']), \
             _endpoint(value['controller_guard_endpoint']), value['runner_provenance'], \
             value.get('historical_first_guarded_sha256')
+    except Hold:
+        raise
     except (KeyError, TypeError, ValueError):
         raise Hold('ordinary_foo_reviewer_host_shape') from None
 
@@ -601,6 +607,12 @@ def _load_reviewer_host_binding(*, assembly, broker, config_path, config_pin_env
             and assembly.release_sha256 == material.release_binding_sha256
             and assembly.installation_sha256 == material.installation_sha256,
             'ordinary_foo_reviewer_host_assembly')
+    wake = material.control_review_ready_endpoint
+    if wake is not None:
+        observer = dict(assembly.endpoints).get('verdict-read')
+        require(not recovery and observer is not None
+                and wake.path == observer.path.parent.parent / 'control/review-ready.sock',
+                'ordinary_foo_reviewer_host_settlement_wake')
     if recovery:
         endpoints = dict(assembly.endpoints)
         require(historical_pin is not None

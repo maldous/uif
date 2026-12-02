@@ -47,7 +47,8 @@ class FooControlSiteTest(unittest.TestCase):
              patch.object(site, 'bind_control_completion_recovery', return_value=recover):
             binding = site.build_control_binding(material=self.material, sources=sources)
         self.assertIs(binding.completion_ingress, completion)
-        self.assertIs(binding.recovery_tick, recover)
+        self.assertIsNot(binding.recovery_tick, recover)
+        self.assertTrue(hasattr(binding.recovery_tick, 'wake_event'))
         self.assertIs(binding.prepare_candidates, sources.prepare_candidates)
         self.assertIsInstance(binding.transport, site.AccessTransport)
         self.assertEqual(binding.transport.host, 'uif-shared-authority.uif-black-brook-8df3.workers.dev')
@@ -62,6 +63,30 @@ class FooControlSiteTest(unittest.TestCase):
     def test_sources_cannot_be_replaced_by_status_data(self):
         with self.assertRaisesRegex(Exception, 'site_sources'):
             site.FooControlSources({}, Mock(), Mock())
+
+    def test_optional_native_completion_wake_is_directional_and_review_wake_is_enqueued(self):
+        ready = OwnerEndpoint(Path('/run/uif/native-completion-ready.sock'), 1000)
+        material = replace(self.material, native_completion_ready_endpoint=ready)
+        completion, reconcile, read, result, verdict, recover = (Mock() for _ in range(6))
+        completion_port, review_ingress = Mock(), Mock()
+        with patch.object(site, 'bind_control_approved_plan_completion_ingress', return_value=completion), \
+             patch.object(site, 'bind_completion_reconciliation', return_value=reconcile) as bind_reconcile, \
+             patch.object(site, 'bind_native_completion_page_client', return_value=read), \
+             patch.object(site, 'bind_native_completion_result_client', return_value=result), \
+             patch.object(site, 'bind_reviewer_verdict_read_client', return_value=verdict), \
+             patch.object(site, 'bind_control_completion_recovery', return_value=recover), \
+             patch.object(site, 'settlement_wake_port', return_value=completion_port) as wake_port, \
+             patch.object(site, 'settlement_wake_ingress', return_value=review_ingress) as wake_ingress:
+            binding = site.build_control_binding(material=material, sources=self.sources)
+        wake_port.assert_called_once_with(endpoint=ready,
+            release_sha256=material.release_binding_sha256, kind=site.CONTROL_OUTCOME_WAKE)
+        wake_ingress.assert_called_once()
+        self.assertEqual(wake_ingress.call_args.kwargs['kind'], site.REVIEWER_DECISION_WAKE)
+        self.assertEqual(wake_ingress.call_args.kwargs['sender_uid'], material.reviewer_verdict_endpoint.uid)
+        self.assertIs(binding.review_ready_ingress, review_ingress)
+        signal = Mock()
+        bind_reconcile.call_args.kwargs['on_retained_completion'](Mock(signal=signal))
+        completion_port.assert_called_once_with(signal)
 
     def test_control_never_opens_the_reviewer_private_journal(self):
         """Only the reviewer verdict socket may cross the custody boundary."""

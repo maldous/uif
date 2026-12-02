@@ -2,7 +2,12 @@ from dataclasses import replace
 import unittest
 
 from uif.stokowski_cloudflare.native_composition import OrdinaryCompletionSignal
-from uif.stokowski_cloudflare.ordinary_completion_reconcile import bind_completion_reconciliation
+from uif.stokowski_cloudflare.ordinary_completion_reconcile import (
+    CompletionReconcileOutcome, bind_completion_reconciliation,
+    bind_reviewer_verdict_wake_receiver,
+)
+from uif.stokowski_cloudflare.ordinary_review_worker import ReviewerVerdictRetainedEvent
+from uif.handoff_store import digest
 import test_ordinary_completion_caller as fixture
 
 
@@ -73,3 +78,32 @@ class CompletionReconcileTest(unittest.TestCase):
         self.assertEqual(reconcile([self.signal])[0].status, 'held')
         self.assertEqual(self.fixed.calls, [])
         self.assertEqual(self.reviews, [])
+
+    def test_verified_control_completion_emits_non_authoritative_wake(self):
+        events = []
+        reconcile = bind_completion_reconciliation(root=self.root, transport=self.fixed.transport,
+            control_identity=self.fixed.identity, installation_sha256=self.fixed.installation,
+            projects=('OffMenu', 'UIF'), resolve_reviewed=self.review,
+            on_retained_completion=events.append)
+        self.fixed.transport.request = self.request
+        self.assertEqual(reconcile([self.signal])[0].status, 'accepted')
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].signal, self.signal)
+        self.assertEqual(events[0].completion_sha256, self.signal.completion_sha256)
+
+    def test_completion_wake_outage_preserves_verified_outcome(self):
+        reconcile = bind_completion_reconciliation(root=self.root, transport=self.fixed.transport,
+            control_identity=self.fixed.identity, installation_sha256=self.fixed.installation,
+            projects=('OffMenu', 'UIF'), resolve_reviewed=self.review,
+            on_retained_completion=lambda _: (_ for _ in ()).throw(OSError('wake unavailable')))
+        self.fixed.transport.request = self.request
+        self.assertEqual(reconcile([self.signal])[0].status, 'accepted')
+        self.assertEqual(self.fixed.calls.count(fixture.ROUTE), 1)
+
+    def test_reviewer_wake_receiver_reconciles_exact_signal_without_treating_event_as_verdict(self):
+        expected = CompletionReconcileOutcome(self.signal, 'awaiting-review')
+        reconcile = unittest.mock.Mock(return_value=(expected,))
+        receive = bind_reviewer_verdict_wake_receiver(reconcile=reconcile)
+        event = ReviewerVerdictRetainedEvent(self.signal, digest({'event': 'review'}))
+        self.assertIs(receive(event), expected)
+        reconcile.assert_called_once_with((self.signal,))

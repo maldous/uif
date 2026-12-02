@@ -82,3 +82,21 @@ Morgan's existing renewal contract is unchanged.
 Use authenticated events to wake
 reconciliation as the platform supports them. A reconnect recovers the exact
 originals, and a live authority read still establishes current readiness.
+
+The paired Foo settlement wake profile uses role assembly schema 6 for
+Native and Control. The existing reviewer sends the exact retained decision
+locator to Control. Control re-reads the independent verdict and wakes Native
+after it has verified and retained the accepted completion. Native re-reads
+the retained notice and checks the same active attempt before running the
+existing settlement handler. After a verified release, Native wakes the
+enrolled project's existing intake loop. Socket acknowledgements confirm
+receipt of a locator. The existing recovery scan continues after missed
+notifications and on restart.
+
+The reviewed role service input sets `review_controller.native_pool` and
+`review_controller.settlement_wakes` to true. The protected Native host record
+sets `settlement_wake` to true. The Control and normal reviewer host records
+pin `endpoints.native_completion_ready` and `control_review_ready_endpoint`
+to the corresponding rendered peer paths. The sealed historical reviewer
+keeps its existing recovery binding. Qualification still requires observed
+authenticated settlement, release and refill for an actual run.

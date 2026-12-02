@@ -2104,6 +2104,7 @@ class NativeComposition:
         receipt = self.remote.release_verified(lease)
         if receipt is not None:
             _retain_handoff_original(directory, complete.name, wire(asdict(receipt)), 8192)
+        return receipt
 
     def receive_late_completions(self, native_owner):
         project = native_owner.project_name
@@ -2553,6 +2554,33 @@ class NativeComposition:
                                                 for key in selected),
                                           keys[start + limit - 1]
                                           if start + limit < len(keys) else None)
+
+    def validate_ordinary_completion_wake(self, owner, signal):
+        """Read the exact local notice and active attempt before scheduling a wake."""
+        require(type(signal) is OrdinaryCompletionSignal and signal.project == owner.project_name,
+                'authority_ordinary_completion_wake_scope')
+        with self._ordinary_completion_lock:
+            candidate = self._ordinary_completion_candidates.get(signal.claim_request_id)
+        require(candidate is not None and candidate.owner is owner,
+                'authority_ordinary_completion_wake_current')
+        issue, attempt, grant, original = (candidate.issue, candidate.attempt,
+                                           candidate.grant, candidate.original)
+        record = getattr(attempt, 'settlement_record', None)
+        require(owner.running.get(issue.id) is attempt and attempt.status == 'settling'
+                and isinstance(record, dict) and record.get('phase') == 'report-unknown'
+                and record.get('issue_id') == issue.id == signal.fence.scope.key.issue_id
+                and record.get('session_id') == attempt.session_id == signal.attempt_id
+                and record.get('run') == signal.run and record.get('scope_sha256') == signal.scope_sha256
+                and grant.expected_grant_sha256 == signal.grant_sha256
+                and grant.scope_sha256 == signal.scope_sha256
+                and original.lease.fence == signal.fence,
+                'authority_ordinary_completion_wake_current')
+        workspace = owner._settlement_path(issue)
+        original_directory, _ = self._managed_codex_original(issue.id, signal.attempt_id)
+        require(original_directory == workspace / '.git/uif-original-effects'
+                and observe_ordinary_completion_signal(workspace, signal) is not None,
+                'authority_ordinary_completion_wake_notice')
+        return candidate
 
     def resolve_current_ordinary_result(self, signal):
         """Return a protected result only for the exact current live signal."""
@@ -4224,10 +4252,19 @@ def install_sinks(orchestration, composition, *, ordinary_completion_signal=None
         attempt.status = 'succeeded'
         owner._finish_worker_bookkeeping(issue, attempt)
         try:
-            await asyncio.to_thread(composition.try_release, grant, path)
+            receipt = await asyncio.to_thread(composition.try_release, grant, path)
         except (Hold, OSError, ValueError, KeyError):
             # Existing reconciliation observes the same immutable completion.
             orchestration.logger.warning('Read-only original settled; shared release pending for %s', issue.identifier)
+        else:
+            broker = composition._ordinary_native_broker
+            if (broker is not None and receipt is not None
+                    and accepted_completion(asdict(receipt.completion), original.lease.fence, expected)):
+                try:
+                    broker.refill_after_settlement(owner)
+                except Hold:
+                    # A changed owner must reconcile through its normal tick.
+                    orchestration.logger.warning('Ordinary refill awaits the current owner for %s', issue.identifier)
         return True
 
     async def settle_bound(native_owner, issue, attempt):

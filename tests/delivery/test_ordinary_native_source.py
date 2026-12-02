@@ -1,6 +1,7 @@
+import asyncio
 import os
 import sys
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -9,8 +10,8 @@ import unittest
 from unittest.mock import Mock, patch
 from contextlib import nullcontext
 
-from uif.effect_authority import AuthorityIdentity, Lease, Scope, SourcePin
-from uif.handoff_store import Hold
+from uif.effect_authority import AuthorityIdentity, ClaimFence, Lease, Scope, SourcePin
+from uif.handoff_store import Hold, wire
 from uif.stokowski_cloudflare.native_composition import NativeComposition
 from uif.stokowski_cloudflare.ordinary_completion_recovery import NativeCompletionCandidate
 from uif.stokowski_cloudflare.ordinary_guarded_evaluator import PreparedGuardedEvaluation
@@ -148,6 +149,44 @@ class OrdinaryNativeSourceTest(unittest.TestCase):
                     composition.retain_ordinary_completion_candidate(owner, issue, attempt,
                                                                       changed_grant, changed_claim)
                 self.assertIs(composition.read_current_ordinary_completion(1).items[0], retained)
+
+    def test_completion_wake_requires_exact_retained_notice_and_active_attempt(self):
+        from test_ordinary_review_evidence import OrdinaryReviewEvidenceTest
+
+        case = OrdinaryReviewEvidenceTest()
+        case.setUp()
+        signal = case.signal
+        remote = Mock()
+        composition = NativeComposition(remote, '/unused')
+        issue = SimpleNamespace(id=signal.fence.scope.key.issue_id)
+        attempt = SimpleNamespace(session_id=signal.attempt_id, status='settling',
+            settlement_record={'issue_id': issue.id, 'session_id': signal.attempt_id,
+                'run': signal.run, 'phase': 'report-unknown', 'scope_sha256': signal.scope_sha256})
+        claim = NativeClaim(signal.project, signal.attempt_id, Lease(signal.fence, 100))
+        grant = SimpleNamespace(expected_grant_sha256=signal.grant_sha256, scope_sha256=signal.scope_sha256)
+        with TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            effects = workspace / '.git/uif-original-effects'
+            effects.mkdir(mode=0o700, parents=True)
+            owner = SimpleNamespace(project_name=signal.project, running={issue.id: attempt},
+                                    _settlement_path=lambda _: workspace)
+            candidate = NativeCompletionCandidate(owner, issue, attempt, grant, claim)
+            composition._ordinary_completion_candidates[signal.claim_request_id] = candidate
+            composition._managed_codex_original = Mock(return_value=(effects, case.native_id))
+
+            with self.assertRaisesRegex(Hold, 'ordinary_completion_wake_notice'):
+                composition.validate_ordinary_completion_wake(owner, signal)
+            file = effects / (signal.claim_request_id + '.ordinary-completion-signal')
+            handle = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(handle, 'wb') as notice:
+                notice.write(wire(asdict(signal)))
+            self.assertIs(composition.validate_ordinary_completion_wake(owner, signal), candidate)
+            with self.assertRaisesRegex(Hold, 'ordinary_completion_signal_original_changed'):
+                composition.validate_ordinary_completion_wake(owner, replace(signal, completion_sha256='a'*64))
+            owner.running[issue.id] = object()
+            with self.assertRaisesRegex(Hold, 'ordinary_completion_wake_current'):
+                composition.validate_ordinary_completion_wake(owner, signal)
+        self.assertEqual(remote.mock_calls, [])
 
     def test_pool_preparer_receives_only_native_selected_source_projection_and_claim(self):
         import test_ordinary_review_evidence as fixtures
@@ -355,3 +394,95 @@ class NativeEvidenceBrokerTest(unittest.IsolatedAsyncioTestCase):
         # The rejected changed observation never causes a compensating or
         # repeated authority project read.
         remote.project_scope.assert_called_once_with('UIF', issue_id, source)
+
+
+class NativeSettlementWakeTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.identity = AuthorityIdentity('authority', 'a' * 64, 'b' * 64, 'native')
+        self.fence = ClaimFence(Scope('repository', LinearKey(
+            '11111111-1111-1111-1111-111111111111',
+            '22222222-2222-2222-2222-222222222222',
+            '33333333-3333-3333-3333-333333333333')),
+            SourcePin('maldous/uif', 'develop', 'a' * 40, 'b' * 40, 'c' * 40),
+            'native', 2, 1, 'lease', self.identity.authority_id,
+            self.identity.deployment_sha256, self.identity.policy_sha256)
+        from uif.stokowski_cloudflare.native_composition import OrdinaryCompletionSignal
+        self.signal = OrdinaryCompletionSignal('UIF', self.fence, 'attempt', 'd' * 64,
+            'e' * 64, 'f' * 64, 1, '0' * 64)
+        self.issue = SimpleNamespace(id=self.fence.scope.key.issue_id)
+        self.attempt = SimpleNamespace(session_id=self.signal.attempt_id)
+        self.owner = SimpleNamespace(project_name='UIF', _ensure_linear_client=Mock(),
+            cfg=SimpleNamespace(tracker=SimpleNamespace(project_slug='uif')), _tasks={})
+        self.owner._resume_settlement = Mock(side_effect=self._settle)
+        self.candidate = NativeCompletionCandidate(self.owner, self.issue, self.attempt,
+            SimpleNamespace(attempts=(self.signal.attempt_id,)),
+            SimpleNamespace(attempt_id=self.signal.attempt_id, lease=SimpleNamespace(fence=self.fence)))
+        self.composition = SimpleNamespace(validate_ordinary_completion_wake=Mock(
+            return_value=self.candidate))
+        self.broker = NativeEvidenceBroker(composition=self.composition, projects=('UIF',),
+            approved_scope=Mock())
+
+    async def asyncSetUp(self):
+        self.broker.register_owner(self.owner)
+
+    async def _settle(self, _issue, _attempt):
+        return True
+
+    async def _idle(self):
+        seen = False
+        for _ in range(20):
+            key = self.broker._settlement_key(self.signal)
+            current = self.broker._settlement_events.get(key)
+            if current is None:
+                if seen:
+                    return
+            else:
+                seen = True
+                await current[0].wait_idle()
+            await asyncio.sleep(0)
+        self.fail('settlement wake did not become idle')
+
+    async def test_wake_revalidates_then_runs_only_existing_owner_settlement(self):
+        wake = self.broker.install_settlement_wake()
+        self.assertTrue(wake(self.signal))
+        await self._idle()
+        self.composition.validate_ordinary_completion_wake.assert_called_with(self.owner, self.signal)
+        self.owner._resume_settlement.assert_called_once_with(self.issue, self.attempt)
+        self.assertEqual(self.owner._tasks, {})
+
+    async def test_changed_active_signal_cannot_replace_the_pinned_settlement(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def settle(_issue, _attempt):
+            entered.set()
+            await release.wait()
+
+        self.owner._resume_settlement = Mock(side_effect=settle)
+        wake = self.broker.install_settlement_wake()
+        self.assertTrue(wake(self.signal))
+        for _ in range(10):
+            if self.owner._resume_settlement.called:
+                break
+            await asyncio.sleep(0)
+        await entered.wait()
+        self.assertTrue(wake(replace(self.signal, grant_sha256='1' * 64)))
+        release.set()
+        await self._idle()
+        self.owner._resume_settlement.assert_called_once_with(self.issue, self.attempt)
+
+    async def test_invalid_current_candidate_never_calls_resume(self):
+        self.composition.validate_ordinary_completion_wake.return_value = replace(
+            self.candidate, owner=object())
+        self.assertTrue(self.broker.install_settlement_wake()(self.signal))
+        await self._idle()
+        self.owner._resume_settlement.assert_not_called()
+
+    async def test_refill_uses_only_the_enrolled_owner_after_opt_in(self):
+        self.owner._uif_request_refill = Mock()
+        self.broker.refill_after_settlement(self.owner)
+        self.owner._uif_request_refill.assert_not_called()
+        self.broker.install_settlement_wake()
+        with self.assertRaisesRegex(Hold, 'ordinary_native_settlement_refill_owner'):
+            self.broker.refill_after_settlement(SimpleNamespace(project_name='UIF'))
+        self.broker.refill_after_settlement(self.owner)
+        self.owner._uif_request_refill.assert_called_once_with()
