@@ -233,7 +233,10 @@ def run_role(*, role, manifest, manifest_sha256, site, site_sha256, recovery_int
 
     drive_enrolled_role(manifest=manifest, manifest_sha256=manifest_sha256, make_ports=make_ports,
                         stop=stop, recovery_interval=recovery_interval, on_bound=on_bound,
-                        on_hold=lambda lane: _report(event='request_held', role=role, lane=lane))
+                        on_hold=lambda lane: _report(event='request_held', role=role, lane=lane),
+                        on_failure=lambda lane, exception_type: _report(
+                            event='listener_failed', role=role, lane=lane,
+                            exception_type=exception_type))
 
 
 @contextmanager
