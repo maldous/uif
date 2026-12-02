@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import MagicMock, patch
 
-from uif.handoff_store import decode, wire
+from uif.handoff_store import Hold, decode, wire
 from uif.stokowski_cloudflare import ordinary_review_guard_transport as bridge
 from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 from uif.stokowski_cloudflare.ordinary_review_worker import ReviewEvaluationRequest
@@ -56,3 +56,27 @@ class ControllerReviewGuardTransportTest(unittest.TestCase):
             ingress(stream)
         self.assertEqual(decode(stream.sendall.call_args.args[0])['prefork'], False)
         observed.assert_called_once_with(self.request)
+
+    def test_resume_is_separate_from_start_and_requires_enrolled_controller_binding(self):
+        start = MagicMock()
+        resume = MagicMock(return_value=None)
+        binding = dict(control_uid=879, reviewer_uid=883, release_sha256='a' * 64,
+                       profile_sha256='b' * 64, prepare=MagicMock(), observe=MagicMock(),
+                       start=start, observe_prefork=MagicMock(return_value=True))
+        unmounted = bridge.bind_controller_review_guard_ingress(**binding)
+        enrolled = bridge.bind_controller_review_guard_ingress(**binding, resume_prefork=resume)
+        body = bridge._request({'schema': 'uif.foo-review-guard/1',
+            'release_sha256': 'a' * 64, 'profile_sha256': 'b' * 64,
+            'action': 'resume-prefork', 'request': asdict(self.request), 'current': None})
+        stream = MagicMock()
+        with patch.object(bridge.os, 'geteuid', return_value=879), \
+             patch.object(bridge, '_peer_equals') as peer, \
+             patch.object(bridge, '_read_deadline', return_value=body):
+            with self.assertRaisesRegex(Hold, 'transport_prefork'):
+                unmounted(stream)
+            enrolled(stream)
+        peer.assert_called_with(stream, 883)
+        resume.assert_called_once_with(self.request)
+        start.assert_not_called()
+        self.assertEqual(decode(stream.sendall.call_args.args[0]),
+                         {'schema': 'uif.foo-review-guard/1', 'prepared': None, 'projection': None})

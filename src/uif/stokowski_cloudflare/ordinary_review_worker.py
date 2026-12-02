@@ -115,7 +115,8 @@ def _retained_receipt(custody, request):
 
 def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_current,
                                 submit_evaluation, observe_evaluation,
-                                first_guarded_recovery=None, on_retained_verdict=None):
+                                first_guarded_recovery=None, on_retained_verdict=None,
+                                resume_reserved_evaluation=None):
     """Resolve, reserve, evaluate or observe under the existing reviewer UID.
 
     The installed resolver obtains the authorized native original. Submit
@@ -140,6 +141,9 @@ def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_cu
         'ordinary_review_worker_first_guarded_binding')
     require(on_retained_verdict is None or callable(on_retained_verdict),
             'ordinary_review_worker_retained_hook')
+    require(resume_reserved_evaluation is None or (
+        callable(resume_reserved_evaluation) and first_guarded_recovery is None),
+        'ordinary_review_worker_resume_binding')
     profile = pinned_sha(evaluator_profile_sha256)
 
     def notify_retained(verdict):
@@ -251,7 +255,10 @@ def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_cu
         if receipt is None and not intent_created:
             receipt = observe_evaluation(request)
             if receipt is None:
-                receipt = recover_first_guarded(request, current, intent_sha256)
+                if resume_reserved_evaluation is None:
+                    receipt = recover_first_guarded(request, current, intent_sha256)
+                else:
+                    resume_reserved_evaluation(request, intent_sha256)
         if receipt is None and intent_created:
             receipt = observe_evaluation(request)
         if receipt is None:

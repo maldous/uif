@@ -10,7 +10,8 @@ terminal transport acknowledgement, or profile registration as a decision.
 import socket
 
 from ..effect_authority import pinned_sha
-from ..handoff_store import require
+from ..handoff_store import require, wire
+from .native_composition import _retain_handoff_original
 from .ordinary_completion_recovery import bind_reviewer_completion_recovery
 from .ordinary_evaluator_receipts import bind_guarded_evaluator_receipts
 from .ordinary_guarded_evaluator import (
@@ -37,7 +38,8 @@ def build_reviewer_role_ports(*, assembly, release_binding_sha256,
                               prepare_guarded,
                               resolve_current, stop, resource_check, recover_guarded=None,
                               validate_prepared_scope=None, first_guarded_recovery=None,
-                              on_retained_verdict=None):
+                              on_retained_verdict=None, observe_reserved_prefork=None,
+                              resume_reserved_prefork=None):
     """Return the three served reviewer ports and its bounded recovery tick.
 
     Every callable is supplied by the enrolled role wrapper.  The protected
@@ -75,6 +77,9 @@ def build_reviewer_role_ports(*, assembly, release_binding_sha256,
             'ordinary_reviewer_launch_retained_hook')
     require(first_guarded_recovery is None or type(first_guarded_recovery) is FirstGuardedRecoveryBinding,
             'ordinary_reviewer_launch_first_guarded_binding')
+    require((observe_reserved_prefork is None and resume_reserved_prefork is None)
+            or (first_guarded_recovery is None and callable(observe_reserved_prefork)
+                and callable(resume_reserved_prefork)), 'ordinary_reviewer_launch_resume_binding')
 
     def open_terminal_connection():
         connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -152,11 +157,27 @@ def build_reviewer_role_ports(*, assembly, release_binding_sha256,
             return None
         return publish(request)
 
+    def resume_reserved(request, intent_sha256):
+        reservation = resolve_reserved(request.original_id)
+        if reservation is None or stop() or resource_check() is False:
+            return
+        require(reservation.request == request, 'ordinary_reviewer_launch_reservation')
+        if observe_reserved_prefork(request) is not True:
+            return
+        original = wire({'schema': 'uif.ordinary-review-prefork-resume/1',
+                         'original_id': request.original_id, 'run_id': reservation.evaluator_run_id,
+                         'intent_sha256': pinned_sha(intent_sha256)})
+        retained = _retain_handoff_original(custody.directory,
+            request.original_id + '.guarded-prefork-resume', original, 8192)
+        if retained.created:
+            resume_reserved_prefork(request)
+
     review = bind_ordinary_review_worker(
         custody=custody, evaluator_profile_sha256=profile.fingerprint(),
         resolve_current=resolve_current, submit_evaluation=submit,
         observe_evaluation=observe, first_guarded_recovery=first_guarded_recovery,
         on_retained_verdict=on_retained_verdict,
+        resume_reserved_evaluation=resume_reserved if resume_reserved_prefork is not None else None,
     )
     native_review = bind_independent_review_ingress(
         release_binding_sha256=release, native_uid=custody.native_uid,

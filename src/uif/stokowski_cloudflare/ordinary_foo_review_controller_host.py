@@ -79,6 +79,7 @@ class ControllerHostMaterial:
     preparation_site_sha256: str | None = None
     pool_endpoint: OwnerEndpoint | None = None
     recovery: bool = False
+    resume_reserved_prefork: bool = False
 
     def __post_init__(self):
         expected_listener = (_RECOVERY_ROOT / 'controller/review-guard.sock'
@@ -88,6 +89,8 @@ class ControllerHostMaterial:
         expected_pool = (_RECOVERY_ROOT / 'native/review-pool.sock'
                          if self.recovery else _POOL_SOCKET)
         require(type(self.recovery) is bool
+                and type(self.resume_reserved_prefork) is bool
+                and (not self.resume_reserved_prefork or not self.recovery and self.pool_endpoint is not None)
                 and (self.custody.reviewer_uid, self.custody.native_uid) == (_REVIEWER_UID, _NATIVE_UID)
                 and self.native_guard_source.uid == _NATIVE_UID and self.listener.uid == _CONTROLLER_UID
                 and self.listener.path == expected_listener and self.native_guard_source.path == expected_native,
@@ -116,10 +119,11 @@ def _material(value, *, recovery=False):
     try:
         pool = value['schema'] == _POOL_SCHEMA
         adapter = 'native_pool_endpoint' if pool else 'preparation_site_sha256'
-        require(set(value) == {
+        required = {
             'schema', 'release_binding_sha256', 'installation_sha256', 'profile_sha256',
             'role_policy_sha256', 'custody', 'native_guard_source_endpoint', 'typed_helper',
-            'listener_endpoint', adapter},
+            'listener_endpoint', adapter}
+        require(required <= set(value) <= required | {'resume_reserved_prefork'},
             'ordinary_foo_review_controller_host_shape')
         custody = value['custody']
         require(type(custody) is dict and set(custody) == {
@@ -138,7 +142,7 @@ def _material(value, *, recovery=False):
             _endpoint(value['listener_endpoint']),
             None if pool else pinned_sha(value['preparation_site_sha256']),
             _endpoint(value['native_pool_endpoint']) if pool else None,
-            recovery)
+            recovery, value.get('resume_reserved_prefork', False))
     except (KeyError, TypeError, ValueError):
         raise Hold('ordinary_foo_review_controller_host_shape') from None
 
@@ -230,13 +234,11 @@ class PreparedControllerReview:
                                     role_policy_sha256=runner['role_policy_sha256'], reply=reply)
 
     def observe_prefork(self, request, current):
-        """Authenticate exactly the retained e93 no-fork observation.
+        """Read the exact protected launch without creating a Pool reservation."""
+        if self.material.resume_reserved_prefork:
+            runner = self._retained_runner(request, current)
+            return runner is not None and self._observe_absent(runner['slot'], runner['launch_sha256'])
 
-        A positive result is limited to the isolated recovery material and the
-        one sealed original.  It only asks the existing typed helper to
-        observe; no reservation, start, terminal reconciliation, or Pool write
-        is reachable from this branch.
-        """
         require(self.material.recovery is True
                 and request.original_id == _HISTORICAL_PREFORK_ORIGINAL,
                 'ordinary_foo_review_controller_host_prefork_scope')
@@ -252,26 +254,52 @@ class PreparedControllerReview:
             require(prepared.runner_request['slot'] == _HISTORICAL_PREFORK_SLOT
                     and prepared.runner_request['launch_sha256'] == _HISTORICAL_PREFORK_LAUNCH,
                     'ordinary_foo_review_controller_host_prefork_binding')
-        reply = self.material.helper.call('observe', _HISTORICAL_PREFORK_SLOT)
+        return self._observe_absent(_HISTORICAL_PREFORK_SLOT, _HISTORICAL_PREFORK_LAUNCH)
+
+    def _retained_runner(self, request, current):
+        require(self.material.resume_reserved_prefork and self.prepared_lookup is not None,
+                'ordinary_foo_review_controller_host_prefork_scope')
+        prepared = self.prepared_lookup(request)
+        if prepared is None:
+            return None
+        runner = self._validate(request, current, prepared).runner_request
+        require(runner['slot'] == digest({'schema': 'uif-role-slot/2', 'lease_id': runner['lease_id']}),
+                'ordinary_foo_review_controller_host_prefork_binding')
+        return runner
+
+    def _observe_absent(self, slot, launch_sha256):
+        reply = self.material.helper.call('observe', slot)
         # ``LaunchObservation`` is serialized with every field.  Require the
         # whole canonical absent shape, rather than treating a clean exit,
         # receipt, terminal record, or any other state as absence.
         canonical = {
             'schema': _HELPER_SCHEMA,
             'state': 'absent',
-            'request_sha256': _HISTORICAL_PREFORK_LAUNCH,
+            'request_sha256': launch_sha256,
             'receipt_sha256': None,
             'exit_code': None,
             'output_sha256': None,
         }
         if reply == canonical:
             return True
-        require(type(reply) is dict and reply.get('request_sha256') == _HISTORICAL_PREFORK_LAUNCH
+        require(type(reply) is dict and reply.get('request_sha256') == launch_sha256
                 and reply.get('schema') == _HELPER_SCHEMA
                 and reply.get('state') in {'prepared', 'running', 'exited-clean',
                                            'refused-before-fork', 'uncertain'},
                 'ordinary_foo_review_controller_host_prefork_observation')
         return False
+
+    def resume_prefork(self, request, current):
+        runner = self._retained_runner(request, current)
+        require(runner is not None and self._observe_absent(runner['slot'], runner['launch_sha256']),
+                'ordinary_foo_review_controller_host_prefork_not_absent')
+        # The helper writes its create-only reservation before forking. If an
+        # enrolled start won the slot after the read, the helper only observes
+        # that already reserved original.
+        reply = self.material.helper.call('start', runner['slot'])
+        require(reply.get('request_sha256') == runner['launch_sha256']
+                and reply.get('state') in {'running', 'exited-clean'},
+                'ordinary_foo_review_controller_host_start')
 
 
 def build_controller_host(*, assembly, prepared_reader=None, material=None):
@@ -309,7 +337,8 @@ def build_controller_host(*, assembly, prepared_reader=None, material=None):
                                             prepared_lookup=lookup, settle_pool=settle)
     guard = ControllerReviewGuard(_CONTROLLER_UID, _REVIEWER_UID, material.custody,
         read_current, prepared.prepare, prepared.start, prepared.observe,
-        prepared.observe_prefork if material.recovery else None)
+        prepared.observe_prefork if material.recovery or material.resume_reserved_prefork else None,
+        prepared.resume_prefork if material.resume_reserved_prefork else None)
     listener = bind_controller_review_guard_listener(guard=guard,
         release_sha256=material.release_sha256, profile_sha256=material.profile_sha256)
     return material, guard, listener
@@ -346,7 +375,7 @@ def _serve_controller(*, config_path, config_pin_env, recovery):
                     continue
                 try:
                     ingress(connection)
-                except (OSError, Hold):
+                except (OSError, Hold, subprocess.SubprocessError):
                     print('Ordinary review request held.', file=sys.stderr, flush=True)
     except (OSError, Hold, SyntaxError, TypeError, ValueError):
         print(f'Ordinary review controller startup held at {stage}.', file=sys.stderr, flush=True)

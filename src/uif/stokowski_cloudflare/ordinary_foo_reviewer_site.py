@@ -39,6 +39,7 @@ class FooReviewerMaterial:
     # no Control wake channel.  A protected release record must opt in before
     # the retained-verdict notification exists at all.
     control_review_ready_endpoint: OwnerEndpoint | None = None
+    resume_reserved_prefork: bool = False
 
     def __post_init__(self):
         release = pinned_sha(self.release_binding_sha256)
@@ -53,7 +54,8 @@ class FooReviewerMaterial:
                 and type(self.projects) is tuple and bool(self.projects)
                 and len(self.projects) == len(set(self.projects))
                 and type(self.native_completion_endpoint) is OwnerEndpoint
-                and self.native_completion_endpoint.uid == self.custody.native_uid,
+                and self.native_completion_endpoint.uid == self.custody.native_uid
+                and type(self.resume_reserved_prefork) is bool,
                 'ordinary_foo_reviewer_site_material')
         require(self.control_review_ready_endpoint is None or (
                     type(self.control_review_ready_endpoint) is OwnerEndpoint
@@ -86,6 +88,8 @@ class FooReviewerSources:
     # Absent for ordinary work.  If supplied, this is the one exact,
     # owner-proven retained-intent recovery, never a generic historical port.
     first_guarded_recovery: object = None
+    observe_reserved_prefork: object = None
+    resume_reserved_prefork: object = None
 
     def __post_init__(self):
         require(all(callable(value) for value in (
@@ -102,6 +106,9 @@ def build_reviewer_inputs(*, material, sources):
     """Return only fixed reviewer launch inputs from authenticated host ports."""
     require(type(material) is FooReviewerMaterial and type(sources) is FooReviewerSources,
             'ordinary_foo_reviewer_site_binding')
+    require(not material.resume_reserved_prefork or (
+        callable(sources.observe_reserved_prefork) and callable(sources.resume_reserved_prefork)
+        and sources.first_guarded_recovery is None), 'ordinary_foo_reviewer_site_resume_binding')
     read_native = bind_native_completion_page_client(
         endpoint=material.native_completion_endpoint,
         owner_uid=material.custody.reviewer_uid,
@@ -160,6 +167,9 @@ def build_reviewer_inputs(*, material, sources):
     # accepts this field only for an explicit protected opt-in.
     if on_retained_verdict is not None:
         inputs['on_retained_verdict'] = on_retained_verdict
+    if material.resume_reserved_prefork:
+        inputs['observe_reserved_prefork'] = sources.observe_reserved_prefork
+        inputs['resume_reserved_prefork'] = sources.resume_reserved_prefork
     return inputs
 
 

@@ -59,6 +59,22 @@ class OrdinaryReviewWorkerTest(unittest.TestCase):
         self.submit.assert_called_once()
         self.assertEqual(len(list(self.root.iterdir())),3)
 
+    def test_lost_resume_reply_recovers_the_same_terminal_without_sending_again(self):
+        request, intent = self.preexisting()
+        resume = Mock(side_effect=OSError('resume acknowledgement lost'))
+        review = worker.bind_ordinary_review_worker(custody=self.custody,
+            evaluator_profile_sha256=request.evaluator_profile_sha256,
+            resolve_current=self.current, submit_evaluation=self.submit,
+            observe_evaluation=self.observe, resume_reserved_evaluation=resume)
+
+        with self.assertRaises(OSError):
+            review(self.case.signal)
+        self.assertIsNone(journal.observe_review_verdict(self.custody, self.case.signal))
+        self.observe.return_value = worker.ReviewEvaluationReceipt(request, 'run-1', True)
+        self.assertEqual(review(self.case.signal), self.case.approval)
+        resume.assert_called_once_with(request, intent.producer_sha256)
+        self.submit.assert_not_called()
+
     def test_reserved_original_refuses_wrong_evaluator_profile_or_stale_receipt(self):
         self.submit.return_value=None
         self.assertIsNone(self.worker()(self.case.signal))

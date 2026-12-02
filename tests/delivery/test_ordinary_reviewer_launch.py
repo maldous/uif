@@ -1,14 +1,19 @@
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from contextlib import ExitStack, contextmanager
+from dataclasses import replace
 from unittest.mock import Mock, patch
 
 from uif.effect_authority import AuthorityIdentity
 from uif.handoff_store import Hold
+from uif.stokowski_cloudflare.ordinary_evaluator_receipts import GuardedEvaluatorReservation
 from uif.stokowski_cloudflare import ordinary_reviewer_launch as launcher
 from uif.stokowski_cloudflare.ordinary_role_assembly import EnrolledAssembly
 from uif.stokowski_cloudflare.ordinary_review_journal import ReviewCustody
-from uif.stokowski_cloudflare.ordinary_review_worker import FirstGuardedRecoveryBinding
+from uif.stokowski_cloudflare.ordinary_review_worker import FirstGuardedRecoveryBinding, ReviewEvaluationRequest
+
+import test_ordinary_review_evidence as fixtures
 
 
 class ReviewerLaunchTest(unittest.TestCase):
@@ -47,6 +52,7 @@ class ReviewerLaunchTest(unittest.TestCase):
         return dict(
             profile=profile,
             reserve=reserve or Mock(return_value=(reservation, True)),
+            resolve=Mock(),
             publish=publish or Mock(return_value=None), guarded=Mock(), review=Mock(),
             terminal_ingress=Mock(), terminal_observe=Mock(), review_ingress=Mock(),
             verdict_ingress=Mock(), recovery=Mock(),
@@ -60,7 +66,7 @@ class ReviewerLaunchTest(unittest.TestCase):
             patch.object(launcher, "bind_guarded_evaluator_receipts",
                          return_value=(b["terminal_ingress"], b["terminal_observe"])),
             patch.object(launcher, "bind_same_role_no_write_evaluator",
-                         return_value=(b["reserve"], Mock(), Mock(), b["publish"])),
+                         return_value=(b["reserve"], b["resolve"], Mock(), b["publish"])),
             patch.object(launcher, "bind_guarded_evaluator", return_value=(b["guarded"], Mock())),
             patch.object(launcher, "bind_ordinary_review_worker",
                          side_effect=worker if worker else None,
@@ -127,6 +133,37 @@ class ReviewerLaunchTest(unittest.TestCase):
         with self.assertRaisesRegex(Hold, "terminal missing"):
             captured["submit_evaluation"](request, current)
         b["guarded"].assert_called_once_with(request, current)
+
+    def test_reserved_prefork_continues_once_and_only_after_exact_absence(self):
+        case = fixtures.OrdinaryReviewEvidenceTest()
+        case.setUp()
+        request = ReviewEvaluationRequest('f' * 64, '2' * 64, case.signal,
+                                          self.custody.reviewer, self.adapters['profile_sha256'])
+        b = self._bindings()
+        b['resolve'].return_value = GuardedEvaluatorReservation(request, 'existing-run')
+        self.adapters['stop'].return_value = False
+        observe_original = Mock(side_effect=[False, True, True, True])
+        resume = Mock(side_effect=OSError('unknown reply'))
+        with TemporaryDirectory() as temp, self._patches(b) as patches:
+            custody = replace(self.custody, directory=Path(temp))
+            launcher.build_reviewer_role_ports(**{**self.adapters, 'custody': custody},
+                observe_reserved_prefork=observe_original, resume_reserved_prefork=resume)
+            recover = patches[5].call_args.kwargs['resume_reserved_evaluation']
+            marker = Path(temp) / (request.original_id + '.guarded-prefork-resume')
+            recover(request, '1' * 64)
+            self.assertFalse(marker.exists())
+            resume.assert_not_called()
+            with self.assertRaises(OSError):
+                recover(request, '1' * 64)
+            self.assertTrue(marker.is_file())
+            recover(request, '1' * 64)
+            with self.assertRaisesRegex(Hold, 'original_handoff_bytes_changed'):
+                recover(request, '3' * 64)
+
+        resume.assert_called_once_with(request)
+        b['reserve'].assert_not_called()
+        b['guarded'].assert_not_called()
+        b['publish'].assert_not_called()
 
     def test_refuses_wrong_candidate_assembly_before_connecting_adapters(self):
         self.adapters["assembly"] = EnrolledAssembly(

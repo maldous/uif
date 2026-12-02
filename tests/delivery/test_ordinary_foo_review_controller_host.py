@@ -1,4 +1,4 @@
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -62,6 +62,32 @@ class ControllerHostPreparedTest(unittest.TestCase):
         self.assertIsNone(adapter.start(self.request, self.case.current))
         self.assertEqual([item.args for item in call.call_args_list],
                          [('start', 'f'*64), ('observe', 'f'*64)])
+
+    def test_reserved_prefork_resume_uses_only_live_canonical_no_fork_observation(self):
+        material = replace(self.material, pool_endpoint=OwnerEndpoint(
+            Path('/run/uif-1348-7cf1f8ae/native/review-pool.sock'), 1000),
+            resume_reserved_prefork=True)
+        slot = digest({'schema': 'uif-role-slot/2', 'lease_id': self.runner['lease_id']})
+        runner = {**self.runner, 'slot': slot}
+        prepared = replace(self.prepared, runner_request=runner, runner_request_sha256=digest(runner))
+        prepare = Mock()
+        lookup = Mock(return_value=prepared)
+        adapter = PreparedControllerReview(material, prepare, prepared_lookup=lookup)
+        absent = {'schema': 'uif-role-launch/1', 'state': 'absent', 'request_sha256': '3'*64,
+                  'receipt_sha256': None, 'exit_code': None, 'output_sha256': None}
+        running = {**absent, 'state': 'running'}
+        helper = Mock(side_effect=[absent, running, absent, running])
+        object.__setattr__(self.helper, 'call', helper)
+
+        self.assertTrue(adapter.observe_prefork(self.request, self.case.current))
+        with self.assertRaisesRegex(Hold, 'prefork_not_absent'):
+            adapter.resume_prefork(self.request, self.case.current)
+        self.assertIsNone(adapter.resume_prefork(self.request, self.case.current))
+
+        prepare.assert_not_called()
+        self.assertEqual(lookup.call_count, 3)
+        self.assertEqual([call.args for call in helper.call_args_list],
+                         [('observe', slot), ('observe', slot), ('observe', slot), ('start', slot)])
 
     def test_prepared_reader_drift_is_held_before_helper(self):
         adapter = PreparedControllerReview(self.material, Mock(side_effect=[self.prepared,
