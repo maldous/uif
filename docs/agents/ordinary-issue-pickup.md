@@ -601,3 +601,23 @@ only against that observed predecessor. Retain each historical outcome and
 the prior pair for rollback. After activation, separately verify startup,
 UIF and OffMenu polling, and completion and refill where available.
 [Stopped predecessor](https://windmill.aldous.info/run/01a23487-6af2-29c4-02a0-e0b1024ebb37?workspace=foo) · [Post-stop originals](https://windmill.aldous.info/run/01a23489-fd6f-3e12-e3ba-1dd952d9bd66?workspace=foo) · [Effective rollout](https://linear.app/maldous/issue/UIF-1348#comment-9e5e3faf-18d4-4ddf-9113-4e3cdc7491b4)
+
+### CARE for v12 rollback and protected source refresh
+
+Retain the serving authority version and exact renewal receipts throughout
+Foo rollback. The `7b3b38b6` Native site rejected its configured review Pool
+under role schema `/6` before the listener bound. PR #279 fixed the startup
+branch. Qualification exercised `/6` with the approved review Pool using the
+packaged modules. Foo then activated `5b6de0fd` and verified both peer
+identities in production. [Live release](https://linear.app/maldous/issue/UIF-1348#comment-34e0b694-b2fb-4403-b608-7e7b8235483b) · [Startup fix](https://github.com/maldous/uif/pull/279)
+
+After a develop merge, compare the protected project source pointers to the
+current remote revisions. When they differ, bind a fresh original to the
+current pointer preimages, exact commits and bundled source. Preserve the old
+pointers and reconcile an uncertain reply against that original. The completed
+refresh is the example for the next operation. [Source refresh receipt](https://windmill.aldous.info/run/01a234bf-8e41-375b-7ec2-b43cbf0aa41e?workspace=foo) · [Merge-driven refresh](https://linear.app/maldous/issue/UIF-1357)
+
+The live Native broker accepted UIF-1314's source. Its raw candidate read
+returned a local tracker or eligibility hold before authority admission.
+Keep both receipts and investigate the owner loop while preserving the
+original custody. [Admission investigation](https://linear.app/maldous/issue/UIF-1356) · [Settlement wake](https://linear.app/maldous/issue/UIF-1355)

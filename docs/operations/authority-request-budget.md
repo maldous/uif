@@ -100,3 +100,24 @@ pin `endpoints.native_completion_ready` and `control_review_ready_endpoint`
 to the corresponding rendered peer paths. The sealed historical reviewer
 keeps its existing recovery binding. Qualification still requires observed
 authenticated settlement, release and refill for an actual run.
+
+## V12 rollback, runtime parity and source freshness
+
+Foo retained the serving v12 deployment during rollback, preserving batched
+candidate observation and atomic renewal. The first `/6` package rejected the
+configured review Pool during Native startup. The repaired package exercised
+the actual packed `/6` Native site and then verified both peer identities on
+Foo at `5b6de0fd`. Keep the deployed selection, authenticated startup and
+actual release or refill receipts with the corresponding originals. [Rollout evidence](https://linear.app/maldous/issue/UIF-1348#comment-34e0b694-b2fb-4403-b608-7e7b8235483b) · [Packed runtime repair](https://github.com/maldous/uif/pull/279)
+
+A develop merge can stale a protected source pointer while the selected
+runtime keeps polling. Compare the exact pointer and remote commit. Use the
+existing source maintenance path with a fresh original for new inputs. Its
+publication preserves the predecessor and verifies the bundled source before
+changing the pointer. Reconcile uncertain publication against the same
+original. [Protected refresh example](https://windmill.aldous.info/run/01a234bf-8e41-375b-7ec2-b43cbf0aa41e?workspace=foo) · [Merge-driven refresh](https://linear.app/maldous/issue/UIF-1357)
+
+When the live source read passes and raw admission reports a local hold,
+inspect the Native tracker and owner scheduling before sending another
+candidate authority request. Schedule contention needs independent evidence.
+[UIF-1356](https://linear.app/maldous/issue/UIF-1356)

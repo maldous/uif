@@ -1745,6 +1745,18 @@
       }
     },
     {
+      "id": "OPS-13",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "The Foo rollback retained authority v12 with candidate batching and atomic renewal. The 7b3b38b6 Native site rejected the configured review Pool for schema /6. PR #279 repaired startup and the packed runtime was tested before 5b6de0fd was selected. A develop merge can stale a protected project source pointer.",
+      "action": "Retain renewal evidence through rollback. When remote develop changes, verify its exact source and the protected pointer preimage, then refresh through the existing path with a fresh original bound to those inputs. Investigate UIF-1314's local tracker hold against the separately accepted live source.",
+      "response": "The selected runtime polls with current authenticated source. The tracker hold remains until the Native owner verifies the exact candidate. Review and release each require their own authenticated receipt.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-1348, UIF-1355, UIF-1356 and UIF-1357 records; source-refresh original 01a234bf-8e41-375b-7ec2-b43cbf0aa41e; and separate current tracker, source, renewal and reviewer evidence."
+      }
+    },
+    {
       "id": "REV-21",
       "from_state": "OutcomeHeld",
       "to_state": "OutcomeHeld",
@@ -1767,6 +1779,7 @@
     "A protected enrollment receipt, a source merge and an absence packet describe distinct evidence classes; none settles an ordinary issue lifecycle.",
     "A quota response, predicted reset or elapsed time is not authenticated authority recovery and does not authorize replay or a replacement original.",
     "A restored host interpreter/cgroup or a read-only source observation does not replace same-original reviewer preparation or a final authenticated decision.",
-    "An explicitly authorized emergency caller freeze preserves custody and originals for deliberate resumption. Establish mutation outcomes and current claim evidence independently."
+    "An explicitly authorized emergency caller freeze preserves custody and originals for deliberate resumption. Establish mutation outcomes and current claim evidence independently.",
+    "Rollback retains the serving authority deployment and renewal evidence. Selected runtime, source refresh, tracker admission and independent review each have their own protected evidence."
   ]
 }
