@@ -1,5 +1,6 @@
 import os
 import sys
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -297,10 +298,17 @@ class NativeEvidenceBrokerTest(unittest.IsolatedAsyncioTestCase):
         stokowski.publication = publication
         hint = OrdinaryAdmissionCandidate('UIF', issue_id, 'd' * 64)
         with patch.dict(sys.modules, {'stokowski': stokowski, 'stokowski.publication': publication}):
-            native = await __import__('asyncio').to_thread(broker.observe_native_scope, hint)
             current = await __import__('asyncio').to_thread(broker.observe_authority_issue, hint)
+            native = await __import__('asyncio').to_thread(broker.observe_native_scope, hint, current)
         self.assertEqual(native, {'issue_id': issue_id, 'identifier': 'UIF-9',
                                   'scope_sha256': hint.scope_sha256})
         self.assertIsInstance(current, CurrentOrdinaryIssue)
         self.assertEqual(current.claim_disposition, 'claim_absent')
-        remote.project_scope.assert_called_with('UIF', issue_id, source)
+        remote.project_scope.assert_called_once_with('UIF', issue_id, source)
+        with self.assertRaisesRegex(Hold, 'ordinary_native_broker_observation_changed'):
+            await __import__('asyncio').to_thread(
+                broker.observe_native_scope, hint,
+                replace(current, installation_sha256='f' * 64))
+        # The rejected changed observation never causes a compensating or
+        # repeated authority project read.
+        remote.project_scope.assert_called_once_with('UIF', issue_id, source)

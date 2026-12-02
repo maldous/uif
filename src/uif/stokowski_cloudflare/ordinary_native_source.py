@@ -513,13 +513,33 @@ class NativeEvidenceBroker:
         require(approved.scope == expected, 'ordinary_native_broker_scope')
         return approved
 
-    def observe_native_scope(self, hint):
+    def observe_native_scope(self, hint, current=None):
         """Fresh tracker read with the installed publication scope algorithm."""
-        approved = self._approved(hint)
+        if current is None:
+            approved = self._approved(hint)
+        else:
+            # ``current`` is the authenticated result returned by this same
+            # Native owner immediately before the independent tracker read.
+            # Re-read the protected approval, but do not issue a second
+            # advisory project lookup for the same exact scope.  Any changed
+            # approval, epoch, installation, or tracker fact still holds.
+            require(type(current) is CurrentOrdinaryIssue
+                    and (current.project, current.scope.key.issue_id, current.scope_sha256) ==
+                    (hint.project, hint.issue_id, pinned_sha(hint.scope_sha256)),
+                    'ordinary_native_broker_observation')
+            approved = self._approved_scope(hint)
+            require(type(approved) is ApprovedNativeScope
+                    and (current.scope, current.installation_sha256,
+                         current.coordinator_epoch, current.eligible) ==
+                    (approved.scope, approved.installation_sha256,
+                     approved.coordinator_epoch, approved.eligible),
+                    'ordinary_native_broker_observation_changed')
         issue = self._issue(hint)
         from stokowski.publication import scope as publication_scope
         observed = pinned_sha(publication_scope(issue))
-        require(observed == hint.scope_sha256, 'ordinary_native_broker_scope_changed')
+        require(observed == hint.scope_sha256
+                and (current is None or issue.identifier == current.issue_identifier),
+                'ordinary_native_broker_scope_changed')
         return {'issue_id': issue.id, 'identifier': issue.identifier, 'scope_sha256': observed}
 
     def observe_authority_issue(self, hint, expected=None):

@@ -155,6 +155,9 @@ class OrdinaryOwnerRuntimeTest(unittest.TestCase):
             self.assertIs(refresh.call_args.kwargs['observe_approved_head'], args['observe_approved_head'])
             self.assertIs(refresh.call_args.kwargs['observe_native'], native.return_value)
             self.assertIs(mounted.call_args.kwargs['observe_native'], observer)
+            runtime.bind_refreshing_protected_control_admission(
+                **{**args, 'coalesce_native_scope': True})
+            self.assertTrue(refresh.call_args.kwargs['coalesce_native_scope'])
 
     def test_role_bindings_reuse_existing_typed_owner_actions(self):
         resolver = Mock()

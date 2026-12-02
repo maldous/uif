@@ -1,5 +1,8 @@
 """Bounded raw-candidate evidence wire tests; no listener or host effects."""
+import socket
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from uif.effect_authority import Scope, SourcePin
 from uif.handoff_store import Hold, decode
@@ -65,6 +68,35 @@ class NativeEvidenceBatchWireTest(unittest.TestCase):
             transport.RawOrdinaryCandidateResult(expected, self.current(expected), 'held')
         with self.assertRaisesRegex(Hold, 'candidates'):
             transport.RawOrdinaryCandidateResult(expected, None, 'exception text is not a stable-code')
+
+    def test_scope_read_binds_the_immediately_prior_native_issue(self):
+        expectation = self.expectation(1)
+        current = self.current(expectation)
+        raw = transport._request(self.release, 'scope', expectation.hint, current)
+        body = decode(raw, limit=32768)
+        self.assertEqual(transport._current_issue(body['expected_issue']), current)
+        changed = CurrentOrdinaryIssue(current.project, current.scope, current.issue_identifier,
+            'f' * 64, current.eligible, current.claim_disposition,
+            current.coordinator_epoch, current.installation_sha256)
+        with self.assertRaisesRegex(Hold, 'ordinary_native_evidence_issue'):
+            transport._request(self.release, 'scope', expectation.hint, changed)
+
+    def test_legacy_scope_request_keeps_one_argument_native_callback(self):
+        expectation = self.expectation(1)
+        observed = {'issue_id': expectation.hint.issue_id, 'identifier': 'UIF-1',
+                    'scope_sha256': expectation.hint.scope_sha256}
+        legacy = Mock(return_value=observed)
+        ingress = transport.bind_native_control_evidence_ingress(
+            native_uid=1000, control_uid=1001, release_sha256=self.release,
+            observe_native_scope=legacy, observe_authority_issue=Mock(), observe_source=Mock())
+        raw = transport._request(self.release, 'scope', expectation.hint)
+        sock = SimpleNamespace(family=socket.AF_UNIX, type=socket.SOCK_STREAM,
+                               sendall=Mock())
+        with patch.object(transport.os, 'geteuid', return_value=1000), \
+             patch.object(transport, '_peer_equals'):
+            self.assertTrue(ingress(sock, raw, decode(raw, limit=32768)))
+        legacy.assert_called_once_with(expectation.hint)
+        sock.sendall.assert_called_once()
 
 
 if __name__ == '__main__':

@@ -171,18 +171,20 @@ def bind_snapshot_policy_reader(*, snapshot_path, baseline, projects):
 
 def bind_snapshot_control_inputs(*, snapshot_path, baseline, projects, observe_native,
                                  observe_native_scope, observe_authority_issue, observe_source,
-                                 resolve_approved=None):
+                                 resolve_approved=None, coalesce_native_scope=False):
     authorization = resolve_approved
     if authorization is None:
         authorization = bind_snapshot_policy_reader(snapshot_path=snapshot_path,
                                                     baseline=baseline, projects=projects)
     require(callable(authorization), 'ordinary_control_authorization_reader')
     return _bind_from_authorization(authorization, observe_native, observe_native_scope,
-                                    observe_authority_issue, observe_source)
+                                    observe_authority_issue, observe_source,
+                                    coalesce_native_scope=coalesce_native_scope)
 
 
 def bind_control_inputs(*, policy_path, policy_sha256, installation_sha256, observe_native,
-                        observe_native_scope, observe_authority_issue, observe_source):
+                        observe_native_scope, observe_authority_issue, observe_source,
+                        coalesce_native_scope=False):
     """Use the pre-pinned plan and installed mutually authenticated native port.
 
     Returns the existing admission evidence and Control observation callback.
@@ -192,26 +194,30 @@ def bind_control_inputs(*, policy_path, policy_sha256, installation_sha256, obse
     authorization = bind_approved_policy_reader(policy_path=policy_path, policy_sha256=policy_sha256,
                                                installation_sha256=installation_sha256)
     return _bind_from_authorization(authorization, observe_native, observe_native_scope,
-                                    observe_authority_issue, observe_source)
+                                    observe_authority_issue, observe_source,
+                                    coalesce_native_scope=coalesce_native_scope)
 
 
 def bind_refreshing_control_inputs(*, policy_path, baseline, projects, observe_approved_head,
                                    observe_native, observe_native_scope, observe_authority_issue,
-                                   observe_source):
+                                   observe_source, coalesce_native_scope=False):
     """Construct the same Control input ports using the authenticated policy head."""
     authorization = bind_refreshing_policy_reader(policy_path=policy_path, baseline=baseline,
         projects=projects, observe_approved_head=observe_approved_head)
     return _bind_from_authorization(authorization, observe_native, observe_native_scope,
-                                    observe_authority_issue, observe_source)
+                                    observe_authority_issue, observe_source,
+                                    coalesce_native_scope=coalesce_native_scope)
 
 
 def _bind_from_authorization(authorization, observe_native, observe_native_scope, observe_authority_issue,
-                             observe_source):
-    require(callable(observe_native), 'ordinary_control_native_observer')
+                             observe_source, *, coalesce_native_scope=False):
+    require(callable(observe_native) and type(coalesce_native_scope) is bool,
+            'ordinary_control_native_observer')
     # Workspace evidence enters via the separately bound, two-argument observer.
     evidence = OrdinaryAdmissionEvidence.from_owner_observations(authorization=authorization,
         observe_native_scope=observe_native_scope, observe_authority_issue=observe_authority_issue,
-        observe_source=observe_source, observe_workspace=lambda _: None)
+        observe_source=observe_source, observe_workspace=lambda _: None,
+        coalesce_native_scope=coalesce_native_scope)
 
     def observe(hint, reviewed):
         require(type(hint) is OrdinaryAdmissionCandidate and type(reviewed) is ReviewedOrdinaryWorkspace
