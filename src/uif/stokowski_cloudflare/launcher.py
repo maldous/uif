@@ -1578,16 +1578,32 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     and not getattr(stage.hooks, 'on_stage_enter', None)
                     and codex_stage(state, stage, {'write_roots': []}, None))
 
+        def flush_tick_admissions(owner, pending):
+            """Move one scan's locally eligible hints into the shared drain."""
+            for issue, hint in pending.values():
+                schedule_owner_notification(owner, issue, hint)
+            pending.clear()
+
         async def tick(owner):
             lock = tick_locks.setdefault(owner, asyncio.Lock())
             async with lock:
                 if owner in stopping_owners:
                     return None
-                saved = polling.set((owner, asyncio.current_task(), set(), {}))
+                # Discover every candidate in this one native scan before
+                # starting the owner notification drain.  The underlying
+                # scanner yields while reading each issue, so starting the
+                # drain from ``refresh`` would otherwise turn the optional
+                # batch transport back into one authority read per issue.
+                # This is a scan-completion boundary, not a timer or a cached
+                # authority decision: the drain still rechecks each local
+                # candidate immediately before its fresh owner observation.
+                pending = {}
+                saved = polling.set((owner, asyncio.current_task(), set(), {}, pending))
                 try:
                     return await original_tick(owner)
                 finally:
                     polling.reset(saved)
+                    flush_tick_admissions(owner, pending)
 
         def request_refill(owner):
             if (owner in stopping_owners or owner in refill_tasks or owner.pool is None
@@ -1617,10 +1633,16 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     and original_eligible(owner, issue)):
                 try:
                     probe = prepare_retained_hold(owner.project_name, issue.id, publication.scope(issue))
-                    if probe is not None and await asyncio.to_thread(probe) is True:
-                        bound[3][issue.id] = issue
-                        logger.info('Retained ordinary claim held for historical recovery: %s', issue.identifier)
-                        return
+                    if probe is not None:
+                        # A historical recovery read can block the remainder
+                        # of this scan. Preserve the existing non-starvation
+                        # behavior for fresh candidates already observed;
+                        # ordinary scans still coalesce at their completion.
+                        flush_tick_admissions(owner, bound[4])
+                        if await asyncio.to_thread(probe) is True:
+                            bound[3][issue.id] = issue
+                            logger.info('Retained ordinary claim held for historical recovery: %s', issue.identifier)
+                            return
                 except (OSError, ValueError, KeyError, RuntimeError):
                     # The ordinary path still validates every effect itself.
                     # An inconclusive observation cannot choose a recovery path.
@@ -1650,7 +1672,12 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 bound[2].add(issue.id)
                 # This is a request to independently verify/observe the
                 # owner's original. It is not a claim or an inline owner role.
-                schedule_owner_notification(owner, issue, hint)
+                # Queue it only after this native scan has completed so the
+                # existing bounded transport can carry an actual batch.
+                if owner_admit_batch is None:
+                    schedule_owner_notification(owner, issue, hint)
+                else:
+                    bound[4][issue.id] = (issue, hint)
             except (OSError, ValueError, KeyError, RuntimeError) as error:
                 logger.warning('Ordinary owner admission held for %s (%s)',
                                issue.identifier, type(error).__name__)
