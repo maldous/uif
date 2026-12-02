@@ -8,6 +8,35 @@ operational events. Use the [operating procedure](../operating-procedure.md),
 [White Room recovery contract](../white-room/startup-and-recovery.md) for
 implementation, evidence and the applicable authorization boundaries.
 
+## Current Foo production cutover
+
+Foo runs one native Stokowski scheduler. Native Linear supplies intake. UIF
+and OffMenu are enabled, and ANQR, CircularQuay and CIX are paused. The enabled
+projects share a cap of 64 worker slots. Codex uses the included ChatGPT
+account. The production scheduler and claims are native to Stokowski, with
+Morgan integration and Cloudflare Durable Objects outside this path.
+Stokowski routes independent review, settles outcomes and refills capacity
+from eligible work. Keep the existing credential isolation in place and omit
+authentication material from reports and artifacts.
+
+The cutover readback on 3 December 2026 AEDT recorded the Foo unit active and
+running, with successful checks of the commissioned workflow, launcher,
+selection and native entry point. This is service readback at the time of the
+cutover. [Foo Windmill receipt](https://windmill.aldous.info/run/01a238c0-e3b4-ccf5-c48e-f1a77129ac4f?workspace=foo)
+
+- **Assessment success.** A complete assessment supplies evidence for the
+  configured independent review of the assessed scope. The issue remains
+  open while the applicable review and delivery steps are pending.
+- **Blocked settlement.** Stokowski records the exact unresolved input,
+  permission, ownership or effect and settles the attempt as blocked. The
+  issue remains open with its hold and original operation evidence.
+- **Published and closed.** Verify the independently reviewed and validated
+  change at its authorized repository destination, then confirm Stokowski's
+  terminal settlement in Linear. An open PR is an intermediate milestone.
+
+The remaining sections describe the broader service contract and earlier
+rollout designs. Use this section for the current Foo production topology.
+
 ## Normal operating behavior
 
 - **Morgan** coordinates disjoint collaborative subtasks in parallel, within
