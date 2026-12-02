@@ -66,6 +66,16 @@ existing fences. The protected Native host record, Control automatic intake
 record and rendered Native owner member each carry `candidate_batch: true`
 when the paired authority supports the route. The predecessor omits the flag.
 
+The 19:18 AEDT quota exhaustion on 2 December occurred with v12 serving and
+batching enabled. The Native scan yielded between candidate refreshes and
+started the shared notification drain at each refresh, so the batch endpoint
+often received one candidate. Collect eligible hints until the scan returns
+and send them through the existing bounded drain. Recheck local eligibility
+before sending each hint. A retained-claim lookup can block the scan, so
+flush the candidates already collected before awaiting that specific lookup.
+Verify batching with a fixture that yields between issues and measure the live
+request rate before claiming the allowance is sufficient. [Incident and recovery original](https://linear.app/maldous/issue/UIF-1348#comment-1933301b-0b23-4874-abc7-32f5e9b0aa46)
+
 Track outbound requests and outcomes locally
 by route and caller role, without retaining request bodies or issue identifiers.
 Measure complete scenarios with idle projects, held originals, and the 64 Foo

@@ -15,7 +15,7 @@ from uif.stokowski_cloudflare.native_provisioned_assignments import verify_recor
 
 
 class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
-    def setup_native(self, *, port=None, retained_probe=None):
+    def setup_native(self, *, port=None, retained_probe=None, yield_refresh=False):
         fixture = provisioning_fixture.OrdinaryProvisioningTest()
         self.addCleanup(fixture.doCleanups)
         fixture.setUp()
@@ -58,6 +58,8 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
                 self.stop_called = True
 
             async def _refresh_management_holds(self, candidates, *, snapshots=None):
+                if yield_refresh:
+                    await asyncio.sleep(0)
                 if candidates[0] is gated:
                     self._input_hold_repairs[gated.id] = 'existing hold'
 
@@ -226,6 +228,73 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([[hint.issue_id for hint in batch] for batch in batches],
                          [[held.id, liar.id, valid.id]])
         self.assertEqual(decisions, [(issue.id, False) for issue in (held, liar, gated, valid)])
+        self.assertEqual(fixture.calls, [])
+        dispatch_spy.assert_not_called()
+
+    async def test_batched_advisory_coalesces_candidates_when_each_refresh_yields(self):
+        """The real scanner awaits per issue; that must not defeat batching."""
+        batches = []
+
+        async def owner_port(hint):
+            self.fail('A paired batch port must not send singleton fallbacks')
+
+        async def notify_batch(hints):
+            batches.append(hints)
+
+        owner_port.batch = notify_batch
+        _, Owner, _, issues, _, _, _ = self.setup_native(port=owner_port, yield_refresh=True)
+        held, liar, gated, valid = issues
+        await Owner()._tick()
+        await asyncio.sleep(0)
+
+        self.assertEqual([[hint.issue_id for hint in batch] for batch in batches],
+                         [[held.id, liar.id, valid.id]])
+
+    async def test_batched_advisory_chunks_more_than_sixteen_after_one_tick(self):
+        batches = []
+
+        async def owner_port(hint):
+            self.fail('A paired batch port must not send singleton fallbacks')
+
+        async def notify_batch(hints):
+            batches.append(hints)
+
+        owner_port.batch = notify_batch
+        _, Owner, _, _, _, _, _ = self.setup_native(port=owner_port, yield_refresh=True)
+        owner = Owner()
+        owner.issues = [SimpleNamespace(
+            id=f'00000000-0000-0000-0000-{number:012d}', identifier=f'UIF-{number}',
+            title='Eligible', state='Todo', blocked_by=[], scope=f'{number:064x}',
+        ) for number in range(101, 118)]
+
+        await owner._tick()
+        await asyncio.sleep(0)
+
+        self.assertEqual([len(batch) for batch in batches], [16, 1])
+        self.assertEqual([hint.issue_id for batch in batches for hint in batch],
+                         [issue.id for issue in owner.issues])
+
+    async def test_tick_boundary_batch_rechecks_local_eligibility_before_send(self):
+        batches = []
+
+        async def owner_port(hint):
+            self.fail('A paired batch port must not send singleton fallbacks')
+
+        async def notify_batch(hints):
+            batches.append(hints)
+
+        owner_port.batch = notify_batch
+        fixture, Owner, _, _, _, _, dispatch_spy = self.setup_native(
+            port=owner_port, yield_refresh=True)
+        owner = Owner()
+        await owner._tick()
+        # Tick collection does not authorize a later send: the existing drain
+        # must independently reject an owner that lost local capacity before
+        # the first UDS notification, without creating a grant/effect.
+        owner.full = True
+        await asyncio.sleep(0)
+
+        self.assertEqual(batches, [])
         self.assertEqual(fixture.calls, [])
         dispatch_spy.assert_not_called()
 
