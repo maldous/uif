@@ -92,6 +92,7 @@ def build_foo_native_pool_owner(*, config, stock, projects):
             record_root=_STAGE / 'records', pool_class=capacity.Pool,
             prepare_launch=bind_pool_review_launch(
                 profile=profile, allow_review=True, timeout_seconds=config['timeout_seconds']),
+            admission_errors=(capacity.AdmissionError,),
         )
     except (KeyError, TypeError, OSError) as error:
         raise Hold('ordinary_foo_native_pool_config') from error

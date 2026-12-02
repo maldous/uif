@@ -86,13 +86,18 @@ class OrdinaryPoolReviewOwner:
     signatures contain the exact request/current values only; no user can
     provide a command, path, Pool identity, policy, or lease.
     """
-    def __init__(self, *, custody, trust, record_root, pool_class, prepare_launch):
+    def __init__(self, *, custody, trust, record_root, pool_class, prepare_launch,
+                 admission_errors=()):
         require(type(custody) is ReviewCustody and type(trust) is OrdinaryPoolReviewTrust
                 and isinstance(record_root, Path) and record_root.is_absolute() and record_root != Path('/')
                 and callable(pool_class) and callable(prepare_launch)
+                and isinstance(admission_errors, tuple)
+                and all(isinstance(error, type) and issubclass(error, Exception)
+                        for error in admission_errors)
                 and custody.reviewer_uid == trust.reviewer_uid, 'ordinary_pool_review_binding')
         self.custody, self.trust, self.root = custody, trust, record_root
-        self.pool_class, self.prepare_launch, self._fences = pool_class, prepare_launch, {}
+        self.pool_class, self.prepare_launch = pool_class, prepare_launch
+        self.admission_errors, self._fences = admission_errors, {}
 
     def _path(self, request):
         require(type(request) is ReviewEvaluationRequest
@@ -193,8 +198,14 @@ class OrdinaryPoolReviewOwner:
                     and prepared.reviewer_uid == self.trust.reviewer_uid
                     and prepared.role_policy_sha256 == self.trust.role_policy_sha256,
                     'ordinary_pool_review_launch')
-            admitted = self.pool_class(self.trust.pool_root, self.trust.capacity).admit(
-                lease, binding, self.trust.provider(), self.trust.host())
+            try:
+                admitted = self.pool_class(self.trust.pool_root, self.trust.capacity).admit(
+                    lease, binding, self.trust.provider(), self.trust.host())
+            except self.admission_errors as error:
+                # The installed Pool is the authority for capacity and source
+                # admission.  Its explicit refusal is a recoverable hold of
+                # this original, not a transport crash or a substitute claim.
+                raise Hold('ordinary_pool_review_pool_admission') from error
             require(type(admitted) is dict and admitted.get('id') == lease
                     and admitted.get('binding') == binding and admitted.get('fingerprint') == digest(binding)
                     and admitted.get('status') == 'running' and admitted.get('reused') in (False, True),
