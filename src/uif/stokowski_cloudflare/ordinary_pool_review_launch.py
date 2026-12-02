@@ -58,6 +58,27 @@ def _record(path, value):
         stream.write(raw); stream.flush(); os.fsync(stream.fileno())
 
 
+def _private_directory(root, relative):
+    """Create a private directory below the newly-created projection root.
+
+    ``Path.mkdir`` honours the process umask.  The role broker opens every
+    projected directory only when it is private to the Native owner, so the
+    intermediary directories need an explicit mode as well as the root.
+    """
+    root = _path(root, 'ordinary_pool_review_launch_projection')
+    require(isinstance(relative, Path) and not relative.is_absolute()
+            and '..' not in relative.parts, 'ordinary_pool_review_launch_projection')
+    current = root
+    for part in relative.parts:
+        current = current / part
+        current.mkdir(mode=0o700, exist_ok=True)
+        info = current.lstat()
+        require(stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode),
+                'ordinary_pool_review_launch_projection')
+        os.chmod(current, 0o700)
+    return current
+
+
 def _copy_source(source, target):
     """Project only ordinary checked source files, not Git/runtime/auth state."""
     source, target = _path(source, 'ordinary_pool_review_launch_source'), _path(target, 'ordinary_pool_review_launch_target')
@@ -67,6 +88,7 @@ def _copy_source(source, target):
     stage = target.with_name('.' + target.name + '.stage')
     require(not stage.exists(), 'ordinary_pool_review_launch_stage')
     stage.mkdir(mode=0o700, parents=True)
+    os.chmod(stage, 0o700)
     try:
         try:
             # ``ls-files`` is a fixed, local, no-network read of the
@@ -94,7 +116,7 @@ def _copy_source(source, target):
                     and item.resolve(strict=True) == item,
                     'ordinary_pool_review_launch_source')
             out = stage / relative
-            out.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            _private_directory(stage, relative.parent)
             shutil.copyfile(item, out, follow_symlinks=False)
             os.chmod(out, stat.S_IMODE(info.st_mode) & 0o555)
         os.replace(stage, target)
