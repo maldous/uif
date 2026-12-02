@@ -269,6 +269,73 @@ test('competing peers share one immutable claim and replay returns the bound ori
   );
 });
 
+test('Native current renewal atomically binds the exact attempt and full lease on replay', async () => {
+  const f = fixture();
+  await f.resume();
+  const request = await f.addGrant(),
+    claimed = await f.call('native', 'claim', request);
+  f.setTime(start + 10);
+  const body = { request_id: 'current-renewal', current: claimed.lease, attempt_id: request.attempt_id },
+    renewed = await f.call('native', 'renew', body);
+  assert.equal(renewed.project, 'OffMenu');
+  assert.equal(renewed.attempt_id, request.attempt_id);
+  assert.equal(renewed.lease.fence, claimed.lease.fence);
+  assert.ok(renewed.lease.expires_at > claimed.lease.expires_at);
+  f.a = f.restart();
+  assert.deepEqual(await f.call('native', 'renew', body), renewed);
+  assert.equal(renewed.request_sha256, await digest({
+    kind: 'uif.shared-lease.renew/3',
+    request: { request_id: body.request_id, current: body.current,
+      authority: identity(f.config, f.peers.native) },
+  }));
+  await assert.rejects(f.call('morgan', 'renew', {
+    request_id: 'morgan-current-renewal', current: renewed.lease, attempt_id: request.attempt_id,
+  }), /peer_role_not_granted/);
+
+  f.setTime(start + 20);
+  const next = await f.call('native', 'renew', {
+    request_id: 'next-current-renewal', current: renewed.lease, attempt_id: request.attempt_id,
+  });
+  assert.ok(next.lease.expires_at > renewed.lease.expires_at);
+  await assert.rejects(f.call('native', 'renew', body), /renewal_receipt_not_current/);
+
+  f.setTime(start + 30);
+  const legacyBody = { request_id: 'legacy-renewal', current: next.lease },
+    legacy = await f.call('native', 'renew', legacyBody);
+  assert.deepEqual(Object.keys(legacy).sort(),
+    ['lease', 'request_id', 'request_kind', 'request_sha256']);
+  assert.deepEqual(await f.call('native', 'renew', legacyBody), legacy);
+});
+
+test('Native current renewal replay refuses an attempt CAS on the same fence and lease', async () => {
+  const f = fixture();
+  await f.resume();
+  const request = await f.addGrant(),
+    claimed = await f.call('native', 'claim', request);
+  f.setTime(start + 10);
+  const body = { request_id: 'attempt-bound-renewal', current: claimed.lease,
+      attempt_id: request.attempt_id },
+    renewed = await f.call('native', 'renew', body),
+    successor = request.attempt_id + '-next';
+  await f.call('control', 'attempt/attest', {
+    request_id: 'attest-renewal-successor', fence: renewed.lease.fence,
+    previous: request.attempt_id, successor, terminal_receipt_sha256: hex('7'),
+  });
+  await f.call('native', 'claim/attempt', {
+    request_id: 'advance-renewal-attempt', current: renewed.lease,
+    expected_attempt_id: request.attempt_id, attempt_id: successor,
+  });
+  const current = await f.call('native', 'claim/read', {
+    project: 'OffMenu', identifier: successor, by_attempt: true,
+  });
+  assert.equal(current.attempt_id, successor);
+  assert.deepEqual(current.lease, renewed.lease);
+  await assert.rejects(f.call('native', 'renew', body), /renewal_receipt_not_current/);
+  await assert.rejects(f.call('native', 'renew', {
+    request_id: 'wrong-current-attempt', current: renewed.lease, attempt_id: request.attempt_id,
+  }), /renewal_attempt_changed/);
+});
+
 test('distinct peer claims survive scoped expiry and fence a same-issue race', async () => {
   const f = fixture();
   await f.resume();

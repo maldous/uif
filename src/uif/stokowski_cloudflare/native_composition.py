@@ -515,7 +515,10 @@ class NativeComposition:
                 and record.get('reviewer_route') == (asdict(self.remote.routes['UIF']) if 'UIF' in self.remote.routes else None)
                 and record['workspace_id'] == self.remote.workspace_id
                 and record['project_id'] == self.remote.project_id
-                and record['repository_id'] == self.remote.repository_id, 'authority_installation_changed')
+                and record['repository_id'] == self.remote.repository_id
+                and record.get('atomic_claim_renewal', False)
+                    is getattr(self.remote, 'atomic_claim_renewal', False),
+                'authority_installation_changed')
         from .stock_codex import StockCodexBinding
         if type(getattr(self, 'managed_codex', None)) is StockCodexBinding:
             from .native_provisioned_assignments import AssignmentView, owner_record_ids
@@ -3588,7 +3591,8 @@ def load_composition(path, *, managed_codex=None):
                              route=FreeRoute(**route) if route is not None else None,
                              repository_id=data['repository_id'], workspace_id=data['workspace_id'],
                              project_id=data['project_id'],
-                             reviewer_route=FreeRoute(**data['reviewer_route']) if data.get('reviewer_route') else None)
+                             reviewer_route=FreeRoute(**data['reviewer_route']) if data.get('reviewer_route') else None,
+                             atomic_claim_renewal=data.get('atomic_claim_renewal', False))
     value = NativeComposition(remote, path, managed_codex=managed_codex)
     value.installation()
     return value

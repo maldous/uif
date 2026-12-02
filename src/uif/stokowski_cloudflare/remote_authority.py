@@ -584,16 +584,18 @@ def unstarted_transition(grant, identity, realm, body):
 
 class RemoteAuthority:
     def __init__(self, transport, *, native, quota_issuer, route, repository_id,
-                 workspace_id, project_id, reviewer_route=None, clock=None):
+                 workspace_id, project_id, reviewer_route=None, clock=None,
+                 atomic_claim_renewal=False):
         issuer_bound = (type(quota_issuer) is AuthorityIdentity
                         and type(native) is AuthorityIdentity and native.session_id != quota_issuer.session_id)
-        require(type(native) is AuthorityIdentity
+        require(type(native) is AuthorityIdentity and type(atomic_claim_renewal) is bool
                 and (type(route) is FreeRoute and route.model == GLM_MODEL and issuer_bound
                      or route is None and reviewer_route is None and (quota_issuer is None or issuer_bound)),
                 'authority_native_identity_or_route')
         self.transport = transport
         self.identity, self.quota_issuer, self.route = native, quota_issuer, route
         self.repository_id, self.workspace_id, self.project_id = repository_id, workspace_id, project_id
+        self.atomic_claim_renewal = atomic_claim_renewal
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.retain_intent = None
         self._verified_claim = ContextVar('verified_claim', default=None)
@@ -882,9 +884,25 @@ class RemoteAuthority:
         return record
 
     def renew(self, claim):
+        require(type(claim) is NativeClaim, 'authority_current_renewal_claim')
         current = claim.lease
-        request = RenewRequest(self.identity, current, digest({'renew': asdict(current)}))
-        reply = _lease_reply(request, _receipt(self.transport.request('/v1/renew', _mutation_body(request))))
+        request = RenewRequest(self.identity, current, digest({'renew': asdict(current),
+            **({'attempt': claim.attempt_id} if self.atomic_claim_renewal else {})}))
+        body = _mutation_body(request)
+        if self.atomic_claim_renewal:
+            body['attempt_id'] = claim.attempt_id
+        raw = self.transport.request('/v1/renew', body)
+        reply = _lease_reply(request, _receipt(raw))
+        if self.atomic_claim_renewal:
+            require(type(raw) is dict and raw.keys() == {
+                        'request_kind', 'request_id', 'request_sha256', 'project', 'attempt_id', 'lease'}
+                    and raw['project'] == claim.project and raw['attempt_id'] == claim.attempt_id
+                    and raw['lease'] == asdict(reply.lease)
+                    and self.clock().timestamp() < reply.lease.expires_at,
+                    'authority_current_renewal_binding')
+            observed = NativeClaim(claim.project, claim.attempt_id, reply.lease)
+            self._verified_claim.set(observed)
+            return observed
         observed = self.read_claim(claim.project, claim.attempt_id, True)
         require(observed is not None and observed.lease == reply.lease, 'authority_renewal_not_current')
         return observed

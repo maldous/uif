@@ -174,7 +174,9 @@ class DynamicProjectNativeClaimTest(unittest.TestCase):
             self.record = replace(self.record, lease=replace(self.record.lease,
                 expires_at=self.record.lease.expires_at + 1))
             return {'request_id': request.request_id, 'request_kind': request.kind,
-                'request_sha256': transition_request_sha256(request), 'lease': asdict(self.record.lease)}
+                'request_sha256': transition_request_sha256(request), 'lease': asdict(self.record.lease),
+                **({'project': self.record.project, 'attempt_id': self.record.attempt_id}
+                   if 'attempt_id' in value else {})}
         self.fail(path)
 
     def test_dynamic_claim_uses_authenticated_tuple_for_acquire_reobserve_and_renew(self):
@@ -185,6 +187,39 @@ class DynamicProjectNativeClaimTest(unittest.TestCase):
         self.assertFalse(self.remote.verify_claim(OWNER, self.record))
         observed = self.remote.read_claim(self.project, self.record.attempt_id, True)
         self.assertTrue(self.remote.verify_claim(OWNER, observed))
+
+    def test_atomic_current_renewal_returns_verified_claim_without_claim_read(self):
+        self.claimed = True
+        self.remote = RemoteAuthority(self.worker, native=OWNER, quota_issuer=None, route=None,
+            repository_id=SCOPE.repository_id, workspace_id=SCOPE.key.workspace_id,
+            project_id=SCOPE.key.project_id, clock=lambda: NOW, atomic_claim_renewal=True)
+        before = self.record
+        self.calls.clear()
+        renewed = self.remote.renew(before)
+        self.assertEqual(self.calls, ['/v1/renew'])
+        sent = self.worker.request.call_args.args[1]
+        self.assertEqual(sent['attempt_id'], before.attempt_id)
+        self.assertEqual(sent['request_id'], digest({'renew': asdict(before.lease),
+                                                     'attempt': before.attempt_id}))
+        self.assertEqual(renewed, self.record)
+        self.assertTrue(self.remote.verify_claim(OWNER, renewed))
+
+    def test_atomic_current_renewal_rejects_a_different_returned_attempt(self):
+        self.claimed = True
+        self.remote = RemoteAuthority(self.worker, native=OWNER, quota_issuer=None, route=None,
+            repository_id=SCOPE.repository_id, workspace_id=SCOPE.key.workspace_id,
+            project_id=SCOPE.key.project_id, clock=lambda: NOW, atomic_claim_renewal=True)
+        original = self.request
+
+        def changed(path, value=None, **options):
+            result = original(path, value, **options)
+            if path == '/v1/renew':
+                result['attempt_id'] = 'different-attempt'
+            return result
+
+        self.worker.request.side_effect = changed
+        with self.assertRaisesRegex(Hold, 'authority_current_renewal_binding'):
+            self.remote.renew(self.record)
 
     def test_wrong_project_scope_or_source_has_no_claim_side_effect(self):
         for field, value in [('project', 'different-alias'), ('repository', 'example/other'),
