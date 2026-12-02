@@ -10,7 +10,7 @@ import stat
 import time
 
 from ..effect_authority import SourcePin, pinned_sha, wire_seconds
-from ..handoff_store import decode, digest, require, wire
+from ..handoff_store import Hold, decode, digest, require, wire
 from .launcher import OrdinaryAdmissionCandidate
 from .ordinary_admission_evidence import ApprovedOrdinaryAdmission, CurrentOrdinaryIssue, CurrentOrdinarySource
 from .ordinary_grant_caller import FirstOrdinaryGrant
@@ -124,12 +124,14 @@ def _key(hint, installation):
                    'installation_sha256': pinned_sha(installation)})
 
 
-def _record_path(root, hint, installation):
-    return Path(root) / (_key(hint, installation) + '.standing-admission')
+def _record_path(root, hint, installation, *, record_key=None):
+    key = _key(hint, installation) if record_key is None else record_key
+    require(type(key) is str and key, 'standing_intake_record_key')
+    return Path(root) / (key + '.standing-admission')
 
 
 def _read_control_record(path, *, control_uid, hint, rule, coordinator_epoch, worker_session,
-                         retained_release_sha256):
+                         retained_release_sha256, record_key=None, return_raw=False):
     """Credential-free reader for the Control-owned one-original journal."""
     root = path.parent
     root_info = root.lstat()
@@ -148,8 +150,9 @@ def _read_control_record(path, *, control_uid, hint, rule, coordinator_epoch, wo
         raw = stream.read(_LIMIT + 1)
         require(len(raw) == before.st_size and os.fstat(stream.fileno()) == before, 'standing_intake_journal_changed')
     value = decode(raw, limit=_LIMIT)
+    key = _key(hint, rule.installation_sha256) if record_key is None else record_key
     require(type(value) is dict and value.keys() == {'schema', 'key', 'record'}
-            and value['schema'] == _SCHEMA and value['key'] == _key(hint, rule.installation_sha256)
+            and value['schema'] == _SCHEMA and value['key'] == key
             and type(value['record']) is dict and raw == wire(value), 'standing_intake_journal')
     from .ordinary_control_inputs import _plan
     record = value['record']
@@ -159,6 +162,9 @@ def _read_control_record(path, *, control_uid, hint, rule, coordinator_epoch, wo
     require(record.get('schema') == _SCHEMA and record.get('rule_roster_sha256') in accepted_releases
             and type(record.get('admission')) is dict, 'standing_intake_journal_binding')
     admission = _plan(record['admission'])
+    if record_key is not None:
+        require((admission.grant.attempt_id, admission.grant.request_id) == (key, 'standing-' + key),
+                'standing_intake_withdrawal_successor_binding')
     require(admission.plan.project == hint.project and admission.plan.attempt.scope.key.issue_id == hint.issue_id
             and admission.plan.attempt.scope_sha256 == hint.scope_sha256
             and admission.workspace_root == rule.workspace_root
@@ -166,12 +172,57 @@ def _read_control_record(path, *, control_uid, hint, rule, coordinator_epoch, wo
             and admission.plan.attempt.expected_coordinator_epoch == coordinator_epoch
             and admission.grant.worker_session == worker_session and admission.grant.valid_until > 0,
             'standing_intake_journal_scope')
-    return admission
+    # Withdrawal lineage binds the canonical standing-admission bytes, not the
+    # enclosing Control journal envelope whose private custody is checked here.
+    return (admission, wire(record)) if return_raw else admission
+
+
+def _standing_withdrawal(value):
+    if value is None:
+        return {}
+    from .ordinary_standing_withdrawal import StandingPregrantWithdrawal
+    require(type(value) is dict and all(type(key) is tuple and len(key) == 2
+            and type(key[0]) is str and type(key[1]) is str
+            and type(item) is StandingPregrantWithdrawal
+            and (item.project, item.issue_id) == key for key, item in value.items()),
+            'standing_intake_withdrawals')
+    return dict(value)
+
+
+def _lookup_standing(*, hint, allowed, roots, installation, release, coordinator_epoch,
+                     worker_session, journal_root, control_uid, retained_release_sha256,
+                     withdrawals):
+    """Read one immutable original or its sealed successor, never both as current."""
+    require(type(hint) is OrdinaryAdmissionCandidate and hint.project in allowed, 'standing_intake_hint')
+    rule = StandingIntakeRule(hint.project, roots[hint.project], installation, 8_640_000_000_000, release)
+    base_key = _key(hint, installation)
+    withdrawal = withdrawals.get((hint.project, hint.issue_id))
+    if withdrawal is None:
+        return (_read_control_record(_record_path(journal_root, hint, installation), control_uid=control_uid,
+                hint=hint, rule=rule, coordinator_epoch=coordinator_epoch, worker_session=worker_session,
+                retained_release_sha256=retained_release_sha256), None)
+
+    # The old journal is lineage only. Its own historical roster is exact: a
+    # current or retained roster must not silently rewrite the old original.
+    prior_rule = StandingIntakeRule(hint.project, roots[hint.project], installation,
+                                    8_640_000_000_000, withdrawal.standing_release_sha256)
+    prior = _read_control_record(_record_path(journal_root, hint, installation), control_uid=control_uid,
+        hint=hint, rule=prior_rule, coordinator_epoch=coordinator_epoch, worker_session=worker_session,
+        retained_release_sha256=None, return_raw=True)
+    require(prior is not None, 'standing_intake_withdrawal_prior_absent')
+    admission, raw = prior
+    withdrawal.validate_prior(hint=hint, raw=raw, admission=admission)
+    successor_key = withdrawal.successor_key(base_key)
+    successor = _read_control_record(_record_path(journal_root, hint, installation, record_key=successor_key),
+        control_uid=control_uid, hint=hint, rule=rule, coordinator_epoch=coordinator_epoch,
+        worker_session=worker_session, retained_release_sha256=retained_release_sha256,
+        record_key=successor_key)
+    return successor, (withdrawal, admission, successor_key)
 
 
 def bind_standing_intake_reader(*, projects, workspace_roots, installation_sha256, release_sha256,
                                 coordinator_epoch, worker_session, journal_root, control_uid,
-                                retained_release_sha256=None):
+                                retained_release_sha256=None, withdrawals=None):
     """Return only retained plans.  This writer-safe port cannot mint originals."""
     allowed, roots = frozenset(projects), {k: Path(v) for k, v in dict(workspace_roots).items()}
     installation, release = pinned_sha(installation_sha256), pinned_sha(release_sha256)
@@ -181,36 +232,52 @@ def bind_standing_intake_reader(*, projects, workspace_roots, installation_sha25
             and type(worker_session) is str and worker_session and isinstance(journal_root, Path)
             and journal_root.is_absolute() and type(control_uid) is int and control_uid > 0,
             'standing_intake_binding')
+    withdrawals = _standing_withdrawal(withdrawals)
     def lookup(hint):
-        require(type(hint) is OrdinaryAdmissionCandidate and hint.project in allowed, 'standing_intake_hint')
-        rule = StandingIntakeRule(hint.project, roots[hint.project], installation, 8_640_000_000_000, release)
-        return _read_control_record(_record_path(journal_root, hint, installation), control_uid=control_uid,
-                                    hint=hint, rule=rule, coordinator_epoch=coordinator_epoch,
-                                    worker_session=worker_session,
-                                    retained_release_sha256=retained_release_sha256)
+        return _lookup_standing(hint=hint, allowed=allowed, roots=roots, installation=installation,
+            release=release, coordinator_epoch=coordinator_epoch, worker_session=worker_session,
+            journal_root=journal_root, control_uid=control_uid,
+            retained_release_sha256=retained_release_sha256, withdrawals=withdrawals)[0]
+    lookup._standing_withdrawal_lookup = lambda hint: _lookup_standing(hint=hint, allowed=allowed,
+        roots=roots, installation=installation, release=release, coordinator_epoch=coordinator_epoch,
+        worker_session=worker_session, journal_root=journal_root, control_uid=control_uid,
+        retained_release_sha256=retained_release_sha256, withdrawals=withdrawals)
     return lookup
 
 
 def bind_standing_intake(*, projects, workspace_roots, installation_sha256, release_sha256,
                          coordinator_epoch, worker_session, observe_candidate, select_source,
                          journal_root, control_uid, retained_release_sha256=None, clock=time.time,
-                         observe_candidates=None):
+                         observe_candidates=None, withdrawals=None, decision_root=None):
     """Build one deterministic first-turn candidate and retain it once as Control."""
     lookup = bind_standing_intake_reader(projects=projects, workspace_roots=workspace_roots,
         installation_sha256=installation_sha256, release_sha256=release_sha256,
         coordinator_epoch=coordinator_epoch, worker_session=worker_session,
         journal_root=journal_root, control_uid=control_uid,
-        retained_release_sha256=retained_release_sha256)
+        retained_release_sha256=retained_release_sha256, withdrawals=withdrawals)
     require(callable(observe_candidate) and callable(select_source)
             and (observe_candidates is None or callable(observe_candidates)), 'standing_intake_observers')
+    require(not withdrawals or (isinstance(decision_root, Path) and decision_root.is_absolute()),
+            'standing_intake_withdrawal_decision_root')
     installation, release = pinned_sha(installation_sha256), pinned_sha(release_sha256)
     roots = {k: Path(v) for k, v in dict(workspace_roots).items()}
-    def retain(hint, selected, issue, now):
+
+    def require_unissued(old):
+        old_key = digest({'scope': asdict(old.plan.attempt.scope), 'attempt': old.grant.attempt_id})
+        # The writer must retain its original locally before attempting any authority send.
+        for path in (journal_root / old_key, decision_root / (old_key + '.placement-decision')):
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                continue
+            raise Hold('standing_intake_withdrawal_writer_effect')
+
+    def retain(hint, selected, issue, now, *, record_key=None):
         require(type(issue) is CurrentOrdinaryIssue, 'standing_intake_issue')
         reconstruction = digest({'release_sha256': release, 'scope_sha256': hint.scope_sha256,
                                  'source': asdict(selected.source), 'epoch': coordinator_epoch,
                                  'worker_session': worker_session})
-        attempt = _key(hint, installation)
+        attempt = _key(hint, installation) if record_key is None else record_key
         assignment = NativeAssignment(issue.scope, selected.source, reconstruction, hint.scope_sha256,
                                       coordinator_epoch, (attempt,))
         grant = FirstOrdinaryGrant('standing-' + attempt, issue.scope, selected.source, worker_session,
@@ -222,24 +289,33 @@ def bind_standing_intake(*, projects, workspace_roots, installation_sha256, rele
                                                          '0' * 64).preimage())
         admission = render_standing_admission(hint=hint, rule=rule, inputs=StandingAdmissionInputs(
             issue, selected, assignment, grant, reconstruction, workspace_pin))
-        raw = wire({'schema': _SCHEMA, 'key': _key(hint, installation),
+        raw = wire({'schema': _SCHEMA, 'key': attempt,
                     'record': decode(standing_record(admission=admission, rule=rule), limit=_LIMIT)})
         from .native_composition import _retain_handoff_original
-        _retain_handoff_original(journal_root, _record_path(journal_root, hint, installation).name, raw, _LIMIT)
+        _retain_handoff_original(journal_root, _record_path(journal_root, hint, installation,
+                                   record_key=attempt).name, raw, _LIMIT)
         retained = lookup(hint)
         require(retained == admission, 'standing_intake_retained_changed')
         return retained
 
     def prepare(hint):
         require(os.geteuid() == control_uid and hint.project in roots, 'standing_intake_control_identity')
-        prior = lookup(hint)
+        prior, lineage = lookup._standing_withdrawal_lookup(hint)
         if prior is not None:
             return prior
+        record_key = None
+        if lineage is not None:
+            withdrawal, old, record_key = lineage
+            require_unissued(old)
         selected = select_source(hint.project)
         require(type(selected) is CurrentOrdinarySource, 'standing_intake_source')
+        if lineage is not None:
+            require(selected.source != old.plan.attempt.source
+                    and selected.source.head != withdrawal.source_head,
+                    'standing_intake_withdrawal_source_reused')
         issue = observe_candidate(hint, selected.source)
         now = clock(); require(type(now) in (int, float) and now >= 0, 'standing_intake_clock')
-        return retain(hint, selected, issue, now)
+        return retain(hint, selected, issue, now, record_key=record_key)
 
     def prepare_candidates(hints):
         """Retain up to sixteen independently re-observed raw candidates.
@@ -256,36 +332,45 @@ def bind_standing_intake(*, projects, workspace_roots, installation_sha256, rele
             return (prepare(hints[0]),)
         require(os.geteuid() == control_uid and callable(observe_candidates),
                 'standing_intake_candidate_batch')
-        retained = [lookup(hint) for hint in hints]
-        pending = [(index, hint) for index, (hint, admission) in enumerate(zip(hints, retained))
-                   if admission is None]
+        selected_records = [lookup._standing_withdrawal_lookup(hint) for hint in hints]
+        retained = [admission for admission, _ in selected_records]
+        pending = []
+        for index, (hint, (admission, lineage)) in enumerate(zip(hints, selected_records)):
+            if admission is None:
+                pending.append((index, hint, lineage))
         if not pending:
             return tuple(retained)
         selected_by_project = {}
         selected = []
-        for index, hint in pending:
+        for index, hint, lineage in pending:
             source = selected_by_project.get(hint.project)
             if source is None:
                 source = select_source(hint.project)
                 require(type(source) is CurrentOrdinarySource, 'standing_intake_source')
                 selected_by_project[hint.project] = source
-            selected.append((index, hint, source))
-        issues = observe_candidates(tuple((hint, source.source) for _, hint, source in selected))
+            if lineage is not None:
+                withdrawal, old, _ = lineage
+                require_unissued(old)
+                require(source.source != old.plan.attempt.source and source.source.head != withdrawal.source_head,
+                        'standing_intake_withdrawal_source_reused')
+            selected.append((index, hint, source, lineage))
+        issues = observe_candidates(tuple((hint, source.source) for _, hint, source, _ in selected))
         require(type(issues) is tuple and len(issues) == len(selected)
                 and all(issue is None or type(issue) is CurrentOrdinaryIssue for issue in issues),
                 'standing_intake_candidate_batch')
         # Validate every accepted response before any local record is retained.
-        for (index, hint, source), issue in zip(selected, issues):
+        for (index, hint, source, _), issue in zip(selected, issues):
             if issue is None:
                 continue
             require((issue.project, issue.scope.key.issue_id, issue.scope_sha256)
                     == (hint.project, hint.issue_id, hint.scope_sha256),
                     'standing_intake_candidate_batch')
         now = clock(); require(type(now) in (int, float) and now >= 0, 'standing_intake_clock')
-        for (index, hint, source), issue in zip(selected, issues):
+        for (index, hint, source, lineage), issue in zip(selected, issues):
             if issue is None:
                 continue
-            retained[index] = retain(hint, source, issue, now)
+            retained[index] = retain(hint, source, issue, now,
+                                     record_key=None if lineage is None else lineage[2])
         return tuple(retained)
     # Keep the long-standing two-value factory contract.  The optional batch
     # entry point hangs off the existing Control-only callable so legacy

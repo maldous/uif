@@ -8,6 +8,7 @@ from ..handoff_store import Hold, digest, require
 from .ordinary_control_inputs import ApprovedPolicyHead
 from .ordinary_foo_writer_site import FooWriterMaterial
 from .ordinary_role_assembly import EnrolledAssembly
+from .ordinary_standing_withdrawal import parse_standing_withdrawals
 from .remote_authority import protected_record
 
 _CONFIG = Path('/etc/uif/ordinary-uif1348/writer.json')
@@ -38,7 +39,7 @@ def _config():
 
 def _material(value):
     try:
-        require(set(value) - {'automatic_intake_epoch', 'retained_release_sha256'} == {
+        require(set(value) - {'automatic_intake_epoch', 'retained_release_sha256', 'standing_withdrawals'} == {
             'schema', 'release_binding_sha256', 'installation_sha256', 'control_uid',
             'workspace_uid', 'identity', 'control_identity', 'workspace_roots',
             'writer_journal_root', 'standing_policy_snapshot', 'baseline', 'projects'},
@@ -60,7 +61,9 @@ def _material(value):
             standing_policy_snapshot=_path(value['standing_policy_snapshot']),
             baseline=ApprovedPolicyHead(**baseline), projects=tuple(value['projects']),
             automatic_intake_epoch=value.get('automatic_intake_epoch'),
-            retained_release_sha256=value.get('retained_release_sha256'))
+            retained_release_sha256=value.get('retained_release_sha256'),
+            standing_withdrawals=parse_standing_withdrawals(value.get('standing_withdrawals', []),
+                projects=tuple(value['projects']), installation_sha256=value['installation_sha256']))
     except (KeyError, TypeError, ValueError):
         raise Hold('ordinary_foo_writer_host_shape') from None
 

@@ -153,15 +153,18 @@ def load_control_host_binding(*, assembly, broker=None):
     if 'automatic_intake' in config:
         from .ordinary_standing_intake import bind_standing_intake
         from .ordinary_standing_source import SourceAuthority, bind_standing_source_selector
+        from .ordinary_standing_withdrawal import parse_standing_withdrawals
 
         policy = config['automatic_intake']
-        require(type(policy) is dict and set(policy) - {'retained_release_sha256', 'candidate_batch'}
+        require(type(policy) is dict and set(policy) - {'retained_release_sha256', 'candidate_batch', 'withdrawals'}
                     == {'source_root', 'repositories'}
                 and type(policy['repositories']) is dict
                 and set(policy['repositories']) == set(material.projects),
                 'ordinary_foo_control_automatic_intake_policy')
         candidate_batch = policy.get('candidate_batch', False)
         require(type(candidate_batch) is bool, 'ordinary_foo_control_automatic_intake_policy')
+        withdrawals = parse_standing_withdrawals(policy.get('withdrawals', []),
+            projects=material.projects, installation_sha256=material.installation_sha256)
         select_source = bind_standing_source_selector(source_root=_path(policy['source_root']),
             authorities={name: SourceAuthority(repository) for name, repository in policy['repositories'].items()},
             observe_source=broker.observe_source)
@@ -204,7 +207,7 @@ def load_control_host_binding(*, assembly, broker=None):
             worker_session=material.identity.session_id, observe_candidate=observe_candidate,
             select_source=select_source, journal_root=material.writer_journal_root,
             control_uid=material.control_uid, retained_release_sha256=policy.get('retained_release_sha256'),
-            observe_candidates=observe_candidates)
+            observe_candidates=observe_candidates, withdrawals=withdrawals, decision_root=material.decision_root)
 
         def approved(hint):
             entry = read_explicit(hint)
