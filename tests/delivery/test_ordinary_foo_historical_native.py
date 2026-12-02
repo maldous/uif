@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 
 from uif.handoff_store import Hold
 from uif.stokowski_cloudflare import ordinary_foo_historical_native as recovery
+from uif.stokowski_cloudflare import ordinary_foo_native_pool as pool
 from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 from uif.stokowski_cloudflare.ordinary_role_assembly import HISTORICAL_NATIVE_SCHEMA, EnrolledAssembly
 
@@ -67,3 +68,29 @@ class HistoricalNativeCarrierTest(unittest.TestCase):
         ports['settle'](exact, terminal)
         owner.lookup.assert_called_once_with(exact)
         owner.settle.assert_called_once_with(exact, terminal)
+
+    def test_capacity_component_uses_selected_path_and_existing_protected_pin(self):
+        selected = Path('/opt/uif-stokowski/fixture-release/capacity/symphony_capacity.py')
+        policy = b'{"symphony":{"pool_path":"/var/lib/uif-stokowski/runtime/pool","default_resources":{}}}'
+        module = b'class AdmissionError(Exception): pass\nclass Pool: pass\n'
+        config = {'schema': 'uif.ordinary-foo-native-pool/1', 'profile': {}, 'profile_sha256': 'a' * 64,
+                  'reviewer': {'authority_id': 'authority', 'deployment_sha256': 'b' * 64,
+                               'policy_sha256': 'c' * 64, 'session_id': 'reviewer'},
+                  'review_custody': '/private/reviewer', 'capacity_module_sha256': 'd' * 64,
+                  'capacity_policy_sha256': 'e' * 64, 'quota_limit_id': 'limit',
+                  'quota_account_sha256': 'f' * 64, 'timeout_seconds': 25}
+        stock = pool.StockCodexBinding.__new__(pool.StockCodexBinding)
+        profile = Mock(reviewer_uid=883, role_policy_sha256='9' * 64)
+        profile.fingerprint.return_value = config['profile_sha256']
+        with patch.object(pool.os, 'getresuid', return_value=(1000,) * 3), \
+             patch.object(pool.os, 'getresgid', return_value=(1000,) * 3), \
+             patch.object(pool, 'GuardedEvaluatorProfile', return_value=profile), \
+             patch.object(pool, '_protected_bytes', side_effect=[policy, module, policy]) as read, \
+             patch.object(pool, '_private_directory'), patch.object(pool, 'bind_pool_review_launch'):
+            pool.build_foo_native_pool_owner(config=dict(config, capacity_module_path=str(selected)),
+                                             stock=stock, projects=('UIF', 'OffMenu'))
+            self.assertEqual(read.call_args_list[1].args, (selected, config['capacity_module_sha256']))
+            with self.assertRaisesRegex(Hold, 'native_pool_module_path'):
+                pool.build_foo_native_pool_owner(config=dict(config, capacity_module_path='/tmp/capacity/symphony_capacity.py'),
+                                                 stock=stock, projects=('UIF', 'OffMenu'))
+            self.assertEqual(read.call_count, 3)
