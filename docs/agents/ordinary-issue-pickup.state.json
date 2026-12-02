@@ -1716,6 +1716,18 @@
         "fixture": [],
         "required_live": "Enrollment terminal 01a23321-1492-2000-3df0-62df97204592 and Native/Linear checkpoint comment 45de0001-0303-4521-a2ef-61b22d28f298. The exact UIF-1317 author result c5478fdcce86058a73f6c588d523836a6a5441904a4818d174f63d1f91c9209e retained a genuine terminal event before its 06:20:38 AEDT claim expiry during handoff. UIF-1349 Guard/Pool absence packet 01a2332d-4f38-3462-981b-a4914f185d7c is input only. Morgan original turn 01a23324-31f5-7781-88c3-a7638c7b4aee records no verified recurring hosted submit_original or observe_original binding. A fresh UIF-1319 same-original hosted occurrence remains required."
       }
+    },
+    {
+      "id": "AUTH-01",
+      "from_state": "Polling",
+      "to_state": "Polling",
+      "context": "The authenticated shared authority returns 503 on an advisory read during the 100,000-request Durable Objects account allowance incident. Authority v11 uses three advisory requests per eligible UIF candidate and two per eligible OffMenu candidate, with separate startup and pending-original reconciliation traffic.",
+      "action": "Account for advisory reads and mutations separately. Preserve the original operation and current claim owner. Resume reconciliation for the same original on fresh authenticated readback and retain the current claim fence for mutations.",
+      "response": "Record the advisory outage separately from any uncertain mutation. Require successful authenticated authority readback to establish recovery.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "The failed original or exact advisory route/error and the later authenticated readback for the same scope. UIF-1348 comment 492a5030-fd07-4e9f-8092-f54618734f9f records a continued Native status 503 and zero Worker subrequests after the expected reset."
+      }
     }
   ],
   "invariants": [
@@ -1725,6 +1737,7 @@
     "White-room reconciliation reuses existing startup and recovery controls; it is not a new approval or a per-poll gate.",
     "Qualification states describe evidence, not runtime admission or an added production gate.",
     "Foo-local notifications are not a dependency for hosted Morgan. Native and Morgan use one shared claim store, with at most one current owner of the same immutable issue.",
-    "A protected enrollment receipt, a source merge and an absence packet describe distinct evidence classes; none settles an ordinary issue lifecycle."
+    "A protected enrollment receipt, a source merge and an absence packet describe distinct evidence classes; none settles an ordinary issue lifecycle.",
+    "A quota response, predicted reset or elapsed time is not authenticated authority recovery and does not authorize replay or a replacement original."
   ]
 }
