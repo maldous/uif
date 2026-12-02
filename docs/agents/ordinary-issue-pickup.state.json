@@ -1730,6 +1730,18 @@
       }
     },
     {
+      "id": "AUTH-02",
+      "from_state": "Polling",
+      "to_state": "OutcomeHeld",
+      "context": "In the 2 December authority-quota incident, the signed workflow had no independent live discovery throttle. Three UIF issues were settling while scans reported registered=0.",
+      "action": "Under explicit incident authorization, freeze the four exact Foo callers through systemd. Preserve their custody and originals. On deliberate resumption, reconcile the current authority state for each original.",
+      "response": "Kernel readback confirms four frozen cgroups. Cloudflare Analytics records zero authority requests after 01:07:46 UTC. The independent operation evidence still determines each mutation's outcome.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-1348 comment 92eebf21-091d-48d4-8408-a5f46a136906, exact caller/systemd and kernel observation, Analytics zero, and same-original authority reconciliation after a deliberate resumption."
+      }
+    },
+    {
       "id": "REV-21",
       "from_state": "OutcomeHeld",
       "to_state": "OutcomeHeld",
@@ -1751,6 +1763,7 @@
     "Foo-local notifications are not a dependency for hosted Morgan. Native and Morgan use one shared claim store, with at most one current owner of the same immutable issue.",
     "A protected enrollment receipt, a source merge and an absence packet describe distinct evidence classes; none settles an ordinary issue lifecycle.",
     "A quota response, predicted reset or elapsed time is not authenticated authority recovery and does not authorize replay or a replacement original.",
-    "A restored host interpreter/cgroup or a read-only source observation does not replace same-original reviewer preparation or a final authenticated decision."
+    "A restored host interpreter/cgroup or a read-only source observation does not replace same-original reviewer preparation or a final authenticated decision.",
+    "An explicitly authorized emergency caller freeze preserves custody and originals for deliberate resumption. Establish mutation outcomes and current claim evidence independently."
   ]
 }

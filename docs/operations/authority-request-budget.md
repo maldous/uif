@@ -35,6 +35,19 @@ claim and report, then rechecks the claim before writing the local original.
 Separate scheduler and recovery loops repeat pending observations. An idle
 Linear scan alone does not imply one authority request per candidate.
 
+## Emergency authority quiesce on 2 December
+
+The signed workflow had no independent live discovery throttle. Scans reported
+`registered=0` while three UIF issues were settling. Under explicit user
+authorization, systemd froze the four Foo authority callers. The kernel
+confirmed all four cgroups were frozen, and Cloudflare Analytics reported zero
+authority requests after 01:07:46 UTC.
+
+On deliberate resumption, preserve each original and reconcile its current
+authority state. Keep the temporary hold distinct from request-budget changes
+and from the terminal outcome of any retained operation.
+[UIF-1348 emergency-quiesce record](https://linear.app/maldous/issue/UIF-1348#comment-92eebf21-091d-48d4-8408-a5f46a136906)
+
 ## Reduce request volume
 
 Use one authenticated claim read for the final marked-review preparation
