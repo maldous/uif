@@ -62,3 +62,19 @@ class FooNativeSiteTest(unittest.TestCase):
                 site.get_inputs(assembly=Mock(schema='uif.ordinary-role-assembly/5'),
                                 stop=Mock(), composition=Mock())
         read_packet.assert_not_called()
+
+    def test_schema_six_binds_the_existing_pool_before_settlement_wake(self):
+        material = Mock(projects=('UIF',), installation_sha256='a' * 64)
+        config = {'review_pool': {}}
+        pool = ('b' * 64, Mock(), Mock())
+        with (patch.object(native_host, '_config', return_value=config),
+              patch.object(native_host, 'load_native_host_binding', return_value=(material, Mock())),
+              patch.object(site, 'build_native_inputs', return_value={}) as build,
+              patch.object(native_pool, 'bind_foo_native_pool', return_value=pool) as bind):
+            result = site.get_inputs(assembly=Mock(schema='uif.ordinary-role-assembly/6'),
+                                     stop=Mock(), composition=Mock())
+
+        self.assertEqual(result['review_pool'], pool)
+        bind.assert_called_once_with(config=config['review_pool'],
+                                     composition=build.call_args.kwargs['composition'],
+                                     projects=material.projects)

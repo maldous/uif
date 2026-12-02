@@ -191,7 +191,8 @@ def get_inputs(*, assembly, stop, composition=None):
     config = _config()
     material, sources = load_native_host_binding(assembly=assembly, config=config)
     inputs = build_native_inputs(material=material, sources=sources, composition=composition)
-    if assembly.schema == 'uif.ordinary-role-assembly/5':
+    if assembly.schema in ('uif.ordinary-role-assembly/5',
+                           'uif.ordinary-role-assembly/6'):
         from .ordinary_foo_native_pool import bind_foo_native_pool
 
         inputs['review_pool'] = bind_foo_native_pool(config=config.get('review_pool'),
