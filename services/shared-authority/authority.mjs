@@ -431,14 +431,20 @@ export class Authority {
       return JSON.parse(prev.result);
     }
   }
-  async receipt(peer, id, path, body, apply, commission = false) {
+  async receipt(peer, id, path, body, apply, commission = false, replay = null) {
     need(token(id), 'invalid_request_id', 400);
     const fingerprint = await digest({ path, body });
     return this.store.transactionSync(() => {
       this.live(peer);
       need(commission || this.commissioned(), 'installation_recommission_required');
       const prev = this.originalReceipt(peer, id, fingerprint);
-      if (prev !== undefined) return prev;
+      if (prev !== undefined) {
+        if (replay !== null) {
+          need(typeof replay === 'function', 'invalid_receipt_replay');
+          replay(prev);
+        }
+        return prev;
+      }
       const result = apply();
       this.put(
         'INSERT INTO receipts VALUES (?,?,?,?)',
@@ -2312,6 +2318,7 @@ export class Authority {
       authority = identity(c, peer);
     const markedClaim = action === 'claim' && Object.hasOwn(body ?? {}, 'first_intent_sha256');
     const protectedClaim = action === 'claim' && Object.hasOwn(body ?? {}, 'expected_grant_sha256');
+    const currentRenewal = action === 'renew' && Object.hasOwn(body ?? {}, 'attempt_id');
     let expectedMarkedId, validatedGrant;
     const typed = { ...body, authority };
     if (action === 'claim') {
@@ -2346,8 +2353,16 @@ export class Authority {
         delete typed.first_intent_sha256;
       }
       delete typed.attempt_id;
-    } else if (action === 'renew') fields(body, 'request_id', 'current');
-    else if (action === 'handoff')
+    } else if (action === 'renew') {
+      fields(body, 'request_id', 'current', ...(currentRenewal ? ['attempt_id'] : []));
+      if (currentRenewal) {
+        need(peer.role === 'native', 'peer_role_not_granted', 403);
+        need(token(body.attempt_id), 'invalid_current_renewal', 400);
+        // The v3 typed request remains compatible. The full receipt fingerprint
+        // independently binds this Native-only current-attempt preimage.
+        delete typed.attempt_id;
+      }
+    } else if (action === 'handoff')
       fields(
         body,
         'request_id',
@@ -2464,13 +2479,17 @@ export class Authority {
         f = current.fence,
         id = issueKey(f.scope);
       if (action === 'renew') {
-        const { lease } = this.owner(peer, f);
+        const { lease, row } = this.owner(peer, f);
         const g = this.grant(f.scope, f.source, peer);
         const end = Math.min(t + c.lease_seconds, g.valid_until);
+        need(!currentRenewal || row.attempt === body.attempt_id, 'renewal_attempt_changed');
         need(equal(current, lease) && end > current.expires_at, 'lease_preimage_or_expiry_changed');
         const renewed = { fence: f, expires_at: end };
         this.put('UPDATE claims SET lease=? WHERE issue=?', canonical(renewed), id);
-        return { ...result, lease: renewed };
+        return { ...result, ...(currentRenewal ? {
+          project: scopeSource(c, f.scope, f.source).project,
+          attempt_id: row.attempt,
+        } : {}), lease: renewed };
       }
       const r = this.row('SELECT * FROM claims WHERE issue=?', id);
       if (recover) {
@@ -2547,7 +2566,12 @@ export class Authority {
           canonical(lease.fence), r.attempt, canonical(original));
       }
       return recover ? { ...result, lease, attempt_id: r.attempt } : { ...result, lease };
-    });
+    }, false, currentRenewal ? (previous) => {
+      const { lease, row } = this.owner(peer, previous.lease?.fence);
+      need(previous.project === scopeSource(c, lease.fence.scope, lease.fence.source).project &&
+        previous.attempt_id === body.attempt_id && row.attempt === body.attempt_id &&
+        equal(lease, previous.lease), 'renewal_receipt_not_current');
+    } : null);
   }
   recordDestination(op, result) {
     return this.store.transactionSync(() => {
