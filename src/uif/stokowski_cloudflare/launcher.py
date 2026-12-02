@@ -1631,6 +1631,19 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             if snapshot is None or snapshot[0] is not issue or issue.id in bound[2]:
                 return
             try:
+                # A Backlog observation can cache the assessment entry without
+                # starting a run. Use the current Todo snapshot to replace only
+                # that provisional state. Keep every tracked or retained run.
+                if (managed_only and orchestration.state_key(issue.state) in {'todo', 'ready'}
+                        and owner._intake_snapshot_custody(issue.id)
+                            == (None, None, False, None, 'assess', 1, None)
+                        and issue.id not in owner.retry_attempts
+                        and original_eligible(owner, issue)
+                        and owner._entry_state_for(issue) == 'investigate'
+                        and not admissions(owner, issue)
+                        and orchestration.parse_latest_tracking(snapshot[1]) is None
+                        and not os.path.lexists(owner._settlement_path(issue))):
+                    owner._issue_current_state[issue.id] = 'investigate'
                 if not fresh_ordinary_candidate(owner, issue):
                     return
                 hint = OrdinaryAdmissionCandidate(owner.project_name, issue.id, publication.scope(issue))
