@@ -582,18 +582,22 @@ class NativeEvidenceBroker:
             future.cancel()
             raise Hold('ordinary_native_raw_candidate_tracker') from error
         installation = self._composition.installation()
-        status = self._composition.remote.status()
-        require(not status['stopped'] and status['coordinator_epoch'] == installation['coordinator_epoch']
-                and type(status.get('installation_sha256')) is str,
-                'ordinary_native_raw_candidate_authority')
-        installation_sha256 = pinned_sha(status['installation_sha256'])
-        scope = self._composition.remote.project_scope(hint.project, hint.issue_id, source)
-        require(scope.key.issue_id == hint.issue_id and pinned_sha(hint.scope_sha256) == hint.scope_sha256,
-                'ordinary_native_raw_candidate_scope')
-        claim = self._composition.remote.read_claim(hint.project, hint.issue_id, False)
-        require(claim is None, 'ordinary_native_raw_candidate_claim')
-        return CurrentOrdinaryIssue(hint.project, scope, issue.identifier, hint.scope_sha256, True,
-                                    'claim_absent', status['coordinator_epoch'], installation_sha256)
+        # This is the only advisory path that may be coalesced after an exact
+        # authority-unavailable response.  It cannot approve, claim, write, or
+        # reuse any previous status/scope/claim result.
+        with self._composition.remote.advisory_observation() as recovered_status:
+            status = recovered_status if recovered_status is not None else self._composition.remote.status()
+            require(not status['stopped'] and status['coordinator_epoch'] == installation['coordinator_epoch']
+                    and type(status.get('installation_sha256')) is str,
+                    'ordinary_native_raw_candidate_authority')
+            installation_sha256 = pinned_sha(status['installation_sha256'])
+            scope = self._composition.remote.project_scope(hint.project, hint.issue_id, source)
+            require(scope.key.issue_id == hint.issue_id and pinned_sha(hint.scope_sha256) == hint.scope_sha256,
+                    'ordinary_native_raw_candidate_scope')
+            claim = self._composition.remote.read_claim(hint.project, hint.issue_id, False)
+            require(claim is None, 'ordinary_native_raw_candidate_claim')
+            return CurrentOrdinaryIssue(hint.project, scope, issue.identifier, hint.scope_sha256, True,
+                                        'claim_absent', status['coordinator_epoch'], installation_sha256)
 
 
 def bind_live_native_completion_source(*, native_uid, projects, composition):

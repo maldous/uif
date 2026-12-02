@@ -18,6 +18,8 @@ import os
 from pathlib import Path
 import re
 import stat
+from threading import Lock
+from time import monotonic
 from urllib.parse import urlsplit
 
 from ..effect_authority import (
@@ -58,6 +60,25 @@ _NATIVE_ASSIGNMENT_ERRORS = {
                     'authority_pins_changed', 'stopped_expired_or_superseded',
                     'uncertain_original_effect', 'native_assignment_attempt_consumed'}),
 }
+
+
+# This is deliberately a small, process-local dampener.  It applies only to
+# the explicitly marked no-write ordinary-candidate observation below, never
+# to a claim, renewal, publication, or original-effect reconciliation.
+_ADVISORY_READ_PATHS = frozenset({
+    '/v1/status', '/v1/project/read', '/v1/claim/read',
+})
+_ADVISORY_DEFAULT_COOLDOWN_SECONDS = 60
+_ADVISORY_MIN_COOLDOWN_SECONDS = 1
+_ADVISORY_MAX_COOLDOWN_SECONDS = 300
+
+
+@dataclass(frozen=True)
+class _AdvisoryObservation:
+    """One read-only observation scope on one authenticated transport."""
+
+    recovery_probe: bool
+    marker: object | None
 
 
 def protected_record(path, *, secret=False, systemd_unit=None):
@@ -147,15 +168,110 @@ def _metadata_retry_delay(header):
 
 
 class AccessTransport:
-    def __init__(self, origin, credential_file, *, systemd_credential_unit=None):
+    def __init__(self, origin, credential_file, *, systemd_credential_unit=None, monotonic_clock=None):
         self.host = _origin(origin)
         self._credential_file = Path(credential_file)
         self._systemd_credential_unit = systemd_credential_unit
         self._dispatch_permit = ContextVar("fresh_assessment_dispatch_permit", default=None)
         self._recipient_permit = ContextVar('recipient_recovery_permit', default=None)
+        require(monotonic_clock is None or callable(monotonic_clock), 'authority_advisory_clock')
+        self._advisory_clock = monotonic if monotonic_clock is None else monotonic_clock
+        self._advisory_lock = Lock()
+        self._advisory_until = None
+        self._advisory_recovery_marker = None
+        self._advisory_observation = ContextVar('authority_advisory_observation', default=None)
+
+    @contextmanager
+    def advisory_observation(self):
+        """Bound one advisory read sequence and designate its recovery probe.
+
+        The scope is opt-in.  While an exact authority-unavailable reply is
+        cooling down, another candidate observation makes no network request.
+        There is no timer or cached authority result: a later observer is the
+        sole recovery probe and must still obtain fresh, verified status.
+        """
+        now = self._advisory_clock()
+        with self._advisory_lock:
+            recovery = self._advisory_until is not None and now >= self._advisory_until
+            if self._advisory_until is not None and not recovery:
+                raise AuthorityUnavailable('authority_advisory_observation_cooldown')
+            if recovery:
+                if self._advisory_recovery_marker is not None:
+                    raise AuthorityUnavailable('authority_advisory_recovery_probe_active')
+                marker = object()
+                self._advisory_recovery_marker = marker
+            else:
+                marker = None
+        observation = _AdvisoryObservation(recovery, marker)
+        context = self._advisory_observation.set(observation)
+        try:
+            yield recovery
+        finally:
+            self._advisory_observation.reset(context)
+            if marker is not None:
+                with self._advisory_lock:
+                    if self._advisory_recovery_marker is marker:
+                        self._advisory_recovery_marker = None
+
+    def confirm_advisory_recovery(self):
+        """Reopen only after the RemoteAuthority validates a fresh status reply."""
+        observation = self._advisory_observation.get()
+        require(type(observation) is _AdvisoryObservation and observation.recovery_probe
+                and observation.marker is not None, 'authority_advisory_recovery_scope')
+        with self._advisory_lock:
+            require(self._advisory_recovery_marker is observation.marker,
+                    'authority_advisory_recovery_owner')
+            self._advisory_until = None
+            self._advisory_recovery_marker = None
+
+    def _advisory_read(self, path, data):
+        observation = self._advisory_observation.get()
+        if observation is None:
+            return None
+        require(type(observation) is _AdvisoryObservation and path in _ADVISORY_READ_PATHS
+                and ((path == '/v1/status' and data is None)
+                     or (path != '/v1/status' and type(data) is dict)),
+                'authority_advisory_read_scope')
+        # A peer can receive the exact unavailable reply after this scope has
+        # begun.  Check the shared state on every request, not only at scope
+        # entry, so that an already-open observer cannot amplify the outage.
+        with self._advisory_lock:
+            if self._advisory_until is None:
+                return observation
+            if (observation.recovery_probe and observation.marker is not None
+                    and self._advisory_recovery_marker is observation.marker
+                    and path == '/v1/status' and data is None):
+                return observation
+            now = self._advisory_clock()
+            if now < self._advisory_until:
+                raise AuthorityUnavailable('authority_advisory_observation_cooldown')
+            raise AuthorityUnavailable('authority_advisory_recovery_probe_active')
+
+    def _record_advisory_unavailable(self, reply):
+        observation = self._advisory_observation.get()
+        if observation is None or reply.status != 503:
+            return False
+        if reply.getheader('Content-Type', '').split(';')[0].lower() != 'application/json':
+            return False
+        # Only an exact Worker error can influence the local circuit.  Access
+        # pages and intermediaries are left as ordinary fail-closed responses.
+        if reply.read(1025) != wire({'error': 'authority_unavailable'}):
+            return False
+        delay = _metadata_retry_delay(reply.getheader('Retry-After'))
+        delay = _ADVISORY_DEFAULT_COOLDOWN_SECONDS if delay is None else min(
+            _ADVISORY_MAX_COOLDOWN_SECONDS, max(_ADVISORY_MIN_COOLDOWN_SECONDS, delay))
+        with self._advisory_lock:
+            # Multiple no-write requests can already be in flight when the
+            # first unavailable reply closes the circuit.  A late shorter
+            # Retry-After must not move the shared not-before time backwards.
+            not_before = self._advisory_clock() + delay
+            self._advisory_until = max(self._advisory_until or not_before, not_before)
+            self._advisory_recovery_marker = None
+        return True
 
     def request(self, path, data=None, *, timeout=4, allow_absent=False, provider=False):
         require(path not in ('/v1/recovery/enter', '/v1/attempt/successor/enter'), 'authority_recovery_journal_required')
+        self._advisory_read(path, data)
         return self._request(path, data, timeout=timeout, allow_absent=allow_absent, provider=provider)
 
     def _request(self, path, data=None, *, timeout=4, allow_absent=False, provider=False):
@@ -190,6 +306,8 @@ class AccessTransport:
             conn.request('GET' if data is None else 'POST', path,
                          body=None if data is None else wire(data), headers=headers)
             reply = conn.getresponse()
+            if self._record_advisory_unavailable(reply):
+                raise AuthorityUnavailable('authority_advisory_unavailable')
             if path == '/v1/usage/read' and reply.status in (429, 503):
                 delay = _metadata_retry_delay(reply.getheader('Retry-After'))
                 if delay is not None:
@@ -503,6 +621,26 @@ class RemoteAuthority:
                 and type(status.get('lease_seconds')) is int and 1 <= status['lease_seconds'] <= 300,
                 'authority_status_binding')
         return status
+
+    @contextmanager
+    def advisory_observation(self):
+        """Make a bounded no-write observation without caching authority facts.
+
+        Compatibility transports used by offline fixtures do not own a shared
+        HTTP circuit.  They retain the historical direct-read behavior; the
+        installed AccessTransport is the only production transport permitted
+        to dampen repeated authority-unavailable replies.
+        """
+        observe = getattr(self.transport, 'advisory_observation', None)
+        if not callable(observe):
+            yield None
+            return
+        with observe() as recovery_probe:
+            status = None
+            if recovery_probe:
+                status = self.status()
+                self.transport.confirm_advisory_recovery()
+            yield status
 
     def begin_identity_readback(self, expected):
         """Optional in-process renewal readback using this same native transport."""
