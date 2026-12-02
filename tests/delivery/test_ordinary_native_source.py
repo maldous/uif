@@ -67,6 +67,34 @@ class OrdinaryNativeSourceTest(unittest.TestCase):
         remote.project_scope.assert_not_called()
         remote.read_claim.assert_not_called()
 
+    def test_offmenu_raw_batch_binds_the_exact_tracker_scope(self):
+        source = SourcePin('maldous/offmenu', 'develop', 'a' * 40, 'a' * 40, 'b' * 40)
+        observed = CurrentOrdinarySource(source, source.base, Path('/private/bundle'), 'c' * 64)
+        workspace_id = '11111111-1111-1111-1111-111111111111'
+        project_id = '22222222-2222-2222-2222-222222222222'
+        issue_id = '33333333-3333-4333-8333-333333333333'
+        remote = Mock(repository_id='repository-offmenu', workspace_id=workspace_id,
+                      project_id=project_id, advisory_observation=lambda: nullcontext())
+        composition = SimpleNamespace(remote=remote, installation=lambda: {'coordinator_epoch': 2})
+        broker = NativeEvidenceBroker(composition=composition, projects=('OffMenu',),
+                                      approved_scope=Mock(), observe_source=Mock(return_value=observed))
+        hint = OrdinaryAdmissionCandidate('OffMenu', issue_id, 'd' * 64)
+        expected = RawOrdinaryCandidateExpectation(hint, source)
+        scope = Scope(remote.repository_id, LinearKey(workspace_id, project_id, issue_id))
+        read = Mock(return_value=(RawOrdinaryCandidateDisposition(expected, scope, 'unclaimed'),))
+        broker.install_raw_candidate_batch(read, installation_sha256='a' * 64, coordinator_epoch=2)
+
+        with patch.object(broker, '_raw_candidate_tracker', return_value=SimpleNamespace(identifier='UIF-1')):
+            (accepted,) = broker.observe_raw_ordinary_candidates((expected,))
+            other_scope = Scope('repository-uif', scope.key)
+            read.return_value = (RawOrdinaryCandidateDisposition(expected, other_scope, 'unclaimed'),)
+            (held,) = broker.observe_raw_ordinary_candidates((expected,))
+
+        self.assertEqual(accepted.current.scope, scope)
+        self.assertIsNone(accepted.hold)
+        self.assertIsNone(held.current)
+        self.assertEqual(held.hold, 'ordinary_native_raw_candidate_batch_hold')
+
     def test_raw_candidate_tracker_hold_is_bounded_and_redacted(self):
         self.assertEqual(_raw_candidate_tracker_hold(
             Hold('ordinary_native_raw_candidate_tracker')),
