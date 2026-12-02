@@ -559,6 +559,111 @@ class NativeComposition:
             return {}
         return selected['admissions']
 
+    def retained_ordinary_claim_hold_probe(self, project, issue_id, scope_sha):
+        """Return the exact retained-claim observer only for a local dynamic leaf.
+
+        This is deliberately only a cheap filesystem prefilter.  It performs
+        no authority read and gives polling no positive evidence: the returned
+        callback still validates the canonical protected record, retained
+        same-original marker, and authenticated negative claim response.
+        """
+        from .native_provisioned_assignments import _uuid
+        from .ordinary_provisioning import PROVISIONING_ROOT
+
+        if (type(project) is not str or type(issue_id) is not str or type(scope_sha) is not str
+                or not _uuid(issue_id)):
+            return None
+        try:
+            leaf = PROVISIONING_ROOT / (issue_id + '.json')
+            info = leaf.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_size <= 0:
+                return None
+        except OSError:
+            return None
+        return lambda: self.observe_retained_ordinary_claim_hold(project, issue_id, scope_sha)
+
+    def _retained_ordinary_claim_hold_inputs(self, project, issue_id, scope_sha):
+        """Read one retained dynamic ordinary start marker without authority I/O."""
+        from .native_provisioned_assignments import _read, _uuid, verify_record
+        from .ordinary_provisioning import PROVISIONING_LIMIT, PROVISIONING_ROOT, PROVISIONING_SCHEMA
+        from .stock_codex import StockCodexBinding
+
+        require(_uuid(issue_id) and type(project) is str and type(scope_sha) is str,
+                'authority_retained_ordinary_identity')
+        require(type(self.managed_codex) is StockCodexBinding, 'authority_retained_ordinary_profile')
+        installation = self.installation()
+        assignments = installation['assignments']
+        # AssignmentView's normal lookup may load a dynamic record.  This is
+        # a strict static-membership check: an already commissioned static
+        # path never qualifies for this historical observation.
+        require(not dict.__contains__(assignments, issue_id), 'authority_retained_ordinary_static')
+        raw = _read(PROVISIONING_ROOT / (issue_id + '.json'), PROVISIONING_LIMIT)
+        record = verify_record(raw, issue_id, schema=PROVISIONING_SCHEMA,
+                               limit=PROVISIONING_LIMIT, identity=self.remote.identity,
+                               epoch=installation['coordinator_epoch'],
+                               workspace_id=installation['workspace_id'])
+        data = record['assignment']
+        require(record['project'] == project and data['project'] == project
+                and data['scope_sha256'] == scope_sha, 'authority_retained_ordinary_scope')
+        scope = Scope(record['scope']['repository_id'], LinearKey.from_record(record['scope']['key']))
+        source = SourcePin(**data['source'])
+        grant = NativeAssignment(scope, source, data['reconstruction_sha256'], scope_sha,
+                                 installation['coordinator_epoch'], tuple(data['attempts']))
+        binding = data['workspace_binding']
+        path = Path(binding['path'])
+        info = path.lstat()
+        require(path.resolve(strict=True) == path and stat.S_ISDIR(info.st_mode)
+                and stat.S_IMODE(info.st_mode) == 0o700 and info.st_uid == os.geteuid()
+                and (info.st_dev, info.st_ino) == (binding['device'], binding['inode']),
+                'authority_retained_ordinary_workspace')
+        original_id = grant.claim(self.remote.identity).request_id
+        directory = path / '.git/uif-original-effects'
+        with _handoff_directory(directory) as fd:
+            marker_raw = _retained_handoff_bytes(fd, original_id + '.ordinary-start', 8192)
+        marker = decode(marker_raw, limit=8192)
+        require(marker_raw == wire(marker) and type(marker) is dict and marker.keys() == {
+                    'schema', 'fence', 'attempt_id', 'state', 'run'}, 'authority_retained_ordinary_marker')
+        fence = ClaimFence(Scope(marker['fence']['scope']['repository_id'],
+                                 LinearKey.from_record(marker['fence']['scope']['key'])),
+                           SourcePin(**marker['fence']['source']), marker['fence']['owner_session'],
+                           marker['fence']['coordinator_epoch'], marker['fence']['generation'],
+                           marker['fence']['lease_id'], marker['fence']['authority_id'],
+                           marker['fence']['deployment_sha256'], marker['fence']['policy_sha256'])
+        require(asdict(fence) == marker['fence'] and marker['schema'] == 'uif.native-ordinary-start/1'
+                and marker['attempt_id'] == grant.attempts[0] and marker['state'] == 'investigate'
+                and type(marker['run']) is int and marker['run'] > 0
+                and fence.scope == grant.scope and fence.source == grant.source
+                and fence.owner_session == self.remote.identity.session_id
+                and fence.coordinator_epoch == grant.expected_coordinator_epoch
+                and (fence.authority_id, fence.deployment_sha256, fence.policy_sha256) ==
+                    (self.remote.identity.authority_id, self.remote.identity.deployment_sha256,
+                     self.remote.identity.policy_sha256), 'authority_retained_ordinary_marker')
+        return raw, marker_raw
+
+    def observe_retained_ordinary_claim_hold(self, project, issue_id, scope_sha):
+        """Return true only for one revalidated authenticated historical hold.
+
+        This observer is read-only and fail-closed.  It neither reconstructs a
+        claim nor reuses a positive reply; the sole successful outcome is the
+        authority's exact typed historical refusal for this issue-id lookup.
+        """
+        try:
+            before = self._retained_ordinary_claim_hold_inputs(project, issue_id, scope_sha)
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+            return False
+        try:
+            self.remote.read_claim(project, issue_id, False)
+        except HistoricalClaimRequired:
+            pass
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+            return False
+        else:
+            return False
+        try:
+            return self._retained_ordinary_claim_hold_inputs(project, issue_id, scope_sha) == before
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError):
+            return False
+
     def startup(self, unit, stage):
         """Fresh TLS receipt for one exact launcher challenge, never a lease."""
         return _mounted_startup_receipt(self.installation(), self.remote.identity,
