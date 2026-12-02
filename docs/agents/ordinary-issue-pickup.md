@@ -541,3 +541,20 @@ evidence](https://linear.app/maldous/issue/UIF-1348#comment-030a762a-3cc7-42da-9
 Treat these as context-specific recovery and evidence requirements. Apply
 them to every current project/role that uses the same transition, not just
 the issue that exposed the defect.
+
+### Account for shared authority requests
+
+The 2 December 2026 Cloudflare incident exposed the account's **100,000 Durable
+Objects requests per UTC day** allowance. Authority v11's ordinary candidate
+observation uses three requests per eligible UIF issue and two per eligible
+OffMenu issue. The startup verifier and pending-original reconciliation also
+call the authority. Track each source of traffic when assessing room for 64
+Foo slots and six hosted slots. [Request budget](../operations/authority-request-budget.md)
+
+On an authenticated authority `503`, keep the original operation and its
+current owner. Record the advisory failure separately from any uncertain
+mutation. Resume reconciliation for the same original on fresh authenticated
+readback. Preserve the actual claim fence for mutations. Cloudflare still
+reported zero Durable Object subrequests after the expected reset and the
+enrolled Native read still returned `503`. Require a successful authenticated
+read before reporting recovery. [UIF-1348 incident readback](https://linear.app/maldous/issue/UIF-1348#comment-492a5030-fd07-4e9f-8092-f54618734f9f)
