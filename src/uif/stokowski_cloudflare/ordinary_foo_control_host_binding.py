@@ -82,9 +82,12 @@ def _material(value):
             'standing_policy_snapshot', 'baseline', 'projects', 'custody'},
             'ordinary_foo_control_host_shape')
         endpoints = value['endpoints']
-        require(type(endpoints) is dict and set(endpoints) == {
+        required_endpoints = {
             'native_prepare', 'native_workspace', 'native_completion',
-            'reviewer_verdict', 'writer'}, 'ordinary_foo_control_host_endpoints')
+            'reviewer_verdict', 'writer'}
+        require(type(endpoints) is dict and set(endpoints) in (
+            required_endpoints, required_endpoints | {'native_completion_ready'}),
+            'ordinary_foo_control_host_endpoints')
         roots = value['workspace_roots']
         require(type(roots) is dict and all(type(key) is str for key in roots),
                 'ordinary_foo_control_host_roots')
@@ -108,6 +111,9 @@ def _material(value):
             native_prepare_endpoint=_endpoint(endpoints['native_prepare']),
             native_workspace_endpoint=_endpoint(endpoints['native_workspace']),
             native_completion_endpoint=_endpoint(endpoints['native_completion']),
+            native_completion_ready_endpoint=(
+                _endpoint(endpoints['native_completion_ready'])
+                if 'native_completion_ready' in endpoints else None),
             reviewer_verdict_endpoint=_endpoint(endpoints['reviewer_verdict']),
             writer_endpoint=_endpoint(endpoints['writer']),
             writer_journal_root=_path(value['writer_journal_root']),
@@ -129,6 +135,10 @@ def load_control_host_binding(*, assembly, broker=None):
             and assembly.release_sha256 == material.release_binding_sha256
             and assembly.installation_sha256 == material.installation_sha256,
             'ordinary_foo_control_host_assembly')
+    ready = material.native_completion_ready_endpoint
+    require((ready is not None) == (assembly.schema == 'uif.ordinary-role-assembly/6')
+            and (ready is None or ready.path == material.native_completion_endpoint.path.with_name(
+                'completion-ready.sock')), 'ordinary_foo_control_host_settlement_wake')
     if broker is None:
         broker = NativeControlBroker(*bind_native_control_evidence_client(
             endpoint=material.native_workspace_endpoint, control_uid=material.control_uid,

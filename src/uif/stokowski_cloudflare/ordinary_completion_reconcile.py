@@ -19,6 +19,19 @@ class CompletionReconcileOutcome:
     receipt: dict | None = None
 
 
+@dataclass(frozen=True)
+class ControlCompletionRetainedEvent:
+    """Non-authoritative wake hint emitted after an exact Control outcome."""
+
+    signal: OrdinaryCompletionSignal
+    completion_sha256: str
+
+    def __post_init__(self):
+        require(type(self.signal) is OrdinaryCompletionSignal
+                and self.completion_sha256 == self.signal.completion_sha256,
+                'ordinary_completion_reconcile_retained_event')
+
+
 def _reserved(root, selector):
     directory = root / digest(selector.key())
     with _dispatch_root(root):
@@ -37,7 +50,8 @@ def _reserved(root, selector):
 
 
 def bind_completion_reconciliation(*, root, transport, control_identity,
-                                    installation_sha256, projects, resolve_reviewed):
+                                    installation_sha256, projects, resolve_reviewed,
+                                    on_retained_completion=None):
     """One bounded pass over exact signals obtained from trusted native custody.
 
     The caller must provide an existing lifecycle and the retained-signal read
@@ -46,12 +60,25 @@ def bind_completion_reconciliation(*, root, transport, control_identity,
     failed reads hold only the affected original. The existing Control caller
     atomically reserves a first send; this pass never replays a reserved send.
     """
-    require(isinstance(root, Path) and callable(resolve_reviewed),
+    require(isinstance(root, Path) and callable(resolve_reviewed)
+            and (on_retained_completion is None or callable(on_retained_completion)),
             'ordinary_completion_reconcile_binding')
     enabled = frozenset(projects)
     require(bool(enabled), 'ordinary_completion_reconcile_binding')
     binding = dict(root=root, transport=transport, control_identity=control_identity,
                    installation_sha256=installation_sha256)
+
+    def notify_retained(signal):
+        if on_retained_completion is None:
+            return
+        try:
+            on_retained_completion(ControlCompletionRetainedEvent(
+                signal, signal.completion_sha256))
+        except Exception:
+            # Event delivery cannot turn a verified retained original into a
+            # retry, release, or fabricated completion. The normal tick can
+            # reconcile it later.
+            return
 
     def process(signal):
         require(type(signal) is OrdinaryCompletionSignal and type(signal.fence) is ClaimFence
@@ -71,7 +98,9 @@ def bind_completion_reconciliation(*, root, transport, control_identity,
         require(type(reply) is dict and reply.keys() == {'completion'}
                 and accepted_completion(reply['completion'], signal.fence, signal.completion_sha256),
                 'ordinary_completion_reconcile_receipt')
-        return CompletionReconcileOutcome(signal, 'accepted', reply)
+        outcome = CompletionReconcileOutcome(signal, 'accepted', reply)
+        notify_retained(signal)
+        return outcome
 
     def reconcile(signals):
         outcomes = []
@@ -83,3 +112,28 @@ def bind_completion_reconciliation(*, root, transport, control_identity,
         return tuple(outcomes)
 
     return reconcile
+
+
+def bind_reviewer_verdict_wake_receiver(*, reconcile):
+    """Handle a reviewer wake through the existing authenticated verdict reader.
+
+    The enrolled socket listener retains its existing ACL and must enqueue this
+    callback outside the reviewer request. This helper creates no endpoint and
+    trusts neither the event acknowledgement nor an absent decision: the
+    supplied reconciliation closure reads the exact retained reviewer evidence.
+    """
+    require(callable(reconcile), 'ordinary_completion_reconcile_wake_binding')
+
+    def receive(event):
+        from .ordinary_review_worker import ReviewerVerdictRetainedEvent
+
+        require(type(event) is ReviewerVerdictRetainedEvent,
+                'ordinary_completion_reconcile_wake_event')
+        outcomes = reconcile((event.signal,))
+        require(type(outcomes) is tuple and len(outcomes) == 1
+                and type(outcomes[0]) is CompletionReconcileOutcome
+                and outcomes[0].signal == event.signal,
+                'ordinary_completion_reconcile_wake_outcome')
+        return outcomes[0]
+
+    return receive

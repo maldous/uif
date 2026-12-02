@@ -41,7 +41,7 @@ def _config():
 
 
 def _material(value):
-    require(set(value) - {'review_pool', 'historical_review_bootstrap', 'candidate_batch'} == {'schema', 'release_binding_sha256', 'installation_sha256',
+    require(set(value) - {'review_pool', 'historical_review_bootstrap', 'candidate_batch', 'settlement_wake'} == {'schema', 'release_binding_sha256', 'installation_sha256',
             'native_uid', 'control_uid', 'projects', 'workspace_roots', 'journal_root',
             'endpoints', 'source_records'}, 'ordinary_foo_native_host_shape')
     endpoints, roots = value['endpoints'], value['workspace_roots']
@@ -55,7 +55,8 @@ def _material(value):
         workspace_roots={project: _path(root) for project, root in roots.items()},
         journal_root=_path(value['journal_root']),
         control_workspace_endpoint=_endpoint(endpoints['control_workspace']),
-        candidate_batch=value.get('candidate_batch', False))
+        candidate_batch=value.get('candidate_batch', False),
+        settlement_wake=value.get('settlement_wake', False))
     return material, _endpoint(endpoints['control_completion']), _path(value['source_records'])
 
 

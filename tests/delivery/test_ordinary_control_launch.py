@@ -6,6 +6,9 @@ from unittest.mock import Mock, patch
 from uif.effect_authority import AuthorityIdentity
 from uif.handoff_store import Hold
 from uif.stokowski_cloudflare import ordinary_control_launch as launch
+from uif.stokowski_cloudflare.native_composition import OrdinaryCompletionSignal
+from uif.stokowski_cloudflare.ordinary_completion_reconcile import CompletionReconcileOutcome
+from uif.stokowski_cloudflare.ordinary_completion_recovery import CompletionRecoveryPage
 from uif.stokowski_cloudflare.ordinary_control_inputs import ApprovedPolicyHead
 from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 from uif.stokowski_cloudflare.ordinary_role_assembly import EnrolledAssembly
@@ -107,3 +110,46 @@ class ControlLaunchTest(unittest.TestCase):
             self.binding.transport.request.return_value.update(coordinator_epoch=2, stopped=True)
             with self.assertRaisesRegex(Hold, 'launch_authority'):
                 launch.verify_control_authority(self.binding)
+
+    def test_v6_review_ready_requires_the_enrolled_reviewer_and_keeps_old_ports_separate(self):
+        wake = Mock()
+        binding = replace(self.binding, reviewer_uid=1002, review_ready_ingress=wake)
+        assembly = EnrolledAssembly('control', 983, 975, '2' * 64, self.installation,
+            (('admission', OwnerEndpoint(Path('/run/uif/admission.sock'), 983)),
+             ('completion', OwnerEndpoint(Path('/run/uif/completion.sock'), 983)),
+             ('review-ready', OwnerEndpoint(Path('/run/uif/review-ready.sock'), 983))),
+            'uif.ordinary-role-assembly/6',
+            (('admission', 1000), ('completion', 1000), ('review-ready', 1002)))
+        with patch.object(launch, 'build_control_admission', return_value=Mock()):
+            ports, _ = launch.build_control_role_ports(assembly=assembly, binding=binding)
+        self.assertIs(ports['review-ready'], wake)
+        self.assertEqual(set(ports), {'admission', 'completion', 'review-ready'})
+
+        wrong = replace(assembly, peer_uids=(('admission', 1000), ('completion', 1000),
+                                              ('review-ready', 1003)))
+        with self.assertRaisesRegex(Hold, 'review_ready_assembly'):
+            launch.build_control_role_ports(assembly=wrong, binding=binding)
+
+    def test_event_wake_drains_bounded_signal_without_running_full_recovery(self):
+        from test_ordinary_completion_caller import FixedOrdinaryCompletionTest
+
+        fixture = FixedOrdinaryCompletionTest()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        original = fixture.original
+        signal = OrdinaryCompletionSignal('OffMenu', original.fence, original.attempt_id,
+            original.claim_request_id, original.grant_sha256, 'e' * 64, original.run,
+            original.request()[1])
+        inbox = launch.BoundedControlWakeInbox(projects=('OffMenu',), limit=2)
+        reconcile = Mock(return_value=(CompletionReconcileOutcome(signal, 'awaiting-review'),))
+        recovery = Mock(return_value=CompletionRecoveryPage((), None, 0))
+        tick = launch.bind_control_settlement_recovery(
+            recovery=recovery, reconcile=reconcile, inbox=inbox)
+        inbox.enqueue(signal)
+        self.assertTrue(tick.wake_event.is_set())
+        page = tick(limit=2, cursor='cursor', wake_only=True)
+        self.assertEqual(page.items, (CompletionReconcileOutcome(signal, 'awaiting-review'),))
+        self.assertEqual(page.next_cursor, 'cursor')
+        recovery.assert_not_called()
+        reconcile.assert_called_once_with((signal,))
+        self.assertFalse(tick.wake_event.is_set())

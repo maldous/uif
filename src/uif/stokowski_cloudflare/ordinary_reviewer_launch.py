@@ -36,7 +36,8 @@ def build_reviewer_role_ports(*, assembly, release_binding_sha256,
                               install_decision_callback, host_runner,
                               prepare_guarded,
                               resolve_current, stop, resource_check, recover_guarded=None,
-                              validate_prepared_scope=None, first_guarded_recovery=None):
+                              validate_prepared_scope=None, first_guarded_recovery=None,
+                              on_retained_verdict=None):
     """Return the three served reviewer ports and its bounded recovery tick.
 
     Every callable is supplied by the enrolled role wrapper.  The protected
@@ -70,6 +71,8 @@ def build_reviewer_role_ports(*, assembly, release_binding_sha256,
 
     endpoints = dict(assembly.endpoints)
     require(recover_guarded is None or callable(recover_guarded), 'ordinary_reviewer_launch_binding')
+    require(on_retained_verdict is None or callable(on_retained_verdict),
+            'ordinary_reviewer_launch_retained_hook')
     require(first_guarded_recovery is None or type(first_guarded_recovery) is FirstGuardedRecoveryBinding,
             'ordinary_reviewer_launch_first_guarded_binding')
 
@@ -153,6 +156,7 @@ def build_reviewer_role_ports(*, assembly, release_binding_sha256,
         custody=custody, evaluator_profile_sha256=profile.fingerprint(),
         resolve_current=resolve_current, submit_evaluation=submit,
         observe_evaluation=observe, first_guarded_recovery=first_guarded_recovery,
+        on_retained_verdict=on_retained_verdict,
     )
     native_review = bind_independent_review_ingress(
         release_binding_sha256=release, native_uid=custody.native_uid,

@@ -1,6 +1,7 @@
 """Drive the enrolled host assembly without combining ownership lanes."""
 from queue import SimpleQueue
 from threading import Event, Thread
+from time import monotonic
 
 from ..handoff_store import Hold, require
 from .ordinary_completion_recovery import CompletionRecoveryPage
@@ -51,16 +52,32 @@ def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery
 
     def recover(tick):
         cursor = None
-        while not stop.is_set():
+        wake = getattr(tick, 'wake_event', None)
+        next_scan = monotonic()
+
+        def visit(*, wake_only=False):
+            nonlocal cursor
             try:
-                page = tick(cursor)
+                page = tick(cursor, wake_only=True) if wake_only else tick(cursor)
                 require(type(page) is CompletionRecoveryPage, 'ordinary_role_driver_recovery_page')
-                cursor = page.next_cursor
+                if not wake_only:
+                    cursor = page.next_cursor
             except (Hold, OSError):
                 # Retry this read page only; enrolled recovery owns effect
                 # idempotency. Do not advance a failed cursor or spin on failure.
                 on_hold('recovery')
-            stop.wait(recovery_interval)
+
+        while not stop.is_set():
+            if wake is not None and wake.wait(max(0, next_scan - monotonic())):
+                if stop.is_set():
+                    return
+                wake.clear()
+                visit(wake_only=True)
+            if wake is None or monotonic() >= next_scan:
+                visit()
+                next_scan = monotonic() + recovery_interval
+            if wake is None:
+                stop.wait(recovery_interval)
 
     with activate_enrolled_assembly(assembly, make_ports=make_ports) as (listeners, tick):
         threads = [Thread(target=run_lane, args=(lambda n=name, l=listener, h=handler:serve(n,l,h),),
@@ -78,6 +95,9 @@ def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery
             stop.wait()
         finally:
             stop.set()
+            wake = getattr(tick, 'wake_event', None)
+            if wake is not None:
+                wake.set()
             for thread in launched:
                 thread.join()
         if not failures.empty():

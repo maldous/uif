@@ -8,6 +8,7 @@ Native lifecycle can retain while it is handling that exact original.
 import asyncio
 from dataclasses import asdict, dataclass
 from hashlib import sha256
+import inspect
 import os
 from pathlib import Path
 import stat
@@ -19,6 +20,9 @@ from .shared_admission import NativeClaim
 from .ordinary_completion_recovery import CompletionRecoveryPage, bind_native_completion_recovery_source
 from .ordinary_admission_evidence import CurrentOrdinaryIssue, CurrentOrdinarySource
 from .launcher import OrdinaryAdmissionCandidate
+
+
+_SETTLEMENT_WAKE_LIMIT = 64
 
 
 @dataclass(frozen=True)
@@ -440,6 +444,10 @@ class NativeEvidenceBroker:
         self._raw_candidate_batch = None
         self._raw_candidate_installation = None
         self._raw_candidate_epoch = None
+        # Event loops are retained only while their exact current native
+        # completion is active.  They are never a second completion ledger.
+        self._settlement_events = {}
+        self._settlement_wake_enabled = False
 
     def install_raw_candidate_batch(self, reader, *, installation_sha256, coordinator_epoch):
         """Install the one Native-owned advisory batch reader exactly once."""
@@ -469,6 +477,124 @@ class NativeEvidenceBroker:
             current = self._owners.get(project)
         require(current is not None, 'ordinary_native_broker_unhydrated')
         return current
+
+    @staticmethod
+    def _settlement_key(signal):
+        from .ordinary_settlement_events import _signal
+        signal = _signal(signal)
+        return signal.project, signal.fence.scope.key.issue_id, signal.attempt_id
+
+    def install_settlement_wake(self):
+        """Return the enrolled Native-only inlet for Control outcome wakes.
+
+        The composition callback is intentionally synchronous and local.  It
+        must independently prove the retained notice and current owner before
+        this adapter can schedule the existing owner's settlement method.
+        """
+        require(callable(getattr(self._composition, 'validate_ordinary_completion_wake', None)),
+                'ordinary_native_settlement_wake_binding')
+        self._settlement_wake_enabled = True
+        return self.wake_settlement
+
+    def refill_after_settlement(self, owner):
+        """Wake the registered owner's existing intake after verified release."""
+        if not self._settlement_wake_enabled:
+            return
+        registered, loop = self._owner(owner.project_name)
+        require(registered is owner and loop is asyncio.get_running_loop(),
+                'ordinary_native_settlement_refill_owner')
+        request = getattr(owner, '_uif_request_refill', None)
+        if callable(request):
+            request()
+
+    def _settlement_candidate(self, owner, signal):
+        from .ordinary_completion_recovery import NativeCompletionCandidate
+        candidate = self._composition.validate_ordinary_completion_wake(owner, signal)
+        require(type(candidate) is NativeCompletionCandidate and candidate.owner is owner
+                and getattr(candidate.issue, 'id', None) == signal.fence.scope.key.issue_id
+                and getattr(candidate.attempt, 'session_id', None) == signal.attempt_id
+                and getattr(candidate.original, 'attempt_id', None) == signal.attempt_id
+                and getattr(getattr(candidate.original, 'lease', None), 'fence', None) == signal.fence
+                and getattr(candidate.grant, 'attempts', None) == (signal.attempt_id,),
+                'ordinary_native_settlement_wake_current')
+        return candidate
+
+    def wake_settlement(self, signal):
+        """Receive one authenticated Control locator without accepting it.
+
+        This runs from the role-listener thread.  Key ownership and all event
+        state changes happen on the registered Native owner loop; a changed
+        signal can neither replace an active event nor create a settlement.
+        """
+        key = self._settlement_key(signal)
+        try:
+            owner, loop = self._owner(signal.project)
+        except Hold:
+            return False
+
+        def enqueue():
+            from .ordinary_settlement_events import (CurrentNativeSettlement,
+                                                      NativeSettlementEventLoop)
+            current = self._settlement_events.get(key)
+            if current is not None:
+                event, expected = current
+                if expected != signal:
+                    return
+                event.wake(signal)
+                return
+            if len(self._settlement_events) >= _SETTLEMENT_WAKE_LIMIT:
+                return
+
+            def observe_current(expected_owner, expected_signal):
+                candidate = self._settlement_candidate(expected_owner, expected_signal)
+                return CurrentNativeSettlement(expected_owner, expected_signal, candidate)
+
+            async def resolve(current_notice):
+                candidate = current_notice.candidate
+                require(candidate is not None, 'ordinary_native_settlement_wake_current')
+                issue, attempt = candidate.issue, candidate.attempt
+                existing = owner._tasks.get(issue.id)
+                if existing is not None and not existing.done():
+                    require(existing is not asyncio.current_task(),
+                            'ordinary_native_settlement_wake_reentrant')
+                    try:
+                        await asyncio.shield(existing)
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as error:
+                        raise Hold('ordinary_native_settlement_wake_vendor') from error
+                # Waiting for a vendor task cannot make its old owner/attempt
+                # current.  Re-read the exact protected local notice first.
+                refreshed = self._settlement_candidate(owner, signal)
+                require(refreshed.owner is owner and refreshed.issue is issue
+                        and refreshed.attempt is attempt, 'ordinary_native_settlement_wake_changed')
+                incumbent = owner._tasks.get(issue.id)
+                require(incumbent is None or incumbent.done(),
+                        'ordinary_native_settlement_wake_vendor')
+                outcome = owner._resume_settlement(issue, attempt)
+                require(inspect.isawaitable(outcome), 'ordinary_native_settlement_wake_resume')
+                task = loop.create_task(outcome)
+                owner._tasks[issue.id] = task
+                try:
+                    await asyncio.shield(task)
+                finally:
+                    if owner._tasks.get(issue.id) is task:
+                        owner._tasks.pop(issue.id, None)
+
+            event = NativeSettlementEventLoop(loop=loop, owner=owner, signal=signal,
+                observe_current=observe_current, resolve=resolve)
+            self._settlement_events[key] = (event, signal)
+
+            async def retire():
+                await event.wait_idle()
+                if self._settlement_events.get(key) == (event, signal):
+                    self._settlement_events.pop(key, None)
+
+            event.wake(signal)
+            loop.create_task(retire())
+
+        loop.call_soon_threadsafe(enqueue)
+        return True
 
     def _issue(self, hint):
         require(type(hint) is OrdinaryAdmissionCandidate and hint.project in self._projects,

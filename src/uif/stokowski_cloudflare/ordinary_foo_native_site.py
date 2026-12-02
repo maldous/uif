@@ -33,6 +33,7 @@ class FooNativeMaterial:
     journal_root: Path
     control_workspace_endpoint: OwnerEndpoint
     candidate_batch: bool = False
+    settlement_wake: bool = False
 
     def __post_init__(self):
         release, installation = (pinned_sha(self.release_binding_sha256),
@@ -44,7 +45,7 @@ class FooNativeMaterial:
                 and set(self.projects) == set(self.workspace_roots)
                 and type(self.control_workspace_endpoint) is OwnerEndpoint
                 and self.control_workspace_endpoint.uid == self.control_uid
-                and type(self.candidate_batch) is bool,
+                and type(self.candidate_batch) is bool and type(self.settlement_wake) is bool,
                 'ordinary_foo_native_site_material')
         _path(self.journal_root)
         require(all(isinstance(root, Path) and _path(root) for root in self.workspace_roots.values()),
@@ -99,6 +100,7 @@ def build_native_inputs(*, material, sources, composition):
             installation_sha256=material.installation_sha256,
             coordinator_epoch=epoch)
         observe_raw_candidates = broker.observe_raw_ordinary_candidates
+    settlement_wake = broker.install_settlement_wake() if material.settlement_wake else None
     evidence = OrdinaryAdmissionEvidence.from_owner_observations(
         authorization=sources.authorization, observe_native_scope=broker.observe_native_scope,
         observe_authority_issue=broker.observe_authority_issue,
@@ -113,7 +115,7 @@ def build_native_inputs(*, material, sources, composition):
         observe_raw_candidates=observe_raw_candidates)
     return {'evidence': evidence, 'journal_root': material.journal_root,
             'workspace_roots': dict(material.workspace_roots), 'projects': material.projects,
-            'evidence_ingress': ingress}
+            'evidence_ingress': ingress, 'settlement_wake': settlement_wake}
 
 
 def bind_foo_historical_review(*, historical, installation_sha256, profile_sha256, pool_prepare):

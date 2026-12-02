@@ -35,6 +35,10 @@ class FooReviewerMaterial:
     control_uid: int
     projects: tuple
     native_completion_endpoint: OwnerEndpoint
+    # This is intentionally optional: the ordinary reviewer historically has
+    # no Control wake channel.  A protected release record must opt in before
+    # the retained-verdict notification exists at all.
+    control_review_ready_endpoint: OwnerEndpoint | None = None
 
     def __post_init__(self):
         release = pinned_sha(self.release_binding_sha256)
@@ -51,6 +55,10 @@ class FooReviewerMaterial:
                 and type(self.native_completion_endpoint) is OwnerEndpoint
                 and self.native_completion_endpoint.uid == self.custody.native_uid,
                 'ordinary_foo_reviewer_site_material')
+        require(self.control_review_ready_endpoint is None or (
+                    type(self.control_review_ready_endpoint) is OwnerEndpoint
+                    and self.control_review_ready_endpoint.uid == self.control_uid),
+                'ordinary_foo_reviewer_site_control_wake')
         _path(self.custody.directory)
 
 
@@ -111,7 +119,25 @@ def build_reviewer_inputs(*, material, sources):
                 'ordinary_foo_reviewer_site_decision_readback')
         return author
 
-    return {
+    on_retained_verdict = None
+    if material.control_review_ready_endpoint is not None:
+        # The transport is advisory only.  In particular, the received ACK is
+        # not a reviewer decision, Control acceptance, or a settlement.  The
+        # receiver still reads the retained exact verdict under its own
+        # identity.  Importing this newly paired transport lazily preserves
+        # byte-for-byte legacy role composition where the config omits it.
+        from .ordinary_owner_transport import REVIEWER_DECISION_WAKE, settlement_wake_port
+
+        wake = settlement_wake_port(
+            endpoint=material.control_review_ready_endpoint,
+            release_sha256=material.release_binding_sha256,
+            kind=REVIEWER_DECISION_WAKE,
+        )
+
+        def on_retained_verdict(event):
+            wake(event.signal)
+
+    inputs = {
         'release_binding_sha256': material.release_binding_sha256,
         'installation_sha256': material.installation_sha256,
         'custody': material.custody,
@@ -130,6 +156,11 @@ def build_reviewer_inputs(*, material, sources):
         'validate_prepared_scope': sources.validate_prepared_scope,
         'first_guarded_recovery': sources.first_guarded_recovery,
     }
+    # Do not change the legacy site's kwargs at all.  The paired launcher
+    # accepts this field only for an explicit protected opt-in.
+    if on_retained_verdict is not None:
+        inputs['on_retained_verdict'] = on_retained_verdict
+    return inputs
 
 
 def get_inputs(*, assembly, stop):

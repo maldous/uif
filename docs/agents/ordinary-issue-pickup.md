@@ -90,13 +90,15 @@ PR #258 validates and renews the exact claim after the terminal event through
 the existing settlement lifecycle. It introduces no new deadline or poll-based
 delivery rule, and remains source-only until a selected Foo release readback.
 
-The reviewer-wake investigation found that Control currently observes the
-durable verdict on its recovery tick. The proposed event wakes Control after
-the reviewer commits the exact verdict. Control re-reads it through the
-enrolled endpoint and reconciles its original before it wakes Native. Native
-checks the retained signal and claim and enters the existing settlement and
-refill path. A duplicate or lost notification remains recoverable through the
-existing scan. This is a design finding with no selected implementation.
+The paired reviewer-wake profile lets the reviewer wake Control after writing
+the exact verdict. Control reads the enrolled verdict and reconciles the
+original completion before it wakes Native. Native checks the retained
+signal and active attempt before entering settlement. A verified release
+wakes the existing intake loop. Duplicate or lost notifications can be
+reconciled by the existing scan. Test evidence exercises the enrolled port
+contract in fixtures. Verify the effective profile and actual review,
+release and refill on the selected Foo invocation.
+[Role configuration](../operations/authority-request-budget.md)
 
 Symphony's baseline keeps per-issue workspaces, reconciles before dispatch,
 and uses a bounded scheduler. UIF adds the independent reviewer and a shared
@@ -585,3 +587,17 @@ The kernel confirmed all four cgroups were frozen, and Cloudflare Analytics
 reported zero authority requests after 01:07:46 UTC. Preserve each original
 and reconcile its current authority state on deliberate resumption.
 [Incident record](https://linear.app/maldous/issue/UIF-1348#comment-92eebf21-091d-48d4-8408-a5f46a136906)
+
+### Planned stop with retained originals
+
+The UIF-1348 cutover carried three historical completion notices and four
+admission-only originals by using the checkpoint path in UIF-1353. Verify
+the exact issue, attempt, fence and local journal pins before the stop.
+Read the independent Guard Pool inventory and the current dashboard so a
+paused queue entry can remain distinct from an active reservation. Stop
+the predecessor through its manager and independently read the stopped
+manager and each original again. The protected receiver selects the pair
+only against that observed predecessor. Retain each historical outcome and
+the prior pair for rollback. After activation, separately verify startup,
+UIF and OffMenu polling, and completion and refill where available.
+[Stopped predecessor](https://windmill.aldous.info/run/01a23487-6af2-29c4-02a0-e0b1024ebb37?workspace=foo) · [Post-stop originals](https://windmill.aldous.info/run/01a23489-fd6f-3e12-e3ba-1dd952d9bd66?workspace=foo) · [Effective rollout](https://linear.app/maldous/issue/UIF-1348#comment-9e5e3faf-18d4-4ddf-9113-4e3cdc7491b4)

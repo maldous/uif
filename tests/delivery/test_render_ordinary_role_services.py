@@ -69,3 +69,24 @@ class OrdinaryRoleServiceRenderingTest(unittest.TestCase):
         guard = next(line for line in lines if line.startswith('a /run/uif-1348-7cf1f8ae/controller '))
         self.assertIn('u:883:--x', guard)
         self.assertNotIn('u:983:--x', guard)
+
+    def test_settlement_wakes_are_an_explicit_paired_schema_six_opt_in(self):
+        self.plan['review_controller'] = {
+            'config_sha256': 'e' * 64, 'native_pool': True, 'settlement_wakes': True,
+        }
+        files = render(self.plan, expected_sha256=digest(self.plan))
+        native = json.loads(files['native-role.json'])
+        control = json.loads(files['control-role.json'])
+        reviewer = json.loads(files['reviewer-role.json'])
+        writer = json.loads(files['writer-role.json'])
+        self.assertEqual(native['schema'], 'uif.ordinary-role-assembly/6')
+        self.assertEqual(control['schema'], 'uif.ordinary-role-assembly/6')
+        self.assertEqual(reviewer['schema'], 'uif.ordinary-role-assembly/3')
+        self.assertEqual(writer['schema'], 'uif.ordinary-role-assembly/3')
+        self.assertEqual(native['endpoints']['completion-ready'], {
+            'path': '/run/uif-1348-7cf1f8ae/native/completion-ready.sock', 'peer_uid': 983})
+        self.assertEqual(control['endpoints']['review-ready'], {
+            'path': '/run/uif-1348-7cf1f8ae/control/review-ready.sock', 'peer_uid': 883})
+        self.plan['review_controller'] = {'config_sha256': 'e' * 64, 'settlement_wakes': True}
+        with self.assertRaisesRegex(Hold, 'settlement_wakes'):
+            render(self.plan, expected_sha256=digest(self.plan))

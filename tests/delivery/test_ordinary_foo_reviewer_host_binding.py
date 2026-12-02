@@ -38,7 +38,7 @@ class ReviewerHostBindingTest(unittest.TestCase):
         self.assembly = EnrolledAssembly('reviewer',883,883,'1'*64,'2'*64,
             (('review',OwnerEndpoint(Path('/run/uif/review.sock'),883)),
              ('terminal-receipt',OwnerEndpoint(Path('/run/uif/terminal.sock'),883)),
-             ('verdict-read',OwnerEndpoint(Path('/run/uif/verdict.sock'),883))),
+             ('verdict-read',OwnerEndpoint(Path('/run/uif/reviewer/verdict.sock'),883))),
             'uif.ordinary-role-assembly/3',
             (('review',1000),('terminal-receipt',883),('verdict-read',983)))
         self.broker = host.ReviewerGuardBroker(*([Mock()] * 12))
@@ -96,6 +96,35 @@ class ReviewerHostBindingTest(unittest.TestCase):
              patch.dict(os.environ, {host._PIN_ENV:digest(old)}, clear=False):
             _, sources = host.load_reviewer_host_binding(assembly=self.assembly, broker=self.broker)
         self.assertIsNone(sources.first_guarded_recovery)
+
+    def test_pinned_config_accepts_only_a_current_control_review_ready_endpoint(self):
+        class StubStock:
+            def __init__(self, **kwargs): pass
+        current = {**self.data, 'control_review_ready_endpoint': {
+            'path': '/run/uif/control/review-ready.sock', 'uid': 983}}
+        with patch.object(host, 'protected_record', return_value=current), \
+             patch.object(host, '_assert_auth_reference'), \
+             patch.object(host, 'StockCodexBinding', StubStock), \
+             patch.object(host.os, 'getuid', return_value=883), \
+             patch.object(host.os, 'geteuid', return_value=883), \
+             patch.dict(os.environ, {host._PIN_ENV:digest(current)}, clear=False):
+            material, _ = host.load_reviewer_host_binding(assembly=self.assembly, broker=self.broker)
+        self.assertEqual(material.control_review_ready_endpoint,
+                         OwnerEndpoint(Path('/run/uif/control/review-ready.sock'), 983))
+        with patch.object(host, 'protected_record', return_value=current), \
+             patch.object(host, '_assert_auth_reference'), \
+             patch.object(host, 'StockCodexBinding', StubStock), \
+             patch.object(host.os, 'getuid', return_value=883), \
+             patch.object(host.os, 'geteuid', return_value=883), \
+             patch.dict(os.environ, {host._RECOVERY_PIN_ENV:digest(current)}, clear=False):
+            with self.assertRaisesRegex(Hold, 'host_settlement_wake'):
+                host.load_historical_recovery_reviewer_host_binding(assembly=self.assembly, broker=self.broker)
+        foreign = {**current, 'control_review_ready_endpoint': {
+            'path': '/run/uif/control-review-ready.sock', 'uid': 879}}
+        with patch.object(host, 'protected_record', return_value=foreign), \
+             patch.dict(os.environ, {host._PIN_ENV:digest(foreign)}, clear=False):
+            with self.assertRaisesRegex(Hold, 'site_control_wake'):
+                host.load_reviewer_host_binding(assembly=self.assembly, broker=self.broker)
 
     def test_candidate_release_can_consume_predecessor_pinned_absence_packet(self):
         reviewer = {'authority_id':'realm', 'deployment_sha256':'a'*64,

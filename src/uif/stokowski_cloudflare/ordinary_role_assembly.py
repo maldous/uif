@@ -3,6 +3,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 import os
 from pathlib import Path
+from threading import Event
 
 from ..effect_authority import pinned_sha
 from ..handoff_store import digest, require
@@ -16,6 +17,7 @@ _SPLIT_SCHEMA = 'uif.ordinary-role-assembly/2'
 _ACL_SCHEMA = 'uif.ordinary-role-assembly/3'
 _GUARD_SCHEMA = 'uif.ordinary-role-assembly/4'
 _NATIVE_POOL_SCHEMA = 'uif.ordinary-role-assembly/5'
+_SETTLEMENT_WAKE_SCHEMA = 'uif.ordinary-role-assembly/6'
 HISTORICAL_NATIVE_SCHEMA = 'uif.ordinary-native-review-recovery/1'
 _PORTS = {
     'native': {'workspace', 'workspace-read', 'review-read', 'control-read'},
@@ -27,11 +29,28 @@ _SPLIT_PORTS = {**_PORTS, 'reviewer': _PORTS['reviewer'] | {'verdict-read'},
 _GUARD_PORTS = {**_SPLIT_PORTS,
                 'native': _SPLIT_PORTS['native'] | {'guard-source'}}
 _NATIVE_POOL_PORTS = {**_GUARD_PORTS, 'native': _GUARD_PORTS['native'] | {'review-pool'}}
+_SETTLEMENT_WAKE_PORTS = {
+    **_NATIVE_POOL_PORTS,
+    'native': _NATIVE_POOL_PORTS['native'] | {'completion-ready'},
+    'control': _NATIVE_POOL_PORTS['control'] | {'review-ready'},
+}
 _HISTORICAL_NATIVE_PORTS = {'native': {'review-read', 'control-read', 'guard-source', 'review-pool'}}
 _PROFILES = {_SCHEMA: _PORTS, _SPLIT_SCHEMA: _SPLIT_PORTS, _ACL_SCHEMA: _SPLIT_PORTS,
              _GUARD_SCHEMA: _GUARD_PORTS, _NATIVE_POOL_SCHEMA: _NATIVE_POOL_PORTS,
+             _SETTLEMENT_WAKE_SCHEMA: _SETTLEMENT_WAKE_PORTS,
              HISTORICAL_NATIVE_SCHEMA: _HISTORICAL_NATIVE_PORTS}
-_ACL_SCHEMAS = (_ACL_SCHEMA, _GUARD_SCHEMA, _NATIVE_POOL_SCHEMA, HISTORICAL_NATIVE_SCHEMA)
+_ACL_SCHEMAS = (_ACL_SCHEMA, _GUARD_SCHEMA, _NATIVE_POOL_SCHEMA, _SETTLEMENT_WAKE_SCHEMA,
+                HISTORICAL_NATIVE_SCHEMA)
+_ESTABLISHED_ROLE_UIDS = {'native': 1000, 'control': 983, 'reviewer': 883,
+                           'writer': 0, 'controller': 879}
+_PORT_PEER_ROLES = {
+    'native': {'workspace': 'control', 'workspace-read': 'control', 'review-read': 'reviewer',
+               'control-read': 'control', 'guard-source': 'controller', 'review-pool': 'controller',
+               'completion-ready': 'control'},
+    'control': {'admission': 'native', 'completion': 'native', 'review-ready': 'reviewer'},
+    'reviewer': {'review': 'native', 'terminal-receipt': 'reviewer', 'verdict-read': 'control'},
+    'writer': {'assignment': 'control'},
+}
 
 
 def _role_port_names(schema, role, uid):
@@ -75,6 +94,11 @@ def load_enrolled_assembly(path, *, expected_sha256):
                     and type(item['peer_uid']) is int and 0 < item['peer_uid'] < 2**32-1
                     and (item['peer_uid'] != uid or (role,name)==('reviewer','terminal-receipt')),
                     'ordinary_role_assembly_peer')
+            established = _PORT_PEER_ROLES.get(role, {}).get(name)
+            require((established is None and item['peer_uid'] != uid)
+                    or (established is not None
+                        and item['peer_uid'] == _ESTABLISHED_ROLE_UIDS[established]),
+                    'ordinary_role_assembly_peer')
             peers[name] = item['peer_uid']
         endpoints = {name:item['path'] for name,item in endpoints.items()}
     require(all(type(p) is str and p and str(Path(p)) == p for p in endpoints.values())
@@ -104,6 +128,10 @@ def activate_enrolled_assembly(assembly, *, make_ports):
             and all(callable(port) for port in ports.values())
             and (tick is None if assembly.role in ('native','writer') else callable(tick)),
             'ordinary_role_assembly_ports')
+    wake_event = None
+    if assembly.schema == _SETTLEMENT_WAKE_SCHEMA and assembly.role == 'control':
+        wake_event = getattr(tick, 'wake_event', None)
+        require(type(wake_event) is Event, 'ordinary_role_assembly_wake_event')
     peers = dict(assembly.peer_uids)
     require(peers.keys() == names if assembly.schema in _ACL_SCHEMAS else not peers,
             'ordinary_role_assembly_peer')
@@ -114,7 +142,14 @@ def activate_enrolled_assembly(assembly, *, make_ports):
             listeners[name] = (stack.enter_context(open_enrolled_listener(
                 endpoint=endpoint, group_id=assembly.gid, **acl)), ports[name])
 
-        def recover(cursor=None):
+        def recover(cursor=None, *, wake_only=False):
+            require(type(wake_only) is bool, 'ordinary_role_assembly_wake_event')
+            if wake_only:
+                require(wake_event is not None, 'ordinary_role_assembly_wake_event')
+                return tick(limit=COMPLETION_READ_LIMIT, cursor=cursor, wake_only=True)
             return tick(limit=COMPLETION_READ_LIMIT, cursor=cursor)
+
+        if wake_event is not None:
+            recover.wake_event = wake_event
 
         yield listeners, recover if tick is not None else None
