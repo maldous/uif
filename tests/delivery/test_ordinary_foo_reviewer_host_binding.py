@@ -420,3 +420,33 @@ class ReviewerHostBindingTest(unittest.TestCase):
         decision = author.call_args.args[0]
         self.assertEqual((decision.original_id, decision.run_id, decision.accepted),
                          (request.original_id, launch.run_id, True))
+
+    def test_fixed_broker_accepts_the_live_two_argument_evaluator_port_once(self):
+        """The evaluator supplies its authenticated current result on submit.
+
+        This exercises the production composition boundary: the adapter must
+        not turn the two-argument guarded-evaluator port into the historical
+        one-argument helper, and a repeated read must return the same guarded
+        preparation rather than make another reservation.
+        """
+        case = fixtures.OrdinaryReviewEvidenceTest(); case.setUp()
+        request = ReviewEvaluationRequest('1' * 64, '2' * 64, case.signal,
+                                         case.reviewer, '3' * 64)
+        launch = host.GuardedNoWriteLaunch(request, '4' * 64, 'lease123', '5' * 64)
+        runner_request = {'launch_sha256': launch.launch_sha256, 'lease_id': launch.lease_id,
+                          'role_policy_sha256': launch.role_policy_sha256}
+        prepared = host.PreparedGuardedEvaluation(request, 883, '6' * 64, '7' * 64, '8' * 64,
+            launch.role_policy_sha256, '/private/workspace', '/private/attempt',
+            runner_request, digest(runner_request))
+        custody = host.ReviewCustody(Path('/private/reviewer'), case.reviewer, 883, 1000)
+        material = host.FooReviewerMaterial('d' * 64, 'e' * 64, custody, '3' * 64, 983,
+            ('UIF', 'OffMenu'), OwnerEndpoint(Path('/run/uif/review-read.sock'), 1000))
+        endpoint = OwnerEndpoint(Path('/run/uif/review-guard.sock'), 879)
+        prepare = Mock(return_value=prepared)
+        current = object()
+        with patch.object(host, 'bind_controller_review_guard_client',
+                return_value=(prepare, Mock(), Mock())):
+            broker = host._fixed_broker(material, endpoint, {})
+            self.assertIs(broker.prepare_guarded(request, current), prepared)
+            self.assertIs(broker.prepare_guarded(request, object()), prepared)
+        prepare.assert_called_once_with(request, current)

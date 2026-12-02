@@ -505,10 +505,19 @@ def _fixed_broker(material, endpoint, provenance, *, include_prefork=False):
         include_prefork=include_prefork)
     prepared, by_runner, proofs = {}, {}, {}
 
-    def ensure(request):
+    def ensure(request, current=None):
+        """Adapt the controller guard's two-argument evaluator port.
+
+        ``current`` is independently authenticated by the guarded evaluator.
+        The controller transport intentionally recomputes the guard only from
+        its exact request, but still receives the second argument so the
+        installed adapter has the evaluator's real arity.  The cached launch
+        is keyed only by its immutable review original and is checked again
+        against the exact request before it is returned.
+        """
         value = prepared.get(request.original_id)
         if value is None:
-            value = prepare(request, None); prepared[request.original_id] = value
+            value = prepare(request, current); prepared[request.original_id] = value
             by_runner[digest(value.runner_request)] = request
         require(value.evaluation == request, 'ordinary_foo_reviewer_host_guard')
         return value
