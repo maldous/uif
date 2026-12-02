@@ -43,12 +43,15 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
                 self._input_hold_repairs = {}
                 self._issue_state_runs = {}
                 self._issue_current_state = {}
+                self.retry_attempts = {}
+                self.comments = {}
                 self.issues = [held, liar, gated, valid]
                 self.full = False
 
             async def _tick(self):
                 for issue in self.issues:
-                    await self._refresh_management_holds([issue], snapshots={issue.id:(issue, [])})
+                    snapshot = (issue, self.comments.get(issue.id, []))
+                    await self._refresh_management_holds([issue], snapshots={issue.id: snapshot})
                     decisions.append((issue.id, self._is_eligible(issue)))
 
             async def stop(self):
@@ -66,6 +69,13 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
 
             def _has_slot(self):
                 return not self.full, None
+
+            def _intake_snapshot_custody(self, issue_id):
+                return (None, None, False, None, self._issue_current_state.get(issue_id),
+                        self._issue_state_runs.get(issue_id), self._input_hold_repairs.get(issue_id))
+
+            def _settlement_path(self, issue):
+                return fixture.workspace / issue.identifier
 
             def _is_eligible(self, issue):
                 return not bool(issue.blocked_by)
@@ -96,7 +106,7 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
         original_reader.side_effect = lambda *args: bool(readback(args[0], args[1].id, args[2]))
         orchestration = SimpleNamespace(Orchestrator=Owner,
             MultiOrchestrator=type('Multi', (), {'start': AsyncMock()}), logger=Mock(),
-            state_key=lambda x: x.lower())
+            state_key=lambda x: x.lower(), parse_latest_tracking=lambda comments: next(iter(comments), None))
         policy = dict(provider_mode='codex', projects=['UIF'], accounts=dict(zip(launcher.PROJECTS, (d * 32 for d in 'abcde'))), admissions={})
         original = Owner._refresh_management_holds
         self.enterContext(patch.object(launcher, '_protected_json', return_value=policy))
@@ -155,6 +165,40 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
         owner.full = True
         await owner._tick()
         self.assertEqual(hints, [])
+
+    async def test_todo_replaces_only_the_unstarted_backlog_entry(self):
+        seen = []
+        notified = asyncio.Event()
+
+        async def owner_port(hint):
+            seen.append(hint.issue_id)
+            notified.set()
+
+        fixture, Owner, _, issues, _, _, dispatch_spy = self.setup_native(port=owner_port)
+        held, liar, _, valid = issues
+        owner = Owner()
+        owner.issues = [held, liar, valid]
+        fixture.path.rmdir()
+        for issue in owner.issues:
+            issue.state = 'Backlog'
+            owner._issue_current_state[issue.id] = 'assess'
+            owner._issue_state_runs[issue.id] = 1
+        owner.comments[held.id] = [{'type': 'state', 'state': 'assess', 'run': 1}]
+        owner._settlement_path(liar).mkdir()
+
+        await owner._tick()
+        self.assertEqual(seen, [])
+        for issue in owner.issues:
+            issue.state = 'Todo'
+        await owner._tick()
+        await asyncio.wait_for(notified.wait(), timeout=0.2)
+        await owner.stop()
+
+        self.assertEqual(seen, [valid.id])
+        self.assertEqual(owner._issue_current_state,
+                         {held.id: 'assess', liar.id: 'assess', valid.id: 'investigate'})
+        self.assertEqual(fixture.calls, [])
+        dispatch_spy.assert_not_called()
 
     async def test_uninjected_seam_does_not_patch_native_or_publish(self):
         fixture, Owner, decisions, _, _, original, _ = self.setup_native()
