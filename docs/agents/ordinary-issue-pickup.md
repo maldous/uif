@@ -621,3 +621,55 @@ The live Native broker accepted UIF-1314's source. Its raw candidate read
 returned a local tracker or eligibility hold before authority admission.
 Keep both receipts and investigate the owner loop while preserving the
 original custody. [Admission investigation](https://linear.app/maldous/issue/UIF-1356) · [Settlement wake](https://linear.app/maldous/issue/UIF-1355)
+
+### CARE: retained review after sealed Pool projection
+
+UIF-1358 demonstrates unattended admission and a successful Codex author
+result, not review completion. Its retained review original `bad0ef752…`
+reached sealed projection, then the installed Pool's unconditional branch
+allow-list rejected literal `develop` despite the existing
+`native-review-read-only` binding. Retain that result and the same original.
+Use UIF-1358's supported typed recovery path to read and repair the installed
+Pool binding, then read back the actual enrolled role and endpoint. Do not
+replay the author, write lifecycle state directly, or create a Morgan-hosted
+replacement original.
+
+A Control-writer status-update warning may be an intentional no-op; establish
+the expected authenticated tracker receipt before reporting a failed state
+write. Pool readiness does not settle review: the final authenticated reviewer
+decision, release and refill are still separately pending. This records a
+scoped recovery distinction, not an additional gate. [UIF-1348 incident
+record](https://linear.app/maldous/issue/UIF-1348#comment-8bf4f3f5-c3de-400a-9437-9525d59ab35d)
+
+### CARE: diagnostic bytecode is a protected-stage mutation
+
+A Python diagnostic that appeared read-only invoked the live predecessor
+interpreter without `-B`. It created two root-owned `__pycache__` directories
+with 35 bytecode files, and the protected installer correctly rejected the
+closed archive as `normal stage directory unexpected or unprotected`. The
+failed stop/restart advanced manager history. Preserve all failed originals,
+move the generated cache and unselected stage into protected reversible custody,
+and rebind only through the distinct manager original required by that advance;
+the reviewed archive remains byte-equal and unchanged.
+
+Use `-I -S -B` for protected-runtime diagnostics and verify source-byte equality
+before stopping a predecessor. Reconcile the existing original before recovery.
+Neither this failure nor a rebind proves selection, activation, reviewer
+decision, release, or refill. [Failed operation](https://windmill.aldous.info/run/01a2350e-8207-cf39-41eb-1fab8c17de9e?workspace=foo) · [cache read](https://windmill.aldous.info/run/01a23510-c405-6ceb-4055-e287710c6b22?workspace=foo)
+
+### CARE: reviewer adapter failure after a durable reserve
+
+Authenticated broad production `6ea95720` supplied live/nonce evidence.
+UIF-1314 then started afresh, its author succeeded, and Pool admitted and
+durably reserved review. The reviewer adapter raised `TypeError` before a real
+guarded run or terminal decision. Retain the author result, reservation and
+same review original; do not reuse an old claim or infer a terminal result from
+the exception or reserve. The exact UID 883 history differentiates UIF-1314's
+retained `.guarded-run` (`592a…`) from UIF-1358's evaluation-intent-only shape.
+
+The callback repair merged as PR #285 (`2e044fdd`), but its production rollout
+is underway rather than proven complete. Apply it only through the existing
+rollout custody, then read back the same original's guarded run and callback.
+A final authenticated reviewer decision is still independent evidence. [UIF-1348
+record](https://linear.app/maldous/issue/UIF-1348#comment-f1c292bb) · [UID 883
+history](https://windmill.aldous.info/run/01a23528-78ee-c580-dc14-6f3b93894ed6?workspace=foo) · [Native authority proof](https://windmill.aldous.info/run/01a23523-af2c-54da-09eb-c04ab2b5e4e0?workspace=foo)

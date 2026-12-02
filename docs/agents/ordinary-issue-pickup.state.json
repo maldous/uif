@@ -1767,6 +1767,42 @@
         "fixture": [],
         "required_live": "UIF-1353 comment 7703ce3e-837d-4047-833b-9744b0a3d816, enrolled helper role/ownership readback, same-original Guard/Pool preparation, and the final authenticated decision."
       }
+    },
+    {
+      "id": "REV-22",
+      "from_state": "OutcomeHeld",
+      "to_state": "OutcomeHeld",
+      "context": "UIF-1358 admitted unattended work and Codex produced an author result, but retained review original bad0ef752… stopped after sealed projection: the installed Pool's unconditional branch allow-list rejects literal develop despite the already-bound native-review-read-only profile.",
+      "action": "Retain the exact author result and same review original. Use UIF-1358's supported typed recovery command to read and repair the installed Pool branch/binding path, then read back the actual enrolled role and endpoint. Do not replay the author, directly write lifecycle state, or mint a Morgan-hosted original.",
+      "response": "A Control-writer status-update warning can be an intentional no-op; require the expected authenticated tracker receipt before classifying it as a failed write. Pool readiness alone is not a reviewer decision, release, or refill: those remain separate pending outcomes.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-1348 comment 8bf4f3f5-c3de-400a-9437-9525d59ab35d; same-original Pool role/endpoint readback after the supported repair; the final authenticated reviewer decision; and separate release/refill receipts."
+      }
+    },
+    {
+      "id": "OPS-14",
+      "from_state": "OutcomeHeld",
+      "to_state": "OutcomeHeld",
+      "context": "A read-only-appearing Python diagnostic used the live predecessor interpreter without -B, creating two root-owned __pycache__ directories containing 35 bytecode files. The protected installer consequently rejected the closed archive as an unexpected or unprotected normal-stage directory.",
+      "action": "Preserve the failed stop/restart originals and manager history. Move the generated cache and unselected stage into protected reversible custody; retain byte-equality evidence for the reviewed archive. Rebind only to the distinct manager original required by that manager advance, then reconcile the original result before any further recovery.",
+      "response": "Use -I -S -B for diagnostics against protected runtime source and verify source-byte equality before a stop. A failed stop/restart is not rollout evidence; it neither selects the unchanged archive nor settles activation, reviewer, release or refill.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Failed receipt 01a2350e-8207-cf39-41eb-1fab8c17de9e, cache read 01a23510-c405-6ceb-4055-e287710c6b22, same-original recovery readback, and independent rollout evidence."
+      }
+    },
+    {
+      "id": "REV-23",
+      "from_state": "ReviewerBindingVerified",
+      "to_state": "OutcomeHeld",
+      "context": "Authenticated broad production run 6ea95720 established live/nonce evidence. UIF-1314 freshly started and its author succeeded; Pool admitted and durably reserved the review, then the reviewer adapter raised TypeError before any real guarded run or terminal decision.",
+      "action": "Retain the author result, durable reservation, exact UID 883 historical proof and the same original. Apply the merged callback repair only through the active rollout's existing custody, then read back the guarded run and callback for that original. Do not reuse an old claim or infer a terminal result from the adapter exception, reserve, or historical shape.",
+      "response": "PR #285 at 2e044fdd is source integration while the production rollout is underway, not its completion. UIF-1314's retained .guarded-run (592a…) and UIF-1358's evaluation-intent-only shape require their own same-original observations; a final authenticated reviewer decision remains separate.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-1348 comment f1c292bb; UID 883 history 01a23528-78ee-c580-dc14-6f3b93894ed6; Native authority proof 01a23523-af2c-54da-09eb-c04ab2b5e4e0; actual guarded-run/callback readback; and a final authenticated decision."
+      }
     }
   ],
   "invariants": [
@@ -1780,6 +1816,9 @@
     "A quota response, predicted reset or elapsed time is not authenticated authority recovery and does not authorize replay or a replacement original.",
     "A restored host interpreter/cgroup or a read-only source observation does not replace same-original reviewer preparation or a final authenticated decision.",
     "An explicitly authorized emergency caller freeze preserves custody and originals for deliberate resumption. Establish mutation outcomes and current claim evidence independently.",
-    "Rollback retains the serving authority deployment and renewal evidence. Selected runtime, source refresh, tracker admission and independent review each have their own protected evidence."
+    "Rollback retains the serving authority deployment and renewal evidence. Selected runtime, source refresh, tracker admission and independent review each have their own protected evidence.",
+    "An author result retained after sealed projection remains on its same reviewer original. Installed Pool readiness, a Control status no-op, final reviewer decision, release and refill are distinct evidence.",
+    "Diagnostics against protected runtime source must not mutate archive closure. A failed manager transition preserves its originals and requires same-original readback; it is not selection or rollout proof.",
+    "A durable reviewer reservation, adapter exception, or historical reviewer shape is not a guarded run or terminal decision. Source integration and an underway rollout remain distinct from authenticated production readback."
   ]
 }
