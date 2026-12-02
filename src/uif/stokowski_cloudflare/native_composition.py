@@ -2518,10 +2518,16 @@ class NativeComposition:
                     and current.attempt.settlement_record.get('phase') == 'report-unknown')
             }
             existing = self._ordinary_completion_candidates.get(key)
-            require(existing is None or existing is candidate
-                    or (existing.owner is owner and existing.issue is issue
-                        and existing.attempt is attempt and existing.grant is grant
-                        and existing.original is original),
+            # A new settlement task reconstructs the same grant and can
+            # observe a renewed lease. Keep the live owner and attempt fixed,
+            # and advance only the lease of the exact retained fence.
+            require(existing is None
+                    or (existing.owner is owner and existing.issue.id == issue.id
+                        and existing.attempt is attempt and existing.grant == grant
+                        and existing.original.project == original.project
+                        and existing.original.attempt_id == original.attempt_id
+                        and existing.original.lease.fence == original.lease.fence
+                        and existing.original.lease.expires_at <= original.lease.expires_at),
                     'authority_ordinary_completion_original_changed')
             require(existing is not None or len(self._ordinary_completion_candidates) < 64,
                     'authority_ordinary_completion_capacity')

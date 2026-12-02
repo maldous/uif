@@ -27,6 +27,8 @@ from uif.stokowski_cloudflare.ordinary_native_source import (
     read_historical_ordinary_review_bootstrap,
 )
 from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+from uif.stokowski_cloudflare.remote_authority import NativeAssignment
+from uif.stokowski_cloudflare.shared_admission import NativeClaim
 from uif.quota_handoff import LinearKey
 
 
@@ -105,6 +107,47 @@ class OrdinaryNativeSourceTest(unittest.TestCase):
         composition = NativeComposition(remote, '/unused')
         with self.assertRaisesRegex(Hold, 'ordinary_completion_cursor'):
             composition.read_current_ordinary_completion(1, 'missing')
+
+    def test_live_candidate_refreshes_only_the_exact_retained_claim(self):
+        from test_ordinary_review_evidence import OrdinaryReviewEvidenceTest
+
+        case = OrdinaryReviewEvidenceTest()
+        case.setUp()
+        fence = case.fence
+        remote = SimpleNamespace(identity=replace(case.reviewer, session_id=fence.owner_session))
+        composition = NativeComposition(remote, '/unused')
+        issue = SimpleNamespace(id=fence.scope.key.issue_id)
+        attempt = SimpleNamespace(session_id=case.signal.attempt_id,
+                                  settlement_record={'phase': 'report-unknown'})
+        owner = SimpleNamespace(project_name=case.signal.project, running={issue.id: attempt})
+        grant = NativeAssignment(fence.scope, fence.source, 'c' * 64, case.signal.scope_sha256,
+            fence.coordinator_epoch, (attempt.session_id,), expected_grant_sha256=case.signal.grant_sha256)
+        claim = NativeClaim(owner.project_name, attempt.session_id, Lease(fence, 100))
+        composition.ordinary_read_only_context = Mock(return_value=(grant, claim))
+        composition.retain_ordinary_completion_candidate(owner, issue, attempt, grant, claim)
+
+        refreshed_issue = SimpleNamespace(id=issue.id)
+        reconstructed_grant = replace(grant)
+        renewed_claim = replace(claim, lease=replace(claim.lease, expires_at=120))
+        composition.ordinary_read_only_context.return_value = (reconstructed_grant, renewed_claim)
+        composition.retain_ordinary_completion_candidate(owner, refreshed_issue, attempt,
+                                                          reconstructed_grant, renewed_claim)
+        retained = composition.read_current_ordinary_completion(1).items[0]
+        self.assertIs(retained.issue, refreshed_issue)
+        self.assertIs(retained.attempt, attempt)
+        self.assertIs(retained.original, renewed_claim)
+
+        conflicting_claim = replace(renewed_claim, lease=replace(renewed_claim.lease,
+            fence=replace(fence, generation=fence.generation + 1)))
+        changes = ((reconstructed_grant, claim), (reconstructed_grant, conflicting_claim),
+                   (replace(grant, expected_grant_sha256='f' * 64), renewed_claim))
+        for changed_grant, changed_claim in changes:
+            with self.subTest(grant=changed_grant, claim=changed_claim):
+                composition.ordinary_read_only_context.return_value = (changed_grant, changed_claim)
+                with self.assertRaisesRegex(Hold, 'ordinary_completion_original_changed'):
+                    composition.retain_ordinary_completion_candidate(owner, issue, attempt,
+                                                                      changed_grant, changed_claim)
+                self.assertIs(composition.read_current_ordinary_completion(1).items[0], retained)
 
     def test_pool_preparer_receives_only_native_selected_source_projection_and_claim(self):
         import test_ordinary_review_evidence as fixtures
