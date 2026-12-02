@@ -434,6 +434,22 @@ class NativeEvidenceBroker:
         self._timeout = timeout
         self._lock = RLock()
         self._owners = {}
+        # This optional reader is installed only by the enrolled Native role
+        # composition.  It is not selected by a Control request and has no
+        # fallback to the legacy per-candidate authority reads.
+        self._raw_candidate_batch = None
+        self._raw_candidate_installation = None
+        self._raw_candidate_epoch = None
+
+    def install_raw_candidate_batch(self, reader, *, installation_sha256, coordinator_epoch):
+        """Install the one Native-owned advisory batch reader exactly once."""
+        require(callable(reader) and self._raw_candidate_batch is None
+                and type(coordinator_epoch) is int and coordinator_epoch > 0,
+                'ordinary_native_raw_candidate_batch_binding')
+        installation = pinned_sha(installation_sha256)
+        self._raw_candidate_batch = reader
+        self._raw_candidate_installation = installation
+        self._raw_candidate_epoch = coordinator_epoch
 
     def register_owner(self, owner):
         """Register an actual started project's existing tracker on its loop."""
@@ -533,18 +549,10 @@ class NativeEvidenceBroker:
                 'ordinary_native_broker_source_changed')
         return observed
 
-    def observe_raw_ordinary_candidate(self, hint, source):
-        """Observe a fresh, unclaimed ordinary candidate without approving it.
-
-        This is deliberately narrower than the admission reader: the source
-        pin is supplied by the authenticated Control caller, no standing
-        policy is consulted, and no claim/grant/effect is created.
-        """
-        require(type(hint) is OrdinaryAdmissionCandidate and hint.project in self._projects
-                and type(source) is SourcePin, 'ordinary_native_raw_candidate')
-        observed_source = self.observe_source(source)
-        require(observed_source.current_develop == source.base,
-                'ordinary_native_raw_candidate_source')
+    def _raw_candidate_tracker(self, hint):
+        """Run the existing tracker and local ownership checks."""
+        require(type(hint) is OrdinaryAdmissionCandidate and hint.project in self._projects,
+                'ordinary_native_raw_candidate')
         owner, loop = self._owner(hint.project)
 
         async def observe():
@@ -577,14 +585,114 @@ class NativeEvidenceBroker:
             pass
         future = asyncio.run_coroutine_threadsafe(observe(), loop)
         try:
-            issue = future.result(self._timeout)
+            return future.result(self._timeout)
         except Exception as error:
             future.cancel()
             raise Hold('ordinary_native_raw_candidate_tracker') from error
+
+    def observe_raw_ordinary_candidates(self, expectations):
+        """Observe at most sixteen raw candidates through one advisory read.
+
+        Each local source/tracker failure is held independently.  The one
+        authority read is all-or-hold for the remaining exact slice, and is
+        never used as a grant, claim, or effect fence.
+        """
+        from .ordinary_candidate_authority_batch import (RawOrdinaryCandidateDisposition,
+                                                         RawOrdinaryCandidateExpectation)
+        from .ordinary_native_evidence_transport import RawOrdinaryCandidateResult
+        require(type(expectations) is tuple and 0 < len(expectations) <= 16
+                and all(type(item) is RawOrdinaryCandidateExpectation for item in expectations),
+                'ordinary_native_raw_candidate_batch')
+        seen = set()
+        for item in expectations:
+            key = (item.hint.project, item.hint.issue_id)
+            require(key not in seen, 'ordinary_native_raw_candidate_batch_duplicate')
+            seen.add(key)
+        reader = self._raw_candidate_batch
+        if reader is None:
+            return tuple(RawOrdinaryCandidateResult(item, None,
+                'ordinary_native_raw_candidate_batch_unavailable') for item in expectations)
+
+        local = {}
+        result = {}
+        source_checks = {}
+        for item in expectations:
+            try:
+                require(item.hint.project in self._projects, 'ordinary_native_raw_candidate')
+                if item.source not in source_checks:
+                    source_checks[item.source] = False
+                    observation = self.observe_source(item.source)
+                    source_checks[item.source] = observation.current_develop == item.source.base
+                require(source_checks[item.source], 'ordinary_native_raw_candidate_source')
+                local[item] = self._raw_candidate_tracker(item.hint)
+            except (Hold, OSError, RuntimeError, TypeError, ValueError):
+                result[item] = RawOrdinaryCandidateResult(item, None,
+                    'ordinary_native_raw_candidate_local_hold')
+        selected = tuple(item for item in expectations if item in local)
+        if selected:
+            try:
+                installation = self._composition.installation()
+                require(installation['coordinator_epoch'] == self._raw_candidate_epoch,
+                        'ordinary_native_raw_candidate_batch_epoch')
+                # Join the same opt-in circuit used by the retained singleton
+                # observer. During normal operation this performs exactly the
+                # one batch read. After a typed 503 cooldown, RemoteAuthority
+                # performs and validates one recovery status before reopening
+                # this batch request; it never reuses a cached authority fact.
+                with self._composition.remote.advisory_observation() as recovery_status:
+                    if recovery_status is not None:
+                        require(not recovery_status['stopped']
+                                and recovery_status['coordinator_epoch'] == self._raw_candidate_epoch
+                                and recovery_status.get('installation_sha256') ==
+                                self._raw_candidate_installation,
+                                'ordinary_native_raw_candidate_batch_recovery')
+                    observed = reader(selected)
+                require(type(observed) is tuple and len(observed) == len(selected),
+                        'ordinary_native_raw_candidate_batch_reply')
+                for expected, advisory in zip(selected, observed, strict=True):
+                    require(type(advisory) is RawOrdinaryCandidateDisposition
+                            and advisory.expectation == expected,
+                            'ordinary_native_raw_candidate_batch_reply')
+                    issue = local[expected]
+                    require(advisory.scope.key.issue_id == expected.hint.issue_id,
+                            'ordinary_native_raw_candidate_scope')
+                    if expected.hint.project == 'OffMenu':
+                        binding = Scope(self._composition.remote.repository_id,
+                            LinearKey(self._composition.remote.workspace_id,
+                                      self._composition.remote.project_id,
+                                      expected.hint.issue_id))
+                        require(advisory.scope == binding,
+                                'ordinary_native_raw_candidate_scope')
+                    if advisory.disposition == 'unclaimed':
+                        result[expected] = RawOrdinaryCandidateResult(expected,
+                            CurrentOrdinaryIssue(expected.hint.project, advisory.scope, issue.identifier,
+                                expected.hint.scope_sha256, True, 'claim_absent',
+                                self._raw_candidate_epoch, self._raw_candidate_installation), None)
+                    else:
+                        result[expected] = RawOrdinaryCandidateResult(expected, None,
+                            'ordinary_native_raw_candidate_claim_held')
+            except (Hold, OSError, RuntimeError, TypeError, ValueError):
+                for item in selected:
+                    result[item] = RawOrdinaryCandidateResult(item, None,
+                        'ordinary_native_raw_candidate_batch_hold')
+        return tuple(result[item] for item in expectations)
+
+    def observe_raw_ordinary_candidate(self, hint, source):
+        """Observe a fresh, unclaimed ordinary candidate without approving it.
+
+        This is deliberately narrower than the admission reader: the source
+        pin is supplied by the authenticated Control caller, no standing
+        policy is consulted, and no claim/grant/effect is created.
+        """
+        require(type(hint) is OrdinaryAdmissionCandidate and hint.project in self._projects,
+                'ordinary_native_raw_candidate')
+        observed_source = self.observe_source(source)
+        require(observed_source.current_develop == source.base,
+                'ordinary_native_raw_candidate_source')
+        issue = self._raw_candidate_tracker(hint)
         installation = self._composition.installation()
-        # This is the only advisory path that may be coalesced after an exact
-        # authority-unavailable response.  It cannot approve, claim, write, or
-        # reuse any previous status/scope/claim result.
+        # Like the paired batch path, this scope may coalesce a 503. It can
+        # only observe fresh authority facts.
         with self._composition.remote.advisory_observation() as recovered_status:
             status = recovered_status if recovered_status is not None else self._composition.remote.status()
             require(not status['stopped'] and status['coordinator_epoch'] == installation['coordinator_epoch']

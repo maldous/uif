@@ -193,26 +193,20 @@ def bind_standing_intake_reader(*, projects, workspace_roots, installation_sha25
 
 def bind_standing_intake(*, projects, workspace_roots, installation_sha256, release_sha256,
                          coordinator_epoch, worker_session, observe_candidate, select_source,
-                         journal_root, control_uid, retained_release_sha256=None, clock=time.time):
+                         journal_root, control_uid, retained_release_sha256=None, clock=time.time,
+                         observe_candidates=None):
     """Build one deterministic first-turn candidate and retain it once as Control."""
     lookup = bind_standing_intake_reader(projects=projects, workspace_roots=workspace_roots,
         installation_sha256=installation_sha256, release_sha256=release_sha256,
         coordinator_epoch=coordinator_epoch, worker_session=worker_session,
         journal_root=journal_root, control_uid=control_uid,
         retained_release_sha256=retained_release_sha256)
-    require(callable(observe_candidate) and callable(select_source), 'standing_intake_observers')
+    require(callable(observe_candidate) and callable(select_source)
+            and (observe_candidates is None or callable(observe_candidates)), 'standing_intake_observers')
     installation, release = pinned_sha(installation_sha256), pinned_sha(release_sha256)
     roots = {k: Path(v) for k, v in dict(workspace_roots).items()}
-    def prepare(hint):
-        require(os.geteuid() == control_uid and hint.project in roots, 'standing_intake_control_identity')
-        prior = lookup(hint)
-        if prior is not None:
-            return prior
-        selected = select_source(hint.project)
-        require(type(selected) is CurrentOrdinarySource, 'standing_intake_source')
-        issue = observe_candidate(hint, selected.source)
+    def retain(hint, selected, issue, now):
         require(type(issue) is CurrentOrdinaryIssue, 'standing_intake_issue')
-        now = clock(); require(type(now) in (int, float) and now >= 0, 'standing_intake_clock')
         reconstruction = digest({'release_sha256': release, 'scope_sha256': hint.scope_sha256,
                                  'source': asdict(selected.source), 'epoch': coordinator_epoch,
                                  'worker_session': worker_session})
@@ -235,4 +229,66 @@ def bind_standing_intake(*, projects, workspace_roots, installation_sha256, rele
         retained = lookup(hint)
         require(retained == admission, 'standing_intake_retained_changed')
         return retained
+
+    def prepare(hint):
+        require(os.geteuid() == control_uid and hint.project in roots, 'standing_intake_control_identity')
+        prior = lookup(hint)
+        if prior is not None:
+            return prior
+        selected = select_source(hint.project)
+        require(type(selected) is CurrentOrdinarySource, 'standing_intake_source')
+        issue = observe_candidate(hint, selected.source)
+        now = clock(); require(type(now) in (int, float) and now >= 0, 'standing_intake_clock')
+        return retain(hint, selected, issue, now)
+
+    def prepare_candidates(hints):
+        """Retain up to sixteen independently re-observed raw candidates.
+
+        Source selection is local and may be shared only within this one call.
+        Every non-retained hint still receives exactly one Native observation;
+        there is no batch fallback to the singleton transport.
+        """
+        require(type(hints) is tuple and 1 <= len(hints) <= 16
+                and all(type(hint) is OrdinaryAdmissionCandidate and hint.project in roots for hint in hints)
+                and len({(hint.project, hint.issue_id, hint.scope_sha256) for hint in hints}) == len(hints),
+                'standing_intake_candidate_batch')
+        if len(hints) == 1 and observe_candidates is None:
+            return (prepare(hints[0]),)
+        require(os.geteuid() == control_uid and callable(observe_candidates),
+                'standing_intake_candidate_batch')
+        retained = [lookup(hint) for hint in hints]
+        pending = [(index, hint) for index, (hint, admission) in enumerate(zip(hints, retained))
+                   if admission is None]
+        if not pending:
+            return tuple(retained)
+        selected_by_project = {}
+        selected = []
+        for index, hint in pending:
+            source = selected_by_project.get(hint.project)
+            if source is None:
+                source = select_source(hint.project)
+                require(type(source) is CurrentOrdinarySource, 'standing_intake_source')
+                selected_by_project[hint.project] = source
+            selected.append((index, hint, source))
+        issues = observe_candidates(tuple((hint, source.source) for _, hint, source in selected))
+        require(type(issues) is tuple and len(issues) == len(selected)
+                and all(issue is None or type(issue) is CurrentOrdinaryIssue for issue in issues),
+                'standing_intake_candidate_batch')
+        # Validate every accepted response before any local record is retained.
+        for (index, hint, source), issue in zip(selected, issues):
+            if issue is None:
+                continue
+            require((issue.project, issue.scope.key.issue_id, issue.scope_sha256)
+                    == (hint.project, hint.issue_id, hint.scope_sha256),
+                    'standing_intake_candidate_batch')
+        now = clock(); require(type(now) in (int, float) and now >= 0, 'standing_intake_clock')
+        for (index, hint, source), issue in zip(selected, issues):
+            if issue is None:
+                continue
+            retained[index] = retain(hint, source, issue, now)
+        return tuple(retained)
+    # Keep the long-standing two-value factory contract.  The optional batch
+    # entry point hangs off the existing Control-only callable so legacy
+    # singleton installations keep their exact construction path.
+    prepare.candidates = prepare_candidates
     return lookup, prepare

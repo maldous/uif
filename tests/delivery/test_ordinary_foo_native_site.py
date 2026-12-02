@@ -1,4 +1,5 @@
 from pathlib import Path
+from dataclasses import replace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -8,6 +9,7 @@ from uif.stokowski_cloudflare import ordinary_foo_native_pool as native_pool
 from uif.stokowski_cloudflare import ordinary_foo_native_site as site
 from uif.stokowski_cloudflare import ordinary_foo_reviewer_host_binding as reviewer_host
 from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+from uif.stokowski_cloudflare.remote_authority import AccessTransport
 
 
 class FooNativeSiteTest(unittest.TestCase):
@@ -29,6 +31,17 @@ class FooNativeSiteTest(unittest.TestCase):
         composition.install_ordinary_native_broker.assert_called_once()
         self.assertEqual(result['projects'], ('UIF',))
         self.assertTrue(callable(result['evidence_ingress']))
+        broker.install_raw_candidate_batch.assert_not_called()
+
+        composition.remote.transport = AccessTransport.__new__(AccessTransport)
+        composition.installation.return_value = {'coordinator_epoch': 7}
+        with patch.object(site, 'bind_native_control_evidence_ingress') as bind_ingress:
+            site.build_native_inputs(material=replace(material, candidate_batch=True),
+                                     sources=sources, composition=composition)
+        self.assertIs(bind_ingress.call_args.kwargs['observe_raw_candidates'],
+                      broker.observe_raw_ordinary_candidates)
+        self.assertEqual(broker.install_raw_candidate_batch.call_args.kwargs, {
+            'installation_sha256': material.installation_sha256, 'coordinator_epoch': 7})
 
     def test_rejects_other_historical_packet_before_exposing_any_signal(self):
         root = reviewer_host._HISTORICAL_ROOT

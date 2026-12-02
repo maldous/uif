@@ -19,6 +19,8 @@ from .native_composition import OrdinaryCompletionSignal
 _LIMIT = 8192
 _ACK = b'{"received":true}'
 _ADMISSION = 'ordinary-admission'
+_ADMISSION_BATCH = 'ordinary-admission-batch'
+ADMISSION_BATCH_LIMIT = 16
 _COMPLETION = 'ordinary-completion'
 _REVIEW = 'ordinary-independent-review'
 _TYPES = {_ADMISSION: OrdinaryAdmissionCandidate, _COMPLETION: OrdinaryCompletionSignal,
@@ -82,6 +84,29 @@ def _hint(body, kind, release):
     return hint
 
 
+def _admission_batch(release, hints):
+    require(type(hints) is tuple and 0 < len(hints) <= ADMISSION_BATCH_LIMIT
+            and all(type(hint) is OrdinaryAdmissionCandidate for hint in hints)
+            and len({(hint.project, hint.issue_id) for hint in hints}) == len(hints),
+            'ordinary_owner_transport_batch_shape')
+    return wire({'kind': _ADMISSION_BATCH, 'release_sha256': release,
+                 'hints': [asdict(hint) for hint in hints]})
+
+
+def _batch_hints(body, record, release):
+    require(record.keys() == {'kind', 'release_sha256', 'hints'}
+            and record['release_sha256'] == release and type(record['hints']) is list
+            and 0 < len(record['hints']) <= ADMISSION_BATCH_LIMIT
+            and all(type(item) is dict for item in record['hints']),
+            'ordinary_owner_transport_batch_scope')
+    try:
+        hints = tuple(OrdinaryAdmissionCandidate(**item) for item in record['hints'])
+    except (TypeError, ValueError):
+        raise Hold('ordinary_owner_transport_request') from None
+    require(_admission_batch(release, hints) == body, 'ordinary_owner_transport_bytes')
+    return hints
+
+
 @dataclass(frozen=True)
 class OwnerEndpoint:
     """From the existing protected release record, never from a request."""
@@ -95,19 +120,23 @@ class OwnerEndpoint:
         _uid(self.uid)
 
 
-def _notify(endpoint, release, kind, hint, timeout):
+def _notify_body(endpoint, body, timeout):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(timeout)
         connection.connect(str(endpoint.path))
         _peer_equals(connection, endpoint.uid)
-        connection.sendall(_packet(kind, release, hint))
+        connection.sendall(body)
         connection.shutdown(socket.SHUT_WR)
         require(_read_deadline(connection, timeout) == _ACK, 'ordinary_owner_transport_no_receipt')
     # A transport ACK must never become a protected assignment or approval.
 
 
+def _notify(endpoint, release, kind, hint, timeout):
+    _notify_body(endpoint, _packet(kind, release, hint), timeout)
+
+
 def native_owner_ports(*, admission, completion, release_sha256, timeout=5, reviewer=None,
-                       admission_timeout=None):
+                       admission_timeout=None, candidate_batch=False):
     """Client-only callbacks for the exact generated native launcher."""
 
     release = pinned_sha(release_sha256)
@@ -116,6 +145,7 @@ def native_owner_ports(*, admission, completion, release_sha256, timeout=5, revi
             and type(timeout) is int and 1 <= timeout <= 60
             and type(admission_timeout) is int and 1 <= admission_timeout <= 60,
             'ordinary_owner_transport_binding')
+    require(type(candidate_batch) is bool, 'ordinary_owner_transport_batch_binding')
     require(reviewer is None or (type(reviewer) is OwnerEndpoint
             and reviewer.path not in (admission.path, completion.path)
             and reviewer.uid not in (admission.uid, completion.uid)),
@@ -123,6 +153,13 @@ def native_owner_ports(*, admission, completion, release_sha256, timeout=5, revi
 
     async def admit(hint):
         await asyncio.to_thread(_notify, admission, release, _ADMISSION, hint, admission_timeout)
+
+    if candidate_batch:
+        async def admit_batch(hints):
+            body = _admission_batch(release, hints)
+            await asyncio.to_thread(_notify_body, admission, body, admission_timeout)
+
+        admit.batch = admit_batch
 
     def complete(hint):
         if reviewer is None:
@@ -138,7 +175,7 @@ def native_owner_ports(*, admission, completion, release_sha256, timeout=5, revi
     return admit, complete
 
 
-def owner_ingress(*, kind, native_uid, release_sha256, receive, timeout=5):
+def owner_ingress(*, kind, native_uid, release_sha256, receive, timeout=5, batch_consume=None):
     """Serve one connected AF_UNIX stream from an existing owner listener.
 
     The existing mounted resolver supplies authority and independently
@@ -148,14 +185,20 @@ def owner_ingress(*, kind, native_uid, release_sha256, receive, timeout=5):
     uid = _uid(native_uid)
     require(kind in _TYPES and callable(receive) and type(timeout) is int and 1 <= timeout <= 60,
             'ordinary_owner_transport_binding')
+    require(batch_consume is None or (kind == _ADMISSION and callable(batch_consume)),
+            'ordinary_owner_transport_batch_binding')
 
     def serve(connection):
         with connection:
             require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM,
                     'ordinary_owner_transport_socket')
             _peer_equals(connection, uid)
-            hint = _hint(_read_deadline(connection, timeout), kind, release)
-            receive(hint)
+            body = _read_deadline(connection, timeout)
+            record = decode(body, limit=_LIMIT) if batch_consume is not None else None
+            if type(record) is dict and record.get('kind') == _ADMISSION_BATCH:
+                batch_consume(_batch_hints(body, record, release))
+            else:
+                receive(_hint(body, kind, release))
             connection.sendall(_ACK)
 
     return serve

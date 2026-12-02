@@ -32,6 +32,7 @@ class FooNativeMaterial:
     workspace_roots: dict
     journal_root: Path
     control_workspace_endpoint: OwnerEndpoint
+    candidate_batch: bool = False
 
     def __post_init__(self):
         release, installation = (pinned_sha(self.release_binding_sha256),
@@ -42,7 +43,8 @@ class FooNativeMaterial:
                 and type(self.projects) is tuple and bool(self.projects)
                 and set(self.projects) == set(self.workspace_roots)
                 and type(self.control_workspace_endpoint) is OwnerEndpoint
-                and self.control_workspace_endpoint.uid == self.control_uid,
+                and self.control_workspace_endpoint.uid == self.control_uid
+                and type(self.candidate_batch) is bool,
                 'ordinary_foo_native_site_material')
         _path(self.journal_root)
         require(all(isinstance(root, Path) and _path(root) for root in self.workspace_roots.values()),
@@ -86,6 +88,17 @@ def build_native_inputs(*, material, sources, composition):
     broker = composition.install_ordinary_native_broker(
         projects=material.projects, approved_scope=approved_scope,
         observe_source=sources.observe_source, timeout=25)
+    observe_raw_candidates = None
+    if material.candidate_batch:
+        from .ordinary_candidate_authority_batch import OrdinaryCandidateAuthorityBatch
+        epoch = composition.installation()['coordinator_epoch']
+        batch = OrdinaryCandidateAuthorityBatch(composition.remote.transport,
+            installation_sha256=material.installation_sha256,
+            coordinator_epoch=epoch)
+        broker.install_raw_candidate_batch(batch.read_raw,
+            installation_sha256=material.installation_sha256,
+            coordinator_epoch=epoch)
+        observe_raw_candidates = broker.observe_raw_ordinary_candidates
     evidence = OrdinaryAdmissionEvidence.from_owner_observations(
         authorization=sources.authorization, observe_native_scope=broker.observe_native_scope,
         observe_authority_issue=broker.observe_authority_issue,
@@ -96,7 +109,8 @@ def build_native_inputs(*, material, sources, composition):
         observe_native_scope=broker.observe_native_scope,
         observe_authority_issue=broker.observe_authority_issue,
         observe_source=broker.observe_source,
-        observe_raw_candidate=broker.observe_raw_ordinary_candidate)
+        observe_raw_candidate=broker.observe_raw_ordinary_candidate,
+        observe_raw_candidates=observe_raw_candidates)
     return {'evidence': evidence, 'journal_root': material.journal_root,
             'workspace_roots': dict(material.workspace_roots), 'projects': material.projects,
             'evidence_ingress': ingress}

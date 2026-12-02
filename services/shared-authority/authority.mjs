@@ -277,6 +277,76 @@ export class Authority {
   control() {
     return this.row('SELECT epoch,stopped FROM control WHERE singleton=1');
   }
+  candidateRead(body, peer) {
+    // This is deliberately an advisory, native-only snapshot.  It reduces
+    // admission discovery round trips, but it never substitutes for the
+    // grant, ownership, generation, and fence checks at a later effect.
+    only(peer, 'native');
+    fields(body, 'installation_sha256', 'expected_coordinator_epoch', 'candidates');
+    need(
+      sha(body.installation_sha256) &&
+        uint(body.expected_coordinator_epoch) &&
+        body.expected_coordinator_epoch > 0 &&
+        Array.isArray(body.candidates) &&
+        body.candidates.length > 0 &&
+        body.candidates.length <= 16 &&
+        body.candidates.every((candidate) => {
+          if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return false;
+          try {
+            fields(candidate, 'project', 'issue_id', 'source');
+            return token(candidate.project) && uuid(candidate.issue_id) && !!candidate.source;
+          } catch {
+            return false;
+          }
+        }),
+      'invalid_candidate_read',
+      400,
+    );
+    const seen = new Set(), logicalIssues = new Set();
+    const prepared = body.candidates.map((candidate) => {
+      const key = canonical(candidate);
+      need(!seen.has(key), 'duplicate_candidate_read', 400);
+      seen.add(key);
+      const binding = this.projectBinding(candidate.project, true)?.binding;
+      need(binding, 'project_binding_absent', 404);
+      const scope = {
+        repository_id: binding.repository_id,
+        key: {
+          workspace_id: binding.workspace_id,
+          project_id: binding.project_id,
+          issue_id: candidate.issue_id,
+        },
+      };
+      scopeSource(this.c, scope, candidate.source);
+      const issue = issueKey(scope);
+      need(!logicalIssues.has(issue), 'duplicate_candidate_read', 400);
+      logicalIssues.add(issue);
+      return { candidate, scope };
+    });
+    const ctl = this.control();
+    need(
+      body.installation_sha256 === this.realm &&
+        body.expected_coordinator_epoch === ctl.epoch,
+      'admission_installation_or_epoch_changed',
+      409,
+    );
+    return {
+      installation_sha256: this.realm,
+      coordinator_epoch: ctl.epoch,
+      stopped: !!ctl.stopped,
+      candidates: prepared.map(({ candidate, scope }) => ({
+        project: candidate.project,
+        issue_id: candidate.issue_id,
+        source: candidate.source,
+        scope,
+        // A claim of any state is intentionally indistinguishable here.  The
+        // requester learns no owner, attempt, lease, generation, or history.
+        disposition: this.row('SELECT 1 FROM claims WHERE issue=?', issueKey(scope))
+          ? 'held'
+          : 'unclaimed',
+      })),
+    };
+  }
   live(peer) {
     need(peer.expires_at > this.clock(), 'access_assertion_expired', 403);
   }
@@ -905,6 +975,12 @@ export class Authority {
         this.peerKey(peer), body.request_id);
       return { matches: row?.fingerprint === expected &&
         equal(JSON.parse(row.result), { terminal_receipt_sha256: body.terminal_receipt_sha256 }) };
+    }
+    // Keep the observation path before the normal installation INSERT.  An
+    // unactioned scan must not mutate a newly constructed authority object.
+    if (path === '/v1/candidate/read') {
+      need(this.commissioned(), 'installation_recommission_required');
+      return this.candidateRead(body, peer);
     }
     this.put('INSERT OR IGNORE INTO installation VALUES (1,?,?)', this.realm, this.anchor);
     if (path === '/v1/commission') {

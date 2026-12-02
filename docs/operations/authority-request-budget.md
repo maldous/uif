@@ -20,6 +20,15 @@ reconstruct the provider's exact billed request counter. Retained telemetry did
 not expose path or caller counts.
 [Incident evidence](https://linear.app/maldous/issue/UIF-1348#comment-2c783509-6e33-431b-8ac8-dfe04f9f8674)
 
+After 00:00 UTC, the Worker recorded 76 requests and zero subrequests in its
+first seven reported minutes. The enrolled Native status still returned HTTP
+503. The existing Foo process resumed Linear polling at about 00:16 UTC, and
+the authenticated Native read confirmed the expected installation at epoch 2.
+The seven full minutes from 00:17 through 00:23 then accounted for 1,465
+subrequests, or 3.49 per second. Sustained at that rate, the route would use
+about 301,000 requests per day under the existing traffic pattern.
+[Recovery readback](https://linear.app/maldous/issue/UIF-1348#comment-71c8ef0d-574f-4908-8be9-5466e00d24ef)
+
 The installed ordinary candidate path reads status and the exact claim and
 adds a project binding lookup on UIF. Marked review preparation reads the
 claim and report, then rechecks the claim before writing the local original.
@@ -35,18 +44,28 @@ scope to coalesce retries after an exact authority-unavailable response.
 A fresh authenticated status probe reopens the scope. The existing process
 retains its pending work and original receipts.
 
-For healthy candidate discovery, group eligible observations by existing
-authority and project scope. A bounded batch can return candidate dispositions
-in one invocation. Admission, renewal, publication and release still use
-their exact mutation-time fences. Track outbound requests and outcomes locally
+For healthy candidate discovery, the paired role release can use one
+`/v1/candidate/read` request for up to 16 candidates. Native verifies each
+candidate against its tracker and verifies each distinct SourcePin in the
+batch. At full batches, this replaces 48 UIF or 32 OffMenu advisory requests
+with one. Later grant, claim, publication and release checks retain their
+existing fences. The protected Native host record, Control automatic intake
+record and rendered Native owner member each carry `candidate_batch: true`
+when the paired authority supports the route. The predecessor omits the flag.
+
+Track outbound requests and outcomes locally
 by route and caller role, without retaining request bodies or issue identifiers.
 Measure complete scenarios with idle projects, held originals, and the 64 Foo
 plus six hosted slots occupied. Account separately for admission, renewal,
 settlement, and receipt reconciliation.
 
 At 70 occupied slots, a 200-second average interval would require about
-30,240 renewals per day. A second read on each renewal doubles that cost.
-Qualify any reduction against idempotent old renewal receipts and a concurrent
-change of owner, generation or lease. Use authenticated events to wake
+30,240 renewals per day. A second read on each renewal doubles that cost. The
+Native-only attempt-bound renewal capability can replace the second read. It
+verifies the exact current owner, lease, expiry, and attempt on renewal and
+on recovery of the same retained receipt. The 70-slot estimate includes Morgan;
+Morgan's existing renewal contract is unchanged.
+
+Use authenticated events to wake
 reconciliation as the platform supports them. A reconnect recovers the exact
 originals, and a live authority read still establishes current readiness.
