@@ -139,6 +139,7 @@ def load_control_host_binding(*, assembly, broker=None):
         baseline=material.baseline, projects=material.projects)
     approved = read_explicit
     standing = {}
+    candidate_batch = False
     if 'automatic_intake' in config:
         from .ordinary_standing_intake import bind_standing_intake
         from .ordinary_standing_source import SourceAuthority, bind_standing_source_selector

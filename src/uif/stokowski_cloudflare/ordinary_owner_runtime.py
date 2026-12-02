@@ -265,7 +265,8 @@ def bind_commissioned_control_admission(*, evidence, observe_native, prepare_wor
 
 def bind_protected_control_admission(*, policy_path, policy_sha256, native_endpoint,
                                       observe_native_scope, observe_authority_issue, observe_source,
-                                      prepare_workspace, decision_root, control_uid, **binding):
+                                      prepare_workspace, decision_root, control_uid,
+                                      coalesce_native_scope=False, **binding):
     """Compose the Control receiver from its pinned plan and enrolled Native endpoint."""
     from .ordinary_control_inputs import bind_control_inputs
     from .ordinary_workspace_transport import bind_native_workspace_read_client
@@ -277,7 +278,7 @@ def bind_protected_control_admission(*, policy_path, policy_sha256, native_endpo
     evidence, observe = bind_control_inputs(policy_path=policy_path, policy_sha256=policy_sha256,
         installation_sha256=binding['installation_sha256'], observe_native=native,
         observe_native_scope=observe_native_scope, observe_authority_issue=observe_authority_issue,
-        observe_source=observe_source)
+        observe_source=observe_source, coalesce_native_scope=coalesce_native_scope)
     return bind_commissioned_control_admission(evidence=evidence, observe_native=observe,
         prepare_workspace=prepare_workspace, decision_root=decision_root,
         control_uid=control_uid, **binding)
@@ -288,7 +289,8 @@ def bind_refreshing_protected_control_admission(*, policy_path, baseline, projec
                                                   observe_native_scope, observe_authority_issue,
                                                   observe_source, prepare_workspace, decision_root,
                                                   control_uid, standing_policy_snapshot=None,
-                                                  resolve_approved=None, **binding):
+                                                  resolve_approved=None, coalesce_native_scope=False,
+                                                  **binding):
     """Use the enrolled authority's current policy head, preserving exact scope."""
     from .ordinary_control_inputs import (ApprovedPolicyHead, bind_refreshing_control_inputs,
                                           bind_snapshot_control_inputs)
@@ -302,7 +304,7 @@ def bind_refreshing_protected_control_admission(*, policy_path, baseline, projec
         release_sha256=binding['release_binding_sha256'], timeout=50 if resolve_approved else 5)
     common = dict(baseline=baseline, projects=projects, observe_native=native,
         observe_native_scope=observe_native_scope, observe_authority_issue=observe_authority_issue,
-        observe_source=observe_source)
+        observe_source=observe_source, coalesce_native_scope=coalesce_native_scope)
     if standing_policy_snapshot is None:
         require(resolve_approved is None, 'ordinary_owner_runtime_policy_source_conflict')
         evidence, observe = bind_refreshing_control_inputs(policy_path=policy_path,

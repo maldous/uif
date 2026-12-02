@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
@@ -46,6 +47,7 @@ class ControlLaunchTest(unittest.TestCase):
             self.assertIsNone(compose.call_args.kwargs['policy_path'])
             self.assertIsNone(compose.call_args.kwargs['observe_approved_head'])
             self.assertEqual(compose.call_args.kwargs['standing_policy_snapshot'], self.snapshot)
+            self.assertFalse(compose.call_args.kwargs['coalesce_native_scope'])
             self.binding.transport.request.assert_called_once_with('/v1/status')
 
     def test_role_ports_keep_independent_completion_and_recovery(self):
@@ -58,6 +60,19 @@ class ControlLaunchTest(unittest.TestCase):
         self.assertIs(ports['admission'], admission.return_value)
         self.assertIs(ports['completion'], self.binding.completion_ingress)
         self.assertIs(recovery, self.binding.recovery_tick)
+
+    def test_existing_candidate_batch_capability_enables_paired_scope_coalescing(self):
+        paired = replace(self.binding, resolve_approved=Mock(), prepare_candidate=Mock(),
+                         prepare_candidates=Mock())
+        head = ApprovedPolicyHead(self.installation, 1, '5' * 64)
+        with patch.object(launch, 'bind_standing_policy_snapshot',
+                          return_value=lambda: (head, {'entries': []})), \
+             patch.object(launch.os, 'getuid', return_value=983), \
+             patch.object(launch.os, 'geteuid', return_value=983), \
+             patch.object(launch, 'bind_split_control_admission') as compose:
+            launch.build_control_admission(paired)
+        self.assertTrue(compose.call_args.kwargs['coalesce_native_scope'])
+        self.assertIs(compose.call_args.kwargs['prepare_candidates'], paired.prepare_candidates)
 
     def test_empty_snapshot_composes_the_real_split_admission(self):
         head = ApprovedPolicyHead(self.installation, 1, '5' * 64)

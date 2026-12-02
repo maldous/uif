@@ -30,6 +30,14 @@ class OrdinaryCurrentIssueObserverTest(unittest.TestCase):
         self.native.assert_called_once_with(self.f.hint)
         self.authority.assert_called_once_with(self.f.hint)
 
+    def test_paired_composition_passes_the_exact_prior_native_issue(self):
+        adapter = OrdinaryAdmissionEvidence.from_owner_observations(
+            authorization=lambda _: self.f.approved, observe_native_scope=self.native,
+            observe_authority_issue=self.authority, observe_source=lambda _: self.f.source,
+            observe_workspace=lambda _: self.f.receipt, coalesce_native_scope=True)
+        self.assertEqual(adapter.workspace(self.f.hint).plan, self.f.approved.plan)
+        self.native.assert_called_once_with(self.f.hint, self.f.issue)
+
     def test_native_digest_mismatch_holds(self):
         self.native.return_value['scope_sha256'] = 'f' * 64
         with self.assertRaisesRegex(Hold, 'ordinary_current_issue_native_mismatch'):

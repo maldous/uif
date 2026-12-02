@@ -56,13 +56,15 @@ class AuthenticatedOrdinaryWorkspace:
     approved_provisioning_sha256: str
 
 
-def bind_current_issue_observer(*, observe_native_scope, observe_authority_issue):
+def bind_current_issue_observer(*, observe_native_scope, observe_authority_issue,
+                                coalesce_native_scope=False):
     """Join two authenticated owner reads without deriving eligibility from a digest.
 
     Both callbacks are installed by the enrolled owner. The native callback
     observes an original receipt, not the async scope-reader invocation itself.
     """
-    require(callable(observe_native_scope) and callable(observe_authority_issue),
+    require(callable(observe_native_scope) and callable(observe_authority_issue)
+            and type(coalesce_native_scope) is bool,
             'ordinary_current_issue_observers')
 
     def observe(hint):
@@ -72,7 +74,19 @@ def bind_current_issue_observer(*, observe_native_scope, observe_authority_issue
                 and (current.project, current.scope.key.issue_id, current.scope_sha256) ==
                 (hint.project, hint.issue_id, pinned_sha(hint.scope_sha256)),
                 'ordinary_current_issue_authority_mismatch')
-        native = observe_native_scope(hint)
+        if coalesce_native_scope:
+            # The immediately preceding Native authority observation already
+            # carries the exact approved project scope.  The protected paired
+            # composition may pass it back to the same enrolled Native owner
+            # so its independent tracker read can bind to that observation
+            # without repeating the advisory project lookup.  This never
+            # authorises a mutation: later grant paths keep their current
+            # evidence and CAS checks.
+            native = observe_native_scope(hint, current)
+        else:
+            # Preserve the established one-argument owner contract for mixed
+            # versions and every composition without paired batch support.
+            native = observe_native_scope(hint)
         require(type(native) is dict and native.keys() == {'issue_id', 'identifier', 'scope_sha256'}
                 and (native['issue_id'], native['identifier'], native['scope_sha256']) ==
                 (current.scope.key.issue_id, current.issue_identifier, current.scope_sha256),
@@ -94,11 +108,13 @@ class OrdinaryAdmissionEvidence:
 
     @classmethod
     def from_owner_observations(cls, *, authorization, observe_native_scope,
-                                observe_authority_issue, observe_source, observe_workspace):
+                                observe_authority_issue, observe_source, observe_workspace,
+                                coalesce_native_scope=False):
         return cls(authorization=authorization, observe_source=observe_source,
                    observe_workspace=observe_workspace, observe_issue=bind_current_issue_observer(
                        observe_native_scope=observe_native_scope,
-                       observe_authority_issue=observe_authority_issue))
+                       observe_authority_issue=observe_authority_issue,
+                       coalesce_native_scope=coalesce_native_scope))
 
     def __init__(self, *, authorization, observe_issue, observe_source, observe_workspace):
         require(all(callable(read) for read in (authorization, observe_issue, observe_source, observe_workspace)),

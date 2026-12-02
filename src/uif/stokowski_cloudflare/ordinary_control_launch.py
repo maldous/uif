@@ -174,7 +174,8 @@ def build_control_admission(binding):
         observe_native_scope=binding.observe_native_scope,
         observe_authority_issue=binding.observe_authority_issue,
         observe_source=binding.observe_source,
-        prepare_workspace=binding.prepare_workspace, **standing)
+        prepare_workspace=binding.prepare_workspace,
+        coalesce_native_scope=binding.prepare_candidates is not None, **standing)
 
 
 def build_control_role_ports(*, assembly, binding):

@@ -56,3 +56,24 @@ class ControlHostBindingTest(unittest.TestCase):
              patch.dict(os.environ, {host._PIN_ENV:'0'*64}, clear=False):
             with self.assertRaisesRegex(Exception, 'host_pin'):
                 host.load_control_host_binding(assembly=self.assembly, broker=self.broker)
+
+    def test_existing_candidate_batch_capability_enables_paired_scope_coalescing(self):
+        configured = {**self.data, 'automatic_intake': {
+            'source_root': '/protected/sources',
+            'repositories': {'UIF': 'maldous/uif'},
+            'candidate_batch': True,
+        }}
+        prepare = Mock()
+        prepare.candidates = Mock()
+        prefix = 'uif.stokowski_cloudflare.'
+        with patch.object(host, 'protected_record', return_value=configured), \
+             patch.dict(os.environ, {host._PIN_ENV:digest(configured)}, clear=False), \
+             patch(prefix + 'ordinary_standing_source.bind_standing_source_selector',
+                   return_value=Mock()), \
+             patch(prefix + 'ordinary_standing_intake.bind_standing_intake',
+                   return_value=(Mock(), prepare)), \
+             patch.object(host, 'bind_native_raw_candidate_client', return_value=Mock()), \
+             patch(prefix + 'ordinary_native_evidence_transport.bind_native_raw_candidates_client',
+                   return_value=Mock()):
+            _, sources = host.load_control_host_binding(assembly=self.assembly, broker=self.broker)
+        self.assertTrue(callable(sources.prepare_candidates))
