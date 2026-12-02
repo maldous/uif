@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 import time
 
-from uif.handoff_store import digest
+from uif.handoff_store import Hold, digest
 from uif.effect_authority import Lease
 from uif.stokowski_cloudflare.ordinary_guarded_evaluator import PreparedGuardedEvaluation
 from uif.stokowski_cloudflare.ordinary_pool_owner_review import (
@@ -74,6 +74,37 @@ class PoolOwnerReviewTest(unittest.TestCase):
             'state':'exited-clean', 'request_sha256':'3'*64,
             'receipt_sha256':digest(terminal), 'exit_code':0, 'terminal':terminal})
         self.assertIn(('finish', lease_id(self.request), True, 'succeeded'), self.calls)
+
+    def test_known_pool_admission_refusal_is_a_hold_without_a_retained_original(self):
+        class AdmissionError(RuntimeError):
+            pass
+
+        class RefusingPool(self.Pool):
+            def admit(inner, lease, binding, provider, host):
+                raise AdmissionError('invalid_source_identity')
+
+        owner = OrdinaryPoolReviewOwner(
+            custody=self.custody, trust=self.trust,
+            record_root=self.workspace.parent / 'records', pool_class=RefusingPool,
+            prepare_launch=lambda preparation, lease, binding: self.prepared,
+            admission_errors=(AdmissionError,))
+        with self.assertRaisesRegex(Hold, 'ordinary_pool_review_pool_admission'):
+            owner.prepare(self.preparation)
+        self.assertIsNone(owner.lookup(self.request))
+        self.assertNotIn(self.request.original_id, owner._fences)
+
+    def test_unlisted_pool_error_is_not_masked_as_admission_hold(self):
+        class BrokenPool(self.Pool):
+            def admit(inner, lease, binding, provider, host):
+                raise RuntimeError('unexpected')
+
+        owner = OrdinaryPoolReviewOwner(
+            custody=self.custody, trust=self.trust,
+            record_root=self.workspace.parent / 'records', pool_class=BrokenPool,
+            prepare_launch=lambda preparation, lease, binding: self.prepared,
+            admission_errors=())
+        with self.assertRaisesRegex(RuntimeError, 'unexpected'):
+            owner.prepare(self.preparation)
 
     def test_actual_symphony_pool_accepts_exact_readonly_binding(self):
         source = Path('/opt/uif-stokowski/releases/2d2782862330fdc738ebce6d125a9e254ca80f44/capacity/symphony_capacity.py')
