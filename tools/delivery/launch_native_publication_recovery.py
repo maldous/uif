@@ -1,0 +1,39 @@
+"""Launch the pinned native service with the approved publication continuation."""
+
+from hashlib import sha256
+from pathlib import Path
+import runpy
+import sys
+
+
+CORE = Path("/opt/uif-stokowski/native-core-20261113-a1")
+PREDECESSOR = Path("/opt/uif-stokowski/uif1359-native-codex-20261203-v1")
+SITE_PACKAGES = Path("/opt/uif-stokowski/uif1313-normal-stock-codex-scope-2c81c1eb/venv/lib/python3.12/site-packages")
+PINNED = {
+    PREDECESSOR / "native-entry.py": "53e060a1e8bd41aab82891ce7ee65cffc3b1839775d49b3442971b26f5ca9ab8",
+    CORE / "python/stokowski/orchestrator.py": "610cbf97a5f36c9dd305cfe456245a9efc29625287b44211adbd5cea77c3511f",
+    CORE / "python/stokowski/publication.py": "7d2007cc7993e496e11a0da30152278951b31f2c4f42c9dcacd0582619aca48b",
+    CORE / "python/stokowski/runner.py": "2492210a8d43cae9b2e0ebae256f8d37298fc75c0f2c65c3fdbd66a925c6b351",
+}
+
+
+def main() -> None:
+    for path, digest in PINNED.items():
+        if sha256(path.read_bytes()).hexdigest() != digest:
+            raise RuntimeError(f"Native release pin changed: {path}")
+
+    sys.path[0:0] = [str(CORE / "python"), str(CORE / "web-deps"), str(SITE_PACKAGES),
+                      str(Path(__file__).resolve().parent)]
+    from stokowski import publication, runner
+    from stokowski.orchestrator import Orchestrator
+    from stokowski.tracking import parse_latest_tracking
+    from stokowski_native_publication_recovery import install_publication_recovery
+    from stokowski_native_publisher_runner import install_publisher_network
+
+    install_publication_recovery(Orchestrator, publication, parse_latest_tracking)
+    install_publisher_network(runner)
+    runpy.run_path(str(PREDECESSOR / "native-entry.py"), run_name="__main__")
+
+
+if __name__ == "__main__":
+    main()

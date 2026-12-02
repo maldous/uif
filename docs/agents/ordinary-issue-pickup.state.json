@@ -2,6 +2,42 @@
   "schema": "uif.ordinary-issue-pickup-state/1",
   "transitions": [
     {
+      "id": "NATIVE-FOO-01",
+      "from_state": "ResultRetained",
+      "to_state": "Reviewed",
+      "context": "The selected Foo native workflow retained the exact candidate from the original investigation.",
+      "action": "Join issue UUID, workflow run, candidate and integration base to the separately registered plan-mode review and its durable report.",
+      "response": "An exact review approval permits native publication preflight under the existing authorizations.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-1361 run 1 review comment 09ebfc28-2c33-40cc-9195-fdf8d1a31f09, matching local review binding and the one-file commit 28e7a883eed165c8eced50dac58e83ec9270c695."
+      }
+    },
+    {
+      "id": "NATIVE-FOO-02",
+      "from_state": "Reviewed",
+      "to_state": "OutcomeHeld",
+      "context": "The native publisher retains the original intent but cannot reach GitHub from its workspace sandbox. Authenticated GitHub readback found no exact candidate ref or PR.",
+      "action": "Preserve the original intent, exact candidate and review. Verify the renderer's report and the original's destination state before any continuation.",
+      "response": "Native records a blocked publication outcome. Same-original continuation requires a supported runner transport and workflow path.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-1361 operation 03218eca22cd497a8f322908be7a82cd, blocked publication report d98dd649-9db4-4213-bb33-771e570b6297, the sandbox lookup failure and authenticated ref and PR readback."
+      }
+    },
+    {
+      "id": "NATIVE-FOO-03",
+      "from_state": "OutcomeHeld",
+      "to_state": "BlockedReservationReleased",
+      "context": "Native has posted one blocked report and must finish the existing exception settlement.",
+      "action": "Read back the exact gate comment, Linear Blocked state and native retirement for the same issue and run.",
+      "response": "The reservation is released after the completed Blocked settlement. A later pickup with spare capacity supplies no causal refill evidence.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-1361 run 1 gate comment 6aaf198e-54e9-4a91-9726-adb6c1d6bd7c, completed gate-retired settlement and Foo journal at 10:36:22 AEDT on 3 December 2026. For causal refill, observe a waiting eligible issue, previously exhausted applicable capacity and admission made possible by the release."
+      }
+    },
+    {
       "id": "WR-01",
       "from_state": "StartupRecovery",
       "to_state": "Configured",
