@@ -19,6 +19,7 @@ _POOL = Path('/var/lib/uif-stokowski/runtime/pool')
 _STAGE = _POOL.parent / 'ordinary-review'
 _POLICY = Path('/etc/uif-stokowski/capacity-policy.json')
 _CAPACITY = Path('/opt/uif-stokowski/releases/2d2782862330fdc738ebce6d125a9e254ca80f44/capacity/symphony_capacity.py')
+_INSTALL_ROOT = _CAPACITY.parents[3]
 
 
 def _protected_bytes(path, pin):
@@ -47,7 +48,7 @@ def _private_directory(path):
 
 def build_foo_native_pool_owner(*, config, stock, projects):
     """Load only the selected release's fixed profile and installed capacity code."""
-    require(type(config) is dict and set(config) == {
+    require(type(config) is dict and set(config) - {'capacity_module_path'} == {
                 'schema', 'profile', 'profile_sha256', 'reviewer', 'review_custody',
                 'capacity_module_sha256', 'capacity_policy_sha256', 'quota_limit_id',
                 'quota_account_sha256', 'timeout_seconds'}
@@ -67,9 +68,15 @@ def build_foo_native_pool_owner(*, config, stock, projects):
         policy = decode(_protected_bytes(_POLICY, config['capacity_policy_sha256']), limit=128_000)
         symphony = policy['symphony']
         require(symphony['pool_path'] == str(_POOL), 'ordinary_foo_native_pool_policy')
+        module_path = config.get('capacity_module_path', str(_CAPACITY))
+        require(type(module_path) is str, 'ordinary_foo_native_pool_module_path')
+        module_path = Path(module_path)
+        require(module_path.is_relative_to(_INSTALL_ROOT) and '..' not in module_path.parts
+                and module_path.name == _CAPACITY.name and module_path.parent.name == 'capacity',
+                'ordinary_foo_native_pool_module_path')
         capacity = ModuleType('_uif_foo_capacity')
-        capacity.__file__ = str(_CAPACITY)
-        exec(compile(_protected_bytes(_CAPACITY, config['capacity_module_sha256']), str(_CAPACITY),
+        capacity.__file__ = str(module_path)
+        exec(compile(_protected_bytes(module_path, config['capacity_module_sha256']), str(module_path),
                      'exec', dont_inherit=True), capacity.__dict__)
         for directory in (_STAGE, _STAGE / 'operations', _STAGE / 'records'):
             _private_directory(directory)

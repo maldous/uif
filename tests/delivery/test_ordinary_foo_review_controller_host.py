@@ -44,6 +44,23 @@ class ControllerHostPreparedTest(unittest.TestCase):
         self.assertIsNone(adapter.start(self.request, self.case.current))
         self.assertEqual(call.call_args.args, ('start', 'f'*64))
 
+    def test_prefork_refusal_is_held_and_never_restarted_by_the_ordinary_path(self):
+        """A continuation needs a distinct authenticated controller capability.
+
+        The ordinary one-shot path must not reinterpret a no-child result as
+        permission to issue a second helper start.  In particular, a later
+        caller cannot turn a typed ``refused-before-fork`` observation into a
+        generic replay of the sealed review launch.
+        """
+        adapter = PreparedControllerReview(self.material, Mock(return_value=self.prepared))
+        call = Mock(return_value={'request_sha256':'3'*64, 'state':'refused-before-fork'})
+        object.__setattr__(self.helper, 'call', call)
+        with self.assertRaisesRegex(Hold, 'review_controller_host_start'):
+            adapter.start(self.request, self.case.current)
+        self.assertIsNone(adapter.start(self.request, self.case.current))
+        self.assertEqual([item.args for item in call.call_args_list],
+                         [('start', 'f'*64), ('observe', 'f'*64)])
+
     def test_prepared_reader_drift_is_held_before_helper(self):
         adapter = PreparedControllerReview(self.material, Mock(side_effect=[self.prepared,
             PreparedGuardedEvaluation(self.request, 883, '4'*64, '5'*64, '6'*64,
