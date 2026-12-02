@@ -1,17 +1,19 @@
+from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from uif.handoff_store import Hold, digest
 from uif.stokowski_cloudflare.ordinary_foo_review_controller_host import (
     ControllerHostMaterial, PreparedControllerReview,
 )
+from uif.stokowski_cloudflare.ordinary_foo_review_controller import ControllerReviewGuard
 from uif.stokowski_cloudflare import ordinary_foo_review_controller_host as host
 from uif.stokowski_cloudflare.ordinary_foo_review_guard import TypedRoleHelper
 from uif.stokowski_cloudflare.ordinary_guarded_evaluator import PreparedGuardedEvaluation
 from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
-from uif.stokowski_cloudflare.ordinary_review_journal import ReviewCustody
+from uif.stokowski_cloudflare.ordinary_review_journal import ReviewCustody, verified_review_verdict
 from uif.stokowski_cloudflare.ordinary_review_worker import ReviewEvaluationRequest
 import test_ordinary_review_evidence as fixtures
 
@@ -95,3 +97,89 @@ class ControllerHostPreparedTest(unittest.TestCase):
                 self.helper, OwnerEndpoint(root / 'controller/review-guard.sock', 879),
                 pool_endpoint=OwnerEndpoint(root / 'native/review-pool.sock', 1000),
                 recovery=True)
+
+    def _historical_prefork_adapter(self, lookup=None):
+        root = host._RECOVERY_ROOT
+        material = ControllerHostMaterial(
+            'b'*64, 'c'*64, 'd'*64, 'e'*64, self.material.custody,
+            OwnerEndpoint(root / 'native/guard-source.sock', 1000), self.helper,
+            OwnerEndpoint(root / 'controller/review-guard.sock', 879),
+            pool_endpoint=OwnerEndpoint(root / 'native/review-pool.sock', 1000),
+            recovery=True)
+        request = ReviewEvaluationRequest(host._HISTORICAL_PREFORK_ORIGINAL, '2'*64,
+            self.case.signal, self.case.reviewer, 'd'*64)
+        runner = {'slot': host._HISTORICAL_PREFORK_SLOT,
+                  'launch_sha256': host._HISTORICAL_PREFORK_LAUNCH,
+                  'lease_id': 'lease', 'role_policy_sha256': 'e'*64}
+        prepared = PreparedGuardedEvaluation(request, 883, '4'*64, '5'*64, '6'*64,
+            'e'*64, '/work', '/attempt', runner, digest(runner))
+        reader = Mock(return_value=prepared)
+        adapter = PreparedControllerReview(material, reader,
+            prepared_lookup=Mock(return_value=None) if lookup is None else lookup)
+        return request, prepared, reader, adapter
+
+    def test_historical_prefork_accepts_only_the_exact_canonical_absence(self):
+        request, _, reader, adapter = self._historical_prefork_adapter()
+        call = Mock(return_value={
+            'schema': 'uif-role-launch/1', 'state': 'absent',
+            'request_sha256': host._HISTORICAL_PREFORK_LAUNCH,
+            'receipt_sha256': None, 'exit_code': None, 'output_sha256': None,
+        })
+        object.__setattr__(self.helper, 'call', call)
+        self.assertTrue(adapter.observe_prefork(request, self.case.current))
+        call.assert_called_once_with('observe', host._HISTORICAL_PREFORK_SLOT)
+        reader.assert_not_called()
+
+    def test_historical_prefork_never_reinterprets_a_terminal_or_started_state(self):
+        request, _, reader, adapter = self._historical_prefork_adapter()
+        call = Mock(return_value={
+            'schema': 'uif-role-launch/1', 'state': 'refused-before-fork',
+            'request_sha256': host._HISTORICAL_PREFORK_LAUNCH,
+            'receipt_sha256': '7'*64, 'exit_code': None, 'output_sha256': None,
+        })
+        object.__setattr__(self.helper, 'call', call)
+        self.assertFalse(adapter.observe_prefork(request, self.case.current))
+        call.assert_called_once_with('observe', host._HISTORICAL_PREFORK_SLOT)
+        reader.assert_not_called()
+
+    def test_historical_prefork_cross_checks_but_does_not_require_a_persisted_row(self):
+        lookup = Mock()
+        request, prepared, reader, adapter = self._historical_prefork_adapter(lookup)
+        lookup.return_value = prepared
+        call = Mock(return_value={
+            'schema': 'uif-role-launch/1', 'state': 'absent',
+            'request_sha256': host._HISTORICAL_PREFORK_LAUNCH,
+            'receipt_sha256': None, 'exit_code': None, 'output_sha256': None,
+        })
+        object.__setattr__(self.helper, 'call', call)
+        self.assertTrue(adapter.observe_prefork(request, self.case.current))
+        lookup.assert_called_once_with(request)
+        reader.assert_not_called()
+
+    def test_historical_prefork_holds_on_a_persisted_row_for_another_launch(self):
+        lookup = Mock()
+        request, prepared, _, adapter = self._historical_prefork_adapter(lookup)
+        foreign_runner = {**prepared.runner_request, 'launch_sha256': '8'*64}
+        lookup.return_value = PreparedGuardedEvaluation(
+            prepared.evaluation, prepared.reviewer_uid, prepared.guard_sha256,
+            prepared.dropper_sha256, prepared.runtime_sha256, prepared.role_policy_sha256,
+            prepared.workspace, prepared.directory, foreign_runner, digest(foreign_runner))
+        call = Mock()
+        object.__setattr__(self.helper, 'call', call)
+        with self.assertRaisesRegex(Hold, 'prefork_binding'):
+            adapter.observe_prefork(request, self.case.current)
+        call.assert_not_called()
+
+    def test_controller_prefork_reauthenticates_native_before_read_only_hook(self):
+        callback = Mock(return_value=True)
+        guard = ControllerReviewGuard(879, 883, self.material.custody,
+            Mock(return_value=self.case.current), Mock(), Mock(), Mock(), callback)
+        with patch('uif.stokowski_cloudflare.ordinary_foo_review_controller.os.getuid', return_value=879), \
+             patch('uif.stokowski_cloudflare.ordinary_foo_review_controller.os.geteuid', return_value=879):
+            # The evidence seal must be Native's value, not arbitrary reviewer bytes.
+            pins = asdict(verified_review_verdict(self.material.custody, self.case.current, verdict=False))
+            del pins['accepted']
+            request = ReviewEvaluationRequest('1'*64, digest(pins), self.case.signal,
+                self.case.reviewer, 'd'*64)
+            self.assertTrue(guard.observe_prefork(request))
+        callback.assert_called_once_with(request, self.case.current)

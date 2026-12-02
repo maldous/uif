@@ -292,7 +292,7 @@ def read_foo_historical_review_packet(requested_pin):
     return packet, request, control, native
 
 
-def _historical_binding(material, requested_pin):
+def _historical_binding(material, requested_pin, *, observe_prefork=None):
     """Return the root-observed UIF-1349 first-launch bridge, or None."""
     if requested_pin is None:
         return None
@@ -301,6 +301,8 @@ def _historical_binding(material, requested_pin):
     packet, request, control, native = read_foo_historical_review_packet(requested_pin)
     case_root = historical_review_packet_root(packet)
     case = next(case for case in _HISTORICAL_CASES if case.root == case_root)
+    require(observe_prefork is None or callable(observe_prefork),
+            'ordinary_foo_reviewer_historical_prefork_binding')
     reviewer = _identity(request.get('reviewer'))
     owner = _identity(control.get('control_identity'))
     require(owner != material.custody.reviewer, 'ordinary_foo_reviewer_historical_owner')
@@ -328,7 +330,7 @@ def _historical_binding(material, requested_pin):
     def reserve(evidence):
         if (type(evidence) is not FirstGuardedRecoveryEvidence
                 or evidence.owner != owner or asdict(evidence.request) != request
-                or evidence.intent_sha256 != _HISTORICAL_INTENT):
+                or evidence.intent_sha256 != case.intent_sha256):
             return None
         require(os.getuid() == os.geteuid() == material.custody.reviewer_uid,
                 'ordinary_foo_reviewer_historical_writer')
@@ -341,7 +343,16 @@ def _historical_binding(material, requested_pin):
             evidence.evidence_sha256, evidence.evaluator_profile_sha256,
             retained.producer_sha256, retained.created)
 
-    return FirstGuardedRecoveryBinding(owner, observe, reserve, case.review_original)
+    confirm_prefork = None
+    if case.review_original == _HISTORICAL_REVIEW and observe_prefork is not None:
+        def confirm_prefork(candidate):
+            # The original bootstrap bytes have just been checked by reserve.
+            # An old packet or a missing local verdict cannot by itself reopen
+            # it. Only the enrolled Controller's exact current Guard read can.
+            return asdict(candidate) == request and observe_prefork(candidate) is True
+
+    return FirstGuardedRecoveryBinding(owner, observe, reserve, case.review_original,
+                                       confirm_prefork)
 
 
 @dataclass(frozen=True)
@@ -365,6 +376,7 @@ class ReviewerGuardBroker:
     recover_guarded: object
     wait_for_terminal_projection: object
     build_decision: object
+    observe_prefork: object = None
 
     def __post_init__(self):
         require(all(callable(item) for item in (
@@ -374,7 +386,8 @@ class ReviewerGuardBroker:
             self.recover_guarded,
             self.wait_for_terminal_projection,
             self.build_decision,
-        )), 'ordinary_foo_reviewer_guard_broker')
+        )) and (self.observe_prefork is None or callable(self.observe_prefork)),
+                'ordinary_foo_reviewer_guard_broker')
 
 
 class ReviewerStockCodexRunner:
@@ -479,10 +492,11 @@ def _material(value):
         raise Hold('ordinary_foo_reviewer_host_shape') from None
 
 
-def _fixed_broker(material, endpoint, provenance):
-    prepare, observe, start = bind_controller_review_guard_client(
+def _fixed_broker(material, endpoint, provenance, *, include_prefork=False):
+    prepare, observe, start, *prefork = bind_controller_review_guard_client(
         endpoint=endpoint, reviewer_uid=material.custody.reviewer_uid, control_uid=endpoint.uid,
-        release_sha256=material.release_binding_sha256, profile_sha256=material.profile_sha256)
+        release_sha256=material.release_binding_sha256, profile_sha256=material.profile_sha256,
+        include_prefork=include_prefork)
     prepared, by_runner, proofs = {}, {}, {}
 
     def ensure(request):
@@ -553,7 +567,7 @@ def _fixed_broker(material, endpoint, provenance):
         bind_native_completion_result_client(endpoint=material.native_completion_endpoint,
             owner_uid=material.custody.reviewer_uid, release_sha256=material.release_binding_sha256),
         lambda: True, lambda mode: provenance, lambda request: '', lambda request: True,
-        run_guarded_decision, recover, wait, build_decision)
+        run_guarded_decision, recover, wait, build_decision, prefork[0] if prefork else None)
 
 
 def _prepared_scope(broker, request, prepared):
@@ -607,7 +621,7 @@ def _load_reviewer_host_binding(*, assembly, broker, config_path, config_pin_env
         # exact realm, profile and root custody before any listener binds.
         read_foo_historical_review_packet(historical_pin)
     if broker is None:
-        broker = _fixed_broker(material, endpoint, provenance)
+        broker = _fixed_broker(material, endpoint, provenance, include_prefork=recovery)
     require(type(broker) is ReviewerGuardBroker, 'ordinary_foo_reviewer_guard_broker')
     runner = ReviewerStockCodexRunner(stock, broker)
     return material, FooReviewerSources(
@@ -615,7 +629,8 @@ def _load_reviewer_host_binding(*, assembly, broker, config_path, config_pin_env
         broker.resolve_current, broker.resource_check,
         runner.install_decision_callback, runner.read_decision_callback, runner.recover_guarded,
         lambda request, prepared: _prepared_scope(broker, request, prepared),
-        _historical_binding(material, historical_pin))
+        _historical_binding(material, historical_pin,
+                            observe_prefork=broker.observe_prefork if recovery else None))
 
 
 def load_reviewer_host_binding(*, assembly, broker=None):

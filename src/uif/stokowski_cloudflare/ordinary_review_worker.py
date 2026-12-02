@@ -70,6 +70,7 @@ class FirstGuardedRecoveryBinding:
     # A first-launch exception must be named, not inferred from a missing
     # observation for an unrelated ordinary review.
     original_id: str = None
+    confirm_prefork: object = None
 
 
 def _retained_receipt(custody, request):
@@ -113,7 +114,10 @@ def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_cu
         and callable(first_guarded_recovery.observe_first_guarded)
         and callable(first_guarded_recovery.reserve_first_guarded)
         and (first_guarded_recovery.original_id is None
-             or type(first_guarded_recovery.original_id) is str)),
+             or type(first_guarded_recovery.original_id) is str)
+        and (first_guarded_recovery.confirm_prefork is None or (
+            first_guarded_recovery.original_id is not None
+            and callable(first_guarded_recovery.confirm_prefork)))),
         'ordinary_review_worker_first_guarded_binding')
     profile = pinned_sha(evaluator_profile_sha256)
 
@@ -146,8 +150,15 @@ def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_cu
                 and type(eligibility.created) is bool,
                 'ordinary_review_worker_first_guarded_eligibility')
         token(eligibility.eligibility_id)
-        if eligibility.created is not True:
-            return None
+        if not eligibility.created:
+            # A retained bootstrap can precede a failed Pool preparation. The
+            # current enrolled Controller must independently prove that the
+            # exact sealed launch has not entered the guard. The evaluator
+            # still uses its existing durable one-shot run reservation.
+            confirm = first_guarded_recovery.confirm_prefork
+            if (confirm is None or request.original_id != first_guarded_recovery.original_id
+                    or confirm(request) is not True):
+                return None
         try:
             return submit_evaluation(request, current)
         except OSError:
