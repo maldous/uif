@@ -114,19 +114,25 @@ def bind_native_completion_recovery_source(*, native_uid, projects, composition,
                         and original.attempt_id == attempt.session_id
                         and grant.attempts == (original.attempt_id,),
                         'ordinary_completion_recovery_candidate')
+                record = getattr(attempt, 'settlement_record', None)
+                run = record.get('run') if isinstance(record, dict) else None
+                require(type(run) is int and 0 < run <= 2**53-1,
+                        'ordinary_completion_recovery_candidate')
                 _, result = composition.read_only_completion_inputs(owner, issue, attempt, grant, original)
                 signal = OrdinaryCompletionSignal(owner.project_name, original.lease.fence,
                     original.attempt_id, grant.claim(composition.remote.identity).request_id,
-                    grant.expected_grant_sha256, grant.scope_sha256,
-                    attempt.settlement_record['run'], result)
+                    grant.expected_grant_sha256, grant.scope_sha256, run, result)
                 _signal(signal, enabled)
                 observed = composition.read_only_completion_inputs(
                     owner, issue, attempt, grant, original, evidence_for=signal)
                 require(type(observed) is ProtectedOrdinaryResult and observed.retained_signal == signal,
                         'ordinary_completion_recovery_original_changed')
                 signals.append(signal)
-            except (Hold, OSError):
+            except (Hold, OSError, KeyError):
                 # An unresolved individual original cannot hold other projects.
+                # Protected retained inputs can be removed or reshaped while a
+                # Native reader is paging.  That candidate is unavailable for
+                # this read, not evidence that its siblings are unavailable.
                 held += 1
         return CompletionRecoveryPage(_unique_signals(tuple(signals), enabled), page.next_cursor, held)
 

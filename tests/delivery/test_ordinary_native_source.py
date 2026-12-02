@@ -152,6 +152,37 @@ class OrdinaryNativeSourceTest(unittest.TestCase):
         with self.assertRaisesRegex(Hold, 'ordinary_completion_cursor'):
             composition.read_current_ordinary_completion(1, 'missing')
 
+    def test_result_reader_uses_only_the_exact_candidate_and_rejects_wrong_result(self):
+        from test_ordinary_review_evidence import OrdinaryReviewEvidenceTest
+
+        case = OrdinaryReviewEvidenceTest()
+        case.setUp()
+        remote = SimpleNamespace(identity=object())
+        composition = NativeComposition(remote, '/unused')
+        issue = SimpleNamespace(id=case.signal.fence.scope.key.issue_id)
+        attempt = SimpleNamespace(session_id=case.signal.attempt_id)
+        owner = SimpleNamespace(project_name=case.signal.project, running={issue.id: attempt})
+        grant = SimpleNamespace()
+        exact = NativeCompletionCandidate(owner, issue, attempt, grant, object())
+        unrelated = NativeCompletionCandidate(owner, issue, attempt, grant, object())
+        composition._ordinary_completion_candidates = {
+            '0' * 64: unrelated,
+            case.signal.claim_request_id: exact,
+        }
+        composition.read_only_completion_inputs = Mock(return_value=case.current)
+
+        self.assertIs(composition.resolve_current_ordinary_result(case.signal), case.current)
+        composition.read_only_completion_inputs.assert_called_once_with(
+            owner, issue, attempt, grant, exact.original, evidence_for=case.signal)
+        self.assertIsNone(composition.resolve_current_ordinary_result(
+            replace(case.signal, claim_request_id='1' * 64)))
+        self.assertEqual(composition.read_only_completion_inputs.call_count, 1)
+
+        composition.read_only_completion_inputs.return_value = replace(case.current,
+            retained_signal=replace(case.signal, run=case.signal.run + 1))
+        with self.assertRaisesRegex(Hold, 'ordinary_completion_result'):
+            composition.resolve_current_ordinary_result(case.signal)
+
     def test_live_candidate_refreshes_only_the_exact_retained_claim(self):
         from test_ordinary_review_evidence import OrdinaryReviewEvidenceTest
 

@@ -96,6 +96,37 @@ class CompletionRecoveryTest(unittest.TestCase):
         self.assertEqual(read(1, 'more'), self.page((), held=1))
         self.assertEqual(composition.read_only_completion_inputs.call_count, 4)
 
+    def test_native_source_holds_a_keyerror_candidate_without_hiding_healthy_sibling(self):
+        signal = self.signal
+        other = replace(signal, project='UIF', attempt_id='second', claim_request_id='0' * 64)
+        identity = object()
+
+        def candidate(current, record):
+            owner = SimpleNamespace(project_name=current.project)
+            issue = SimpleNamespace(id=current.fence.scope.key.issue_id)
+            attempt = SimpleNamespace(session_id=current.attempt_id, settlement_record=record)
+            grant = SimpleNamespace(attempts=(current.attempt_id,),
+                expected_grant_sha256=current.grant_sha256, scope_sha256=current.scope_sha256,
+                claim=Mock(return_value=SimpleNamespace(request_id=current.claim_request_id)))
+            original = SimpleNamespace(project=current.project, attempt_id=current.attempt_id,
+                                       lease=SimpleNamespace(fence=current.fence))
+            return recovery.NativeCompletionCandidate(owner, issue, attempt, grant, original)
+
+        broken, healthy = candidate(other, {}), candidate(signal, {'run': signal.run})
+
+        def read_inputs(owner, issue, attempt, grant, original, *, evidence_for=None):
+            if attempt is broken.attempt:
+                raise KeyError('run')
+            return self.f.case.current if evidence_for is not None else (self.f.root, signal.completion_sha256)
+
+        composition = SimpleNamespace(remote=SimpleNamespace(identity=identity),
+            read_only_completion_inputs=Mock(side_effect=read_inputs))
+        read = recovery.bind_native_completion_recovery_source(native_uid=os.geteuid(),
+            projects=self.projects, composition=composition,
+            read_current=Mock(return_value=self.page((broken, healthy))))
+
+        self.assertEqual(read(2), self.page((signal,), held=1))
+
     def test_control_recovers_same_authority_original_without_replaying_send(self):
         cf = control_fixture.CompletionReconcileTest()
         cf.setUp()

@@ -2694,18 +2694,21 @@ class NativeComposition:
         require(type(signal) is OrdinaryCompletionSignal,
                 'authority_ordinary_completion_signal')
         with self._ordinary_completion_lock:
-            candidates = tuple(self._ordinary_completion_candidates.values())
-        for candidate in candidates:
-            try:
-                observed = self.read_only_completion_inputs(
-                    candidate.owner, candidate.issue, candidate.attempt,
-                    candidate.grant, candidate.original, evidence_for=signal)
-            except Hold:
-                continue
-            require(type(observed) is ProtectedOrdinaryResult and observed.retained_signal == signal,
-                    'authority_ordinary_completion_result')
-            return observed
-        return None
+            candidate = self._ordinary_completion_candidates.get(signal.claim_request_id)
+        if candidate is None:
+            return None
+        try:
+            observed = self.read_only_completion_inputs(
+                candidate.owner, candidate.issue, candidate.attempt,
+                candidate.grant, candidate.original, evidence_for=signal)
+        except (Hold, OSError, KeyError):
+            # The exact retained original can be transiently incomplete or
+            # unavailable.  Do not inspect unrelated candidates to answer an
+            # exact signal request.
+            return None
+        require(type(observed) is ProtectedOrdinaryResult and observed.retained_signal == signal,
+                'authority_ordinary_completion_result')
+        return observed
 
     def register_ordinary_pool_review_preparer(self, owner, prepare):
         """Attach one installed Pool-owner review preparer to its live owner.
@@ -2983,7 +2986,9 @@ class NativeComposition:
         from .read_only_settlement import completion_digest, verified_native_result
 
         record = attempt.settlement_record
-        require(record.get('kind') == 'worker' and record.get('phase') == 'report-unknown'
+        run = record.get('run') if isinstance(record, dict) else None
+        require(type(run) is int and 0 < run <= 2**53-1
+                and record.get('kind') == 'worker' and record.get('phase') == 'report-unknown'
                 and record.get('original_status') == 'succeeded' and record.get('report_posted') is False
                 and not record.get('attempted') and not record.get('publication_event')
                 and record.get('result_text') == attempt.result_text
@@ -3025,7 +3030,7 @@ class NativeComposition:
                 # existing row or a transport error is not absence.
                 require(receipt is None, 'authority_read_only_report_not_absent')
                 disposition = {'kind': 'exact-original-absent', 'operation_sha256': sha256(saved).hexdigest()}
-        expected = completion_digest(fence=fence, attempt_id=attempt.session_id, run=record['run'],
+        expected = completion_digest(fence=fence, attempt_id=attempt.session_id, run=run,
             intent_sha256=intent_sha256, result_sha256=result_sha256, report_disposition=disposition)
         if evidence_for is None:
             return path, expected
@@ -3036,7 +3041,7 @@ class NativeComposition:
                      evidence_for.run, evidence_for.completion_sha256) ==
                     (owner.project_name, fence, attempt.session_id,
                      grant.claim(self.remote.identity).request_id, grant.expected_grant_sha256,
-                     grant.scope_sha256, record['run'], expected)
+                     grant.scope_sha256, run, expected)
                 and original.project == owner.project_name
                 and original.attempt_id == attempt.session_id
                 and original.lease.fence.scope == grant.scope
