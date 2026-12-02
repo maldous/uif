@@ -575,3 +575,13 @@ role/ownership readback and the same original receives its real Guard/Pool
 preparation. A final authenticated reviewer decision remains required for that
 original. This is a source-linked incident distinction, not a new operational
 gate. [UIF-1353 host-update record](https://linear.app/maldous/issue/UIF-1353#comment-7703ce3e-837d-4047-833b-9744b0a3d816)
+
+### Emergency authority quiesce
+
+On 2 December, the signed workflow lacked an independent live discovery
+throttle. Scans reported `registered=0` while three UIF issues were settling.
+The user authorized an out-of-band systemd freeze of four exact Foo processes.
+The kernel confirmed all four cgroups were frozen, and Cloudflare Analytics
+reported zero authority requests after 01:07:46 UTC. Preserve each original
+and reconcile its current authority state on deliberate resumption.
+[Incident record](https://linear.app/maldous/issue/UIF-1348#comment-92eebf21-091d-48d4-8408-a5f46a136906)
