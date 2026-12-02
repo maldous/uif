@@ -192,6 +192,28 @@ class OrdinaryReviewWorkerTest(unittest.TestCase):
         self.assertEqual(self.observe.call_count, 2)
         self.assertEqual(self.observe.call_args.args, (request,))
 
+    def test_consumed_bootstrap_requires_current_prefork_confirmation(self):
+        request, intent = self.preexisting()
+        owner = worker.AuthorityIdentity('owner', '1'*64, '2'*64, 'trusted-owner')
+        evidence = worker.FirstGuardedRecoveryEvidence(
+            owner, request, intent.producer_sha256, request.evidence_sha256,
+            request.evaluator_profile_sha256, True, True, True)
+        retained = worker.FirstGuardedBootstrapEligibility(
+            owner, request.original_id, intent.producer_sha256, request.evidence_sha256,
+            request.evaluator_profile_sha256, 'bootstrap-1', False)
+        confirm = Mock(side_effect=[None, True])
+        recovery = worker.FirstGuardedRecoveryBinding(owner, Mock(return_value=evidence),
+            Mock(return_value=retained), request.original_id, confirm)
+        self.observe.return_value = None
+        self.submit.return_value = worker.ReviewEvaluationReceipt(request, 'run-1', True)
+        review = self.worker(recovery=recovery)
+        self.assertIsNone(review(self.case.signal))
+        self.submit.assert_not_called()
+        self.assertEqual(review(self.case.signal), self.case.approval)
+        self.assertEqual(review(self.case.signal), self.case.approval)
+        self.submit.assert_called_once_with(request, self.case.current)
+        self.assertEqual([call.args for call in confirm.call_args_list], [(request,), (request,)])
+
     def test_unverified_original_cannot_use_evaluator(self):
         self.current.return_value=replace(self.case.current,result_text='not original')
         with self.assertRaises(Hold):

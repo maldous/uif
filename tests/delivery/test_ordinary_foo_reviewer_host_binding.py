@@ -190,6 +190,43 @@ class ReviewerHostBindingTest(unittest.TestCase):
             with self.assertRaisesRegex(Hold, 'retained_native'):
                 host.read_foo_historical_review_packet(sha256(b'new-packet').hexdigest())
 
+    def test_each_source_qualified_case_observes_and_reserves_only_its_own_intent(self):
+        evidence_case = fixtures.OrdinaryReviewEvidenceTest()
+        evidence_case.setUp()
+        reviewer = evidence_case.reviewer
+        material = host.FooReviewerMaterial(
+            'f' * 64, '1' * 64,
+            host.ReviewCustody(Path('/private/reviewer'), reviewer, 883, 1000),
+            host._HISTORICAL_PROFILE, 983, ('UIF',),
+            OwnerEndpoint(Path('/run/uif/review-read.sock'), 1000))
+        retained = Mock(return_value=SimpleNamespace(producer_sha256='d' * 64, created=True))
+        for case in host._HISTORICAL_CASES[1:]:
+            review = ReviewEvaluationRequest(case.review_original, 'c' * 64,
+                evidence_case.signal, reviewer, host._HISTORICAL_PROFILE)
+            request = host.asdict(review)
+            owner = AuthorityIdentity(reviewer.authority_id, reviewer.deployment_sha256,
+                                      reviewer.policy_sha256, 'control')
+            packet = {'request_sha256': digest(request), 'reviewer': {
+                'role': 'reviewer', 'uid': 883,
+                'evaluation_intent_sha256': case.intent_sha256, 'absent_members': []}}
+            control = {'control_identity': host.asdict(owner)}
+            native = {'authority_installation_sha256': '1' * 64}
+            with patch.object(host, 'read_foo_historical_review_packet',
+                              return_value=(packet, request, control, native)), \
+                 patch.object(host, 'historical_review_packet_root', return_value=case.root), \
+                 patch.object(host, '_retain_handoff_original', retained), \
+                 patch.object(host.os, 'getuid', return_value=883), \
+                 patch.object(host.os, 'geteuid', return_value=883):
+                binding = host._historical_binding(material, 'e' * 64)
+                observed = binding.observe_first_guarded(review, case.intent_sha256)
+                self.assertIsNotNone(observed)
+                eligibility = binding.reserve_first_guarded(observed)
+            self.assertEqual(eligibility.original_id, case.review_original)
+            self.assertEqual(eligibility.intent_sha256, case.intent_sha256)
+            self.assertIsNone(binding.reserve_first_guarded(
+                replace(observed, intent_sha256='0' * 64)))
+        self.assertEqual(retained.call_count, 2)
+
     def test_nested_packet_rejects_an_unsafe_common_sealed_root(self):
         nested = host._HISTORICAL_CASES[1].root / 'first-guarded-unstarted.json'
         safe = SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0)

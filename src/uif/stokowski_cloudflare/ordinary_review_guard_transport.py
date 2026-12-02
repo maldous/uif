@@ -79,10 +79,12 @@ def _projection_wire(value):
 
 
 def bind_controller_review_guard_ingress(*, control_uid, reviewer_uid, release_sha256,
-                                         profile_sha256, prepare, observe, start, timeout=10):
+                                         profile_sha256, prepare, observe, start,
+                                         observe_prefork=None, timeout=10):
     """Controller endpoint: expose only sealed preparation and observation."""
     require(type(control_uid) is int and type(reviewer_uid) is int and control_uid != reviewer_uid
             and callable(prepare) and callable(observe) and callable(start)
+            and (observe_prefork is None or callable(observe_prefork))
             and pinned_sha(release_sha256) == release_sha256
             and pinned_sha(profile_sha256) == profile_sha256, 'ordinary_review_guard_transport_binding')
 
@@ -115,6 +117,13 @@ def bind_controller_review_guard_ingress(*, control_uid, reviewer_uid, release_s
                 result = start(request)
                 require(result is None, 'ordinary_review_guard_transport_start')
                 reply = {'schema': _SCHEMA, 'prepared': None, 'projection': None}
+            elif body['action'] == 'observe-prefork':
+                require(observe_prefork is not None and body['current'] is None,
+                        'ordinary_review_guard_transport_prefork')
+                result = observe_prefork(request)
+                require(type(result) is bool, 'ordinary_review_guard_transport_prefork')
+                reply = {'schema': _SCHEMA, 'prepared': None, 'projection': None,
+                         'prefork': result}
             else:
                 require(body['action'] == 'observe' and body['current'] is None,
                         'ordinary_review_guard_transport_request')
@@ -128,11 +137,12 @@ def bind_controller_review_guard_ingress(*, control_uid, reviewer_uid, release_s
 
 
 def bind_controller_review_guard_client(*, endpoint, reviewer_uid, control_uid, release_sha256,
-                                        profile_sha256, timeout=10):
+                                        profile_sha256, timeout=10, include_prefork=False):
     """Reviewer client for its one exact controller-owned guarded run."""
     require(type(endpoint) is OwnerEndpoint and endpoint.uid == control_uid
             and type(reviewer_uid) is int and reviewer_uid != control_uid,
             'ordinary_review_guard_transport_binding')
+    require(type(include_prefork) is bool, 'ordinary_review_guard_transport_binding')
     require(pinned_sha(release_sha256) == release_sha256
             and pinned_sha(profile_sha256) == profile_sha256,
             'ordinary_review_guard_transport_binding')
@@ -148,7 +158,9 @@ def bind_controller_review_guard_client(*, endpoint, reviewer_uid, control_uid, 
             connection.sendall(sent); connection.shutdown(socket.SHUT_WR)
             raw = _read_deadline(connection, timeout, limit=_LIMIT)
         reply = decode(raw, limit=_LIMIT)
-        require(raw == _request(reply) and set(reply) == {'schema', 'prepared', 'projection'},
+        expected = ({'schema', 'prepared', 'projection', 'prefork'}
+                    if action == 'observe-prefork' else {'schema', 'prepared', 'projection'})
+        require(raw == _request(reply) and set(reply) == expected and reply.get('schema') == _SCHEMA,
                 'ordinary_review_guard_transport_reply')
         return reply
 
@@ -165,4 +177,13 @@ def bind_controller_review_guard_client(*, endpoint, reviewer_uid, control_uid, 
     def start(request):
         require(call('start', request)['prepared'] is None, 'ordinary_review_guard_transport_start')
 
+    def observe_prefork(request):
+        reply = call('observe-prefork', request)
+        require(reply['prepared'] is None and reply['projection'] is None
+                and type(reply['prefork']) is bool,
+                'ordinary_review_guard_transport_prefork')
+        return reply['prefork']
+
+    if include_prefork:
+        return prepare_guarded, observe, start, observe_prefork
     return prepare_guarded, observe, start
