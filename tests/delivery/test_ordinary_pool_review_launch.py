@@ -4,6 +4,7 @@ import importlib.util
 import os
 from pathlib import Path
 import sqlite3
+import stat
 from tempfile import TemporaryDirectory
 import subprocess
 import sys
@@ -80,6 +81,23 @@ class PoolReviewLaunchTest(unittest.TestCase):
         self.assertEqual(kwargs['env']['GIT_CONFIG_NOSYSTEM'], '1')
         self.assertNotIn('timeout', kwargs)
         self.assertEqual(kwargs['stdin'], subprocess.DEVNULL)
+
+    def test_nested_projection_directories_remain_private_under_production_umask(self):
+        nested = self.source / 'nested' / 'source'
+        nested.mkdir(parents=True)
+        (nested / 'approved.py').write_text('nested = True\n')
+        subprocess.run(['git', '-C', str(self.source), 'add', 'nested/source/approved.py'], check=True)
+
+        target = Path(self.tmp.name) / 'projection'
+        prior_umask = os.umask(0o007)
+        try:
+            pool_launch._copy_source(self.source, target)
+        finally:
+            os.umask(prior_umask)
+
+        self.assertEqual((target / 'nested' / 'source' / 'approved.py').read_text(), 'nested = True\n')
+        for directory in (target, target / 'nested', target / 'nested' / 'source'):
+            self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
 
     def test_failed_local_git_listing_stays_held_without_projection(self):
         target = Path(self.tmp.name) / 'projection'
