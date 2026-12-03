@@ -44,6 +44,11 @@ still needs reconciliation under its existing owner.
 - **Groq through OpenCode.** The configured Groq credential returned HTTP 401.
   An authorized credential readback is the next prerequisite for this backend.
   [Foo receipt](https://windmill.aldous.info/run/01a23b37-d5be-ee48-e31d-11da604b91d7?workspace=foo)
+- **Gemini.** The existing Foo credential returned HTTP 403 on a
+  metadata-only read for `gemma-4-31b-it`. The credential custodian owns
+  current Google AI Studio access and quota readback.
+  [Foo receipt](https://windmill.aldous.info/run/01a23b41-3228-bc0f-54f5-b2368e9496be?workspace=foo) ·
+  [Google rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)
 - **Cloudflare Workers AI.** The configured connector returned HTTP 403 for
   the OffMenu Free account. The exact GLM reservation is 862.208 neurons
   against UIF's 7,500-neuron application budget. The existing Free-account
