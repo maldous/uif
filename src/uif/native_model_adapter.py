@@ -44,6 +44,9 @@ class OpenCodeCommand:
     model: str
     endpoint: str
     timeout_seconds: int
+    configuration_sha256: str
+    account: str
+    max_output_tokens: int
 
 
 @dataclass(frozen=True)
@@ -67,7 +70,10 @@ class OpenCodeTransport:
 
     This seam never reads credentials or configuration files.  The sender is
     responsible for mapping this pinned descriptor to its installed OpenCode
-    configuration and for enforcing the process timeout.
+    configuration and enforcing the process timeout. The provider ID selects
+    an isolated configured OpenCode provider. The upstream provider and
+    account separately identify the evidence and credential scope. These
+    fields describe the configuration; they do not qualify it for free use.
     """
     executable: str
     binary_sha256: str
@@ -76,6 +82,9 @@ class OpenCodeTransport:
     model: str
     endpoint: str
     timeout_seconds: int
+    provider_id: str
+    account: str
+    max_output_tokens: int
     auxiliary_models: tuple[str, ...] = ()
 
 
@@ -89,7 +98,8 @@ def _opencode_destination(route):
     }[route.provider]
 
 
-def _valid_transport(transport, route, observed_binary_sha256):
+def _valid_transport(transport, route, observed_binary_sha256,
+                     observed_configuration_sha256, max_output_tokens):
     return (
         type(transport) is OpenCodeTransport
         and isinstance(transport.executable, str) and transport.executable.startswith('/')
@@ -97,7 +107,14 @@ def _valid_transport(transport, route, observed_binary_sha256):
             transport.binary_sha256, transport.configuration_sha256,
         ))
         and transport.binary_sha256 == observed_binary_sha256 == route.binary_sha256
+        and transport.configuration_sha256 == observed_configuration_sha256
         and transport.provider == route.provider and transport.model == route.model
+        and type(transport.provider_id) is str
+        and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", transport.provider_id)
+        and transport.provider_id != route.provider
+        and transport.account == route.account
+        and type(transport.max_output_tokens) is int
+        and 0 < transport.max_output_tokens <= max_output_tokens
         and transport.endpoint == _opencode_destination(route)
         and type(transport.timeout_seconds) is int and 0 < transport.timeout_seconds <= 3600
         and transport.auxiliary_models == ()
@@ -192,7 +209,8 @@ async def run_native_turn(turn: TurnKey, *, selected, claude_cfg, hooks_cfg, pro
 
 async def run_opencode_turn(
     turn: TurnKey, *, original: TurnKey, selected: tuple[str, str] | None,
-    route, evidence, now, observed_binary_sha256: str, prompt: str,
+    route, evidence, now, observed_binary_sha256: str,
+    observed_configuration_sha256: str, prompt: str,
     max_output_tokens: int, transport: OpenCodeTransport,
     execute: Callable[[OpenCodeCommand], Awaitable[OpenCodeProcess]],
 ) -> ModelResult:
@@ -200,12 +218,11 @@ async def run_opencode_turn(
 
     The command is the v2.3.2 documented structured CLI form.  It specifies
     exactly one provider/model pair, starts a private service, and does not
-    resume a session, attach files, or explicitly select an auxiliary model.
-    OpenCode can still make an internal title-generation request; the enrolled
-    configuration/capture must establish that any such request remains on this
-    same route before a live sender is qualified.  The injected executor owns
-    configuration/credentials and must not retry this request after it has
-    started the process.
+    resume a session or attach files. An explicit title avoids automatic
+    title generation. The enrolled sender must verify the effective isolated
+    configuration, credential binding, all effective wire output ceilings, and
+    any internal OpenCode requests before qualifying live use. The executor may start the
+    process once; a process timeout alone cannot bound SDK retries.
     """
     from uif.opencode_admission import admissible
 
@@ -216,16 +233,21 @@ async def run_opencode_turn(
             or route.model != turn.model
             or not isinstance(prompt, str) or not prompt.strip()
             or type(max_output_tokens) is not int or not 0 < max_output_tokens <= 16384
-            or not _valid_transport(transport, route, observed_binary_sha256)):
+            or not _valid_transport(transport, route, observed_binary_sha256,
+                                    observed_configuration_sha256, max_output_tokens)):
         raise Unavailable('Inputs do not identify an admitted OpenCode turn')
 
     command = OpenCodeCommand(
         argv=(transport.executable, '--standalone', 'run', '--format', 'json',
-              '--model', f'{route.provider}/{route.model}', '--archived', prompt),
+              '--model', f'{transport.provider_id}/{route.model}',
+              '--title', 'UIF native turn', '--archived', '--', prompt),
         provider=route.provider,
         model=route.model,
         endpoint=transport.endpoint,
         timeout_seconds=transport.timeout_seconds,
+        configuration_sha256=transport.configuration_sha256,
+        account=transport.account,
+        max_output_tokens=transport.max_output_tokens,
     )
 
     async def invoke(key):

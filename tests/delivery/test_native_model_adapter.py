@@ -168,7 +168,8 @@ class OpenCodeTransportTests(IsolatedAsyncioTestCase):
             configuration_sha256='b' * 64, provider='openrouter',
             model=self.route.model,
             endpoint='https://openrouter.ai/api/v1/chat/completions',
-            timeout_seconds=60,
+            timeout_seconds=60, provider_id='free-router-fixture',
+            account=self.route.account, max_output_tokens=80,
         )
 
     def receipt(self, *, session='ses_fixture', text='exact output', reason='stop'):
@@ -188,7 +189,9 @@ class OpenCodeTransportTests(IsolatedAsyncioTestCase):
 
         kwargs = dict(original=self.turn, selected=('opencode', self.turn.model),
                       route=self.route, evidence=self.evidence, now=self.now,
-                      observed_binary_sha256=self.route.binary_sha256, prompt='fixture',
+                      observed_binary_sha256=self.route.binary_sha256,
+                      observed_configuration_sha256=self.transport.configuration_sha256,
+                      prompt='fixture',
                       max_output_tokens=80, transport=self.transport, execute=execute)
         return await run_opencode_turn(self.turn, **(kwargs | overrides))
 
@@ -199,16 +202,29 @@ class OpenCodeTransportTests(IsolatedAsyncioTestCase):
         command = execute.await_args.args[0]
         self.assertEqual(command.argv, (
             '/opt/opencode/bin/opencode', '--standalone', 'run', '--format', 'json',
-            '--model', 'openrouter/fixture/model:free', '--archived', 'fixture',
+            '--model', 'free-router-fixture/fixture/model:free', '--title',
+            'UIF native turn', '--archived', '--', 'fixture',
         ))
         self.assertEqual((command.provider, command.model, command.endpoint,
                           command.timeout_seconds), (
             'openrouter', 'fixture/model:free',
             'https://openrouter.ai/api/v1/chat/completions', 60,
         ))
+        self.assertEqual(command.configuration_sha256, 'b' * 64)
+        self.assertEqual(command.account, self.route.account)
+        self.assertEqual(command.max_output_tokens, 80)
         self.assertNotIn('--auto', command.argv)
         self.assertNotIn('--continue', command.argv)
         self.assertNotIn('--file', command.argv)
+
+    async def test_preserves_a_stricter_configured_bound_and_literal_prompt(self):
+        execute = AsyncMock(return_value=self.receipt())
+        transport = replace(self.transport, max_output_tokens=40)
+        prompt = '--model=other/paid-model'
+        await self.call(execute, transport=transport, prompt=prompt)
+        command = execute.await_args.args[0]
+        self.assertEqual(command.argv[-2:], ('--', prompt))
+        self.assertEqual(command.max_output_tokens, 40)
 
     async def test_pre_send_denial_is_unavailable_and_never_retries(self):
         execute = AsyncMock(return_value=OpenCodeProcess(False, None, ''))
@@ -246,6 +262,13 @@ class OpenCodeTransportTests(IsolatedAsyncioTestCase):
             {'transport': replace(self.transport, endpoint='https://example.invalid/v1')},
             {'transport': replace(self.transport, auxiliary_models=('other',))},
             {'transport': replace(self.transport, binary_sha256='c' * 64)},
+            {'observed_configuration_sha256': 'c' * 64},
+            {'transport': replace(self.transport, provider_id='openrouter')},
+            {'transport': replace(self.transport, provider_id='openrouter/fixture')},
+            {'transport': replace(self.transport, account='other-account')},
+            {'transport': replace(self.transport, max_output_tokens=True)},
+            {'transport': replace(self.transport, max_output_tokens=81)},
+            {'max_output_tokens': 79},
             {'original': replace(self.turn, attempt=1)},
         ):
             with self.subTest(overrides=overrides):

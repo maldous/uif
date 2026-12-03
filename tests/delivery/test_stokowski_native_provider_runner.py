@@ -234,3 +234,73 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         publish = replace(stage, role="publish", stage="publish")
         self.assertIsNone(await reserve(publish))
         reserve_other_role.assert_awaited_once_with(publish)
+
+    async def test_shared_reserver_uses_next_qualified_route_after_explicit_no_start(self):
+        workspace = "00000000-0000-0000-0000-000000000001"
+        project = "00000000-0000-0000-0000-000000000002"
+        pin = self.scope
+        routes = (
+            ProviderRoute("first", "codex", "codex", "included", pin, pin, pin, pin,
+                          workspace, project, "owner/repo", frozenset({"author"})),
+            ProviderRoute("next", "opencode-zen", "opencode", "exact-free", pin,
+                          "b" * 64, pin, pin, workspace, project, "owner/repo",
+                          frozenset({"author"})),
+        )
+        stage = NativeStage("00000000-0000-0000-0000-000000000003", "FIX-1", "investigate",
+                            "author", 1, 0, pin, "plan", self.path)
+        request = PoolRequest(LinearKey(workspace, project, stage.issue_id), "owner/repo", pin,
+                              stage.scope_sha256, "operation", "ordinary-software", "author", "new",
+                              tuple(route.route_id for route in routes))
+        snapshot = ProviderSnapshot(
+            request, routes,
+            tuple(RouteAvailability(route, request, "available", 1, 3, pin, True, True, True)
+                  for route in routes),
+            {route.provider: route.client for route in routes}, 2, False, False,
+        )
+
+        reserve_route = AsyncMock(side_effect=(None, ReservedSender(
+            stage, "next", "opencode", "exact-free", "next-operation", AsyncMock(),
+        )))
+        reserve = provider_pool_reserver(AsyncMock(return_value=snapshot), reserve_route, AsyncMock())
+
+        sender = await reserve(stage)
+
+        self.assertEqual(sender.route_id, "next")
+        self.assertEqual([call.args[1].route.route_id for call in reserve_route.await_args_list],
+                         ["first", "next"])
+
+    async def test_shared_reserver_does_not_fail_over_an_exception_or_cancellation(self):
+        workspace = "00000000-0000-0000-0000-000000000001"
+        project = "00000000-0000-0000-0000-000000000002"
+        pin = self.scope
+        routes = (
+            ProviderRoute("first", "codex", "codex", "included", pin, pin, pin, pin,
+                          workspace, project, "owner/repo", frozenset({"author"})),
+            ProviderRoute("next", "opencode-zen", "opencode", "exact-free", pin,
+                          "b" * 64, pin, pin, workspace, project, "owner/repo",
+                          frozenset({"author"})),
+        )
+        stage = NativeStage("00000000-0000-0000-0000-000000000003", "FIX-1", "investigate",
+                            "author", 1, 0, pin, "plan", self.path)
+        request = PoolRequest(LinearKey(workspace, project, stage.issue_id), "owner/repo", pin,
+                              stage.scope_sha256, "operation", "ordinary-software", "author", "new",
+                              tuple(route.route_id for route in routes))
+        snapshot = ProviderSnapshot(
+            request, routes,
+            tuple(RouteAvailability(route, request, "available", 1, 3, pin, True, True, True)
+                  for route in routes),
+            {route.provider: route.client for route in routes}, 2, False, False,
+        )
+        observe = AsyncMock(return_value=snapshot)
+
+        denied = AsyncMock(side_effect=Unavailable("reservation effect unknown"))
+        reserve = provider_pool_reserver(observe, denied, AsyncMock())
+        with self.assertRaisesRegex(Unavailable, "reservation effect unknown"):
+            await reserve(stage)
+        self.assertEqual(denied.await_count, 1)
+
+        cancelled = AsyncMock(side_effect=asyncio.CancelledError())
+        reserve = provider_pool_reserver(observe, cancelled, AsyncMock())
+        with self.assertRaises(asyncio.CancelledError):
+            await reserve(stage)
+        self.assertEqual(cancelled.await_count, 1)

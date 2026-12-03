@@ -89,20 +89,35 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role):
         if request.intent == "new":
             roster = (request.key.workspace_id, request.key.project_id, request.role, request.route_ids)
             allocation = next(positions.setdefault(roster, count()))
-        choice = select_route(
-            request, routes=snapshot.routes, observations=snapshot.observations, now=snapshot.now,
-            owner_paused=snapshot.owner_paused, pending_original=snapshot.pending_original,
-            allocation_position=allocation,
-            registered_clients=snapshot.registered_clients,
-        )
-        if choice.route is None:
-            return None
-        sender = await reserve_route(stage, choice)
-        if sender is not None and (sender.route_id != choice.route.route_id
-                                  or sender.client != choice.route.client
-                                  or sender.model != choice.route.model):
-            raise Unavailable("Sender reservation differs from selected exact route")
-        return sender
+        # A reservation callback returning None is an explicit no-start result:
+        # it has not supplied a sender or crossed the dispatch boundary.  Keep
+        # trying only the remaining, already-qualified routes in this exact
+        # snapshot.  Exceptions (including cancellation) deliberately escape:
+        # they do not prove that an original operation had no effect.
+        attempted = set()
+        route_order = None
+        for _ in request.route_ids:
+            choice = select_route(
+                request, routes=snapshot.routes, observations=snapshot.observations, now=snapshot.now,
+                owner_paused=snapshot.owner_paused, pending_original=snapshot.pending_original,
+                route_order=route_order, allocation_position=allocation if route_order is None else None,
+                registered_clients=snapshot.registered_clients,
+            )
+            if choice.route is None or choice.route.route_id in attempted:
+                return None
+            sender = await reserve_route(stage, choice)
+            if sender is not None and (sender.route_id != choice.route.route_id
+                                      or sender.client != choice.route.client
+                                      or sender.model != choice.route.model):
+                raise Unavailable("Sender reservation differs from selected exact route")
+            if sender is not None:
+                return sender
+            attempted.add(choice.route.route_id)
+            route_order = tuple(route_id for route_id in request.route_ids
+                                if route_id not in attempted) + tuple(
+                                    route_id for route_id in request.route_ids
+                                    if route_id in attempted)
+        return None
 
     return reserve
 
