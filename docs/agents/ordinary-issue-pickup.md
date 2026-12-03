@@ -26,10 +26,12 @@ available for reconciliation. [Foo cutover receipt](https://windmill.aldous.info
 
 The approved native recovery reverified the same commit and original publication
 operation. The existing publisher merged that commit through protected PR #294.
-Linear reached Done at 11:44:31 AEDT, and the native ledger recorded terminal
-settlement and reservation release for run 1. The change was documentation only.
-The pool still had spare capacity during the subsequent pickups.
-[GitHub merge](https://github.com/maldous/uif/pull/294) · [Native terminal report](https://linear.app/maldous/issue/UIF-1361#comment-48ee9e3e-5833-47f6-8f5a-96ea646505d5)
+Linear reached Done at 11:44:31 AEDT, and a native terminal record exists for
+run 1. The earlier Blocked retirement recorded a release, but the final ledger
+does not name a reservation release or establish that a later pickup was caused
+by one; its pool had spare capacity. The UIF-1350 review-ledger entry also
+predates this terminal record. The change was documentation only.
+[GitHub merge](https://github.com/maldous/uif/pull/294) · [Publication report (awaiting independent readback)](https://linear.app/maldous/issue/UIF-1361#comment-48ee9e3e-5833-47f6-8f5a-96ea646505d5)
 
 For other retained originals, use [historical settlement](historical-settlement.md).
 
@@ -66,6 +68,21 @@ the selected commit. Follow the existing independent review and protected
 publisher. Read `Prepared OffMenu author using workspace-write` with the
 matching native launch, retained candidate and later destination receipts.
 
+On 4 December, Foo readback verified that the running service selected the
+prepared-author correction and the intended project roster. When an eligible
+prepared author launches, the declaration binds workspace-write to the exact
+verified issue, scope, run, attempt, source receipt and checkout. The workflow
+still configures `plan` as its default. Verify the actual launch, independent
+review, protected publication, settlement and release separately.
+[PR #306](https://github.com/maldous/uif/pull/306)
+
+That rollout first observed a sparse optional `pool.projects` view before
+startup convergence. The authoritative top-level roster and service readback
+then showed the selected enabled/paused configuration, and all eight retained
+historical settlements compared byte-for-byte. Use the effective manager,
+selected release, roster and original custody to classify startup. Verify
+unattended delivery independently.
+
 ### CARE record for retained-source recovery
 
 UIF-504 retained a twelve-file run-2 packet with index
@@ -77,6 +94,33 @@ The supported owner scope addendum retained the formal UIF-1350 Done record,
 the owning receipt and current source `cd8328ac6316a6654b6c53923be904cb8471b601`.
 Run 7 consumed the formal dependency and prepared that source before the
 read-only author hold. [Dependency reassessment](https://linear.app/maldous/issue/UIF-504#comment-c241b69b-dc31-4e46-9926-2ed550956bb7) · [Prepared source](https://linear.app/maldous/issue/UIF-504#comment-28acb209-c2c6-4832-be5b-fcfaa21080d9)
+
+Later native reassessments found the refusal before any writable author: UIF-504
+run 9 assess approved in report `5a310a15-15c5-4c75-80c1-477f055cf29f`, then its
+terminal gate was `8c62115c-4fdf-48b9-b2bb-17117947c195`; UIF-508 run 11's assess
+report `abfca315-e29f-40ea-994f-39eb53c18963` identified the refusal, then its
+terminal gate was `54747a6d-2f73-4db4-9a42-1ae49134f25b`. Their retained prepared
+runs pointed at `cd8328ac6316a6654b6c53923be904cb8471b601` while current selection
+was `518465bd0dff377086c5e776b36e066b3025b1ab`; installed
+`publication.retain_working_source` refused replacement before authoring or a
+candidate. UIF-507 independently reproduced the same-ref new-run refusal in a
+disposable copy. These are observed holds, not permission to alter originals or
+bypass the installed recovery path.
+[UIF-504 assess](https://linear.app/maldous/issue/UIF-504#comment-5a310a15-15c5-4c75-80c1-477f055cf29f) · [UIF-504 gate](https://linear.app/maldous/issue/UIF-504#comment-8c62115c-4fdf-48b9-b2bb-17117947c195)
+· [UIF-508 assess](https://linear.app/maldous/issue/UIF-508#comment-abfca315-e29f-40ea-994f-39eb53c18963) · [UIF-508 gate](https://linear.app/maldous/issue/UIF-508#comment-54747a6d-2f73-4db4-9a42-1ae49134f25b)
+· [UIF-507 reproduction](https://linear.app/maldous/issue/UIF-507#comment-6107d0f2-c8d0-4ba6-8960-845ec4a76d0a)
+
+On 4 December, approved original
+`uif504-508-native-working-source-recovery-20261204-v1` exited 0, compared both
+old source preparations and both terminal settlement archives byte-for-byte, and
+retired only those two active prepared-record names. Separate original
+`uif504-508-native-working-source-readback-20261204-v1` returned all four exact
+hashes and active PID `3978362` with `NRestarts=0`. Both issues became normally
+Linear Ready, after which native accepted ordinary rework UIF-508 run 12 at
+09:37:54 AEDT and UIF-504 run 10 at 09:38:24 AEDT; author and delivery remain
+pending. This is a dated exact action, not a generic source mutation or a new
+gate.
+[Apply receipt](https://windmill.aldous.info/run/01a23e0b-1253-7aca-9555-00dc20711c89?workspace=foo) · [Readback receipt](https://windmill.aldous.info/run/01a23e0f-39a8-7f84-606c-7b350b78f0ce?workspace=foo)
 
 UIF-98 retained its original selected `5b670916602dd2dfe2ff58adb9c5f75406be2c06`
 when `develop` had advanced to `cd8328ac`. A fresh owner source selection

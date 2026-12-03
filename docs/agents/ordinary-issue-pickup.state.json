@@ -52,13 +52,13 @@
     {
       "id": "NATIVE-FOO-05",
       "from_state": "BlockedReservationReleased",
-      "to_state": "PublishedAndReleased",
+      "to_state": "PublishedAndSettled",
       "context": "The retained UIF-1361 run 1 review and publication original match the supported exact continuation.",
       "action": "Reverify the original candidate and authenticated GitHub destination. Resume through the protected publisher and retire the same run after Linear and GitHub readback.",
-      "response": "The exact reviewed commit reaches develop. Native posts the terminal report, confirms Linear Done and releases its reservation.",
+      "response": "The exact reviewed commit reaches develop. The publication report and final Linear/ledger settlement are distinct evidence; scoped reservation release and causal refill remain unverified.",
       "evidence": {
         "fixture": ["tests/delivery/test_stokowski_native_publication_recovery.py"],
-        "required_live": "UIF-1361 run 1 operation 03218eca22cd497a8f322908be7a82cd, protected PR #294, native report 48ee9e3e-5833-47f6-8f5a-96ea646505d5 and exact terminal ledger release. Observe causal refill separately."
+        "required_live": "UIF-1361 run 1 operation 03218eca22cd497a8f322908be7a82cd, protected PR #294, publication report 48ee9e3e-5833-47f6-8f5a-96ea646505d5 awaiting independent readback, and distinct final Linear/ledger settlement. Scoped reservation release and causal refill require separate evidence."
       }
     },
     {
@@ -70,7 +70,7 @@
       "response": "The current author can write inside its issue worktree. Core retains the result and continues through independent review and protected publication.",
       "evidence": {
         "fixture": ["tests/delivery/test_stokowski_native_offmenu_author_runner.py"],
-        "required_live": "Join the prepared-source readback, mode-selection log and actual Codex launch for one issue and run. Verify retained source, independent review, protected destination, terminal settlement and release separately."
+        "required_live": "Join the prepared-source readback, effective launch declaration and mode-selection log to the same issue, scope, run, attempt, source receipt, selected commit and actual Codex launch. The static workflow plan value remains distinct from this verified prepared-author workspace-write launch. Verify retained source, independent review, protected destination, terminal settlement and release separately."
       }
     },
     {
@@ -82,7 +82,7 @@
       "response": "Retain a verified configuration for enabled projects; scope mismatched or uncertain evidence to dependent work and do not replay.",
       "evidence": {
         "fixture": [],
-        "required_live": "Independent effective Foo release and mount readback, original custody and claim reconciliation, then POLL-01 for each enabled project. Verify the exact inherited workflow, prompt and ledger pins separately from the approved project row/private root, authenticated owner mounts and registered/effective paired candidate."
+        "required_live": "Independent effective Foo release and mount readback, original custody and claim reconciliation, then POLL-01 for each enabled project. A sparse optional pool.projects observation before startup convergence is not a failed rollout: read the authoritative top-level projects roster, effective manager/process and configured enabled/paused lanes. After restart, a dashboard gate is not durable Linear state; read both separately. Verify the exact inherited workflow, prompt and ledger pins separately from the approved project row/private root, authenticated owner mounts and registered/effective paired candidate."
       }
     },
     {
@@ -1844,12 +1844,12 @@
       "id": "REC-21",
       "from_state": "OutcomeHeld",
       "to_state": "WorkingSourcePrepared",
-      "context": "A retained original has readable historical dependency anchors that do not structurally bind its current scope, or its selected source has become stale.",
-      "action": "Preserve the original and rejected anchors. Read the current owner source-and-evidence selection, formal dependency record and exact source. Retire only a verified idle retry before preparing a fresh current run.",
+      "context": "A retained original has readable historical dependency anchors that do not structurally bind its current scope, its selected source has become stale, or an installed retained-working-source check refuses the new selection before authoring.",
+      "action": "Preserve the original and rejected anchors. Read the current owner source-and-evidence selection, formal dependency record and exact source. Retire only a verified idle retry before preparing a fresh current run. If installed working-source retention refuses a replacement, retain that observed hold and do not force a writable author.",
       "response": "Current preparation is evidence for its own run. It does not rewrite the historical source, anchor, candidate or settlement.",
       "evidence": {
         "fixture": [],
-        "required_live": "UIF-504 retained packet index ab61cfaa09c6c963b4b1d91da9779cf4bc7433016ea2ddd90c9054c2a985d082 with formal UIF-1350 Done and current cd8328ac6316a6654b6c53923be904cb8471b601, or UIF-98 run 13 preparation against that source. The malformed UIF-1350 anchors remain historical observations."
+        "required_live": "UIF-504 retained packet index ab61cfaa09c6c963b4b1d91da9779cf4bc7433016ea2ddd90c9054c2a985d082 with formal UIF-1350 Done and current cd8328ac6316a6654b6c53923be904cb8471b601, or UIF-98 run 13 preparation against that source. UIF-504 run 9 assess 5a310a15-15c5-4c75-80c1-477f055cf29f and terminal gate 8c62115c-4fdf-48b9-b2bb-17117947c195, plus UIF-508 run 11 assess abfca315-e29f-40ea-994f-39eb53c18963 and terminal gate 54747a6d-2f73-4db4-9a42-1ae49134f25b, identify the installed publication.retain_working_source refusal at current selection 518465bd0dff377086c5e776b36e066b3025b1ab before any candidate or writable author. Apply original uif504-508-native-working-source-recovery-20261204-v1 records only its two retired prepared-record names; separate readback original uif504-508-native-working-source-readback-20261204-v1 establishes all four exact hashes and PID 3978362/NRestarts=0. Later accepted ordinary rework is UIF-508 run 12 at 09:37:54 AEDT and UIF-504 run 10 at 09:38:24 AEDT; author/delivery remain separate and pending. The malformed UIF-1350 anchors remain historical observations."
       }
     },
     {
