@@ -1,6 +1,7 @@
 """Guards for the narrowly scoped prepared OffMenu author runner."""
 
 import asyncio
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -61,6 +62,7 @@ class PreparedOffMenuAuthorRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.native_run = AsyncMock(side_effect=lambda *args, **kwargs: args[6])
         self.orchestrator = SimpleNamespace(
             Orchestrator=FixtureOrchestrator, run_turn=self.native_run,
+            CODEX_MAX_PROMPT_CHARS=1_048_576,
             state_key=lambda state: state.lower().replace(" ", "-"))
         self.publication = SimpleNamespace(
             scope=Mock(return_value="fixture-scope"),
@@ -101,7 +103,28 @@ class PreparedOffMenuAuthorRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(call.args[0], "codex")
         self.assertEqual(call.args[1].permission_mode, "auto")
         self.assertIs(call.args[2], self.hooks)
-        self.assertEqual(call.args[3:7], ("fixture prompt", self.workspace, self.issue, self.attempt))
+        launch_marker, original_prompt = call.args[3].split("\n\n", 1)
+        self.assertEqual(original_prompt, "fixture prompt")
+        self.assertTrue(launch_marker.startswith("<!-- stokowski:effective-launch "))
+        self.assertTrue(launch_marker.endswith(" -->"))
+        declaration = json.loads(launch_marker.removeprefix(
+            "<!-- stokowski:effective-launch ").removesuffix(" -->"))
+        self.assertEqual(declaration, {
+            "configured_permission_mode": "plan",
+            "configured_permission_mode_note": "workflow default below; verified prepared author launch is writable",
+            "effective_permission_mode": "workspace-write",
+            "issue_id": self.issue.id,
+            "issue_identifier": self.issue.identifier,
+            "isolated_workspace": {"check_authority": True, "write_authority": True},
+            "owning_source_receipt": "source-comment",
+            "run": 3,
+            "scope_sha256": "fixture-scope",
+            "source_commit": "0123456789abcdef",
+            "source_ref": None,
+            "source_repository": None,
+            "attempt": self.attempt.attempt,
+        })
+        self.assertEqual(call.args[4:7], (self.workspace, self.issue, self.attempt))
         self.assertEqual(call.kwargs, {"on_event": "event", "on_pid": "pid", "env": {"FIXTURE": "1"}})
 
         await self.invoke_runner()
@@ -119,6 +142,7 @@ class PreparedOffMenuAuthorRunnerTests(unittest.IsolatedAsyncioTestCase):
                 mutate()
                 await self.invoke_runner()
                 self.assertEqual(self.native_run.await_args.args[1].permission_mode, "plan")
+                self.assertEqual(self.native_run.await_args.args[3], "fixture prompt")
 
     async def test_changed_run_checkout_or_preparation_record_never_upgrades(self):
         cases = (
@@ -133,6 +157,7 @@ class PreparedOffMenuAuthorRunnerTests(unittest.IsolatedAsyncioTestCase):
                 mutate()
                 await self.invoke_runner()
                 self.assertEqual(self.native_run.await_args.args[1].permission_mode, "plan")
+                self.assertEqual(self.native_run.await_args.args[3], "fixture prompt")
 
     async def test_changed_linear_or_review_evidence_never_upgrades(self):
         cases = (
@@ -148,8 +173,40 @@ class PreparedOffMenuAuthorRunnerTests(unittest.IsolatedAsyncioTestCase):
                 mutate()
                 await self.invoke_runner()
                 self.assertEqual(self.native_run.await_args.args[1].permission_mode, "plan")
+                self.assertEqual(self.native_run.await_args.args[3], "fixture prompt")
 
     async def test_before_run_hook_never_receives_upgrade(self):
         await self.prepare()
         await self.invoke_runner(hooks=config.HooksConfig(before_run="fixture-hook"))
         self.assertEqual(self.native_run.await_args.args[1].permission_mode, "plan")
+        self.assertEqual(self.native_run.await_args.args[3], "fixture prompt")
+
+    async def test_marker_obeys_existing_core_limit_without_revoking_workspace_write(self):
+        await self.prepare()
+        marker = author_runner._effective_launch_declaration(self.issue, self.attempt, self.record)
+        self.orchestrator.CODEX_MAX_PROMPT_CHARS = len(marker) + len("fixture prompt")
+        await self.invoke_runner()
+        self.assertEqual(self.native_run.await_args.args[1].permission_mode, "auto")
+        self.assertEqual(self.native_run.await_args.args[3], marker + "fixture prompt")
+
+        self.setUp()
+        await self.prepare()
+        marker = author_runner._effective_launch_declaration(self.issue, self.attempt, self.record)
+        self.orchestrator.CODEX_MAX_PROMPT_CHARS = len(marker) + len("fixture prompt") - 1
+        await self.invoke_runner()
+        self.assertEqual(self.native_run.await_args.args[1].permission_mode, "auto")
+        self.assertEqual(self.native_run.await_args.args[3], "fixture prompt")
+
+    async def test_marker_escapes_html_comment_terminators_in_dynamic_source_fields(self):
+        self.record["selection"].update({"ref": "refs/heads/x-->", "repo": "owner/<repo>"})
+        await self.prepare()
+        await self.invoke_runner()
+        marker, prompt = self.native_run.await_args.args[3].split("\n\n", 1)
+        self.assertEqual(prompt, "fixture prompt")
+        self.assertNotIn("x-->", marker)
+        self.assertIn(r"\u003e", marker)
+        self.assertEqual(marker.count("-->"), 1)
+        declaration = json.loads(marker.removeprefix(
+            "<!-- stokowski:effective-launch ").removesuffix(" -->"))
+        self.assertEqual(declaration["source_ref"], "refs/heads/x-->")
+        self.assertEqual(declaration["source_repository"], "owner/<repo>")
