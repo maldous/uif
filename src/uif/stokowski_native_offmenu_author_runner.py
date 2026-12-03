@@ -6,6 +6,7 @@ import asyncio
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from functools import wraps
+import json
 import logging
 from pathlib import Path
 from stat import S_ISDIR
@@ -45,6 +46,30 @@ def _owns_investigation(owner, issue_id, attempt, task) -> bool:
 def _directory_identity(path: Path) -> tuple[int, int] | None:
     stat = path.stat(follow_symlinks=False)
     return (stat.st_dev, stat.st_ino) if S_ISDIR(stat.st_mode) else None
+
+
+def _effective_launch_declaration(issue, attempt, record: dict) -> str:
+    """Describe the already-verified exception without changing static config."""
+    selection = record["selection"]
+    declaration = {
+        "configured_permission_mode": "plan",
+        "configured_permission_mode_note": "workflow default below; verified prepared author launch is writable",
+        "effective_permission_mode": "workspace-write",
+        "issue_id": issue.id,
+        "issue_identifier": issue.identifier,
+        "isolated_workspace": {"check_authority": True, "write_authority": True},
+        "owning_source_receipt": record["source_comment_id"],
+        "run": record["run"],
+        "scope_sha256": record["scope_sha256"],
+        "source_commit": selection["commit"],
+        "source_ref": selection.get("ref"),
+        "source_repository": selection.get("repo"),
+        "attempt": attempt.attempt,
+    }
+    payload = json.dumps(declaration, sort_keys=True, separators=(",", ":"))
+    # Dynamic Git/issue fields must not terminate the HTML envelope.
+    payload = payload.replace("<", "\\u003c").replace(">", "\\u003e")
+    return "<!-- stokowski:effective-launch " + payload + " -->\n\n"
 
 
 def install_prepared_offmenu_author(orchestrator: ModuleType, publication: ModuleType) -> None:
@@ -122,6 +147,11 @@ def install_prepared_offmenu_author(orchestrator: ModuleType, publication: Modul
                 verified = False
             if verified:
                 claude_cfg = replace(claude_cfg, permission_mode="auto")
+                declaration = _effective_launch_declaration(issue, attempt, proof.record)
+                # Core owns its existing prompt ceiling.  Absence of room for
+                # context does not revoke this already verified writable turn.
+                if len(declaration) + len(prompt) <= orchestrator.CODEX_MAX_PROMPT_CHARS:
+                    prompt = declaration + prompt
                 logger.info("Prepared OffMenu author using workspace-write issue=%s run=%s",
                             issue.identifier, proof.record["run"], extra={"linked_to": issue.identifier})
 
