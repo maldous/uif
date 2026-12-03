@@ -147,10 +147,11 @@ def _valid_request(request):
             and request.route_ids == (request.original_route.route_id,))
 
 
-def _route_hold(route, request):
-    if (type(route.provider) is not str or route.provider not in _CLIENT
-            or type(route.client) is not str or route.client != _CLIENT[route.provider]):
-        return "provider-not-allowlisted"
+def _route_hold(route, request, registered_clients):
+    clients = _CLIENT if registered_clients is None else registered_clients
+    if (type(route.provider) is not str or route.provider not in clients
+            or type(route.client) is not str or route.client != clients[route.provider]):
+        return "provider-not-allowlisted" if registered_clients is None else "sender-unregistered"
     if (not _match(_MODEL, route.model)
             or route.model.lower().rsplit("/", 1)[-1].split(":", 1)[0] in {"auto", "default", "latest"}
             or not all(_match(SHA, value) for value in (
@@ -231,7 +232,7 @@ def _responses_grant_hold(observation, route, request, now):
     return None
 
 
-def _availability_hold(observation, route, request, now):
+def _availability_hold(observation, route, request, now, *, registered=False):
     if observation.route != route or observation.request != request:
         return "evidence-binding-mismatch"
     if (not _time(observation.observed_at) or not _time(observation.expires_at)
@@ -248,7 +249,7 @@ def _availability_hold(observation, route, request, now):
     # for signed-in Codex and Groq. Keep the existing Cloudflare ceiling and
     # the separately scoped OpenRouter free-key and Responses API policies.
     if observation.fallback_disabled is not True or (
-        route.provider in {"cloudflare", "openrouter", "openai-responses"}
+        (registered or route.provider in {"cloudflare", "openrouter", "openai-responses"})
         and observation.included_only is not True
     ):
         return "included-only-routing-unproved"
@@ -260,14 +261,16 @@ def _availability_hold(observation, route, request, now):
 
 
 def select_route(request, *, routes, observations, now, owner_paused, pending_original,
-                 route_order=None):
+                 route_order=None, allocation_position=None, registered_clients=None):
     """Choose only from this request's routes.
 
     Every configured route is one project/role binding, and each observation is
     exact to the contemplated operation. An optional evaluation order must be
-    a permutation of the admitted route IDs. It does not change the request.
-    The caller must separately enforce custody, atomic reservation and the
-    original-operation fence before dispatch.
+    a permutation of the admitted route IDs. A native scheduler may instead
+    pass its already-reserved, shared allocation position for a fresh operation;
+    this rotates only the exact request roster. It does not retain state,
+    reserve capacity, or change the request. The caller must separately enforce
+    custody, atomic reservation and the original-operation fence before dispatch.
     """
     if owner_paused is not False:
         return PoolSelection(None, None, "owner-paused-or-unknown")
@@ -277,8 +280,24 @@ def select_route(request, *, routes, observations, now, owner_paused, pending_or
         return PoolSelection(None, None, "pool-input-unavailable")
     if not _valid_request(request):
         return PoolSelection(None, None, "request-not-admitted")
+    if registered_clients is not None and (
+        type(registered_clients) is not dict or any(
+            not _match(TOKEN, provider) or not _match(TOKEN, client)
+            for provider, client in registered_clients.items()
+        )
+    ):
+        return PoolSelection(None, None, "sender-registry-invalid")
     if route_order is None:
-        route_order = request.route_ids
+        if allocation_position is None:
+            route_order = request.route_ids
+        elif (request.intent != "new" or type(allocation_position) is not int
+              or allocation_position < 0):
+            return PoolSelection(None, None, "allocation-position-invalid")
+        else:
+            offset = allocation_position % len(request.route_ids)
+            route_order = request.route_ids[offset:] + request.route_ids[:offset]
+    elif allocation_position is not None:
+        return PoolSelection(None, None, "allocation-position-conflicts-with-route-order")
     elif (type(route_order) is not tuple or len(route_order) != len(request.route_ids)
             or any(type(route_id) is not str for route_id in route_order)
             or set(route_order) != set(request.route_ids)):
@@ -293,7 +312,7 @@ def select_route(request, *, routes, observations, now, owner_paused, pending_or
             rejected.append((route_id, "route-unregistered" if not matching else "route-ambiguous"))
             continue
         route = matching[0]
-        hold = _route_hold(route, request)
+        hold = _route_hold(route, request, registered_clients)
         if hold is not None:
             rejected.append((route_id, hold))
             continue
@@ -307,7 +326,8 @@ def select_route(request, *, routes, observations, now, owner_paused, pending_or
             rejected.append((route_id, reason))
             continue
         observation = applicable[0]
-        hold = _availability_hold(observation, route, request, now)
+        hold = _availability_hold(observation, route, request, now,
+                                  registered=registered_clients is not None)
         if hold is None:
             return PoolSelection(route, observation, None, tuple(rejected))
         rejected.append((route_id, hold))

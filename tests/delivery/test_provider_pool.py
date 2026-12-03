@@ -52,14 +52,33 @@ def evidence(route=ROUTE_A, request=REQUEST, **change):
 
 
 def advise(request=REQUEST, routes=(ROUTE_A, ROUTE_B), rows=None, *,
-           now=NOW, paused=False, pending=False, route_order=None):
+           now=NOW, paused=False, pending=False, route_order=None, allocation_position=None,
+           registered_clients=None):
     return select_route(request, routes=routes,
                         observations=(evidence(request=request),) if rows is None else rows,
                         now=now, owner_paused=paused, pending_original=pending,
-                        route_order=route_order)
+                        route_order=route_order, allocation_position=allocation_position,
+                        registered_clients=registered_clients)
 
 
 class CommonPoolTests(unittest.TestCase):
+    def test_registered_sender_can_supply_a_new_backend_and_exact_model(self):
+        route = replace(ROUTE_B, route_id="dynamic-route", provider="opencode-zen",
+                        model="mimo-v2.6-flash-free")
+        request = replace(REQUEST, route_ids=(route.route_id,))
+        rows = (evidence(route, request),)
+        self.assertEqual(advise(request, routes=(route,), rows=rows).rejected,
+                         ((route.route_id, "provider-not-allowlisted"),))
+        self.assertEqual(advise(request, routes=(route,), rows=rows,
+                                registered_clients={route.provider: route.client}).route, route)
+        self.assertEqual(advise(request, routes=(route,), rows=rows,
+                                registered_clients={route.provider: "responses"}).rejected,
+                         ((route.route_id, "sender-unregistered"),))
+        paid = (evidence(route, request, included_only=False),)
+        self.assertEqual(advise(request, routes=(route,), rows=paid,
+                                registered_clients={route.provider: route.client}).rejected,
+                         ((route.route_id, "included-only-routing-unproved"),))
+
     def test_independent_route_keeps_working_when_first_throttles_and_resumes_individually(self):
         other = replace(REQUEST, key=LinearKey(WORKSPACE, PROJECT, OTHER_ISSUE),
                         route_ids=(ROUTE_B.route_id,), operation_id="op-independent")
@@ -100,6 +119,66 @@ class CommonPoolTests(unittest.TestCase):
                 self.assertEqual(advise(plan, rows=rows, route_order=invalid).hold, "route-order-invalid")
         continuation = replace(REQUEST, intent="continuation", original_route=ROUTE_A)
         self.assertEqual(advise(continuation, route_order=(ROUTE_B.route_id,)).hold, "route-order-invalid")
+
+    def test_native_allocation_position_evenly_rotates_exact_new_roster(self):
+        third = replace(ROUTE_B, route_id="openrouter-approved", provider="openrouter",
+                        model="vendor/model:free", account_sha256="6" * 64,
+                        credential_epoch_sha256="7" * 64, adapter_route_sha256="8" * 64)
+        routes = (ROUTE_A, ROUTE_B, third)
+        roster = tuple(route.route_id for route in routes)
+        selected = []
+        for position in range(12):
+            request = replace(REQUEST,
+                              key=LinearKey(WORKSPACE, PROJECT, f"00000000-0000-0000-0000-{position:012d}"),
+                              operation_id=f"op-distributed-{position}", route_ids=roster)
+            result = advise(request, routes=routes,
+                            rows=tuple(evidence(route, request) for route in routes),
+                            allocation_position=position)
+            self.assertIsNone(result.hold)
+            selected.append(result.route.route_id)
+        self.assertEqual({route_id: selected.count(route_id) for route_id in roster},
+                         {route_id: 4 for route_id in roster})
+        # Existing callers retain their declared, fixed ordering unless they
+        # explicitly pass an allocation position.
+        request = replace(REQUEST, route_ids=roster)
+        self.assertEqual(advise(request, routes=routes,
+                                rows=tuple(evidence(route, request) for route in routes)).route,
+                         ROUTE_A)
+
+    def test_allocation_position_rejects_ambiguous_or_pinned_use(self):
+        roster = (ROUTE_A.route_id, ROUTE_B.route_id)
+        request = replace(REQUEST, route_ids=roster)
+        rows = (evidence(ROUTE_A, request), evidence(ROUTE_B, request))
+        for value in (True, -1, 1.0, "1"):
+            with self.subTest(value=value):
+                self.assertEqual(advise(request, rows=rows, allocation_position=value).hold,
+                                 "allocation-position-invalid")
+        self.assertEqual(advise(request, rows=rows, route_order=roster,
+                                allocation_position=0).hold,
+                         "allocation-position-conflicts-with-route-order")
+        continuation = replace(REQUEST, intent="continuation", original_route=ROUTE_A)
+        self.assertEqual(advise(continuation, allocation_position=0).hold,
+                         "allocation-position-invalid")
+
+    def test_account_quota_holds_only_routes_with_that_account_observation(self):
+        same_account = replace(ROUTE_B, route_id="groq-same-account", model="model-c",
+                               adapter_route_sha256="d" * 64)
+        other_account = replace(ROUTE_B, route_id="groq-other-account", model="model-d",
+                                account_sha256="e" * 64, credential_epoch_sha256="f" * 64,
+                                adapter_route_sha256="0" * 64)
+        routes = (ROUTE_A, same_account, ROUTE_B, other_account)
+        roster = tuple(route.route_id for route in routes)
+        request = replace(REQUEST, route_ids=roster)
+        rows = (evidence(ROUTE_A, request, classification="hard-quota"),
+                evidence(same_account, request, classification="hard-quota"),
+                evidence(ROUTE_B, request, classification="hard-quota"),
+                evidence(other_account, request))
+        result = advise(request, routes=routes, rows=rows, allocation_position=0)
+        self.assertEqual(result.route, other_account)
+        self.assertEqual(result.rejected,
+                         ((ROUTE_A.route_id, "hard-quota"),
+                          (same_account.route_id, "hard-quota"),
+                          (ROUTE_B.route_id, "hard-quota")))
 
     def test_paid_unknown_alias_and_unproved_fallback_stay_closed(self):
         bad_routes = (
