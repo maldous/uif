@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from .native_model_adapter import ModelResult, TurnKey, Unavailable, UnconfirmedTurn, run_selected_turn
+from .provider_discovery import NormalProviderDiscovery
 from .provider_pool import PoolRequest, ProviderRoute, RouteAvailability, select_route
 
 
@@ -355,6 +356,29 @@ async def _capture_native_review(owner, issue, stage, publication, assert_curren
         checkpoint_json, comments_json, authority_json, settlement_json,
         human_context, capture_is_current,
     )
+
+
+def install_provider_roster(orchestrator, publication, discovery, observe, reserve_route,
+                            reserve_other_role, *, pooled_lifecycle_roles=()):
+    """Compose the enrolled roster with the existing native service lifecycle.
+
+    Discovery runs alongside normal startup. Only the enrolled observer and
+    reservation callback can supply a sender for a scoped native operation.
+    Catalogue diagnostics do not grant a reservation or hold up intake.
+    """
+    if type(discovery) is not NormalProviderDiscovery:
+        raise ValueError("Invalid native provider discovery")
+    native_start = orchestrator.MultiOrchestrator.start
+    reserve = provider_pool_reserver(
+        observe, reserve_route, reserve_other_role, pooled_lifecycle_roles=pooled_lifecycle_roles,
+    )
+    install_provider_runner(orchestrator, publication, reserve, capture_review_reservation=True)
+
+    @wraps(native_start)
+    async def start(owner):
+        return await discovery.run(lambda: native_start(owner))
+
+    orchestrator.MultiOrchestrator.start = start
 
 
 def install_provider_runner(orchestrator, publication, reserve, *, capture_review_reservation=False):

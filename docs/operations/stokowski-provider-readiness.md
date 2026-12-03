@@ -35,12 +35,44 @@ demonstrated with hosted alternatives. [UIF-1359](https://linear.app/maldous/iss
   The receipt has no verified reset time. Keep this proof on the exact route
   when it becomes available. Native UIF-1359 remains in delivery-exception
   run 12 while the historical claim disposition is unresolved.
-- **OpenRouter through OpenCode.** The previous zero-cap read included BYOK,
-  and the exact free Baidu offer still lacks a per-request price in the
-  observed metadata. Upstream BYOK can charge directly. Reconcile the exact
-  offer and whether BYOK applies using the current authorized workspace.
-  [Authenticated readback](https://windmill.aldous.info/run/01a23b3c-b253-e686-e363-b4ad89c69ffa?workspace=foo) ·
+- **OpenRouter through OpenCode.** At 08:17 AEDT the configured Foo key
+  matched the existing OpenRouter workspace key by fingerprint. Its verified
+  limit was $0 including BYOK, with 1,000 free requests remaining. BYOK-only
+  routing was off, and the workspace had no Baidu provider key. The exact
+  Baidu ERNIE offer reported zero input and completion prices and omitted its
+  request price. OpenRouter documents provider-side zero price caps, including
+  a request cap for per-request pricing. The catalogue's missing field stays
+  unknown. [Authenticated readback](https://windmill.aldous.info/run/01a23dc5-54c1-0409-6404-84050b334550?workspace=foo) ·
   [OpenRouter routing](https://openrouter.ai/docs/guides/routing/provider-selection)
+- **Hosted structured output and billing.** One bounded synthetic request
+  used the exact `baidu/ernie-5.5-flash-preview:free` ID, Baidu only, no
+  fallback and zero prompt, completion and request caps. It returned the
+  intended structured artifact. The original generation readback confirmed
+  `baidu/ernie-5.5-flash-preview-20261110:free`, `total_cost: 0` and
+  `is_byok: false`. The completion used the public OpenRouter API from Foo
+  Windmill. A separate request on the same exact route returned a typed
+  tool call with the expected path and content. Its original billing record
+  also confirmed the exact version, cost zero and no BYOK. Repository tool
+  execution, independent review and the native lifecycle remain unverified.
+  [Structured result](https://windmill.aldous.info/run/01a23dc9-77fd-9750-28e9-a08b90cc4d4f?workspace=foo) ·
+  [Structured result billing](https://windmill.aldous.info/run/01a23dca-02ec-90e5-6a50-e8e8f7838938?workspace=foo) ·
+  [Tool call result](https://windmill.aldous.info/run/01a23dcf-4642-bb77-0860-6b15900a33c2?workspace=foo) ·
+  [Tool call billing](https://windmill.aldous.info/run/01a23dcf-7224-d4be-bc51-c4c69ecc6155?workspace=foo)
+- **OpenRouter inventory.** The captured Models and per-model Endpoints
+  snapshot contains 13 free-designated IDs, with 12 `:free` IDs and one
+  free router. Eleven exact provider offers reported zero prompt and
+  completion prices. All eleven omitted the per-request price. Two aliases
+  returned empty endpoint lists, and ScaleDown returned raw endpoint status
+  `-2`. The inventory records capability hints and these exclusions without
+  granting stage eligibility. The all-modality read found 27 free-designated
+  IDs in total. Its 14 additional entries produce transcription, speech,
+  embeddings, reranking or decision outputs. They remain visible outside the
+  current text runner, including `perplexity/pplx-decider-v1.3:free` on the
+  Decisions API. The standard snapshot SHA-256 is
+  `72c3378d1ce603a7817ec95a60974f65f3a9bef3f4235fc53c70d7fbba4f2f12`.
+  The all-modality addendum SHA-256 is
+  `eff4fc618e2743bab800043c54bee7e2aac971b5dc3cc2f9e8f9782c7de851ed`.
+  [Official model catalogue](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties)
 - **Google Antigravity CLI.** Foo has CLI v1.5.11 and the binary contains
   `gemini-4-hydrogen`. The Free plan lists that model with a weekly quota.
   The CLI supports headless output and plan mode. The existing OAuth store and

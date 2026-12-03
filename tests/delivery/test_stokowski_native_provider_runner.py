@@ -10,6 +10,9 @@ from unittest import IsolatedAsyncioTestCase, skipUnless
 from unittest.mock import AsyncMock
 
 from uif.native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
+from uif.openrouter_catalogue import OpenRouterCatalogueReader
+from uif.provider_catalogue_refresh import ProviderCatalogueRefresh
+from uif.provider_discovery import NormalProviderDiscovery, ProviderReadCooldown
 from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability
 from uif.quota_handoff import LinearKey
 from uif.stokowski_native_git_publisher import (
@@ -18,7 +21,8 @@ from uif.stokowski_native_git_publisher import (
 )
 from uif.stokowski_native_provider_runner import (
     NativeIssueObservation, NativeReviewReservation, NativeStage,
-    ProviderSnapshot, ReservedSender, install_provider_runner, provider_pool_reserver,
+    ProviderSnapshot, ReservedSender, install_provider_roster, install_provider_runner,
+    provider_pool_reserver,
 )
 
 
@@ -327,6 +331,45 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.assertIs(await runner._run_worker(issue, attempt), attempt)
         self.reserve.assert_awaited_once()
         self.assertEqual(len(self.reserve.await_args.args), 1)
+
+    async def test_roster_install_keeps_stock_stage_live_during_openrouter_cooldown(self):
+        read_started = asyncio.Event()
+
+        async def get_catalogue(url, *, max_bytes):
+            self.assertEqual(url, "https://openrouter.ai/api/v1/models?output_modalities=all")
+            self.assertGreater(max_bytes, 0)
+            read_started.set()
+            raise ProviderReadCooldown(300)
+
+        clock = lambda: 10_000
+        reader = OpenRouterCatalogueReader(
+            get_catalogue, clock=clock, planner=ProviderCatalogueRefresh("openrouter", 900),
+        )
+        discovery = NormalProviderDiscovery(
+            (), clock=clock, interval=10, timeout=5,
+            diagnostics=(reader.metadata_adapter("candidate-openrouter"),),
+        )
+        self.module = self.make_core()
+
+        class NativeService:
+            async def start(service):
+                async with asyncio.timeout(3):
+                    await read_started.wait()
+                issue, attempt, owner = self.case(state="assess")
+                return await owner._run_worker(issue, attempt)
+
+        self.module.MultiOrchestrator = NativeService
+
+        async def reserve_stock(stage):
+            return self.sender(stage, None, client="codex", model="included")
+
+        observe = AsyncMock()
+        install_provider_roster(self.module, SimpleNamespace(scope=lambda issue: issue.scope),
+                                discovery, observe, AsyncMock(), reserve_stock)
+        result = await self.module.MultiOrchestrator().start()
+        self.assertEqual(result.session_id, "stock-session")
+        self.assertFalse(discovery.active)
+        observe.assert_not_awaited()
 
     @skipUnless(core_publication is not None, "pinned Foo Core is unavailable")
     async def test_hosted_author_distinct_review_and_publish_compose_at_native_seam(self):

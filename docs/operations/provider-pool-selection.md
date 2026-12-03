@@ -41,6 +41,23 @@ the affected route after verified reset. Keep an unknown outcome bound to
 its original session. A definitive failure before any effect leaves other
 routes eligible for fresh work through the existing selector.
 
+### Recurring catalogue qualification
+
+The OpenRouter reader fits the existing provider discovery lifecycle. It
+refreshes the all-modality catalogue and reads exact endpoint metadata on
+addition, change or expiry. It retains known entries through a malformed or
+partial response and observes the affected reader's `Retry-After` window.
+Alias retargeting and changes to the serving model, price or capabilities
+produce new qualification candidates. Unchanged rows retain their last
+compatible qualification time. [Models API](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties)
+
+Keep catalogue and role qualification distinct from the live quota read. An
+exact receipt for the current fingerprint clears its pending qualification.
+Native allocation still uses the existing enrolled sender and associated
+role, account, availability and reservation. The draft reader observes and
+plans requalification. The running Foo launcher has yet to mount hosted
+author and review senders. [Latest Foo evidence](stokowski-provider-readiness.md#evidence-update-for-4-december-2026-aedt)
+
 **Steady-state intent (confirmed 3 December 2026).** Distribute independent
 new work concurrently across Codex and other verified suitable no-cost or
 included routes while they are available. Match each task and role to an
