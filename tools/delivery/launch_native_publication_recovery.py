@@ -17,6 +17,29 @@ PINNED = {
 }
 
 
+def install_pause_polling(orchestrator_type) -> None:
+    """Skip intake for paused lanes while registered originals settle."""
+    native_tick = orchestrator_type._tick
+    native_startup_cleanup = orchestrator_type._startup_cleanup
+
+    def paused(owner):
+        return owner.pool is not None and owner.pool.is_paused(owner.project_name or "")
+
+    async def tick(owner):
+        if not paused(owner):
+            return await native_tick(owner)
+        if owner.running:
+            owner._load_workflow()
+            await owner._reconcile()
+
+    async def startup_cleanup(owner):
+        if not paused(owner):
+            return await native_startup_cleanup(owner)
+
+    orchestrator_type._tick = tick
+    orchestrator_type._startup_cleanup = startup_cleanup
+
+
 def main() -> None:
     for path, digest in PINNED.items():
         if sha256(path.read_bytes()).hexdigest() != digest:
@@ -32,6 +55,7 @@ def main() -> None:
 
     install_publication_recovery(Orchestrator, publication, parse_latest_tracking)
     install_publisher_network(runner)
+    install_pause_polling(Orchestrator)
     runpy.run_path(str(PREDECESSOR / "native-entry.py"), run_name="__main__")
 
 

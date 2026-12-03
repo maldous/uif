@@ -29,6 +29,17 @@ For the current native issue, check the recorded GitHub effect before any
 continuation. Leave the original Blocked settlement intact until the supported
 native path can reconcile and continue it.
 
+### CARE record for paused-project polling
+
+The first UIF scan after the 3 December recovery cutover spent 12 minutes
+18 seconds inspecting 32 of 82 candidates. Four paused lanes completed 62
+scans in the same interval while sharing Linear request pacing. The native
+pool had spare capacity. The launcher change skips fresh polling and startup
+cleanup for idle paused projects. It keeps native reconciliation for already
+registered attempts and preserves on-disk originals for native recovery on
+resume. Verify lower shared request pressure and advancing scans for both
+enabled lanes after selecting the change. [Foo cutover readback](https://windmill.aldous.info/run/01a23943-4c7b-a61d-d3be-e5d5612d037f?workspace=foo)
+
 ## Predecessor procedures and evidence
 
 Use the current protected project roster and the existing native scheduler.

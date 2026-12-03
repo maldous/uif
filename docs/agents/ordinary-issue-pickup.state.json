@@ -38,6 +38,18 @@
       }
     },
     {
+      "id": "NATIVE-FOO-04",
+      "from_state": "Paused",
+      "to_state": "Paused",
+      "context": "An idle paused native lane previously consumed shared Linear request capacity through fresh polling and startup cleanup.",
+      "action": "Use the existing pool pause state before fresh polling and cleanup. Continue native reconciliation for registered attempts and preserve persisted originals for native recovery on resume.",
+      "response": "Paused projects do no fresh intake work and enabled projects retain access to the unchanged shared pool.",
+      "evidence": {
+        "fixture": ["tests/delivery/test_stokowski_paused_polling.py"],
+        "required_live": "Effective release and pause-state readback, no ordinary paused-lane scan events, and advancing UIF and OffMenu scans with the 64-slot cap unchanged. Check original receipt custody through any pause and resume."
+      }
+    },
+    {
       "id": "WR-01",
       "from_state": "StartupRecovery",
       "to_state": "Configured",
