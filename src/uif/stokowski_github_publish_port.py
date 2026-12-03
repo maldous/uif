@@ -263,6 +263,21 @@ class GitHubCliPublisher:
             raise ValueError("Exact reviewed candidate conflicts with current integration")
         return last
 
+    async def _merge_flags(self, request: ProtectedGitPublicationRequest) -> tuple[str, ...]:
+        repo = request.binding.repo
+        settings = _json(await self._read(self._command(
+            request.workspace, "gh", "api", "--hostname", "github.com", "--method", "GET",
+            f"repos/{repo}",
+        )))
+        if (
+            type(settings) is not dict
+            or settings.get("full_name") != repo
+            or settings.get("allow_merge_commit") is not True
+            or type(settings.get("allow_auto_merge")) is not bool
+        ):
+            raise ValueError("Exact repository merge settings are unavailable or disallow merge commits")
+        return ("--auto", "--merge") if settings["allow_auto_merge"] else ("--merge",)
+
     async def _requirements(self, request: ProtectedGitPublicationRequest) -> RequiredChecks:
         try:
             value = await self.requirements(request)
@@ -452,14 +467,21 @@ class GitHubCliPublisher:
             if final_required != required:
                 raise ValueError("Trusted repository check requirements changed before merge")
 
-            # An already registered auto-merge is the same original operation;
-            # poll it rather than issuing a duplicate merge request.
+            # Checks can take time. Preserve any original auto-merge that
+            # became visible while waiting before choosing a write mode.
             if health.get("autoMergeRequest") is None:
+                health = await self._health(request, remote.pr_url)
+                if health.get("state") == "MERGED":
+                    return ProtectedGitPublicationReceipt(
+                        request.binding, request.operation, request.binding.candidate, remote.pr_url
+                    )
+            if health.get("autoMergeRequest") is None:
+                merge_flags = await self._merge_flags(request)
                 await request.assert_current()
                 effects += 1
                 started = await self._write(self._command(
                     request.workspace, "gh", "pr", "merge", remote.pr_url,
-                    "--repo", request.binding.repo, "--auto", "--merge",
+                    "--repo", request.binding.repo, *merge_flags,
                     "--match-head-commit", request.binding.candidate,
                 ))
                 if not started:

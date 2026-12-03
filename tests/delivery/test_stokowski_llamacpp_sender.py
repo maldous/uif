@@ -101,11 +101,17 @@ class LocalLlamaCppSenderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved["turn"]["invocation"], "operation")
         self.assertEqual(saved["artifact"], {"path": ARTIFACT, "sha256": sha256(content.encode()).hexdigest(), "size_bytes": len(content.encode())})
         self.assertEqual(json.loads(result.text), saved)
+        report = json.loads((self.workspace / ".stokowski" / "report.json").read_text())
+        self.assertEqual(report["routing"], {"issue": "UIF-1", "state": "investigate", "run": 1})
+        self.assertEqual(report["verdict"], "complete")
+        self.assertEqual(report["claims"][0]["source"], f".stokowski/{receipt.name}")
+        self.assertEqual(report["claims"][0]["evidence"], saved["artifact"]["sha256"])
         self.assertEqual(checks, ["current", "current"])
         self.assertEqual(sorted(path.name for path in self.workspace.iterdir()), [".stokowski", ARTIFACT])
         with self.assertRaises(FileExistsError):
             artifact.open("x")
 
+    @unittest.skipUnless(PINNED_REPORT.is_file(), "pinned Foo Core is unavailable")
     async def test_pinned_core_loads_receipt_derived_author_report_and_transitions(self):
         async def current(): return None
         result, _ = await self.exchange(

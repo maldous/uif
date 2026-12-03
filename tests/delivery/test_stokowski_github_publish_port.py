@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -23,6 +24,10 @@ class FakeExecutor:
         self.branch = False
         self.pr_state = None
         self.auto_merge = False
+        self.repo_settings = {
+            "full_name": binding.repo, "allow_auto_merge": True, "allow_merge_commit": True,
+        }
+        self.auto_merge_after_checks = False
         self.mergeable = "MERGEABLE"
         self.remote_candidate = binding.candidate
         self.fetch_url = f"https://github.com/{binding.repo}.git"
@@ -92,6 +97,9 @@ class FakeExecutor:
             return self.result(self.fetch_url)
         if argv == ("git", "remote", "get-url", "--push", "--all", "origin"):
             return self.result(self.push_url)
+        if argv == ("gh", "api", "--hostname", "github.com", "--method", "GET",
+                    f"repos/{self.binding.repo}"):
+            return self.result(json.dumps(self.repo_settings))
         if argv[:2] == ("gh", "api") and argv[2] == (
             f"repos/{self.binding.repo}/git/matching-refs/heads/"
             f"{self.binding.branch}"
@@ -113,6 +121,8 @@ class FakeExecutor:
                     self.check_read_count, len(self.check_run_snapshots) - 1,
                 )]
             self.check_read_count += 1
+            if self.auto_merge_after_checks:
+                self.auto_merge = True
             total_count = (
                 len(check_runs)
                 if self.total_count_override is None
@@ -229,7 +239,7 @@ class GitHubCliPublisherTests(IsolatedAsyncioTestCase):
             executor.commands,
         )
         health_reads = [argv for argv in executor.commands if argv[:3] == ("gh", "pr", "view")]
-        self.assertEqual(len(health_reads), 1)
+        self.assertEqual(len(health_reads), 2)
         self.assertIn("reviewDecision", health_reads[0][-1])
         self.assertNotIn("statusCheckRollup", health_reads[0][-1])
         self.assertIn(
@@ -241,6 +251,48 @@ class GitHubCliPublisherTests(IsolatedAsyncioTestCase):
             executor.commands,
         )
         self.assertEqual(self.requirements.await_count, 4)
+
+    async def test_auto_merge_disabled_uses_one_normal_protected_merge(self):
+        executor = FakeExecutor(self.binding)
+        executor.branch = True
+        executor.pr_state = "OPEN"
+        executor.repo_settings["allow_auto_merge"] = False
+        # A lost acknowledgement after the effect still settles by readback.
+        executor.fault = ("merge", "lost-after")
+        receipt = await self.publisher(executor)(
+            replace(self.request, observation="open"),
+        )
+        self.assertEqual(receipt.pr_url, executor.url)
+        self.assertEqual(self.writes(executor, "merge"), [(
+            "gh", "pr", "merge", executor.url, "--repo", self.binding.repo,
+            "--merge", "--match-head-commit", self.binding.candidate,
+        )])
+        self.assertEqual(self.writes(executor, "push"), [])
+        self.assertEqual(self.writes(executor, "create"), [])
+
+    async def test_unverified_repository_settings_prevent_merge(self):
+        for invalid in ({"full_name": "other/repo"}, {"allow_auto_merge": None},
+                        {"allow_auto_merge": "false"}, {"allow_merge_commit": False}):
+            with self.subTest(invalid=invalid):
+                executor = FakeExecutor(self.binding)
+                executor.branch = True
+                executor.pr_state = "OPEN"
+                executor.repo_settings.update(invalid)
+                with self.assertRaises(Unavailable):
+                    await self.publisher(executor)(replace(self.request, observation="open"))
+                self.assertEqual(self.writes(executor, "merge"), [])
+
+    async def test_auto_merge_visible_after_checks_is_existing_original(self):
+        executor = FakeExecutor(self.binding)
+        executor.branch = True
+        executor.pr_state = "OPEN"
+        executor.auto_merge_after_checks = True
+        executor.repo_settings["allow_auto_merge"] = False
+        with self.assertRaises(UnconfirmedTurn):
+            await self.publisher(executor)(replace(self.request, observation="open"))
+        self.assertEqual(self.writes(executor, "merge"), [])
+        self.assertFalse(any(argv[-1] == f"repos/{self.binding.repo}"
+                             for argv in executor.commands if argv[:2] == ("gh", "api")))
 
     async def test_unmounted_requirements_refuse_before_any_effect(self):
         executor = FakeExecutor(self.binding)
