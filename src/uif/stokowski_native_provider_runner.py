@@ -8,7 +8,9 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import wraps
 from itertools import count
+import json
 import logging
+import os
 from pathlib import Path
 from typing import Awaitable, Callable
 
@@ -36,6 +38,37 @@ class NativeStage:
     scope_sha256: str
     permission_mode: str
     workspace: Path
+
+
+@dataclass(frozen=True)
+class NativeIssueObservation:
+    """Immutable issue fields used by one current native review reservation."""
+
+    id: str
+    identifier: str
+    state: str
+    title: str
+    description: str | None
+
+
+@dataclass(frozen=True)
+class NativeReviewReservation:
+    """Read-only Core inputs captured before its settlement is superseded.
+
+    These are recorded inputs, not proof that a provider-specific author
+    artifact is contained in the candidate.  That proof remains with the
+    registered review adapter.  JSON inputs remain immutable bytes; the only
+    live capability exposed to a sender factory is a current-state assertion.
+    """
+
+    stage: NativeStage
+    issue: NativeIssueObservation
+    checkpoint_json: bytes
+    comments_json: bytes
+    authority_json: bytes
+    author_settlement_json: bytes
+    human_context_sha256: str
+    assert_current: Callable[[], Awaitable[None]]
 
 
 @dataclass(frozen=True)
@@ -71,6 +104,9 @@ class ProviderSnapshot:
     pending_original: bool
 
 
+_NO_REVIEW_CAPTURE = object()
+
+
 def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled_lifecycle_roles=()):
     """Distribute work within each role and current project roster.
 
@@ -85,8 +121,17 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
     pooled_roles = {"author", "review"} | lifecycle_roles
     positions = {}
 
-    async def reserve(stage):
+    async def reserve(stage, review=_NO_REVIEW_CAPTURE):
+        has_review_argument = review is not _NO_REVIEW_CAPTURE
+        if review is not None and has_review_argument and (
+            type(review) is not NativeReviewReservation
+            or review.stage != stage
+            or stage.role != "review"
+        ):
+            raise Unavailable("Native review reservation does not match this stage")
         if stage.role not in pooled_roles:
+            if has_review_argument:
+                raise Unavailable("Native review reservation cannot use a legacy role")
             return await reserve_other_role(stage)
 
         snapshot = await observe(stage)
@@ -118,7 +163,11 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
             )
             if choice.route is None or choice.route.route_id in attempted:
                 return None
-            sender = await reserve_route(stage, choice)
+            sender = (
+                await reserve_route(stage, choice, review)
+                if has_review_argument
+                else await reserve_route(stage, choice)
+            )
             if sender is not None:
                 route = choice.route
                 if (not _matches_sender(sender, stage, route)
@@ -154,12 +203,168 @@ def _owns_stage(owner, issue, attempt, task):
     )
 
 
-def install_provider_runner(orchestrator, publication, reserve):
+_SETTLEMENT_NAME = "settlement.json"
+
+
+def _json_object(raw: bytes, label: str) -> dict:
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError, UnicodeDecodeError):
+        raise Unavailable(f"Native {label} is not valid JSON") from None
+    if type(value) is not dict:
+        raise Unavailable(f"Native {label} is not an object")
+    return value
+
+
+def _canonical_json(value, label: str) -> bytes:
+    try:
+        return json.dumps(
+            value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError, UnicodeEncodeError):
+        raise Unavailable(f"Native {label} is not canonical JSON") from None
+
+
+def _protected_review_records(publication, workspace: Path) -> tuple[bytes, bytes]:
+    open_directory = getattr(publication, "_open_scoped_directory", None)
+    read_bytes = getattr(publication, "_read_regular_bytes", None)
+    binding = getattr(publication, "BINDING", None)
+    if (
+        not callable(open_directory)
+        or not callable(read_bytes)
+        or not isinstance(binding, Path)
+        or binding.parent != Path(".stokowski")
+        or not isinstance(workspace, Path)
+        or not workspace.is_absolute()
+    ):
+        raise Unavailable("Native review capture requires protected Core evidence readers")
+    try:
+        directory = open_directory(workspace, (".stokowski",))
+        try:
+            checkpoint = read_bytes(binding.name, max_bytes=64 * 1024, dir_fd=directory)
+            settlement = read_bytes(_SETTLEMENT_NAME, max_bytes=1024 * 1024, dir_fd=directory)
+        finally:
+            os.close(directory)
+    except (OSError, TypeError, ValueError):
+        raise Unavailable("Native review checkpoint or author settlement is unavailable") from None
+    return checkpoint, settlement
+
+
+def _validate_review_inputs(stage: NativeStage, checkpoint: dict, settlement: dict) -> None:
+    """Check Core routing facts only; the selected adapter validates their contents."""
+
+    if (
+        checkpoint.get("issue") != stage.issue_identifier
+        or checkpoint.get("issue_id") != stage.issue_id
+        or checkpoint.get("state") != stage.stage
+        or checkpoint.get("run") != stage.run
+        or checkpoint.get("scope_sha256") != stage.scope_sha256
+    ):
+        raise Unavailable("Native review checkpoint does not match this stage")
+
+    report = settlement.get("report")
+    routing = report.get("routing") if type(report) is dict else None
+    if (
+        settlement.get("issue_id") != stage.issue_id
+        or settlement.get("identifier") != stage.issue_identifier
+        or settlement.get("state") != "investigate"
+        or settlement.get("run") != stage.run
+        or settlement.get("scope_sha256") != stage.scope_sha256
+        or settlement.get("kind") != "worker"
+        or settlement.get("phase") != "complete"
+        or settlement.get("target") != "independent-review"
+        or settlement.get("report_posted") is not True
+        or type(routing) is not dict
+        or (routing.get("issue"), routing.get("state"), routing.get("run"))
+        != (stage.issue_identifier, "investigate", stage.run)
+    ):
+        raise Unavailable("Native author settlement does not match this review stage")
+
+
+async def _capture_native_review(owner, issue, stage, publication, assert_current):
+    if (stage.role, stage.stage) != ("review", "independent-review"):
+        raise Unavailable("Native review capture is restricted to independent review")
+    current_issue = getattr(owner, "_publication_current_issue", None)
+    current_comments = getattr(owner, "_publication_comments", None)
+    states_for = getattr(owner, "_states_for", None)
+    delivery_authority = getattr(owner, "_delivery_authority", None)
+    human_context_for = getattr(publication, "human_context", None)
+    if not all(callable(value) for value in (
+        current_issue, current_comments, states_for, delivery_authority, human_context_for,
+    )):
+        raise Unavailable("Native review capture requires current Core custody readers")
+    current = await current_issue(issue)
+    if (
+        current.id != stage.issue_id
+        or current.identifier != stage.issue_identifier
+        or current.state != issue.state
+        or publication.scope(current) != stage.scope_sha256
+        or not all(isinstance(getattr(current, key, None), str)
+                   for key in ("id", "identifier", "state", "title"))
+        or current.description is not None and not isinstance(current.description, str)
+    ):
+        raise Unavailable("Native current issue does not match the review stage")
+    states = states_for(current)
+    if type(states) is not dict:
+        raise Unavailable("Native review capture requires current Core stage custody")
+    state_cfg = states.get(stage.stage)
+    publication_cfg = getattr(state_cfg, "publication", None)
+    if type(publication_cfg) is not dict or publication_cfg.get("role") != "review":
+        raise Unavailable("Native review authority is unavailable")
+    authority = delivery_authority(publication_cfg)
+    comments = await current_comments(issue.id)
+    if type(authority) is not dict or authority.get("role") != "review" or type(comments) is not list:
+        raise Unavailable("Native review authority or human context is unavailable")
+
+    comments_json = _canonical_json(comments, "review comments")
+    authority_json = _canonical_json(authority, "review authority")
+    human_context = human_context_for(comments)
+    checkpoint_json, settlement_json = _protected_review_records(publication, stage.workspace)
+    checkpoint = _json_object(checkpoint_json, "review checkpoint")
+    settlement = _json_object(settlement_json, "author settlement")
+    if checkpoint.get("human_context_sha256") != human_context:
+        raise Unavailable("Native review checkpoint does not match current human context")
+    _validate_review_inputs(stage, checkpoint, settlement)
+
+    async def capture_is_current():
+        await assert_current()
+        latest_comments = await current_comments(issue.id)
+        latest_states = states_for(issue)
+        latest_cfg = (latest_states.get(stage.stage)
+                      if type(latest_states) is dict else None)
+        latest_publication = getattr(latest_cfg, "publication", None)
+        latest_authority = (delivery_authority(latest_publication)
+                            if type(latest_publication) is dict else None)
+        latest_checkpoint, _ = _protected_review_records(publication, stage.workspace)
+        if (
+            _canonical_json(latest_comments, "review comments") != comments_json
+            or human_context_for(latest_comments) != human_context
+            or _canonical_json(latest_authority, "review authority") != authority_json
+            or latest_checkpoint != checkpoint_json
+        ):
+            raise Unavailable("Native review evidence changed after capture")
+
+    await capture_is_current()
+    _, latest_settlement = _protected_review_records(publication, stage.workspace)
+    if latest_settlement != settlement_json:
+        raise Unavailable("Native author settlement changed during review capture")
+    return NativeReviewReservation(
+        stage,
+        NativeIssueObservation(current.id, current.identifier, current.state,
+                               current.title, current.description),
+        checkpoint_json, comments_json, authority_json, settlement_json,
+        human_context, capture_is_current,
+    )
+
+
+def install_provider_runner(orchestrator, publication, reserve, *, capture_review_reservation=False):
     """Use a registered reservation callback for native workflow roles.
 
     The caller supplies the existing quota and sender reservation. Core retains
     workspace preparation, publication preflight, state transitions and reports.
     """
+    if type(capture_review_reservation) is not bool:
+        raise ValueError("Native review capture selection must be explicit")
     native_worker = orchestrator.Orchestrator._run_worker
     native_run = orchestrator.run_turn
     active: ContextVar[tuple | None] = ContextVar("native_model_stage", default=None)
@@ -191,7 +396,31 @@ def install_provider_runner(orchestrator, publication, reserve):
         stage = NativeStage(issue.id, issue.identifier, attempt.state_name, role,
                             owner._issue_state_runs.get(issue.id, 1), attempt.attempt or 0, scope,
                             claude_cfg.permission_mode, workspace_path)
-        sender = await reserve(stage)
+
+        async def assert_current():
+            current = await owner._publication_current_issue(issue)
+            if (not _owns_stage(owner, issue, attempt, task)
+                    or owner._issue_state_runs.get(issue.id, 1) != stage.run
+                    or current.id != issue.id or current.identifier != issue.identifier
+                    or current.state != issue.state
+                    or publication.scope(current) != scope):
+                raise Unavailable("Native provider custody changed before dispatch")
+
+        review = None
+        if capture_review_reservation and role == "review":
+            await assert_current()
+            try:
+                review = await _capture_native_review(
+                    owner, issue, stage, publication, assert_current,
+                )
+            except Unavailable:
+                # Capture is an optional evidence bridge.  A registered route
+                # that needs it must decline its own reservation; unrelated
+                # established review paths remain eligible.
+                await assert_current()
+            sender = await reserve(stage, review)
+        else:
+            sender = await reserve(stage)
         if sender is None:
             attempt.status = "failed"
             attempt.error = "No current eligible model route"
@@ -204,15 +433,15 @@ def install_provider_runner(orchestrator, publication, reserve):
                     and not _matches_sender(sender, stage, sender.selected_route))):
             raise Unavailable("Native provider reservation does not match this attempt")
 
-        async def assert_current():
-            current = await owner._publication_current_issue(issue)
-            if (not _owns_stage(owner, issue, attempt, task)
-                    or owner._issue_state_runs.get(issue.id, 1) != stage.run
-                    or current.id != issue.id or current.state != issue.state
-                    or publication.scope(current) != scope):
-                raise Unavailable("Native provider custody changed before dispatch")
+        async def assert_reserved_current():
+            await assert_current()
+            if review is not None:
+                await review.assert_current()
+                _, settlement = _protected_review_records(publication, stage.workspace)
+                if settlement != review.author_settlement_json:
+                    raise Unavailable("Native author settlement changed before provider intent")
 
-        await assert_current()
+        await assert_reserved_current()
 
         if sender.invoke is not None and hooks_cfg.before_run:
             from stokowski.workspace import run_hook
@@ -221,7 +450,7 @@ def install_provider_runner(orchestrator, publication, reserve):
                 attempt.status = "failed"
                 attempt.error = "before_run hook failed"
                 return attempt
-            await assert_current()
+            await assert_reserved_current()
 
         key = TurnKey(issue.id, stage.stage, stage.run, stage.attempt, sender.invocation,
                       sender.client, sender.model)
