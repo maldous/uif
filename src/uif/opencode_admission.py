@@ -27,6 +27,45 @@ class FreeEvidence:
     no_paid_fallback: bool
 
 
+@dataclass(frozen=True)
+class StockConsoleProfile:
+    """Authenticated provenance for one signed-out stock Console sender.
+
+    This is deliberately separate from generic provider booleans: Console has
+    no request price ceiling on its stock wire protocol.  The enrolled sender
+    must therefore bind its immutable configuration and signed-out identity to
+    a trusted provenance receipt before a current capacity observation can
+    admit work.  Digest-shaped values are provenance pointers only: the native
+    enrolled issuer, not a request or model payload, supplies this typed proof.
+    """
+    account: str
+    binary_sha256: str
+    configuration_sha256: str
+    provenance_sha256: str
+    authentication: str
+    sender: str
+
+
+@dataclass(frozen=True)
+class StockConsoleEvidence:
+    """Fresh stock Console catalogue, billing mode and capacity observation.
+
+    Never derive this evidence or the original selection from a current user
+    request.  They are existing native custody supplied at the effect boundary.
+    """
+    route: Route
+    profile: StockConsoleProfile
+    observed_at: datetime
+    expires_at: datetime
+    catalogue_provider_id: str
+    catalogue_model_id: str
+    catalogue_state: str
+    catalogue_cost_state: str
+    capacity_state: str
+    billing_mode: str
+    fallback_mode: str
+
+
 def _provider_known(route):
     if type(route) is not Route or type(route.model) is not str:
         return False
@@ -39,14 +78,49 @@ def _provider_known(route):
                 and len(route.upstream) <= 64
                 and bool(re.fullmatch(r"[a-z0-9_.-]+(?:/[a-z0-9_.-]+){0,3}", route.upstream))
                 and bool(re.fullmatch(r"[a-z0-9_.-]+/[a-z0-9_.-]+:free", route.model)))
+    if route.provider == "opencode":
+        # Console model IDs come from the stock client's dynamic catalogue.
+        # They are not aliases of a separately configured upstream and must
+        # still be individually backed by fresh account/quota evidence.
+        return (route.upstream is None
+                and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,191}", route.model)))
     return (route.provider == "groq" and route.upstream is None
             and bool(re.fullmatch(r"[a-z0-9_.-]+(?:/[a-z0-9_.-]+)?", route.model)))
 
 
-def admissible(route: Route, evidence: FreeEvidence, *, now: datetime,
-               observed_binary_sha256: str) -> bool:
+def admissible(route: Route, evidence: FreeEvidence | StockConsoleEvidence, *, now: datetime,
+               observed_binary_sha256: str, observed_configuration_sha256: str | None = None) -> bool:
     """Check freshness and identity; caller owns provenance of all observations."""
-    if not _provider_known(route) or type(evidence) is not FreeEvidence:
+    if not _provider_known(route):
+        return False
+    if route.provider == "opencode":
+        if type(evidence) is not StockConsoleEvidence or type(evidence.profile) is not StockConsoleProfile:
+            return False
+        profile = evidence.profile
+        times = (now, evidence.observed_at, evidence.expires_at)
+        return (
+            all(type(value) is datetime and value.utcoffset() == timedelta(0) for value in times)
+            and evidence.route == route
+            and evidence.observed_at <= now < evidence.expires_at
+            and now - evidence.observed_at <= timedelta(seconds=90)
+            and profile.account == route.account
+            and type(profile.account) is str and bool(profile.account.strip())
+            and profile.binary_sha256 == route.binary_sha256 == observed_binary_sha256
+            and observed_configuration_sha256 == profile.configuration_sha256
+            and all(type(value) is str and re.fullmatch(r"[a-f0-9]{64}", value) for value in (
+                profile.binary_sha256, profile.configuration_sha256, profile.provenance_sha256,
+            ))
+            and profile.authentication == "signed-out"
+            and profile.sender == "stock-opencode-console"
+            and evidence.catalogue_provider_id == "opencode"
+            and evidence.catalogue_model_id == route.model
+            and evidence.catalogue_state == "active"
+            and evidence.catalogue_cost_state == "zero"
+            and evidence.capacity_state == "available"
+            and evidence.billing_mode == "free-only"
+            and evidence.fallback_mode == "disabled"
+        )
+    if type(evidence) is not FreeEvidence:
         return False
     times = (now, evidence.observed_at, evidence.expires_at)
     if not all(type(value) is datetime and value.utcoffset() == timedelta(0)
@@ -92,6 +166,9 @@ def request_matches(route: Route, *, method: str, url: str, body: dict) -> bool:
         return (body.keys() <= common | {"provider"} and type(ceiling) is dict
                 and ceiling.keys() == {"prompt", "completion", "request"}
                 and all(type(value) is int and value == 0 for value in ceiling.values()))
+    if route.provider == "opencode":
+        return (url == "https://opencode.ai/inference/openai/v1/chat/completions"
+                and body.keys() <= common)
     return (route.provider == "groq"
             and bool(re.fullmatch(r"[a-z0-9_.-]+(?:/[a-z0-9_.-]+)?", route.model))
             and url == "https://api.groq.com/openai/v1/chat/completions"

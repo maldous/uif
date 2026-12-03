@@ -172,7 +172,7 @@ class OpenCodeTransportTests(IsolatedAsyncioTestCase):
             account=self.route.account, max_output_tokens=80,
         )
 
-    def receipt(self, *, session='ses_fixture', text='exact output', reason='stop'):
+    def receipt(self, *, session='ses_fixture', text='exact output', reason='stop', cost=None):
         import json
         events = (
             {'type': 'step_start', 'sessionID': session,
@@ -182,6 +182,8 @@ class OpenCodeTransportTests(IsolatedAsyncioTestCase):
             {'type': 'step_finish', 'sessionID': session,
              'part': {'type': 'step-finish', 'sessionID': session, 'reason': reason}},
         )
+        if cost is not None:
+            events[-1]['part']['cost'] = cost
         return OpenCodeProcess(True, 0, '\n'.join(json.dumps(event) for event in events))
 
     async def call(self, execute, **overrides):
@@ -225,6 +227,115 @@ class OpenCodeTransportTests(IsolatedAsyncioTestCase):
         command = execute.await_args.args[0]
         self.assertEqual(command.argv[-2:], ('--', prompt))
         self.assertEqual(command.max_output_tokens, 40)
+
+    async def test_stock_console_uses_its_exact_dynamic_catalogue_identity(self):
+        from datetime import timedelta
+        from uif.opencode_admission import Route, StockConsoleEvidence, StockConsoleProfile
+        from uif.native_model_adapter import OpenCodeOriginalSelection
+
+        route = Route('opencode', 'dynamic-console-free-2026', 'a' * 64,
+                      'signed-out-console')
+        self.turn = replace(self.turn, model=route.model)
+        evidence = StockConsoleEvidence(
+            route, StockConsoleProfile(route.account, route.binary_sha256, 'b' * 64,
+                                       'c' * 64, 'signed-out', 'stock-opencode-console'),
+            self.now, self.now + timedelta(seconds=30), 'opencode', route.model,
+            'active', 'zero', 'available', 'free-only', 'disabled',
+        )
+        transport = replace(self.transport, provider='opencode', model=route.model,
+                            provider_id='opencode', account=route.account,
+                            endpoint='https://opencode.ai/inference/openai/v1/chat/completions')
+        original_selection = OpenCodeOriginalSelection('opencode', route.account, route.model, 'b' * 64)
+        execute = AsyncMock(return_value=self.receipt(cost=0))
+        await self.call(execute, route=route, evidence=evidence, transport=transport,
+                        original_selection=original_selection)
+        command = execute.await_args.args[0]
+        self.assertEqual(command.argv[5:7], ('--model', 'opencode/dynamic-console-free-2026'))
+        self.assertEqual(command.endpoint, 'https://opencode.ai/inference/openai/v1/chat/completions')
+
+    async def test_console_provider_id_cannot_be_rebound_to_another_backend(self):
+        from datetime import timedelta
+        from uif.opencode_admission import Route, StockConsoleEvidence, StockConsoleProfile
+        from uif.native_model_adapter import OpenCodeOriginalSelection
+
+        route = Route('opencode', 'dynamic-console-free-2026', 'a' * 64,
+                      'signed-out-console')
+        self.turn = replace(self.turn, model=route.model)
+        evidence = StockConsoleEvidence(
+            route, StockConsoleProfile(route.account, route.binary_sha256, 'b' * 64,
+                                       'c' * 64, 'signed-out', 'stock-opencode-console'),
+            self.now, self.now + timedelta(seconds=30), 'opencode', route.model,
+            'active', 'zero', 'available', 'free-only', 'disabled',
+        )
+        transport = replace(self.transport, provider='opencode', model=route.model,
+                            provider_id='other-console', account=route.account,
+                            endpoint='https://opencode.ai/inference/openai/v1/chat/completions')
+        execute = AsyncMock()
+        with self.assertRaises(Unavailable):
+            await self.call(execute, route=route, evidence=evidence, transport=transport,
+                            original_selection=OpenCodeOriginalSelection(
+                                'opencode', route.account, route.model, 'b' * 64))
+        execute.assert_not_awaited()
+
+    async def test_console_original_route_and_exact_zero_cost_are_required(self):
+        from datetime import timedelta
+        from uif.opencode_admission import Route, StockConsoleEvidence, StockConsoleProfile
+        from uif.native_model_adapter import OpenCodeOriginalSelection
+
+        route = Route('opencode', 'same-model', 'a' * 64, 'signed-out-console')
+        self.turn = replace(self.turn, model=route.model)
+        evidence = StockConsoleEvidence(
+            route, StockConsoleProfile(route.account, route.binary_sha256, 'b' * 64,
+                                       'c' * 64, 'signed-out', 'stock-opencode-console'),
+            self.now, self.now + timedelta(seconds=30), 'opencode', route.model,
+            'active', 'zero', 'available', 'free-only', 'disabled',
+        )
+        transport = replace(self.transport, provider='opencode', model=route.model,
+                            provider_id='opencode', account=route.account,
+                            endpoint='https://opencode.ai/inference/openai/v1/chat/completions')
+        wrong_route = OpenCodeOriginalSelection('groq', route.account, route.model, 'b' * 64)
+        for selection, receipt in ((None, self.receipt(cost=0)),
+                                   (wrong_route, self.receipt(cost=0)),
+                                   (OpenCodeOriginalSelection('opencode', route.account, route.model, 'b' * 64),
+                                    self.receipt(cost=None)),
+                                   (OpenCodeOriginalSelection('opencode', route.account, route.model, 'b' * 64),
+                                    self.receipt(cost=.25))):
+            execute = AsyncMock(return_value=receipt)
+            with self.subTest(selection=selection, receipt=receipt), self.assertRaises(
+                    Unavailable if selection in (None, wrong_route) else UnconfirmedTurn):
+                await self.call(execute, route=route, evidence=evidence, transport=transport,
+                                original_selection=selection)
+            if selection in (None, wrong_route):
+                execute.assert_not_awaited()
+            else:
+                execute.assert_awaited_once()
+
+        tiny = OpenCodeProcess(True, 0, self.receipt(cost=0).stdout.replace(
+            '"cost": 0', '"cost": 1e-400'))
+        execute = AsyncMock(return_value=tiny)
+        with self.assertRaises(UnconfirmedTurn):
+            await self.call(execute, route=route, evidence=evidence, transport=transport,
+                            original_selection=OpenCodeOriginalSelection(
+                                'opencode', route.account, route.model, 'b' * 64))
+        execute.assert_awaited_once()
+
+    async def test_supplied_console_selection_cannot_flip_to_groq_with_same_turn_key(self):
+        from datetime import timedelta
+        from uif.opencode_admission import FreeEvidence, Route
+        from uif.native_model_adapter import OpenCodeOriginalSelection
+
+        route = Route('groq', 'same-model', 'a' * 64, 'groq-free-org')
+        self.turn = replace(self.turn, model=route.model)
+        evidence = FreeEvidence(route, self.now, self.now + timedelta(seconds=30), True, True)
+        transport = replace(self.transport, provider='groq', model=route.model,
+                            provider_id='configured-groq', account=route.account,
+                            endpoint='https://api.groq.com/openai/v1/chat/completions')
+        execute = AsyncMock()
+        with self.assertRaises(Unavailable):
+            await self.call(execute, route=route, evidence=evidence, transport=transport,
+                            original_selection=OpenCodeOriginalSelection(
+                                'opencode', 'signed-out-console', route.model, 'b' * 64))
+        execute.assert_not_awaited()
 
     async def test_pre_send_denial_is_unavailable_and_never_retries(self):
         execute = AsyncMock(return_value=OpenCodeProcess(False, None, ''))

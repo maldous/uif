@@ -5,6 +5,7 @@ selection. An adapter owns exactly one client invocation. A transport error
 after invocation has an uncertain outcome and must not trigger substitution.
 """
 from dataclasses import dataclass
+from decimal import Decimal
 import json
 import re
 from typing import Awaitable, Callable
@@ -88,6 +89,20 @@ class OpenCodeTransport:
     auxiliary_models: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class OpenCodeOriginalSelection:
+    """Immutable selected-route custody passed from the native attempt.
+
+    A TurnKey identifies the logical model turn but not a provider account.
+    Console's unpriced stock wire therefore requires this existing custody
+    field to prevent an equal model string from being rebound at execution.
+    """
+    provider: str
+    account: str
+    model: str
+    configuration_sha256: str
+
+
 _SHA256 = re.compile(r"[a-f0-9]{64}")
 
 
@@ -95,6 +110,10 @@ def _opencode_destination(route):
     return {
         'openrouter': 'https://openrouter.ai/api/v1/chat/completions',
         'groq': 'https://api.groq.com/openai/v1/chat/completions',
+        # Retained signed-out stock-client evidence records this exact
+        # Console endpoint.  Admission separately verifies current zero-cost
+        # account/quota evidence; this mapping alone never qualifies a route.
+        'opencode': 'https://opencode.ai/inference/openai/v1/chat/completions',
     }[route.provider]
 
 
@@ -111,7 +130,8 @@ def _valid_transport(transport, route, observed_binary_sha256,
         and transport.provider == route.provider and transport.model == route.model
         and type(transport.provider_id) is str
         and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", transport.provider_id)
-        and transport.provider_id != route.provider
+        and ((route.provider == 'opencode' and transport.provider_id == 'opencode')
+             or (route.provider != 'opencode' and transport.provider_id != route.provider))
         and transport.account == route.account
         and type(transport.max_output_tokens) is int
         and 0 < transport.max_output_tokens <= max_output_tokens
@@ -121,7 +141,7 @@ def _valid_transport(transport, route, observed_binary_sha256,
     )
 
 
-def _parse_opencode_terminal(turn, captured):
+def _parse_opencode_terminal(turn, captured, *, require_zero_cost=False):
     """Parse the documented ``opencode run --format json`` terminal stream."""
     if type(captured) is not OpenCodeProcess:
         raise UnconfirmedTurn('OpenCode executor returned no process receipt')
@@ -136,7 +156,7 @@ def _parse_opencode_terminal(turn, captured):
     terminal = False
     for raw in captured.stdout.splitlines():
         try:
-            event = json.loads(raw)
+            event = json.loads(raw, parse_float=Decimal if require_zero_cost else float)
         except (TypeError, ValueError):
             raise UnconfirmedTurn('OpenCode emitted malformed structured output') from None
         if type(event) is not dict or type(event.get('sessionID')) is not str:
@@ -156,6 +176,10 @@ def _parse_opencode_terminal(turn, captured):
         elif event.get('type') == 'step_finish' and part.get('type') == 'step-finish':
             if terminal or part.get('reason') != 'stop':
                 raise UnconfirmedTurn('OpenCode did not report one normal terminal step')
+            if require_zero_cost and (type(part.get('cost')) not in (int, Decimal)
+                                      or isinstance(part.get('cost'), bool)
+                                      or part.get('cost') != 0):
+                raise UnconfirmedTurn('Stock Console did not report exact zero terminal cost')
             terminal = True
     text = ''.join(texts)
     if not terminal or not session_id or not text.strip():
@@ -212,6 +236,7 @@ async def run_opencode_turn(
     route, evidence, now, observed_binary_sha256: str,
     observed_configuration_sha256: str, prompt: str,
     max_output_tokens: int, transport: OpenCodeTransport,
+    original_selection: OpenCodeOriginalSelection | None = None,
     execute: Callable[[OpenCodeCommand], Awaitable[OpenCodeProcess]],
 ) -> ModelResult:
     """Run one exact OpenCode CLI turn through an enrolled sender.
@@ -229,12 +254,21 @@ async def run_opencode_turn(
     if (turn != original or turn.runner != 'opencode' or not turn.invocation
             or selected != (turn.runner, turn.model)
             or not admissible(route, evidence, now=now,
-                              observed_binary_sha256=observed_binary_sha256)
+                              observed_binary_sha256=observed_binary_sha256,
+                              observed_configuration_sha256=observed_configuration_sha256)
             or route.model != turn.model
             or not isinstance(prompt, str) or not prompt.strip()
             or type(max_output_tokens) is not int or not 0 < max_output_tokens <= 16384
             or not _valid_transport(transport, route, observed_binary_sha256,
-                                    observed_configuration_sha256, max_output_tokens)):
+                                    observed_configuration_sha256, max_output_tokens)
+            or (original_selection is not None and (
+                type(original_selection) is not OpenCodeOriginalSelection
+                or original_selection.provider != route.provider
+                or original_selection.account != route.account
+                or original_selection.model != route.model
+                or original_selection.configuration_sha256 != observed_configuration_sha256))
+            or (route.provider == 'opencode'
+                and type(original_selection) is not OpenCodeOriginalSelection)):
         raise Unavailable('Inputs do not identify an admitted OpenCode turn')
 
     command = OpenCodeCommand(
@@ -257,7 +291,8 @@ async def run_opencode_turn(
             raise
         except Exception as exc:
             raise UnconfirmedTurn('OpenCode executor outcome unknown') from exc
-        result = _parse_opencode_terminal(key, captured)
+        result = _parse_opencode_terminal(key, captured,
+                                         require_zero_cost=route.provider == 'opencode')
         return result
 
     return await run_selected_turn(turn, selected=selected, invoke=invoke)
@@ -287,6 +322,7 @@ async def run_opencode_fixture_turn(
     destination = {
         'openrouter': 'https://openrouter.ai/api/v1/chat/completions',
         'groq': 'https://api.groq.com/openai/v1/chat/completions',
+        'opencode': 'https://opencode.ai/inference/openai/v1/chat/completions',
     }[route.provider]
     slot = SingleChatAttempt(route, max_output_tokens=max_output_tokens)
     wire = slot.admit(purpose='main', method='POST', url=destination, body={
