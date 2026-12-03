@@ -1839,6 +1839,42 @@
         "fixture": [],
         "required_live": "UIF-1353 comment 7703ce3e-837d-4047-833b-9744b0a3d816, enrolled helper role/ownership readback, same-original Guard/Pool preparation, and the final authenticated decision."
       }
+    },
+    {
+      "id": "REC-21",
+      "from_state": "OutcomeHeld",
+      "to_state": "WorkingSourcePrepared",
+      "context": "A retained original has readable historical dependency anchors that do not structurally bind its current scope, or its selected source has become stale.",
+      "action": "Preserve the original and rejected anchors. Read the current owner source-and-evidence selection, formal dependency record and exact source. Retire only a verified idle retry before preparing a fresh current run.",
+      "response": "Current preparation is evidence for its own run. It does not rewrite the historical source, anchor, candidate or settlement.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-504 retained packet index ab61cfaa09c6c963b4b1d91da9779cf4bc7433016ea2ddd90c9054c2a985d082 with formal UIF-1350 Done and current cd8328ac6316a6654b6c53923be904cb8471b601, or UIF-98 run 13 preparation against that source. The malformed UIF-1350 anchors remain historical observations."
+      }
+    },
+    {
+      "id": "REC-22",
+      "from_state": "OutcomeHeld",
+      "to_state": "OutcomeHeld",
+      "context": "A retained candidate requires a Git object that is absent from the active checkout.",
+      "action": "After exact terminal release, verify the retained bundle and restore only its object reference. Keep HEAD, worktree and old settlement unchanged. Reconcile dependency and scope separately.",
+      "response": "Object availability is not publication, current-source selection, reviewer approval or permission to replay the original.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-508 retained commit 326459fc6dd2427ad8e03da2a0f9f71e34fd4395 and tree d4ef765df0ddbadfa263af75bdb6fa3d789b315d restored at refs/stokowski/retained/uif-508/run-4, plus the exact terminal-release and post-import readbacks."
+      }
+    },
+    {
+      "id": "COM-38",
+      "from_state": "ResultRetained",
+      "to_state": "ResultRetained",
+      "context": "A Cloud worker thread reports completion for an existing issue-specific assignment.",
+      "action": "The coordinator reads current Linear, exact source, writable custody and shared claim before admitting any follow-up. Collect the worker's source or run, tests and disposition, then verify the native and destination receipts independently.",
+      "response": "A chat result is not issue completion, publication, Linear closure, release or causal refill. Preserve the original thread and uncertain operation.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Same scoped Cloud thread, current claim and source readback, exact native settlement, GitHub destination where required, Linear state, and reservation release. No automatic callback is assumed."
+      }
     }
   ],
   "invariants": [

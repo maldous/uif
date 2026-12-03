@@ -17,6 +17,30 @@ quota reads shared by the same account. Prioritize stale observations and use
 provider reset times or `Retry-After` with bounded backoff. Keep healthy routes
 available while another cools down. [Legacy ANQR availability and fallback evidence](stokowski-provider-readiness.md#reusable-offline-protocol-fixtures-from-anqr)
 
+### OpenCode discovery and quota
+
+OpenCode is one runner with multiple backend providers. Refresh the models
+visible to the current client and the relevant upstream catalogs. Add all
+discovered free candidates with their exact upstream provider, account,
+model and role. Each route becomes selectable when the existing pool has
+current zero-incremental-cost evidence and the route can perform that stage.
+Use the same exact route for any auxiliary model calls. [OpenCode model discovery and selection](https://opencode.ai/docs/models/) · [OpenCode upstream providers](https://opencode.ai/docs/providers/)
+
+With OpenCode v2.3.2, `opencode api get /api/model` returned the provider ID,
+selectable alias, wire model ID, status, costs, capabilities and limits. The
+current result matched the CLI list. Two snapshots changed from twelve
+built-in free models to ten, with four removed and two added. The new
+`seaglass-alpha-free` and `tidepool-alpha-free` records entered candidate
+diagnostics with their sender, quota and entitlement still unverified.
+[OpenCode API](https://opencode.ai/docs/api)
+
+An exhaustion response cools down the model, account or provider quota
+window confirmed by the upstream. Where aliases share a quota, apply the
+hold to that shared window. Continue evaluating other backends and reopen
+the affected route after verified reset. Keep an unknown outcome bound to
+its original session. A definitive failure before any effect leaves other
+routes eligible for fresh work through the existing selector.
+
 Start the authorized normal lifecycle before checking whether any route can
 send. When quota or availability changes for an installed sender, fresh
 verified evidence should reopen admission in the running service. Keep
@@ -50,10 +74,57 @@ original route before another model can handle the work.
 | --- | --- | --- |
 | Included Codex | Same account, client session, window, and included allowance | Requires a mounted fenced sender and quota reader |
 | Cloudflare Workers AI | Account-wide usage bound, exact Free route, and current reservations | Existing native authority receiver for a configured route |
+| Zen / OpenCode | Current built-in free catalog, applicable Zen quota window, and stage capability | Isolated successful synthetic invocation |
 | Groq / OpenCode | Exact upstream client, tool, and quota proof | Requires a mounted fenced sender and quota reader |
 | OpenRouter / OpenCode | Exact non-auto `vendor/model:free`, upstream, price, and fallback proof | Requires a mounted fenced sender and quota reader |
 | Included OpenAI Responses | Per-request opt-in, typed included grant, and no-overage proof | Requires a mounted fenced sender and quota reader |
 | Antigravity and other families | Provider-specific account, client, capability, and funding qualification | Requires a qualified adapter |
+
+## Verified route observations on 3 December 2026
+
+Included Codex is the only route proven for production Stokowski author,
+independent review and protected publication. Its proof does not establish
+alternate-route production admission.
+
+Stock OpenCode 2.3.2 invoked
+`opencode/deepseek-v4.1-flash-free` in an isolated synthetic author session
+with a reported zero cost. A separate review invocation then received
+`provider.free-limit` HTTP 429 with a reset interval of about 22 hours and
+37 minutes. A fresh sterile discovery listed twelve built-in free model IDs
+under `opencode/`. Preserve the original call and cooldown evidence for Zen.
+The catalog supplies candidates for selection. Review and production
+delivery with Zen remain unverified.
+
+OpenCode also completed a synthetic turn using exact
+`llamacpp/granite4:350m` in a network namespace with loopback as its only
+interface. The response and completion shared one session and message and
+reported zero cost. This establishes client transport and correlation for a
+second backend. Native selection and start for OpenCode still need wiring.
+
+The local CPU Granite4 350m route produced distinct SHA-bound approve and
+reject decisions in separate native calls. Synthetic Core lifecycle fixtures
+then exercised publication, completion, release and a distinct next issue for
+approval, and prevented publication and completion on rejection. This proves
+the bounded synthetic lifecycle. On a separate three-case scanner review
+fixture, Granite approved both regressions. Keep it out of scanner verdicts.
+Protected GitHub publication without Codex and alternate production admission
+remain unverified.
+
+In an isolated mock, the stock OpenCode OpenRouter client sent an auxiliary
+paid-model slug. A dedicated `vendor/model:free` alias pinned primary and
+auxiliary calls to the free model. Five attempts were observed on mock 429
+and 503 responses. The retry ceiling remains unverified. A per-session
+interrupt was acknowledged and no further call appeared in the six-second
+observation. Foo's original OpenRouter account preview returned HTTP 401.
+The current route still needs verified account, quota and sender evidence.
+Preserve the original UIF-1314 and UIF-1327 no-write settlements.
+[Original Foo account preview](https://windmill.aldous.info/run/01a21440-4389-c8e8-9005-25b1c32aacb5?workspace=foo)
+
+Workers AI has no current account billing read under the available scope and
+no current binding. Published free allocation is insufficient. OpenAI's active
+credit grant has no mechanically enforced no-overage limit, so the Responses
+route is ineligible under the zero-incremental-cost policy. Do not top up,
+add credentials or select either route from these observations. [UIF-1359 route record](https://linear.app/maldous/issue/UIF-1359#comment-5aafa240-e16d-4a4c-a52e-9649f1345e16)
 
 Read the installed authority and current sender bindings to assess live
 availability. For new work, prefer the existing signed-in Codex or authorized
