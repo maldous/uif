@@ -53,9 +53,11 @@ def main() -> None:
     from stokowski_native_offmenu_author_runner import install_prepared_offmenu_author
     from stokowski_native_publication_recovery import install_publication_recovery
     from stokowski_native_publisher_runner import install_publisher_network
+    from stokowski_native_uif93_recovery import install_uif93_recovery
 
     install_publication_recovery(Orchestrator, publication, parse_latest_tracking)
     install_publisher_network(runner)
+    install_uif93_recovery(orchestrator, publication, parse_latest_tracking)
     install_prepared_offmenu_author(orchestrator, publication)
     install_pause_polling(Orchestrator)
     runpy.run_path(str(PREDECESSOR / "native-entry.py"), run_name="__main__")
