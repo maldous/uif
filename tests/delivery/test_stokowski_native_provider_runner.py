@@ -1,6 +1,7 @@
 import asyncio
 from copy import deepcopy
 from dataclasses import dataclass, replace
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
@@ -119,6 +120,8 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.assertEqual(second[1].session_id, "external-session")
         self.assertEqual(second[0][-1]["provider_receipt"]["model"], "backend/model")
         self.assertEqual(second[0][-1]["provider_receipt"]["session_id"], "external-session")
+        self.assertNotIn("selected_route", second[0][-1]["provider_receipt"])
+        self.assertNotIn("provider_intent", second[0][-1])
         self.assertEqual(self.stock.await_args.args[1], replace(Config(), model="included",
                                                                 fallback_model=None))
 
@@ -152,6 +155,75 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
                          "issue-investigate-operation")
         self.assertNotIn("provider_receipt", runner.records[-1])
         send.assert_awaited_once()
+        self.stock.assert_not_awaited()
+
+    async def test_pool_retains_exact_original_route_on_success_and_unknown_result(self):
+        workspace = "00000000-0000-0000-0000-000000000001"
+        project = "00000000-0000-0000-0000-000000000002"
+        issue_id = "00000000-0000-0000-0000-000000000003"
+        pin = self.scope
+        route = ProviderRoute("author-route", "opencode-zen", "opencode", "exact-free",
+                              "b" * 64, "c" * 64, "d" * 64, "e" * 64,
+                              workspace, project, "owner/repo", frozenset({"author", "assess"}))
+        request = PoolRequest(LinearKey(workspace, project, issue_id), "owner/repo",
+                              pin, pin, "operation", "ordinary-software", "author", "new",
+                              (route.route_id,))
+        observation = RouteAvailability(route, request, "available", 1, 3, pin, True, True, True)
+        snapshot = ProviderSnapshot(request, (route,), (observation,),
+                                    {route.provider: route.client}, 2, False, False)
+        expected_route = {
+            "route_id": "author-route", "provider": "opencode-zen", "client": "opencode",
+            "model": "exact-free", "client_build_sha256": "b" * 64, "account_sha256": "c" * 64,
+            "credential_epoch_sha256": "d" * 64, "adapter_route_sha256": "e" * 64,
+            "workspace_id": workspace, "project_id": project, "repository": "owner/repo",
+            "roles": ["assess", "author"],
+        }
+
+        for outcome in ("success", "unknown", "mismatched-account"):
+            with self.subTest(outcome=outcome):
+                issue, attempt, runner = self.case(issue_id)
+                send = AsyncMock()
+
+                async def complete(call):
+                    self.assertEqual(runner.records[-1]["provider_intent"]["selected_route"],
+                                     expected_route)
+                    if outcome == "unknown":
+                        raise TimeoutError
+                    return ModelResult(call.turn, "session", "confirmed")
+
+                async def reserve_route(stage, _choice):
+                    supplied = (replace(route, account_sha256="f" * 64)
+                                if outcome == "mismatched-account" else None)
+                    return ReservedSender(stage, route.route_id, route.client, route.model,
+                                          "exact-original", send, supplied)
+
+                send.side_effect = complete
+                self.reserve.side_effect = provider_pool_reserver(
+                    AsyncMock(return_value=snapshot), reserve_route, AsyncMock(),
+                )
+
+                if outcome == "mismatched-account":
+                    with self.assertRaisesRegex(Unavailable, "differs from selected exact route"):
+                        await runner._run_worker(issue, attempt)
+                    send.assert_not_awaited()
+                    self.assertEqual(runner.records, [])
+                    continue
+                if outcome == "unknown":
+                    with self.assertRaises(UnconfirmedTurn):
+                        await runner._run_worker(issue, attempt)
+                else:
+                    await runner._run_worker(issue, attempt)
+
+                send.assert_awaited_once()
+                record = json.loads(json.dumps(runner.records[-1]))
+                intent = record["provider_intent"]
+                self.assertEqual(intent["invocation"], "exact-original")
+                self.assertEqual(intent["selected_route"], expected_route)
+                if outcome == "unknown":
+                    self.assertEqual(record["phase"], "report-unknown")
+                    self.assertNotIn("provider_receipt", record)
+                else:
+                    self.assertEqual(record["provider_receipt"], {**intent, "session_id": "session"})
         self.stock.assert_not_awaited()
 
     async def test_proved_pre_send_unavailability_retires_intent(self):

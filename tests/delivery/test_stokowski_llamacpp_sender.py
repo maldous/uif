@@ -1,6 +1,7 @@
 import asyncio
 from dataclasses import replace
 from hashlib import sha256
+import importlib.util
 import json
 from pathlib import Path
 import tempfile
@@ -16,6 +17,7 @@ from uif.stokowski_native_provider_runner import ModelCall, NativeStage
 MODEL = "local-model"
 SCOPE = "a" * 64
 ARTIFACT = "fixture-author-output.txt"
+PINNED_REPORT = Path("/opt/uif-stokowski/native-core-20261113-a1/python/stokowski/report.py")
 STAGE = NativeStage("issue", "UIF-1", "investigate", "author", 1, 0, SCOPE, "plan", Path("."))
 TURN = TurnKey("issue", "investigate", 1, 0, "operation", "llama.cpp", MODEL)
 CALL = ModelCall(TURN, STAGE, "Synthetic prompt", None, None)
@@ -100,8 +102,23 @@ class LocalLlamaCppSenderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved["artifact"], {"path": ARTIFACT, "sha256": sha256(content.encode()).hexdigest(), "size_bytes": len(content.encode())})
         self.assertEqual(json.loads(result.text), saved)
         self.assertEqual(checks, ["current", "current"])
+        self.assertEqual(sorted(path.name for path in self.workspace.iterdir()), [".stokowski", ARTIFACT])
         with self.assertRaises(FileExistsError):
             artifact.open("x")
+
+    async def test_pinned_core_loads_receipt_derived_author_report_and_transitions(self):
+        async def current(): return None
+        result, _ = await self.exchange(
+            response(finish="tool_calls", content=None, tool_calls=[author_call(path=ARTIFACT)]),
+            call=self.writable_call(current), sender_kwargs={"author_artifact_path": ARTIFACT, "author_scope_sha256": SCOPE})
+        spec = importlib.util.spec_from_file_location("pinned_stokowski_report", PINNED_REPORT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        loaded = module.load(self.workspace, result.text)
+        stored = json.loads((self.workspace / ".stokowski" / "report.json").read_text())
+        self.assertEqual(loaded, stored)
+        self.assertEqual(module.transition_event(loaded, issue="UIF-1", state="investigate", run=1), "complete")
+        self.assertEqual(module.admission_event(loaded, issue="UIF-1", state="investigate", run=1), "report-blocked")
 
     async def test_existing_artifact_refuses_before_connecting(self):
         async def current(): self.fail("must not call current after preflight refusal")

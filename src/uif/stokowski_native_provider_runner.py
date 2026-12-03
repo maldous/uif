@@ -57,6 +57,7 @@ class ReservedSender:
     invocation: str
     invoke: Callable[[ModelCall], Awaitable[ModelResult]] | None
     # A stock Codex or Claude route uses the existing supervised process.
+    selected_route: ProviderRoute | None = None
 
 
 @dataclass(frozen=True)
@@ -118,12 +119,13 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
             if choice.route is None or choice.route.route_id in attempted:
                 return None
             sender = await reserve_route(stage, choice)
-            if sender is not None and (sender.route_id != choice.route.route_id
-                                      or sender.client != choice.route.client
-                                      or sender.model != choice.route.model):
-                raise Unavailable("Sender reservation differs from selected exact route")
             if sender is not None:
-                return sender
+                route = choice.route
+                if (not _matches_sender(sender, stage, route)
+                        or (sender.selected_route is not None
+                            and sender.selected_route != route)):
+                    raise Unavailable("Sender reservation differs from selected exact route")
+                return replace(sender, selected_route=route)
             attempted.add(choice.route.route_id)
             route_order = tuple(route_id for route_id in request.route_ids
                                 if route_id not in attempted) + tuple(
@@ -132,6 +134,13 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
         return None
 
     return reserve
+
+
+def _matches_sender(sender, stage, route):
+    return (type(sender) is ReservedSender and sender.stage == stage
+            and type(route) is ProviderRoute and stage.role in route.roles
+            and (sender.route_id, sender.client, sender.model)
+            == (route.route_id, route.client, route.model))
 
 
 def _owns_stage(owner, issue, attempt, task):
@@ -190,7 +199,9 @@ def install_provider_runner(orchestrator, publication, reserve):
         if (type(sender) is not ReservedSender or sender.stage != stage
                 or not all(isinstance(value, str) and value.strip()
                            for value in (sender.invocation, sender.route_id, sender.client, sender.model))
-                or (sender.invoke is None and sender.client not in {"codex", "claude"})):
+                or (sender.invoke is None and sender.client not in {"codex", "claude"})
+                or (sender.selected_route is not None
+                    and not _matches_sender(sender, stage, sender.selected_route))):
             raise Unavailable("Native provider reservation does not match this attempt")
 
         async def assert_current():
@@ -216,6 +227,22 @@ def install_provider_runner(orchestrator, publication, reserve):
                       sender.client, sender.model)
         binding = {"route_id": sender.route_id, "client": sender.client, "model": sender.model,
                    "invocation": sender.invocation, "role": role}
+        if sender.selected_route is not None:
+            route = sender.selected_route
+            binding["selected_route"] = {
+                "route_id": route.route_id,
+                "provider": route.provider,
+                "client": route.client,
+                "model": route.model,
+                "client_build_sha256": route.client_build_sha256,
+                "account_sha256": route.account_sha256,
+                "credential_epoch_sha256": route.credential_epoch_sha256,
+                "adapter_route_sha256": route.adapter_route_sha256,
+                "workspace_id": route.workspace_id,
+                "project_id": route.project_id,
+                "repository": route.repository,
+                "roles": sorted(route.roles),
+            }
         attempt.model = sender.model
         intent = owner._new_settlement(issue, attempt)
         intent.update(phase="report-unknown", provider_intent=binding)
@@ -275,6 +302,10 @@ def install_provider_runner(orchestrator, publication, reserve):
         receipt = getattr(attempt, "native_provider_receipt", None)
         if receipt is not None:
             record["provider_receipt"] = receipt
+            if "selected_route" in receipt:
+                record["provider_intent"] = {
+                    key: value for key, value in receipt.items() if key != "session_id"
+                }
             owner._save_settlement(issue, record)
         return record
 
