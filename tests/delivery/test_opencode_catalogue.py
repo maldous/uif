@@ -67,16 +67,46 @@ class OpenCodeCatalogueTests(unittest.TestCase):
         ))
         self.assertEqual(diagnostic["free_model_ids"], ())
 
-    def test_malformed_identity_or_envelope_is_rejected(self):
-        for payload in (
-            {}, {"location": "local", "data": [model("backend", "x"), "bad"]},
-            catalogue(model("backend", "x"), model("backend", "x")),
-            catalogue(model("bad backend", "x")),
-            catalogue(model("backend/subroute", "x")),
-        ):
-            with self.subTest(payload=payload):
+    def test_malformed_envelope_and_unbounded_rows_are_rejected(self):
+        for payload in ({}, {"location": "local", "data": {}}, catalogue(*([{}] * 4097))):
+            with self.subTest(payload_type=type(payload)):
                 with self.assertRaises(ValueError):
                     normalize_opencode_catalogue(payload)
+
+    def test_malformed_and_duplicate_rows_do_not_hide_sibling_backends(self):
+        bad_cost = [{"input": 1, "output": 0, "cache": {"read": 0, "write": 0}}]
+        observed = (
+            model("one", "same"),
+            model("two", "same", inputs=("text", "image")),
+            "malformed",
+            model("bad backend", "x"),
+            model("one", "same", cost=bad_cost),
+            model("one", "same"),
+            model("two", "another", cost=bad_cost),
+            model("backend/subroute", "x"),
+            model("one", "sibling"),
+        )
+        expected = ("one/sibling", "two/another", "two/same")
+        for payload in (catalogue(*observed), catalogue(*reversed(observed))):
+            self.assertEqual(tuple(row.identity for row in normalize_opencode_catalogue(payload)), expected)
+            diagnostic = catalogue_diagnostic(payload)
+            self.assertEqual(diagnostic["metadata_state"], "catalogue-partial")
+            self.assertEqual(diagnostic["free_model_ids"], ("one/sibling", "two/same"))
+            self.assertEqual(diagnostic["quarantined_rows"], 6)
+            self.assertEqual(diagnostic["quarantine_reasons"], {
+                "duplicate-identity": 3, "invalid-identity": 2, "malformed-row": 1,
+            })
+            self.assertEqual(diagnostic["dispatch_hold"], "metadata-only-no-account-quota-sender-evidence")
+            self.assertIsNone(diagnostic["account_observation"])
+
+    def test_fully_quarantined_observation_is_partial_not_empty_clean(self):
+        value = catalogue(model("backend", "duplicate"), model("backend", "duplicate"))
+        self.assertEqual(normalize_opencode_catalogue(value), ())
+        diagnostic = catalogue_diagnostic(value)
+        self.assertEqual(diagnostic["metadata_state"], "catalogue-partial")
+        self.assertEqual(diagnostic["free_model_ids"], ())
+        self.assertEqual(diagnostic["quarantined_rows"], 2)
+        self.assertEqual(catalogue_diagnostic(catalogue())["metadata_state"], "catalogue-observed")
 
     def test_metadata_adapter_is_diagnostic_only(self):
         adapter = opencode_catalogue_adapter(read=None)

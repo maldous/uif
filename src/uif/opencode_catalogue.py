@@ -6,6 +6,7 @@ capacity, or permission to run a turn.  Keep it diagnostic-only until a
 separate enrolled sender supplies those facts at the effect boundary.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 from math import isfinite
 import re
@@ -85,42 +86,56 @@ def normalize_opencode_catalogue(payload):
     deliberately excluded from usable attachments because the verified CLI
     contract passes only text, image and PDF prompt media.
     """
+    rows, _ = _project_catalogue(payload)
+    return rows
+
+
+def _project_catalogue(payload):
     if type(payload) is not dict or set(payload) != {"location", "data"}:
         raise ValueError("malformed OpenCode catalogue envelope")
     rows = payload["data"]
     if type(rows) is not list or len(rows) > _MAX_ROWS:
         raise ValueError("malformed OpenCode catalogue rows")
-    result = []
-    identities = set()
+    result = {}
+    duplicates = set()
+    quarantine = Counter()
     for row in rows:
         if type(row) is not dict:
-            raise ValueError("malformed OpenCode catalogue row")
+            quarantine["malformed-row"] += 1
+            continue
         provider_id, model_id = row.get("providerID"), row.get("modelID")
         if not _valid_id(provider_id) or "/" in provider_id or not _valid_id(model_id):
-            raise ValueError("malformed OpenCode model identity")
+            quarantine["invalid-identity"] += 1
+            continue
         identity = (provider_id, model_id)
-        if identity in identities:
-            raise ValueError("duplicate OpenCode model identity")
-        identities.add(identity)
+        if identity in duplicates:
+            quarantine["duplicate-identity"] += 1
+            continue
+        if identity in result:
+            # Both rows are ambiguous, even if their advertised fields agree.
+            del result[identity]
+            duplicates.add(identity)
+            quarantine["duplicate-identity"] += 2
+            continue
         advertised = _inputs(row.get("capabilities"))
-        result.append(OpenCodeCatalogueModel(
+        result[identity] = OpenCodeCatalogueModel(
             provider_id=provider_id,
             model_id=model_id,
             state=_state(row),
             cost_state=_cost_state(row.get("cost")),
             advertised_input=advertised,
             usable_attachments=frozenset({"text"}) | (advertised & _CLI_ATTACHMENT_TYPES),
-        ))
-    return tuple(sorted(result, key=lambda item: (item.provider_id, item.model_id)))
+        )
+    return tuple(result[key] for key in sorted(result)), quarantine
 
 
 def catalogue_diagnostic(payload):
     """Return a compact roster row compatible with MetadataAdapter diagnostics."""
-    rows = normalize_opencode_catalogue(payload)
-    return {
+    rows, quarantine = _project_catalogue(payload)
+    diagnostic = {
         "provider": "opencode",
         "client": "opencode",
-        "metadata_state": "catalogue-observed",
+        "metadata_state": "catalogue-partial" if quarantine else "catalogue-observed",
         "account_observation": None,
         "dispatch_hold": "metadata-only-no-account-quota-sender-evidence",
         "models": tuple({
@@ -134,6 +149,10 @@ def catalogue_diagnostic(payload):
         } for row in rows),
         "free_model_ids": tuple(row.identity for row in rows if row.free),
     }
+    if quarantine:
+        diagnostic["quarantined_rows"] = sum(quarantine.values())
+        diagnostic["quarantine_reasons"] = dict(sorted(quarantine.items()))
+    return diagnostic
 
 
 def opencode_catalogue_adapter(route_id="opencode-catalogue", read=None):
