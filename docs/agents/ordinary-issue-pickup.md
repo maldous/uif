@@ -1,5 +1,59 @@
 # Ordinary issue pickup and refill
 
+## Native Foo recovery and delivery proof
+
+Read the effective systemd launcher, workflow and ledger for the running
+service. Join the Linear issue UUID, native run, saved result, independent
+review and original publication intent. Verify the exact candidate and base
+at GitHub. Count the report, intent and settlement against their original
+identities before considering a retry. A published source issue reaches Done
+only after native readback of the protected PR and its integration.
+
+The 3 December 2026 Foo selection runs a single native Stokowski scheduler
+with Linear intake. UIF and OffMenu are enabled. ANQR, CircularQuay, CIX and
+Cloud remain paused. The native pool has a shared cap of 64, and Codex uses
+the included ChatGPT entitlement. The protected authority, hosted runner and
+recovery records below describe predecessor releases. Keep those originals
+available for reconciliation. [Foo cutover receipt](https://windmill.aldous.info/run/01a238c0-e3b4-ccf5-c48e-f1a77129ac4f?workspace=foo)
+
+### CARE record for UIF-1361 run 1
+
+| Context | Action | Response | Evidence |
+| --- | --- | --- | --- |
+| Foo selected the scoped UIF docs workflow and retained the one-file candidate `28e7a883eed165c8eced50dac58e83ec9270c695`. A separate plan-mode review approved that commit at base `414fd1d9ecfa880f5efffa2fcdc4e4fe1c3c4892`. | Join the native ledger, review binding and exact Linear report, then follow publication intent `03218eca22cd497a8f322908be7a82cd`. | One independent review and one publication intent were found for run 1. | [Native review receipt](https://linear.app/maldous/issue/UIF-1361#comment-09ebfc28-2c33-40cc-9195-fdf8d1a31f09) · [Publication intent](https://linear.app/maldous/issue/UIF-1361#comment-6779fff5-4f52-4d4b-882b-4c75eff7ba59) |
+| The publisher reported a DNS failure before push. Foo host Git and `gh` could read GitHub. The installed Codex workspace sandbox reproduced the GitHub lookup failure in a read-only probe. | Verify the same ref and PR at GitHub and preserve the candidate, review and publication original. Continue through the existing publisher only when the runner can reach its authorized destination and Core can resume that original. | GitHub had no exact candidate ref or PR at readback. Core posted one blocked publication report and completed the exception settlement on authenticated Linear readback. The workflow loaded at that time had no path from the settled exception back to the same publication operation. | [Publication report](https://linear.app/maldous/issue/UIF-1361#comment-d98dd649-9db4-4213-bb33-771e570b6297) · [Blocked settlement](https://linear.app/maldous/issue/UIF-1361#comment-6aaf198e-54e9-4a91-9726-adb6c1d6bd7c) |
+| At 10:36:22 AEDT the journal recorded entry into the exception gate after release of UIF-1361's native pool reservation. UIF-1315 dispatched 34 seconds later. | Verify retirement for the same issue and run. To attribute a later dispatch to freed capacity in this count-based pool, observe that the applicable capacity was previously exhausted, that eligible work was waiting, and that the recorded release made its admission possible. | The Blocked release and later pickup are observed. The pool had spare capacity and has no numbered slots, so refill from this release remains unproven. | [UIF-1361 Linear issue](https://linear.app/maldous/issue/UIF-1361) |
+
+The approved native recovery reverified the same commit and original publication
+operation. The existing publisher merged that commit through protected PR #294.
+Linear reached Done at 11:44:31 AEDT, and the native ledger recorded terminal
+settlement and reservation release for run 1. The change was documentation only.
+The pool still had spare capacity during the subsequent pickups.
+[GitHub merge](https://github.com/maldous/uif/pull/294) · [Native terminal report](https://linear.app/maldous/issue/UIF-1361#comment-48ee9e3e-5833-47f6-8f5a-96ea646505d5)
+
+For other retained originals, use [historical settlement](historical-settlement.md).
+
+### CARE record for paused-project polling
+
+The first UIF scan after the 3 December recovery cutover spent 12 minutes
+18 seconds inspecting 32 of 82 candidates. Four paused lanes completed 62
+scans in the same interval while sharing Linear request pacing. The native
+pool had spare capacity. The launcher change skips fresh polling and startup
+cleanup for idle paused projects. It keeps native reconciliation for already
+registered attempts and preserves on-disk originals for native recovery on
+resume. [Earlier cutover readback](https://windmill.aldous.info/run/01a23943-4c7b-a61d-d3be-e5d5612d037f?workspace=foo)
+
+The old process drained its two live reservations before PID `2417036`
+loaded the new launcher. Between 01:01:59 and 01:06:03 UTC on 3 December,
+Foo logged two UIF scans and two OffMenu scans, with zero scans from the four
+paused projects. The cap stayed at 64. All eight historical settlement files
+remained byte-identical and their records reappeared under the enabled lanes.
+The startup path recognized the existing pause and kept persisted originals
+for recovery. Explicit paused-lane resume was exercised in the isolated
+fixture. [Foo activation receipt](https://windmill.aldous.info/run/01a2396c-97d2-23f7-94bf-cf6ce5ff9660?workspace=foo)
+
+## Predecessor procedures and evidence
+
 Use the current protected project roster and the existing native scheduler.
 Project configuration, active polling, issue eligibility, grant, shared claim
 and provider dispatch are separate states. A Linear status alone proves none

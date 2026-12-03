@@ -39,6 +39,16 @@ authorized publication path. When historical completion is unavailable, record
 the missing action and the exact evidence that will reopen it; a repeated
 same-epoch read of an unchanged journal is not a recovery.
 
+## Report-unknown originals after the 3 December Foo cutover
+
+The current native workspaces retain eight run-1 `report-unknown`
+settlements for UIF-1314, UIF-1317, UIF-1326, UIF-1327, UIF-1337, UIF-1341,
+UIF-1349 and UIF-1357. Their settlement records lack both the frozen report
+body and the controller's post disposition. Keep those records and their
+session identities. Reconcile each against its exact original report and
+decision in the existing custody before retrying any effect. A current
+Settling row alone does not establish that either record exists.
+
 ## Review recovery while the predecessor is selected
 
 The Foo recovery archive entry `foo_historical_review_entry.py` can serve the
