@@ -1911,6 +1911,18 @@
         "fixture": [],
         "required_live": "Same scoped Cloud thread, current claim and source readback, exact native settlement, GitHub destination where required, Linear state, and reservation release. No automatic callback is assumed."
       }
+    },
+    {
+      "id": "REC-24",
+      "from_state": "LocalStageRecorded",
+      "to_state": "OutcomeHeld",
+      "context": "An assess-stage disposition and its metadata are retained, but the required Git source is missing before a model runner starts. The former stage hook cloned only when creating a new directory. UIF-1315's later audit window counted 41 real dispatches (attempts 11–51) that all ended with the same Git-configuration rc=128 and observed zero Codex launches.",
+      "action": "Preserve the exact original, attempt metadata and custody. Record observed model starts separately from any attempt counter, stop repeat dispatch, and reconcile the same original through the existing protected fallback with source and custody readback.",
+      "response": "The retained assess metadata does not prove model execution, a candidate, review, publication, release, or refill. Do not mint a replacement operation or fresh branch to recreate the missing source directory. A later recovered same-original source may produce a new observed outcome, which must be recorded separately rather than backfilled into the failed audit window.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-1315 audit window, attempts 11–51 from 16:27 through 20:02:25 AEDT: 41 real dispatches, each same Git-configuration rc=128, zero Codex launches. This is bounded evidence only: do not extrapolate it to all historical attempts or cost. The protected restore verified PR #218 head 613301c276a56c3b0e83abb39f64e0b1d019df5c; attempt 52 at 20:02:35 AEDT launched Codex session 01a23b24-565a-7e50-b5aa-0606f599ccd3 and completed into delivery-exception. The verified independent review remains blocked on unattended Morgan/Foo renewal and recovery evidence, with no publication: https://linear.app/maldous/issue/UIF-1315#comment-4300217f-b393-4943-9916-9e55ed0f7296."
+      }
     }
   ],
   "invariants": [
