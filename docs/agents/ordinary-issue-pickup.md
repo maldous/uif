@@ -88,24 +88,25 @@ anchors held settlement. A new exact source scope was then selected. A prepared
 older source never authorizes a different run. Do not move a checkout, alter an
 old source record or manufacture an original. [UIF-98 run 13](https://linear.app/maldous/issue/UIF-98#comment-49b6224e-2d1f-40b7-aa41-3c6b36710913) · [UIF-508 object handoff](https://linear.app/maldous/issue/UIF-508#comment-4d065988-dedb-4dc2-a7a8-1c6ad0eaec5a)
 
-UIF-93 run 15 selected current OffMenu source and reached the investigate
-entry. Native Core stopped source preparation before author launch because
-the workspace still holds the distinct run-12 source-free review binding.
-The recorded verdict requested changes. An existing binding can block
-retargeting even with a clean Git worktree. Retain the original binding and
-verdict while its Core owner reconciles that workspace. Check for a prepared
-source record and an actual author process before recording writable author
-execution. [Run 12 review](https://linear.app/maldous/issue/UIF-93#comment-0b8bb433-3861-47cb-8c8c-70b31b99b9dd) · [Run 15 investigation entry](https://linear.app/maldous/issue/UIF-93#comment-107ec6b6-e127-4466-8e58-9660b1b4af68)
+After the approved source recovery, Core archived UIF-93's run 12 review
+binding with its original SHA-256
+`e1d9369a775b36cb61e7cd0bdf8df270067fa02abd27a2c7d776ec2cd76bd2a7`.
+Run 15 prepared current OffMenu source
+`cd8328ac6316a6654b6c53923be904cb8471b601`, launched its writable author,
+and retained candidate `d98cd8ccfffb0ea588f80f840b60cd0677e77d67`. The
+independent reviewer requested changes to scanner reconnect focus. A
+successful restart hides the recovery control and should move focus to the
+visible Type code control. A failed restart should keep focus on recovery.
+[Exact source recovery](https://github.com/maldous/uif/pull/297)
+· [Run 12 review](https://linear.app/maldous/issue/UIF-93#comment-0b8bb433-3861-47cb-8c8c-70b31b99b9dd)
+· [Run 15 independent review](https://linear.app/maldous/issue/UIF-93#comment-c38f5fb2-88d0-4e21-85f9-6db5b669faad)
 
-After the owner approved that exact recovery, the new release preserved the
-run-12 binding under native history at 14:15:16 AEDT on 3 December 2026. Its
-SHA-256 remained `e1d9369a775b36cb61e7cd0bdf8df270067fa02abd27a2c7d776ec2cd76bd2a7`.
-Run 15 then used ordinary source preparation for
-`cd8328ac6316a6654b6c53923be904cb8471b601`. Native launched the writable
-author at 14:15:23 AEDT with original session
-`01a239e6-4a63-7632-9e0f-f90af5d93191`. Check the candidate, independent
-verdict, destination, terminal settlement and release separately.
-[Exact source recovery](https://github.com/maldous/uif/pull/297) · [Foo activation](https://windmill.aldous.info/run/01a239e6-5c61-3744-1867-f60283d8465d?workspace=foo)
+Core reopened the same lineage as run 16 and retained the run-15 candidate
+and its `cd8328ac` parent. The mounted workspace was read-only, so the worker
+could not save a repair, build, or local report and artifacts. Core posted
+the blocked result and held the rework under its existing custody.
+[Run 16 report](https://linear.app/maldous/issue/UIF-93#comment-455a7b7e-c601-4481-bd6c-d3c344d17747)
+· [Current gate](https://linear.app/maldous/issue/UIF-93#comment-18b3f809-c693-45e9-8561-0f4753d8ff8c)
 
 ### Cloud closure evidence
 
