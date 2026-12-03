@@ -77,6 +77,26 @@ another write. Check both the terminal host action and the live application
 result. For example, the separate prepared-author activation and readback
 identified the exact service and selected release. [Activation](https://windmill.aldous.info/run/01a239b0-00f7-6afa-e801-8cfd36dc89d2?workspace=foo) · [Service readback](https://windmill.aldous.info/run/01a239b3-c9ea-5487-04e2-a3be4adc8762?workspace=foo)
 
+Before selecting a reviewed release, resolve the unit's effective service UID.
+Check that this UID can traverse each parent directory and read the selected
+launcher, runtime modules, workflow and other files the launcher needs. Check
+execute access for invoked binaries and scripts. Root can verify the same
+digests while the service UID still gets `EACCES`. Apply the required access
+only to the reviewed release paths and recheck as the service UID. This is a
+runtime dependency of the existing activation path.
+
+The first PR #297 drain timed out with admitted reservations and restored the
+previous intake. The service stayed on its prior PID. The subsequent activation
+`uif93-native-source-activate-drained-20261203-v2` queued the restart. The
+journal then showed permission denied opening the selected launcher. The new
+release directory had been created with mode `0700` under the root job's
+effective umask. Original
+permission repair `uif93-native-source-traverse-20261203-v1` verified the launcher
+digest while systemd still reported `activating`. The later service readback
+observed the PR #297 launcher running as `user` with PID `2729572` and zero
+restarts. Preserve each original and verify application behavior separately.
+[First drain receipt](https://windmill.aldous.info/run/01a239e2-7f48-4402-5f05-814ac43ca6d0?workspace=foo) · [Activation receipt](https://windmill.aldous.info/run/01a239e6-5c61-3744-1867-f60283d8465d?workspace=foo) · [Permission receipt](https://windmill.aldous.info/run/01a239e6-6145-a7ab-c4f3-6cf46b5e9a31?workspace=foo)
+
 A drain records the exact prior enabled lanes, lets admitted tasks and their
 effects settle, and restores those lanes precisely if the pre-switch path
 fails. It preserves retained report-unknown history without manufacturing an

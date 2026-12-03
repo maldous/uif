@@ -1865,6 +1865,18 @@
       }
     },
     {
+      "id": "REC-23",
+      "from_state": "OutcomeHeld",
+      "to_state": "WorkingSourcePrepared",
+      "context": "The known run-12 source-free review binding prevented source preparation for the exact UIF-93 run-15 investigation.",
+      "action": "Under the approved original native custody, verify the current scope and owning Linear records. Preserve the old binding bytes in native history before detaching its active name, then use ordinary Core preparation.",
+      "response": "The original review remains in history. The current investigation can launch from its prepared source. Verify candidate retention, independent review, and settlement independently.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-93 run-12 review invocation a304f87c59524f75a5a6e18ef0bc6742, preserved digest e1d9369a775b36cb61e7cd0bdf8df270067fa02abd27a2c7d776ec2cd76bd2a7, exact run-15 preparation against cd8328ac6316a6654b6c53923be904cb8471b601, and writable author session 01a239e6-4a63-7632-9e0f-f90af5d93191."
+      }
+    },
+    {
       "id": "COM-38",
       "from_state": "ResultRetained",
       "to_state": "ResultRetained",

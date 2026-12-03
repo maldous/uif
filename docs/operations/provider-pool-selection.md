@@ -95,18 +95,19 @@ under `opencode/`. Preserve the original call and cooldown evidence for Zen.
 The catalog supplies candidates for selection. Review and production
 delivery with Zen remain unverified.
 
-OpenCode also completed a synthetic turn using exact
-`llamacpp/granite4:350m` in a network namespace with loopback as its only
-interface. The response and completion shared one session and message and
-reported zero cost. This establishes client transport and correlation for a
-second backend. Native selection and start for OpenCode still need wiring.
+Stock OpenCode also exercised three local models using an isolated loopback
+`llamacpp` backend. These observations qualify individual protocol behavior
+and synthetic tasks. Native selection and start for OpenCode still need wiring.
 
-The local CPU Granite4 350m route produced distinct SHA-bound approve and
-reject decisions in separate native calls. Synthetic Core lifecycle fixtures
-then exercised publication, completion, release and a distinct next issue for
-approval, and prevented publication and completion on rejection. This proves
-the bounded synthetic lifecycle. On a separate three-case scanner review
-fixture, Granite approved both regressions. Keep it out of scanner verdicts.
+| Local model | Verified observation | Role limitation |
+| --- | --- | --- |
+| Granite4 350m | OpenCode completed a synthetic turn on exact `llamacpp/granite4:350m` with one matching session and message and zero reported cost. Separate native fixtures used real SHA-bound approve and reject decisions to exercise synthetic publication, completion, claim release and refill. | Granite matched only one of three scanner cases and approved both regressions. Keep it out of scanner verdicts. |
+| Qwen2.5 Coder 0.5B | `llamacpp/qwen2.5-coder:0.5b` returned the exact marker in the transport check. The separate review probe failed to read the required input. | Source review remains unqualified. |
+| Qwen3 8B | After verifying the full model digest, OpenCode read the exact positive fixture and returned approval in 46.56 seconds. The negative case timed out. Neither two-step case returned a verdict. | Source review remains unqualified. |
+
+Retained local-probe receipt SHA-256 digests are
+`da83e077d57eb3520f5261eaf1563097ae75acf30093c09ccc41e4707cc4cddc`
+and `020c7aa80e1bef0c5673d7223cc3339b4934f00be9f691f032ceef6d475d58f3`.
 Protected GitHub publication without Codex and alternate production admission
 remain unverified.
 
