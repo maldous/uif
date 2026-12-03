@@ -11,7 +11,7 @@ implementation, evidence and the applicable authorization boundaries.
 ## Current Foo production cutover
 
 Foo runs one native Stokowski scheduler. Native Linear supplies intake. UIF
-and OffMenu are enabled, and ANQR, CircularQuay and CIX are paused. The enabled
+and OffMenu are enabled, and ANQR, CircularQuay, CIX and Cloud are paused. The enabled
 projects share a cap of 64 worker slots. Codex uses the included ChatGPT
 account. The production scheduler and claims are native to Stokowski, with
 Morgan integration and Cloudflare Durable Objects outside this path.
@@ -23,6 +23,12 @@ The cutover readback on 3 December 2026 AEDT recorded the Foo unit active and
 running, with successful checks of the commissioned workflow, launcher,
 selection and native entry point. This is service readback at the time of the
 cutover. [Foo Windmill receipt](https://windmill.aldous.info/run/01a238c0-e3b4-ccf5-c48e-f1a77129ac4f?workspace=foo)
+
+The polling fix went live at 12:01:59 AEDT with PID `2417036` and launcher
+source `ccf6e63400a85efa3e7a81d0b967b47f23d0e558`. In the first four minutes,
+UIF and OffMenu each completed two scans. The four paused projects recorded
+zero scans. The 64-slot cap and eight retained historical settlement files
+were verified after restart. [Foo activation receipt](https://windmill.aldous.info/run/01a2396c-97d2-23f7-94bf-cf6ce5ff9660?workspace=foo)
 
 - **Assessment success.** A complete assessment supplies evidence for the
   configured independent review of the assessed scope. The issue remains

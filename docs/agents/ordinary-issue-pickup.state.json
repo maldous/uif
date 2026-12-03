@@ -43,10 +43,22 @@
       "to_state": "Paused",
       "context": "An idle paused native lane previously consumed shared Linear request capacity through fresh polling and startup cleanup.",
       "action": "Use the existing pool pause state before fresh polling and cleanup. Continue native reconciliation for registered attempts and preserve persisted originals for native recovery on resume.",
-      "response": "Paused projects do no fresh intake work and enabled projects retain access to the unchanged shared pool.",
+      "response": "Idle paused lanes do no fresh intake or startup cleanup. Registered attempts continue reconciling and enabled projects keep the shared pool.",
       "evidence": {
         "fixture": ["tests/delivery/test_stokowski_paused_polling.py"],
-        "required_live": "Effective release and pause-state readback, no ordinary paused-lane scan events, and advancing UIF and OffMenu scans with the 64-slot cap unchanged. Check original receipt custody through any pause and resume."
+        "required_live": "Verify the effective launcher and paused roster, advancing scans for UIF and OffMenu, and an unchanged cap of 64. See the paused-project CARE record for cutover and retained-custody evidence. Exercise explicit paused-lane resume separately."
+      }
+    },
+    {
+      "id": "NATIVE-FOO-05",
+      "from_state": "BlockedReservationReleased",
+      "to_state": "PublishedAndReleased",
+      "context": "The retained UIF-1361 run 1 review and publication original match the supported exact continuation.",
+      "action": "Reverify the original candidate and authenticated GitHub destination. Resume through the protected publisher and retire the same run after Linear and GitHub readback.",
+      "response": "The exact reviewed commit reaches develop. Native posts the terminal report, confirms Linear Done and releases its reservation.",
+      "evidence": {
+        "fixture": ["tests/delivery/test_stokowski_native_publication_recovery.py"],
+        "required_live": "UIF-1361 run 1 operation 03218eca22cd497a8f322908be7a82cd, protected PR #294, native report 48ee9e3e-5833-47f6-8f5a-96ea646505d5 and exact terminal ledger release. Observe causal refill separately."
       }
     },
     {
