@@ -136,20 +136,53 @@ class WorkspaceHoldTests(unittest.IsolatedAsyncioTestCase):
         self.native_ensure.assert_not_awaited()
 
     async def test_worktree_gitfile_is_a_valid_boundary(self):
+        source = self.root / "source"
         path = self.root / self.issue.identifier
-        path.mkdir()
-        (path / ".git").write_text("gitdir: /fixture/worktree/.git/worktrees/current\n")
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        subprocess.run(["git", "init", "-q", str(source)], check=True, env=env)
+        (source / "fixture.txt").write_text("fixture\n")
+        subprocess.run(["git", "-C", str(source), "add", "fixture.txt"], check=True, env=env)
+        subprocess.run(["git", "-C", str(source), "-c", "user.name=Fixture",
+                        "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture"],
+                       check=True, env=env)
+        subprocess.run(["git", "-C", str(source), "worktree", "add", "--detach", "-q", str(path)],
+                       check=True, env=env)
         result = await self.module.Orchestrator._run_worker(self.owner, self.issue, self.attempt)
         self.native_ensure.assert_awaited_once()
         self.assertTrue((result.path / ".git").is_file())
 
-    async def test_regular_gitfile_is_not_interpreted_by_this_missing_boundary_guard(self):
+    async def test_worktree_readback_ignores_inherited_git_directory_overrides(self):
+        source = self.root / "source"
+        path = self.root / self.issue.identifier
+        env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        subprocess.run(["git", "init", "-q", str(source)], check=True, env=env)
+        (source / "fixture.txt").write_text("fixture\n")
+        subprocess.run(["git", "-C", str(source), "add", "fixture.txt"], check=True, env=env)
+        subprocess.run(["git", "-C", str(source), "-c", "user.name=Fixture",
+                        "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture"],
+                       check=True, env=env)
+        subprocess.run(["git", "-C", str(source), "worktree", "add", "--detach", "-q", str(path)],
+                       check=True, env=env)
+        with patch.dict(os.environ, {"GIT_DIR": str(source / ".git"),
+                                     "GIT_WORK_TREE": str(source)}, clear=False):
+            await self.module.Orchestrator._run_worker(self.owner, self.issue, self.attempt)
+        self.native_ensure.assert_awaited_once()
+
+    async def test_malformed_regular_gitfile_holds_before_native_retry(self):
         path = self.root / self.issue.identifier
         path.mkdir()
         (path / ".git").write_text("not a parsed gitfile\n")
-        await self.module.Orchestrator._run_worker(self.owner, self.issue, self.attempt)
-        self.native_ensure.assert_awaited_once()
-        self.owner._publication_comments.assert_not_awaited()
+        with self.assertRaises(NativeInputHold):
+            await self.module.Orchestrator._run_worker(self.owner, self.issue, self.attempt)
+        self.native_ensure.assert_not_awaited()
+
+    async def test_corrupt_git_directory_holds_before_native_retry(self):
+        path = self.root / self.issue.identifier
+        (path / ".git").mkdir(parents=True)
+        (path / ".git" / "HEAD").write_text("ref: refs/heads/missing\n")
+        with self.assertRaises(NativeInputHold):
+            await self.module.Orchestrator._run_worker(self.owner, self.issue, self.attempt)
+        self.native_ensure.assert_not_awaited()
 
     async def test_git_symlink_never_counts_as_a_boundary(self):
         path = self.root / self.issue.identifier
@@ -157,6 +190,14 @@ class WorkspaceHoldTests(unittest.IsolatedAsyncioTestCase):
         path.mkdir()
         target.mkdir()
         (path / ".git").symlink_to(target, target_is_directory=True)
+        with self.assertRaises(NativeInputHold):
+            await self.module.Orchestrator._run_worker(self.owner, self.issue, self.attempt)
+        self.native_ensure.assert_not_awaited()
+
+    async def test_dangling_gitfile_symlink_holds_without_traversal(self):
+        path = self.root / self.issue.identifier
+        path.mkdir()
+        (path / ".git").symlink_to(self.root / "missing-gitdir")
         with self.assertRaises(NativeInputHold):
             await self.module.Orchestrator._run_worker(self.owner, self.issue, self.attempt)
         self.native_ensure.assert_not_awaited()

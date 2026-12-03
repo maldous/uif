@@ -13,9 +13,11 @@ from __future__ import annotations
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import wraps
+import os
 from pathlib import Path
 import re
 import stat
+import subprocess
 from types import ModuleType
 
 
@@ -44,16 +46,33 @@ def _git_requiring_review(owner: object, issue: object, attempt: object) -> bool
 
 
 def _has_workspace_git_boundary(path: Path) -> bool:
-    """Accept clone directories and worktree gitfiles without following .git."""
+    """Accept only a real Git top-level at this exact non-symlink workspace."""
     marker = path / ".git"
     try:
         mode = marker.lstat().st_mode
     except OSError:
         return False
-    # A regular gitfile is valid for a Git worktree.  This preflight does not
-    # parse its contents: malformed-gitfile diagnosis remains with the normal
-    # configured Git review rather than inferring a new policy here.
-    return stat.S_ISDIR(mode) or stat.S_ISREG(mode)
+    if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
+        return False
+    # A regular gitfile is valid only when Git confirms the worktree it names.
+    # Do not inherit a caller's Git directory/config overrides into this
+    # preflight, and never run a shell or a command that mutates the checkout.
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    try:
+        result = subprocess.run(
+            ("git", "-C", os.fspath(path), "rev-parse", "--show-toplevel"),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+            env=environment,
+            check=False,
+        )
+        top_level = Path(result.stdout.strip()).resolve()
+        return result.returncode == 0 and top_level == path.resolve()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
 
 
 def _workspace_is_contained(workspace_root: Path, path: Path) -> bool:
