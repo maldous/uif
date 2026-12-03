@@ -100,7 +100,7 @@ async def _missing_git_hold(orchestrator: ModuleType, context: _WorkerContext, p
         issue, comments, path, STAGE, run, _target_state(owner, issue)
     )
     evidence = {
-        "directory": f"existing {issue.identifier} workspace has no local .git; no agent/model started",
+        "directory": f"existing {issue.identifier} workspace has no usable local Git boundary; no agent/model started",
         "reason": REASON,
         "workspace": str(path),
         "stage": STAGE,
@@ -142,7 +142,7 @@ def install_uif1315_workspace_hold(orchestrator: ModuleType) -> None:
             and path.exists()
             # A Git marker on workspace_root is not a boundary for this
             # per-issue child.  The child must own a regular .git directory or
-            # worktree gitfile; no subprocess is used to decide this.
+            # worktree gitfile that Git resolves to this exact workspace.
             and not _has_workspace_git_boundary(path)
         ):
             await _missing_git_hold(orchestrator, context, path)
