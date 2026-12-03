@@ -97,6 +97,16 @@ verdict while its Core owner reconciles that workspace. Check for a prepared
 source record and an actual author process before recording writable author
 execution. [Run 12 review](https://linear.app/maldous/issue/UIF-93#comment-0b8bb433-3861-47cb-8c8c-70b31b99b9dd) · [Run 15 investigation entry](https://linear.app/maldous/issue/UIF-93#comment-107ec6b6-e127-4466-8e58-9660b1b4af68)
 
+After the owner approved that exact recovery, the new release preserved the
+run-12 binding under native history at 14:15:16 AEDT on 3 December 2026. Its
+SHA-256 remained `e1d9369a775b36cb61e7cd0bdf8df270067fa02abd27a2c7d776ec2cd76bd2a7`.
+Run 15 then used ordinary source preparation for
+`cd8328ac6316a6654b6c53923be904cb8471b601`. Native launched the writable
+author at 14:15:23 AEDT with original session
+`01a239e6-4a63-7632-9e0f-f90af5d93191`. Check the candidate, independent
+verdict, destination, terminal settlement and release separately.
+[Exact source recovery](https://github.com/maldous/uif/pull/297) · [Foo activation](https://windmill.aldous.info/run/01a239e6-5c61-3744-1867-f60283d8465d?workspace=foo)
+
 ### Cloud closure evidence
 
 Cloud thread completion is an input to the coordinator, not issue delivery.
