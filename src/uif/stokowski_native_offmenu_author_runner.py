@@ -1,0 +1,132 @@
+"""Select the stock writable mode for Native's prepared OffMenu author turn."""
+
+from __future__ import annotations
+
+import asyncio
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
+from functools import wraps
+import logging
+from pathlib import Path
+from stat import S_ISDIR
+from types import ModuleType
+
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class PreparedTurn:
+    owner: object
+    attempt: object
+    task: asyncio.Task
+    workspace: Path
+    record: dict
+    directory: tuple[int, int]
+
+
+def _owns_investigation(owner, issue_id, attempt, task) -> bool:
+    return (
+        owner.project_name == "OffMenu"
+        and task is not None
+        and owner._tasks.get(issue_id) is task
+        and owner.running.get(issue_id) is attempt
+        and attempt is not None
+        and attempt.issue_id == issue_id
+        and attempt.state_name == "investigate"
+        and owner._issue_current_state.get(issue_id) == "investigate"
+        and issue_id in owner.claimed
+        and issue_id in owner._slot_held
+        and issue_id not in owner._pending_gates
+        and not (owner.pool and owner.pool.is_paused(owner.project_name))
+    )
+
+
+def _directory_identity(path: Path) -> tuple[int, int] | None:
+    stat = path.stat(follow_symlinks=False)
+    return (stat.st_dev, stat.st_ino) if S_ISDIR(stat.st_mode) else None
+
+
+def install_prepared_offmenu_author(orchestrator: ModuleType, publication: ModuleType) -> None:
+    """Carry successful Core preparation into its existing runner call once."""
+    native_prepare = orchestrator.Orchestrator._prepare_working_source
+    native_run = orchestrator.run_turn
+    prepared: ContextVar[PreparedTurn | None] = ContextVar("prepared_offmenu_author", default=None)
+
+    @wraps(native_prepare)
+    async def prepare(owner, path, issue, comments):
+        prepared.set(None)
+        record = await native_prepare(owner, path, issue, comments)
+        task = asyncio.current_task()
+        attempt = owner.running.get(issue.id)
+        if (
+            _owns_investigation(owner, issue.id, attempt, task)
+            and isinstance(record, dict)
+            and record.get("phase") == "prepared"
+            and record.get("issue_id") == issue.id
+            and record.get("run") == owner._issue_state_runs.get(issue.id)
+            and record.get("scope_sha256") == publication.scope(issue)
+        ):
+            try:
+                directory = _directory_identity(path)
+            except OSError:
+                return record
+            if directory is not None:
+                prepared.set(PreparedTurn(owner, attempt, task, path, record, directory))
+        return record
+
+    @wraps(native_run)
+    async def run_turn(runner_type, claude_cfg, hooks_cfg, prompt, workspace_path, issue,
+                       attempt, on_event=None, on_pid=None, env=None):
+        proof = prepared.get()
+        prepared.set(None)
+        if (
+            proof is not None
+            and proof.task is asyncio.current_task()
+            and proof.attempt is attempt
+            and proof.workspace == workspace_path
+            and str(workspace_path) == attempt.workspace_path
+            and runner_type == "codex"
+            and claude_cfg.permission_mode == "plan"
+            # Stock Codex can await a before_run hook before spawning. The
+            # commissioned author flow has no hook at that boundary.
+            and not hooks_cfg.before_run
+            and _owns_investigation(proof.owner, issue.id, attempt, proof.task)
+            and proof.record["run"] == proof.owner._issue_state_runs.get(issue.id)
+            and proof.record["scope_sha256"] == publication.scope(issue)
+        ):
+            try:
+                owner = proof.owner
+                current = await owner._publication_current_issue(issue)
+                comments = await owner._publication_comments(issue.id)
+                selection = proof.record["selection"]
+                source = proof.record.get("resolved") or selection
+                active_state = orchestrator.state_key(owner.cfg.linear_states.active)
+                terminal_states = {orchestrator.state_key(s) for s in owner.cfg.terminal_linear_states()}
+                verified = (
+                    orchestrator.state_key(current.state) == active_state
+                    and all(b.state and orchestrator.state_key(b.state) in terminal_states
+                            for b in current.blocked_by)
+                    and publication.human_context(comments) == proof.record["human_context_sha256"]
+                    and publication.working_source_readback(proof.record, comments) == proof.record["source_comment_id"]
+                    and _owns_investigation(owner, issue.id, attempt, proof.task)
+                    and proof.record["run"] == owner._issue_state_runs.get(issue.id)
+                    and _directory_identity(workspace_path) == proof.directory
+                    and publication._read_working_source(workspace_path) == proof.record
+                    and publication.git(workspace_path, "branch", "--show-current") == source["branch"]
+                    and publication.git(workspace_path, "rev-parse", "HEAD^{commit}") == selection["commit"]
+                )
+            except Exception:
+                # Authority checks use current native I/O. If a read cannot
+                # be verified, defer to the original stock permission mode.
+                verified = False
+            if verified:
+                claude_cfg = replace(claude_cfg, permission_mode="auto")
+                logger.info("Prepared OffMenu author using workspace-write issue=%s run=%s",
+                            issue.identifier, proof.record["run"], extra={"linked_to": issue.identifier})
+
+        return await native_run(runner_type, claude_cfg, hooks_cfg, prompt, workspace_path,
+                                issue, attempt, on_event=on_event, on_pid=on_pid, env=env)
+
+    orchestrator.Orchestrator._prepare_working_source = prepare
+    orchestrator.run_turn = run_turn

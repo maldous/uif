@@ -62,6 +62,18 @@
       }
     },
     {
+      "id": "NATIVE-FOO-06",
+      "from_state": "WorkingSourcePrepared",
+      "to_state": "ActiveAuthor",
+      "context": "Core has prepared the isolated working source for the current OffMenu investigation and retains the registered claim and slot.",
+      "action": "At the existing runner call, match the owning source receipt, current Linear scope, attempt and checkout to the prepared source and select stock workspace-write.",
+      "response": "The current author can write inside its issue worktree. Core retains the result and continues through independent review and protected publication.",
+      "evidence": {
+        "fixture": ["tests/delivery/test_stokowski_native_offmenu_author_runner.py"],
+        "required_live": "Join the prepared-source readback, mode-selection log and actual Codex launch for one issue and run. Verify retained source, independent review, protected destination, terminal settlement and release separately."
+      }
+    },
+    {
       "id": "WR-01",
       "from_state": "StartupRecovery",
       "to_state": "Configured",

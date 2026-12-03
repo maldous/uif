@@ -52,6 +52,20 @@ The startup path recognized the existing pause and kept persisted originals
 for recovery. Explicit paused-lane resume was exercised in the isolated
 fixture. [Foo activation receipt](https://windmill.aldous.info/run/01a2396c-97d2-23f7-94bf-cf6ce5ff9660?workspace=foo)
 
+### CARE record for prepared OffMenu authors
+
+UIF-504 run 7 verified its dependencies and prepared the exact isolated
+working branch. Its investigation settled Blocked because the stock runner
+received plan mode. [Source readback](https://linear.app/maldous/issue/UIF-504#comment-28acb209-c2c6-4832-be5b-fcfaa21080d9) · [Native hold](https://linear.app/maldous/issue/UIF-504#comment-6777f6f9-4eae-4576-a61b-6167ca39862f)
+
+The approved runner change selects stock workspace-write for the existing
+OffMenu investigation only after Core verifies the same prepared source,
+issue, run and registered claim. At runner entry, verify current Linear
+scope and the owning source receipt, then match the issue checkout against
+the selected commit. Follow the existing independent review and protected
+publisher. Read `Prepared OffMenu author using workspace-write` with the
+matching native launch, retained candidate and later destination receipts.
+
 ## Predecessor procedures and evidence
 
 Use the current protected project roster and the existing native scheduler.
