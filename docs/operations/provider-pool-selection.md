@@ -41,6 +41,15 @@ the affected route after verified reset. Keep an unknown outcome bound to
 its original session. A definitive failure before any effect leaves other
 routes eligible for fresh work through the existing selector.
 
+**Steady-state intent (confirmed 3 December 2026).** Distribute independent
+new work concurrently across Codex and other verified suitable no-cost or
+included routes while they are available. Match each task and role to an
+eligible sender with current project permission, zero-incremental-cost
+evidence, available quota and reservation. Apply quota and cooldown to the
+candidates sharing the affected provider account and quota window. Keep
+healthy backends reachable through OpenCode eligible for new work. The
+installed workflow currently selects Codex in all four agent stages.
+
 Start the authorized normal lifecycle before checking whether any route can
 send. When quota or availability changes for an installed sender, fresh
 verified evidence should reopen admission in the running service. Keep
@@ -90,10 +99,17 @@ Stock OpenCode 2.3.2 invoked
 `opencode/deepseek-v4.1-flash-free` in an isolated synthetic author session
 with a reported zero cost. A separate review invocation then received
 `provider.free-limit` HTTP 429 with a reset interval of about 22 hours and
-37 minutes. A fresh sterile discovery listed twelve built-in free model IDs
-under `opencode/`. Preserve the original call and cooldown evidence for Zen.
-The catalog supplies candidates for selection. Review and production
-delivery with Zen remain unverified.
+37 minutes. The dated dynamic discovery then exposed ten built-in free aliases
+under `opencode/`, four marked as image-input capable. In loopback-only
+isolation, the v2.3.2
+`@opencode/ai/providers/openai-compatible` sender used
+`mimo-v2.6-flash-free` with `reasoning_content`, sent PNG as
+`[text,image_url]`, and carried WAV and MP4 as text only. This agrees with
+OpenCode's attachment documentation. The loopback fixture recorded client
+serialization without contacting the upstream provider.
+Preserve the original Zen call and cooldown evidence. The catalog supplies
+candidates for selection; review and production delivery with Zen remain
+unverified. [OpenCode attachments](https://opencode.ai/docs/attachments/)
 
 Stock OpenCode also exercised three local models using an isolated loopback
 `llamacpp` backend. These observations qualify individual protocol behavior
@@ -102,6 +118,7 @@ and synthetic tasks. Native selection and start for OpenCode still need wiring.
 | Local model | Verified observation | Role limitation |
 | --- | --- | --- |
 | Granite4 350m | OpenCode completed a synthetic turn on exact `llamacpp/granite4:350m` with one matching session and message and zero reported cost. Separate native fixtures used real SHA-bound approve and reject decisions to exercise synthetic publication, completion, claim release and refill. | Granite matched only one of three scanner cases and approved both regressions. Keep it out of scanner verdicts. |
+| SmolVLM2 | The bounded `llamacpp` loopback completed two of two synthetic vision judgments. [UIF-1359 retained receipt](https://linear.app/maldous/issue/UIF-1359#comment-081207b9-8d07-4dfd-a11a-bf336459641b) | Scoped to synthetic local vision. Native authoring, review and delivery remain unverified. |
 | Qwen2.5 Coder 0.5B | `llamacpp/qwen2.5-coder:0.5b` returned the exact marker in the transport check. The separate review probe failed to read the required input. | Source review remains unqualified. |
 | Qwen3 8B | After verifying the full model digest, OpenCode read the exact positive fixture and returned approval in 46.56 seconds. The negative case timed out. Neither two-step case returned a verdict. | Source review remains unqualified. |
 
@@ -128,14 +145,15 @@ route is ineligible under the zero-incremental-cost policy. Do not top up,
 add credentials or select either route from these observations. [UIF-1359 route record](https://linear.app/maldous/issue/UIF-1359#comment-5aafa240-e16d-4a4c-a52e-9649f1345e16)
 
 Read the installed authority and current sender bindings to assess live
-availability. For new work, prefer the existing signed-in Codex or authorized
-OpenAI subscription route, then an existing free provider such as OpenRouter
-or Groq. Availability and reservation are provider-specific; do not carry the
-Cloudflare account-wide spend ceiling over to signed-in Codex or Groq. Keep
-the existing explicit OpenRouter free-key cap and exact free model. An OpenAI
-Platform Responses API key is not a ChatGPT subscription; it continues to use
-its separate grant path. Do not add a purchase, a pay-as-you-go fallback, or
-new credentials. Keep original operations pinned to their original route.
+availability. For new work, admit all independently eligible configured routes
+concurrently; do not prioritize healthy Codex merely to reserve OpenRouter,
+Groq, or another verified suitable no-cost/included route. Availability and
+reservation are provider-specific; do not carry the Cloudflare account-wide
+spend ceiling over to signed-in Codex or Groq. Keep the existing explicit
+OpenRouter free-key cap and exact free model. An OpenAI Platform Responses API
+key is not a ChatGPT subscription; it continues to use its separate grant
+path. Do not add a purchase, a pay-as-you-go fallback, or new credentials.
+Keep original operations pinned to their original route.
 - Normalize only already authenticated evidence from the applicable
   provider-specific adapter into `RouteAvailability`. Merely resolving an
   executable, key reference, model name or plan label does not establish

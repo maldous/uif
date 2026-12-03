@@ -1877,6 +1877,18 @@
       }
     },
     {
+      "id": "REV-23",
+      "from_state": "Reviewed",
+      "to_state": "OutcomeHeld",
+      "context": "An independent review of the exact retained candidate requests bounded rework, and Core has reopened the same lineage but the mounted workspace is read-only.",
+      "action": "Retain the candidate, review verdict, parent source, blocked report and current Core custody.",
+      "response": "Core posts the read-only result and leaves the issue waiting for writable rework. The reviewed candidate stays available to the existing owner.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-93 run-15 candidate d98cd8ccfffb0ea588f80f840b60cd0677e77d67 and independent request-changes review c38f5fb2-88d0-4e21-85f9-6db5b669faad; run-16 report 455a7b7e-c601-4481-bd6c-d3c344d17747 retaining parent cd8328ac6316a6654b6c53923be904cb8471b601 with read-only workspace; and current gate 18b3f809-c693-45e9-8561-0f4753d8ff8c."
+      }
+    },
+    {
       "id": "COM-38",
       "from_state": "ResultRetained",
       "to_state": "ResultRetained",
