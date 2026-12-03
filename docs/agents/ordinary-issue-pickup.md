@@ -106,7 +106,12 @@ and its `cd8328ac` parent. The mounted workspace was read-only, so the worker
 could not save a repair, build, or local report and artifacts. Core posted
 the blocked result and held the rework under its existing custody.
 [Run 16 report](https://linear.app/maldous/issue/UIF-93#comment-455a7b7e-c601-4481-bd6c-d3c344d17747)
-· [Current gate](https://linear.app/maldous/issue/UIF-93#comment-18b3f809-c693-45e9-8561-0f4753d8ff8c)
+· [Read-only rework hold](https://linear.app/maldous/issue/UIF-93#comment-18b3f809-c693-45e9-8561-0f4753d8ff8c)
+
+PR #300 installed the native retry for the bounded UIF-93 repair. Its author
+saved candidate `ea077d1f8296d539ebb408567e99d23f35dfd12f`. Independent review
+verified the focus fix and held publication pending served-route and handset
+evidence. [Native recovery](https://github.com/maldous/uif/pull/300) · [Independent review](https://linear.app/maldous/issue/UIF-93#comment-ada1e239-a3be-4d51-b0be-1028829cb898)
 
 ### Cloud closure evidence
 
@@ -267,6 +272,7 @@ do not rerun the white room on every poll or introduce another approval.
 | Context | Action | Response | Evidence |
 | --- | --- | --- | --- |
 | Stokowski starts or recovers on Foo | Reconcile accepted release and rollback identity, effective manager selection, launcher, mounted roster/workflow and enabled-project policy; check private workspace, ledger, listener and owner-action bindings. Recover existing claims and operations from their originals before resuming. | Resume only work authorized for the reconciled selection. Record scoped drift or uncertainty without replay or widening the enabled set. | Actual installed revision, effective manager and mount readback, retained originals and independent native poll evidence for each enabled project. |
+| A release helper reaches its own timeout | Read the exact invocation, old and new service PID, ready endpoint, and original effects before retrying. Keep drain, systemd stop/start and service-readback windows distinct. | Continue from the original when those reads agree. Preserve its exact uncertainty when reconciliation is incomplete. | Original run, effective unit, PID, restart count, ready endpoint, effect readback and retained receipt comparison. |
 | Morgan starts, is replaced or recovers in its hosted environment | Reconstruct from current GitHub, Linear and compatible protected checkpoints. Verify the existing durable target, managed roster, hosted submit/observe binding and shared claim authority in that environment. Do not borrow Foo state or credentials. | Resume supported work under the current ownership epoch; retain an explicit hold if a dependency or original remains uncertain. | Same-target hosted occurrence and original run receipt, current authority/claim readback and current roster. A diagnostic message or Foo health reading does not prove this path. |
 
 For either destination, record the expected revision or binding, the actual

@@ -1889,6 +1889,18 @@
       }
     },
     {
+      "id": "OPS-14",
+      "from_state": "OutcomeHeld",
+      "to_state": "OutcomeHeld",
+      "context": "A bounded release helper health read times out while the existing systemd stop/start interval or post-start readback remains in progress.",
+      "action": "Retain the same original and read its invocation, prior and effective PID, ready endpoint, and effect progression before any retry, rollback, or replacement. Keep drain, systemd and application-readback windows separate.",
+      "response": "Reconcile the exact original before the existing delivery path can continue. Preserve the precise uncertainty when a readback is incomplete.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "PR #300 root deployment 01a23a3e-38ba-e46e-c98a-905fbfac6dd9; configured 90-second stop interval; effective replacement PID 2974281 with zero restarts; native receipt e0fc2aa0 captured once; byte-identical prior report/bindings and unchanged eight historical settlement SHA-256 values."
+      }
+    },
+    {
       "id": "COM-38",
       "from_state": "ResultRetained",
       "to_state": "ResultRetained",
