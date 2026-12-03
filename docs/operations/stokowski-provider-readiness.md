@@ -1,8 +1,8 @@
 # Stokowski provider readiness
 
-Evidence snapshot: 24 November 2026 UTC. Scope and acceptance: [UIF-1313](https://linear.app/maldous/issue/UIF-1313). A documented client, installed executable, account login, or passing fixture is not live spend or dispatch approval. Keep every unqualified route disabled and preserve the current stop/hold state.
+Evidence snapshot for 3 December 2026 AEDT. Review the scope and acceptance criteria in [UIF-1313](https://linear.app/maldous/issue/UIF-1313).
 
-## Current status: 26 November 2026 AEDT
+## Historical status: 26 November 2026 AEDT
 
 The reviewed guarded-idle deployment ([UIF #130](https://github.com/maldous/uif/pull/130))
 was observed running with `free_route_unavailable` and zero restarts. That is
@@ -13,8 +13,9 @@ zero-added-cost routes and select the first that qualifies under the existing
 admission controls. The advisory pool selector is not installed dynamic
 dispatch. No live inference route was qualified in this snapshot.
 
-- Cloudflare Workers AI: Free plan verified; safe route and quota enforcement
-  are not yet qualified for inference.
+- Cloudflare Workers AI: the historical candidate record did not qualify safe
+  inference or quota enforcement. The December update below supersedes its
+  account-access assumption.
 - Existing OpenRouter and Groq access paths each returned HTTP 401. This is
   not a general finding about either provider or its free tier.
 - Native Antigravity is present but unqualified. Other free routes assessed
@@ -24,11 +25,50 @@ dispatch. No live inference route was qualified in this snapshot.
 Provider tiers, access and runtime health can change. Catalogue availability,
 third-party funding or possible future credits are not current authority to run.
 
+## Evidence update for 3 December 2026 AEDT
+
+Foo currently dispatches model turns through included Codex. The
+[mixed-provider draft](https://github.com/maldous/uif/pull/301) tracks sender,
+role selection, and protected publisher qualification. The historical
+[UIF-1359 claim](https://linear.app/maldous/issue/UIF-1359#comment-083dc322-f093-49b5-91af-2ee997b4ca88)
+still needs reconciliation under its existing owner.
+
+- **OpenRouter through OpenCode.** The configured key had 1,000 free requests
+  remaining, with 12 free models in the catalogue. The key has a zero cap that
+  includes bring-your-own-key charges. The exact Baidu ERNIE 5.5 offer reported
+  zero prompt and completion prices and omitted the per-request price. Live
+  use still depends on complete price evidence, exact route selection, bounded
+  internal retries, and the required tool protocol.
+  [Authenticated readback](https://windmill.aldous.info/run/01a23b3c-b253-e686-e363-b4ad89c69ffa?workspace=foo) ·
+  [Provider limits](https://openrouter.ai/docs/api_reference/limits)
+- **Groq through OpenCode.** The configured Groq credential returned HTTP 401.
+  An authorized credential readback is the next prerequisite for this backend.
+  [Foo receipt](https://windmill.aldous.info/run/01a23b37-d5be-ee48-e31d-11da604b91d7?workspace=foo)
+- **Cloudflare Workers AI.** The configured connector returned HTTP 403 for
+  the OffMenu Free account. The exact GLM reservation is 862.208 neurons
+  against UIF's 7,500-neuron application budget. The existing Free-account
+  custodian owns the current account, usage, liability, and direct sender
+  readback.
+  [UIF-1325](https://linear.app/maldous/issue/UIF-1325#comment-b17703a6-e2a7-4bf0-88d7-42a3047c3b4e) ·
+  [Free-plan limits](https://developers.cloudflare.com/workers-ai/platform/pricing/)
+- **OpenAI Responses.** The linked ChatGPT Pro grant has USD 175 available
+  through 19 December. Unattended operation still needs a current account
+  observation and a machine-enforced bound that excludes paid overage.
+  [Grant program](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) ·
+  [Billing cutoff behavior](https://help.openai.com/en/articles/8264644-setting-up-and-managing-prepaid-api-billing)
+- **Local Qwen.** In a no-egress run of pinned Core, a real Qwen3 author
+  saved a sealed artifact and a separate Qwen3 reviewer approved its exact
+  digest. Core closed the simulated issue and refilled the same one-slot
+  pool with zero Codex calls. The fixture supplied the author tool harness
+  and simulated the GitHub and Linear effects. Production still needs a
+  mounted tool-capable sender and destination readback. The fixture receipt
+  SHA-256 is `d8ab8184f5ef07aede322e53cbbeaa14a09c5e3031b4cbdc635c85af41050036`.
+
 ## Requested routes
 
 | Route | Verified or supported | What must pass before any live use |
 | --- | --- | --- |
-| **Cloudflare Workers AI, OffMenu Free** | Optional zero-added-cost candidate; the observed guarded-idle service does not qualify live inference. The bound model is `@cf/zai-org/glm-4.7-flash`; previous readback on the named Gateway was Standard, not Unified Billing. [Free allocation](https://developers.cloudflare.com/workers-ai/platform/pricing/) is 10,000 neurons per UTC day; UIF's stricter limit is **projected below 7,500**, not a provider setting. [Adaptive GraphQL](https://developers.cloudflare.com/analytics/graphql-api/sampling/) is not an account-wide hard bound. | Read the approved account, exact gateway/model/no-fallback, cutoff window and receipt completeness without inference. Establish authenticated unsampled account-wide upper bound, or exclusively fenced and reconciled all-producer accounting. Include gaps, unresolved reservations and worst-case physical call. No personal Paid substitution or unapproved activation. |
+| **Cloudflare Workers AI, OffMenu Free** | Optional zero-added-cost candidate; the observed guarded-idle service does not qualify live inference. The bound model is `@cf/zai-org/glm-4.7-flash`; previous readback on the named Gateway was Standard, not Unified Billing. The current connector cannot read the expected Free account (HTTP 403). [Free allocation](https://developers.cloudflare.com/workers-ai/platform/pricing/) is 10,000 neurons per UTC day; UIF's stricter limit is **projected below 7,500**, not a provider setting. [Adaptive GraphQL](https://developers.cloudflare.com/analytics/graphql-api/sampling/) is not an account-wide hard bound. | Read the approved account, exact gateway/model/no-fallback, cutoff window and receipt completeness without inference. Establish authenticated unsampled account-wide upper bound, or exclusively fenced and reconciled all-producer accounting. Include gaps, unresolved reservations and worst-case physical call. No personal Paid substitution or unapproved activation. |
 | **Codex, included signed-in plan** | UIF-1321 allows one stock ChatGPT subscription account for ordinary turns. An explicit subscription exhaustion closes this route temporarily. | Verify the protected App Server uses the configured ChatGPT account and excludes API-key and paid-credit fallback. |
 | **OpenAI Responses, existing promotional account** | Approved separate qualification path, not Codex API-key mode. Existing no-inference model-list readback and offline wire checks do not prove Responses grant eligibility or billable-path exclusion. [OpenAI spend limits](https://developers.openai.com/api/docs/guides/spend-limits) are a backstop, not an exact grant meter. | Read actual grant balance and expiry from the approved account, prove model/project eligibility and no purchased credits or auto-recharge fallback. Apply the 15%/10% grant rules on trusted fresh balances and bounded next attempts. |
 | **OpenCode → Groq Free** | Separate client/provider binding. OpenCode v2.3.2 was seen on Foo, not proof of active auth, included quota, configured model or safe dispatch. [Groq limits](https://console.groq.com/docs/rate-limits), [OpenCode CLI](https://opencode.ai/docs/cli/commands). | Confirm Free org/project and exact installed client/provider/model supports the required tool protocol. Prove org-level counters/reset, no paid route, no unmetered subagents and no internal retry outside the sender fence. |
