@@ -73,11 +73,21 @@ demonstrated with hosted alternatives. [UIF-1359](https://linear.app/maldous/iss
   The all-modality addendum SHA-256 is
   `eff4fc618e2743bab800043c54bee7e2aac971b5dc3cc2f9e8f9782c7de851ed`.
   [Official model catalogue](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties)
-- **Google Antigravity CLI.** Foo has CLI v1.5.11 and the binary contains
-  `gemini-4-hydrogen`. The Free plan lists that model with a weekly quota.
-  The CLI supports headless output and plan mode. The existing OAuth store and
-  documented default `useG1Credits: false` leave the current account, effective
-  credit settings and available quota to be verified before a role is enrolled.
+- **Google Antigravity CLI.** The signed-in Foo account showed Antigravity
+  Starter quota. Two no-inference reads pinned CLI v1.5.23 and listed
+  `gemini-4-hydrogen-low`, `gemini-4-hydrogen-medium`,
+  `gemini-4-hydrogen-high` and `gemini-4-hydrogen-xhigh`. These are effort
+  levels in one Gemini weekly pool. `agy usage --json` reported 100% remaining
+  and reset `2026-12-10T21:51:00Z` with zero turns and zero tokens. The CLI
+  metadata receipt SHA-256 is
+  `c568561cbe28d8a6538c628b727684c3f84166c45467182ea6993d9c2393d617`.
+  With `useG1Credits: false`, a bounded public Hydrogen Low request returned
+  the exact structured response. The client reported two turns and warned
+  that `--mode plan` had no effect with slash-command expansion disabled.
+  The run therefore supplies structured-output evidence only. Usable author
+  or review scope, bounded helper and retry behavior, and native enrollment
+  remain to be verified. The synthetic receipt SHA-256 is
+  `2b8ee80cbfc084256c00a4e07434a1c94d7f75dae450312f1c823c3444b046c0`.
   [Plans](https://antigravity.google/docs/plans) · [CLI reference](https://antigravity.google/docs/cli-reference) ·
   [Credit settings](https://antigravity.google/docs/settings)
 
