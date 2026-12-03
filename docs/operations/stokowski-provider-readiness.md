@@ -1,6 +1,53 @@
 # Stokowski provider readiness
 
-Evidence snapshot for 3 December 2026 AEDT. Review the scope and acceptance criteria in [UIF-1313](https://linear.app/maldous/issue/UIF-1313).
+Evidence snapshot for 4 December 2026 AEDT. Review the scope and acceptance criteria in [UIF-1313](https://linear.app/maldous/issue/UIF-1313).
+
+## Evidence update for 4 December 2026 AEDT
+
+Foo still runs the included Codex workflow for UIF and OffMenu. The native
+runner draft rotates eligible routes for fresh allocations, including when
+Codex is available. The focused suite on Foo also exercised quota exhaustion
+scoped to the affected account and preserved the original route when the
+result of a send was uncertain. Live author and reviewer sender registration,
+protected publication, Linear closure, slot release and refill remain to be
+demonstrated with hosted alternatives. [UIF-1359](https://linear.app/maldous/issue/UIF-1359) ·
+[Mixed-provider draft](https://github.com/maldous/uif/pull/301)
+
+- **OpenCode Console Free.** The stock v2.3.2 client listed the signed-out
+  `opencode/deepseek-v4.1-flash-free` route with zero input, output and cache
+  prices. A retained signed-out synthetic turn completed with reported cost
+  zero. In a network-isolated loopback fixture, the supported retry hook
+  limited the stock client to one HTTP Chat Completions request in each of ten
+  cases across author and review prompts. HTTP 429, HTTP 503 and interrupted
+  streams invoked the retry veto. A context-limit error terminated with
+  compaction disabled. The receipt SHA-256 is
+  `4b11245c93e2d34d8a3fe46fc12adaa14a21773fded387fbc494a58b2930740b`.
+  The loopback cases do not establish hosted account capacity, saved candidate
+  custody or reviewer independence. [Console models](https://opencode.ai/docs/console/models/) ·
+  [Stock client hook](https://opencode.ai/docs/build/plugins/server/#retries)
+- **DeepSeek continuity milestone.** At 08:11 AEDT the signed-out stock
+  client sent one synthetic request to the exact DeepSeek Free route and
+  received HTTP 429. The provider reported its free usage limit was reached.
+  The retry hook vetoed the next request. The client reached its outer timeout
+  without yielding a terminal result or saved artifact. Session
+  `ses_dc240c218ffezLzSptuMJAy8NO` has receipt SHA-256
+  `7d7f78e12da8bf543d16823d92d58ae1d205d7b4010b81bf90c51d7a685ae4cc`.
+  The receipt has no verified reset time. Keep this proof on the exact route
+  when it becomes available. Native UIF-1359 remains in delivery-exception
+  run 12 while the historical claim disposition is unresolved.
+- **OpenRouter through OpenCode.** The previous zero-cap read included BYOK,
+  and the exact free Baidu offer still lacks a per-request price in the
+  observed metadata. Upstream BYOK can charge directly. Reconcile the exact
+  offer and whether BYOK applies using the current authorized workspace.
+  [Authenticated readback](https://windmill.aldous.info/run/01a23b3c-b253-e686-e363-b4ad89c69ffa?workspace=foo) ·
+  [OpenRouter routing](https://openrouter.ai/docs/guides/routing/provider-selection)
+- **Google Antigravity CLI.** Foo has CLI v1.5.11 and the binary contains
+  `gemini-4-hydrogen`. The Free plan lists that model with a weekly quota.
+  The CLI supports headless output and plan mode. The existing OAuth store and
+  documented default `useG1Credits: false` leave the current account, effective
+  credit settings and available quota to be verified before a role is enrolled.
+  [Plans](https://antigravity.google/docs/plans) · [CLI reference](https://antigravity.google/docs/cli-reference) ·
+  [Credit settings](https://antigravity.google/docs/settings)
 
 ## Historical status: 26 November 2026 AEDT
 

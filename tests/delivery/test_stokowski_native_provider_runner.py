@@ -12,6 +12,10 @@ from unittest.mock import AsyncMock
 from uif.native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability
 from uif.quota_handoff import LinearKey
+from uif.stokowski_native_git_publisher import (
+    NativeGitPublisherSender, ProtectedGitPublicationReceipt,
+    register_native_git_publication,
+)
 from uif.stokowski_native_provider_runner import (
     NativeIssueObservation, NativeReviewReservation, NativeStage,
     ProviderSnapshot, ReservedSender, install_provider_runner, provider_pool_reserver,
@@ -323,6 +327,232 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.assertIs(await runner._run_worker(issue, attempt), attempt)
         self.reserve.assert_awaited_once()
         self.assertEqual(len(self.reserve.await_args.args), 1)
+
+    @skipUnless(core_publication is not None, "pinned Foo Core is unavailable")
+    async def test_hosted_author_distinct_review_and_publish_compose_at_native_seam(self):
+        """Offline composition evidence only; all three external ports are injected."""
+        workspace_id = "00000000-0000-0000-0000-000000000001"
+        project_id = "00000000-0000-0000-0000-000000000002"
+        issue_id = "00000000-0000-0000-0000-000000000003"
+        pin = "8" * 64
+        candidate = "c" * 40
+        baseline = "b" * 40
+        author = ProviderRoute(
+            "hosted-author", "hosted-included", "hosted", "included-author",
+            "1" * 64, "2" * 64, "3" * 64, "4" * 64,
+            workspace_id, project_id, "owner/repo", frozenset({"author"}),
+        )
+        stock = replace(
+            author, route_id="stock-held", provider="codex", client="codex",
+            model="included", account_sha256="5" * 64,
+        )
+        reviewer = replace(
+            author, route_id="independent-reviewer", provider="local-review",
+            client="llama.cpp", model="qwen-review", account_sha256="6" * 64,
+            roles=frozenset({"review"}),
+        )
+        publisher_route = replace(
+            author, route_id="protected-publisher", provider="github", client="github",
+            model="protected-native-git", account_sha256="7" * 64,
+            roles=frozenset({"publish"}),
+        )
+
+        class PublicationFixture:
+            RECORD = Path(".stokowski/publication.json")
+
+            def __init__(self):
+                self.record = None
+                self.observations = ["absent", "merged"]
+                self.canonical_value = None
+
+            def read(self, _workspace, _relative):
+                return deepcopy(self.record)
+
+            def full_accept(self, report, binding):
+                return report == {"verdict": "approve", "routing": binding}
+
+            def clean_head(self, _workspace, _binding):
+                return True
+
+            def observe(self, _workspace, _record):
+                return self.observations.pop(0)
+
+            def canonical(self, _workspace, _record):
+                return deepcopy(self.canonical_value)
+
+        publication_fixture = PublicationFixture()
+        destinations = []
+        captured_reviews = []
+
+        async def hosted_author(call):
+            result = {
+                "schema": "uif.hosted-author-result/1",
+                "issue_id": call.stage.issue_id,
+                "candidate": candidate,
+            }
+            return ModelResult(
+                call.turn, "hosted-platform-turn",
+                json.dumps(result, sort_keys=True, separators=(",", ":")),
+            )
+
+        async def independent_review(call):
+            review = captured_reviews[-1]
+            checkpoint = json.loads(review.checkpoint_json)
+            settlement = json.loads(review.author_settlement_json)
+            selected = settlement["provider_receipt"]["selected_route"]
+            self.assertEqual(checkpoint["candidate"], candidate)
+            self.assertEqual(selected["route_id"], author.route_id)
+            self.assertEqual(selected["account_sha256"], author.account_sha256)
+            self.assertNotEqual(selected["account_sha256"], reviewer.account_sha256)
+            verdict = {"verdict": "approve", "routing": checkpoint}
+            return ModelResult(call.turn, "independent-review-turn", json.dumps(verdict))
+
+        async def publish(request):
+            await request.assert_current()
+            destinations.append(request)
+            return ProtectedGitPublicationReceipt(
+                request.binding, request.operation, request.binding.candidate,
+                "https://github.com/owner/repo/pull/1",
+            )
+
+        async def observe(stage):
+            if stage.role == "author":
+                routes = (stock, author)
+                author_account = None
+                operation = "author-reservation"
+            elif stage.role == "review":
+                routes = (reviewer,)
+                author_account = author.account_sha256
+                operation = "review-reservation"
+            else:
+                routes = (publisher_route,)
+                author_account = None
+                operation = "publish-reservation"
+            request = PoolRequest(
+                LinearKey(workspace_id, project_id, stage.issue_id), "owner/repo",
+                pin, stage.scope_sha256, operation, "ordinary-software", stage.role,
+                "new", tuple(route.route_id for route in routes),
+                author_account_sha256=author_account,
+            )
+            rows = tuple(
+                RouteAvailability(
+                    route, request,
+                    "hard-quota" if route is stock else "available",
+                    1, 3, pin, True, True, route is not stock,
+                )
+                for route in routes
+            )
+            return ProviderSnapshot(
+                request, routes, rows, {route.provider: route.client for route in routes},
+                2, False, False,
+            )
+
+        async def reserve_route(stage, choice, review=None):
+            route = choice.route
+            if stage.role == "author":
+                invoke, operation = hosted_author, "a" * 32
+            elif stage.role == "review":
+                if type(review) is not NativeReviewReservation:
+                    return None
+                captured_reviews.append(review)
+                invoke, operation = independent_review, "d" * 32
+            else:
+                registered = register_native_git_publication(
+                    stage, runner=route.client, model=route.model,
+                    publication=publication_fixture,
+                )
+                invoke = NativeGitPublisherSender(registered, publication_fixture, publish)
+                operation = registered.operation
+            return ReservedSender(
+                stage, route.route_id, route.client, route.model, operation, invoke,
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            self.path = root
+            issue = SimpleNamespace(
+                id=issue_id, identifier="UIF-1", state="In Progress",
+                title="Compose the native runner", description="Exact fixture scope",
+            )
+            self.scope = core_publication.scope(issue)
+            self.module = self.make_core()
+            reserve = provider_pool_reserver(
+                observe, reserve_route, AsyncMock(), pooled_lifecycle_roles=("publish",),
+            )
+            install_provider_runner(
+                self.module, core_publication, reserve, capture_review_reservation=True,
+            )
+
+            def attempt(state):
+                return SimpleNamespace(
+                    state_name=state, attempt=0, workspace_path=str(root), model=None,
+                    started_at=None, last_event_at=None, turn_count=0, status="pending",
+                    session_id=None, result_text="",
+                )
+
+            author_attempt = attempt("investigate")
+            author_owner = self.module.Orchestrator(issue, author_attempt)
+            await author_owner._run_worker(issue, author_attempt)
+            self.assertEqual(author_attempt.session_id, "hosted-platform-turn")
+            author_receipt = deepcopy(author_attempt.native_provider_receipt)
+            self.assertEqual(author_receipt["selected_route"]["route_id"], author.route_id)
+
+            review_attempt = attempt("independent-review")
+            review_owner = self.module.Orchestrator(issue, review_attempt)
+            review_owner.comments = [{"id": "comment-1", "body": "Review exact candidate"}]
+            checkpoint = {
+                "issue": issue.identifier, "issue_id": issue.id,
+                "state": "independent-review", "run": 3,
+                "scope_sha256": self.scope, "candidate": candidate,
+                "branch": "stokowski/uif-1/candidate", "repo": "owner/repo",
+                "base": "develop", "kind": "git", "invocation": "e" * 32,
+                "integration_baseline": baseline,
+                "human_context_sha256": core_publication.human_context(review_owner.comments),
+            }
+            settlement = {
+                "issue_id": issue.id, "identifier": issue.identifier,
+                "state": "investigate", "run": 3, "attempt": 0,
+                "scope_sha256": self.scope, "kind": "worker", "phase": "complete",
+                "target": "independent-review", "report_posted": True,
+                "session_id": author_attempt.session_id,
+                "result_text": author_attempt.result_text,
+                "provider_receipt": author_receipt,
+                "report": {"routing": {
+                    "issue": issue.identifier, "state": "investigate", "run": 3,
+                }},
+            }
+            metadata = root / ".stokowski"
+            metadata.mkdir()
+            (root / core_publication.BINDING).write_text(json.dumps(checkpoint) + "\n")
+            (metadata / "settlement.json").write_text(json.dumps(settlement) + "\n")
+
+            await review_owner._run_worker(issue, review_attempt)
+            self.assertEqual(review_attempt.session_id, "independent-review-turn")
+            self.assertEqual(
+                review_attempt.native_provider_receipt["selected_route"]["account_sha256"],
+                reviewer.account_sha256,
+            )
+
+            operation = "f" * 32
+            publication_fixture.record = {
+                "binding": checkpoint,
+                "accepted_review": json.loads(review_attempt.result_text),
+                "publication_intent": {"binding": checkpoint, "operation": operation},
+            }
+            publication_fixture.canonical_value = {
+                "binding": checkpoint,
+                "pr": {"url": "https://github.com/owner/repo/pull/1"},
+                "integration_status": "ahead",
+            }
+            publish_attempt = attempt("publish")
+            publish_owner = self.module.Orchestrator(issue, publish_attempt)
+            await publish_owner._run_worker(issue, publish_attempt)
+
+            self.assertEqual(publish_attempt.session_id, "github-publication:" + operation)
+            self.assertEqual(len(destinations), 1)
+            self.assertEqual(destinations[0].binding.candidate, candidate)
+            self.assertEqual(destinations[0].operation, operation)
+            self.stock.assert_not_awaited()
 
     async def test_pool_passes_capture_only_to_the_selected_review_route(self):
         workspace = "00000000-0000-0000-0000-000000000001"
