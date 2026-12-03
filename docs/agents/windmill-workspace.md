@@ -34,15 +34,57 @@ For example, a separately authorized status read uses the original job identity:
 }
 ```
 
-The retained runner protocol declares `action`, `command`, `cwd`, `job_id` and
-`timeout_seconds`, as applicable to the selected action. Confirm the deployed
-Foo script schema and grant before dependent use; the private root execution
-grant in `foo` is not qualified by this connection-inventory read. There is no `run_as`
-or policy-version/hash argument in that contract. The example submits nothing;
+The deployed runner protocol declares `action: run | status | cancel`,
+`command`, `cwd`, `job_id`, `timeout_seconds` and `receipt_mode:
+full | metadata`, as applicable to the selected action. A job ID is a stable
+original identity, distinct from the Windmill request or outer run ID. Status
+can report `not_found`, `running`, `succeeded`, `failed`, `timed_out`,
+`cancelled`, `cancel_requested` or `unknown`. Use the current Foo grant and
+deployed schema for the scoped job. The status example reads an existing
+original. The schema has no `run_as` or policy-version/hash argument.
 it grants no host command, credential placement or persistent access. Follow
 current task authority and the discovered schema. Record an admitted operation's
 job ID before submission and reconcile that same ID after an uncertain outcome.
 A wrapper response alone is not a terminal host receipt.
+
+## Present and planned deterministic operations
+
+The presently deployed administrative surface is deliberately small.
+`u/admin/foo_root_jobs` carries bounded root jobs with the protocol above.
+`u/admin/project_checks` runs its fixed project validation catalog and does
+not publish, deploy, select a release or grant authority. The historical
+`u/admin/uif1313_guarded_stokowski_idle`, `u/admin/uif_status_preview` and
+`u/admin/publication_handoff` scripts remain limited to their fixed historical
+receiver, preview or metadata-validation purposes. They are not a normal
+Stokowski scheduler, a live service status source, a publisher, or recovery
+automation. The disabled OffMenu health schedule is not a native health loop.
+
+The following routines are planned for the Foo Windmill MCP. Check deployed
+tool inventory before invoking them.
+
+| Routine | Fixed inputs | Required terminal receipt |
+| --- | --- | --- |
+| Read service | recognized unit and original read ID | effective unit and selected release, PID/restart count, loaded workflow/roster, enabled and paused projects, cap and actual reservations |
+| Drain | recognized unit, original drain ID and current release readback | prior enabled lanes, settled active reservations and unresolved original effects, without treating retained report-unknown history as active capacity |
+| Restart reviewed release | immutable reviewed release pin, recognized unit, original release operation and completed drain receipt | prior and effective release, queued/reconciled restart, then systemd and application readback |
+| Reconcile or roll back | original operation, verified predecessor where applicable and readback target | retained mismatch or uncertainty, selected effective release and a durable terminal disposition |
+
+These routines take fixed recognized targets. They preserve one writer for a
+service transition and reuse the same
+original ID after an uncertain response. A status or transport timeout requires
+readback of that original and the effective service before retry, rollback or
+another write. Check both the terminal host action and the live application
+result. For example, the separate prepared-author activation and readback
+identified the exact service and selected release. [Activation](https://windmill.aldous.info/run/01a239b0-00f7-6afa-e801-8cfd36dc89d2?workspace=foo) · [Service readback](https://windmill.aldous.info/run/01a239b3-c9ea-5487-04e2-a3be4adc8762?workspace=foo)
+
+A drain records the exact prior enabled lanes, lets admitted tasks and their
+effects settle, and restores those lanes precisely if the pre-switch path
+fails. It preserves retained report-unknown history without manufacturing an
+active reservation. Restart and rollback keep the shared 64-slot accounting,
+keep currently paused projects paused, and leave claim, review, publisher and
+Linear authority with their existing owners. The routines add no intake queue,
+provider, paid fallback, Cloudflare Durable Object claim path, old recovery
+timer, blanket eligibility rule or new approval gate.
 
 ## Keep the different identities separate
 

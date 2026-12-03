@@ -1,9 +1,8 @@
 # Business-as-usual service contract
 
-**BAU is continuous unattended delivery, not a session that stays open.** Morgan
-and Stokowski must keep working together indefinitely without the initiating
-Dot, an open chat, manual monitoring, or someone stepping in to resolve normal
-operational events. Use the [operating procedure](../operating-procedure.md),
+**BAU is continuous unattended delivery.** Stokowski processes ordinary work
+without the initiating agent, an open chat or manual supervision. Use the
+[operating procedure](../operating-procedure.md),
 [worker policy](../agents/uif-worker-policy.md), and
 [White Room recovery contract](../white-room/startup-and-recovery.md) for
 implementation, evidence and the applicable authorization boundaries.
@@ -13,8 +12,8 @@ implementation, evidence and the applicable authorization boundaries.
 Foo runs one native Stokowski scheduler. Native Linear supplies intake. UIF
 and OffMenu are enabled, and ANQR, CircularQuay, CIX and Cloud are paused. The enabled
 projects share a cap of 64 worker slots. Codex uses the included ChatGPT
-account. The production scheduler and claims are native to Stokowski, with
-Morgan integration and Cloudflare Durable Objects outside this path.
+account. The production scheduler and current operating state are native to
+Stokowski. Retain earlier orchestration and claim records as historical custody.
 Stokowski routes independent review, settles outcomes and refills capacity
 from eligible work. Keep the existing credential isolation in place and omit
 authentication material from reports and artifacts.
@@ -30,6 +29,15 @@ UIF and OffMenu each completed two scans. The four paused projects recorded
 zero scans. The 64-slot cap and eight retained historical settlement files
 were verified after restart. [Foo activation receipt](https://windmill.aldous.info/run/01a2396c-97d2-23f7-94bf-cf6ce5ff9660?workspace=foo)
 
+The prepared-author release had a distinct activation operation. Its root job
+`uif-offmenu-prepared-author-activate-20261203-v1` completed the guarded restart
+path. A separate live readback observed
+the active unit with PID `2606185`, zero restarts, the selected launcher
+`/opt/uif-stokowski/uif-offmenu-prepared-author-20261203-v1/launch_native_publication_recovery.py`,
+UIF and OffMenu enabled, the remaining four projects paused and the shared
+64-slot cap. Verify author execution, publication, settlement and refill from
+their own operation receipts. [Terminal activation receipt](https://windmill.aldous.info/run/01a239b0-00f7-6afa-e801-8cfd36dc89d2?workspace=foo) · [Live service readback](https://windmill.aldous.info/run/01a239b3-c9ea-5487-04e2-a3be4adc8762?workspace=foo)
+
 - **Assessment success.** A complete assessment supplies evidence for the
   configured independent review of the assessed scope. The issue remains
   open while the applicable review and delivery steps are pending.
@@ -43,7 +51,27 @@ were verified after restart. [Foo activation receipt](https://windmill.aldous.in
 The remaining sections describe the broader service contract and earlier
 rollout designs. Use this section for the current Foo production topology.
 
+### Deterministic supervision surface
+
+Routine Foo supervision should converge on the narrowly scoped Windmill MCP
+operations described in [current Windmill routing](../agents/windmill-workspace.md#present-and-planned-deterministic-operations).
+Until those operations are installed and read back, use only the deployed
+root-job status protocol and existing authorized controls. Do not treat a
+planned drain, restart or rollback wrapper as available.
+
+Every service transition carries a stable original operation ID. On a timeout
+or uncertain acknowledgment, read that same original and the actual service
+state before any further action. The post-transition record includes the
+previous and effective release, service PID and restart count, workflow and
+roster, enabled/paused projects, shared cap, reservations, preserved blockers
+and a durable terminal receipt. This makes ordinary checking and recovery
+deterministic without creating a parallel intake, claim authority, publisher
+or timer.
+
 ## Normal operating behavior
+
+The paired design below is historical for Foo. The current Foo production
+cutover above governs the deployed service.
 
 - **Morgan** coordinates disjoint collaborative subtasks in parallel, within
   verified capacity and current project scope. Children have explicit
@@ -58,10 +86,9 @@ rollout designs. Use this section for the current Foo production topology.
   enable or spend on it. Follow the [pool selection contract](provider-pool-selection.md)
   and current route and account controls.
 - **Shared coordination** uses native Linear for issue intake and issue
-  status. The existing Cloudflare SQLite-backed Durable Object holds the
-  shared runtime claims, generations, operation receipts and reservations.
-  Both runtimes must use that authority to recover state and maintain one
-  active writer per issue. Bind the original claim to the
+  status. The current native path retains its existing Stokowski claim and
+  operation evidence. It does not restore Cloudflare Durable Object claims as
+  a recovery mechanism. Bind the original claim to the
   immutable Linear issue ID and its repository/workspace/project scope; pin
   the source for each admitted generation. Enforce the current owner, epoch
   and generation at every shared effect. Reconcile the same original
@@ -81,6 +108,8 @@ rollout designs. Use this section for the current Foo production topology.
   systems; do not create a second queue.
 
 ## Dual-orchestrator issue delivery
+
+This section records the predecessor design and its acceptance criteria.
 
 Morgan and Stokowski are designed as independent peers. In normal operation,
 each must be able to carry an eligible issue from claim through verified

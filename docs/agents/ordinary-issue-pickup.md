@@ -66,6 +66,48 @@ the selected commit. Follow the existing independent review and protected
 publisher. Read `Prepared OffMenu author using workspace-write` with the
 matching native launch, retained candidate and later destination receipts.
 
+### CARE record for retained-source recovery
+
+UIF-504 retained a twelve-file run-2 packet with index
+`ab61cfaa09c6c963b4b1d91da9779cf4bc7433016ea2ddd90c9054c2a985d082`.
+Two historical UIF-1350 anchors could be read but could not bind the current
+dependency. One had no structured routing. The other had independent-review
+routing with a publication footer. Keep both as historical observations.
+The supported owner scope addendum retained the formal UIF-1350 Done record,
+the owning receipt and current source `cd8328ac6316a6654b6c53923be904cb8471b601`.
+Run 7 consumed the formal dependency and prepared that source before the
+read-only author hold. [Dependency reassessment](https://linear.app/maldous/issue/UIF-504#comment-c241b69b-dc31-4e46-9926-2ed550956bb7) · [Prepared source](https://linear.app/maldous/issue/UIF-504#comment-28acb209-c2c6-4832-be5b-fcfaa21080d9)
+
+UIF-98 retained its original selected `5b670916602dd2dfe2ff58adb9c5f75406be2c06`
+when `develop` had advanced to `cd8328ac`. A fresh owner source selection
+retired only the idle retry and run 13 prepared the current source. UIF-508
+retained run 7 while the exact commit was absent. The released local bundle
+restored its objects at `refs/stokowski/retained/uif-508/run-4` without moving
+HEAD. Run 8 verified the packet and object before the same malformed historical
+anchors held settlement. A new exact source scope was then selected. A prepared
+older source never authorizes a different run. Do not move a checkout, alter an
+old source record or manufacture an original. [UIF-98 run 13](https://linear.app/maldous/issue/UIF-98#comment-49b6224e-2d1f-40b7-aa41-3c6b36710913) · [UIF-508 object handoff](https://linear.app/maldous/issue/UIF-508#comment-4d065988-dedb-4dc2-a7a8-1c6ad0eaec5a)
+
+UIF-93 run 15 selected current OffMenu source and reached the investigate
+entry. Native Core stopped source preparation before author launch because
+the workspace still holds the distinct run-12 source-free review binding.
+The recorded verdict requested changes. An existing binding can block
+retargeting even with a clean Git worktree. Retain the original binding and
+verdict while its Core owner reconciles that workspace. Check for a prepared
+source record and an actual author process before recording writable author
+execution. [Run 12 review](https://linear.app/maldous/issue/UIF-93#comment-0b8bb433-3861-47cb-8c8c-70b31b99b9dd) · [Run 15 investigation entry](https://linear.app/maldous/issue/UIF-93#comment-107ec6b6-e127-4466-8e58-9660b1b4af68)
+
+### Cloud closure evidence
+
+Cloud thread completion is an input to the coordinator, not issue delivery.
+Resume the same individually scoped thread only after current Linear status,
+source, writable custody and shared claim readback. The coordinator collects
+the worker's exact issue, source or run, tests and final disposition. It then
+checks native settlement, GitHub destination and Linear state where applicable.
+There is no automatic callback proof. A completed chat, successful model turn
+or later pickup does not establish closure, release or causal refill. Preserve
+the original thread and any uncertain effect for reconciliation.
+
 ## Predecessor procedures and evidence
 
 Use the current protected project roster and the existing native scheduler.
