@@ -47,6 +47,15 @@ current task authority and the discovered schema. Record an admitted operation's
 job ID before submission and reconcile that same ID after an uncertain outcome.
 A wrapper response alone is not a terminal host receipt.
 
+On 3 December, the supported Foo connection exposed `list_workspace_items`,
+`read_workspace_item`, `list_runs`, and `get_run`. A same-original
+`foo_root_jobs(action=status)` call succeeded through Windmill while a
+host-direct status attempt exited 1; those are distinct command surfaces, not
+interchangeable service readback. The fixed-target `project_checks` readback is
+likewise a project-validation receipt, not a service-status or release result.
+[Root-job receipt](https://windmill.aldous.info/run/01a23ded-1151-63f6-e138-b1249133d380?workspace=foo)
+· [Project-check receipt](https://windmill.aldous.info/run/01a23dd7-475c-f3e7-2fe8-a4c2a89fbcb1?workspace=foo)
+
 ## Present and planned deterministic operations
 
 The presently deployed administrative surface is deliberately small.
