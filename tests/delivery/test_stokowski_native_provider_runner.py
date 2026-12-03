@@ -6,10 +6,9 @@ import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
-from unittest import IsolatedAsyncioTestCase
+from unittest import IsolatedAsyncioTestCase, skipUnless
 from unittest.mock import AsyncMock
 
-from stokowski import publication as core_publication
 from uif.native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability
 from uif.quota_handoff import LinearKey
@@ -17,6 +16,14 @@ from uif.stokowski_native_provider_runner import (
     NativeIssueObservation, NativeReviewReservation, NativeStage,
     ProviderSnapshot, ReservedSender, install_provider_runner, provider_pool_reserver,
 )
+
+
+try:
+    from stokowski import publication as core_publication
+except ModuleNotFoundError as error:
+    if error.name != "stokowski":
+        raise
+    core_publication = None
 
 
 @dataclass
@@ -218,6 +225,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.assertEqual(self.stock.await_args.args[1], replace(Config(), model="included",
                                                                 fallback_model=None))
 
+    @skipUnless(core_publication is not None, "pinned Foo Core is unavailable")
     async def test_review_reservation_captures_exact_original_before_provider_intent(self):
         with tempfile.TemporaryDirectory() as directory:
             issue, attempt, runner, checkpoint, checkpoint_raw, settlement, settlement_raw = (
@@ -259,6 +267,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             self.assertEqual(intent["provider_intent"]["role"], "review")
             self.assertEqual(json.loads(captured[0].author_settlement_json), settlement)
 
+    @skipUnless(core_publication is not None, "pinned Foo Core is unavailable")
     async def test_review_capture_is_optional_but_changed_captured_original_is_held(self):
         for case in ("unbound-checkpoint", "changed-settlement"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
