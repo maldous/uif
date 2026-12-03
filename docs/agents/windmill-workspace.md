@@ -77,6 +77,18 @@ another write. Check both the terminal host action and the live application
 result. For example, the separate prepared-author activation and readback
 identified the exact service and selected release. [Activation](https://windmill.aldous.info/run/01a239b0-00f7-6afa-e801-8cfd36dc89d2?workspace=foo) · [Service readback](https://windmill.aldous.info/run/01a239b3-c9ea-5487-04e2-a3be4adc8762?workspace=foo)
 
+Reserve separate bounded observation windows for drain, the unit's configured
+systemd stop/start timeout, and post-start service readback. On a helper
+timeout, reconcile the exact invocation, old and new PID, ready endpoint, and
+original effects before deciding whether to continue or hold the same original.
+
+For PR #300, the helper began its 34-second health wait after queuing an
+asynchronous restart. The unit's stop timeout was 90 seconds. The helper
+timed out, and direct readback verified the replacement as PID `2974281` with
+zero restarts. Native Core posted its receiving record once. SHA-256 readback
+matched the prior report and review binding and all eight historical
+settlements. [Activation status](https://windmill.aldous.info/run/01a23a40-842e-7bca-5329-a10d505bb154?workspace=foo) · [Native receipt](https://linear.app/maldous/issue/UIF-93#comment-e0fc2aa0-b6c0-42c7-9598-68a9aa11fb2a)
+
 Before selecting a reviewed release, resolve the unit's effective service UID.
 Check that this UID can traverse each parent directory and read the selected
 launcher, runtime modules, workflow and other files the launcher needs. Check
