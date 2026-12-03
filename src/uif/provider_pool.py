@@ -23,7 +23,7 @@ _CLIENT = {
     "openrouter": "opencode",
     "openai-responses": "responses",
 }
-_ROLES = frozenset({"author", "review"})
+_ROLES = frozenset({"assess", "author", "review", "publish"})
 _INTENTS = frozenset({"new", "continuation", "retry"})
 _HELD = frozenset({"throttled", "hard-quota", "soft-quota", "auth-failure", "transient", "unknown"})
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")

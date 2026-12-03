@@ -235,6 +235,53 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.assertIsNone(await reserve(publish))
         reserve_other_role.assert_awaited_once_with(publish)
 
+    async def test_pooled_lifecycle_roles_never_fall_back_to_the_legacy_sender(self):
+        workspace = "00000000-0000-0000-0000-000000000001"
+        project = "00000000-0000-0000-0000-000000000002"
+        issue = "00000000-0000-0000-0000-000000000003"
+        pin = self.scope
+        observe = AsyncMock()
+        legacy = AsyncMock()
+
+        async def make_reservation(stage, choice):
+            return self.sender(stage, AsyncMock(), model=choice.route.model)
+
+        reserve_route = AsyncMock(side_effect=make_reservation)
+        reserve = provider_pool_reserver(
+            observe, reserve_route, legacy, pooled_lifecycle_roles=("assess", "publish"),
+        )
+        for role in ("assess", "publish"):
+            with self.subTest(role=role):
+                stage = NativeStage(issue, "FIX-1", role, role, 2, 0, pin, "plan", self.path)
+                route = ProviderRoute("opencode-route", "opencode-zen", "opencode", "exact-free",
+                                      pin, pin, pin, pin, workspace, project, "owner/repo",
+                                      frozenset({role}))
+                stock = replace(route, route_id="stock", provider="codex",
+                                client="codex", model="included")
+                request = PoolRequest(
+                    LinearKey(workspace, project, issue), "owner/repo", pin, pin, "operation",
+                    "ordinary-software", role, "new", (stock.route_id, route.route_id),
+                )
+                denied = RouteAvailability(stock, request, "hard-quota", 1, 3, pin, True, True, False)
+                available = RouteAvailability(route, request, "available", 1, 3, pin, True, True, True)
+                snapshot = ProviderSnapshot(request, (stock, route), (denied, available),
+                                            {"codex": "codex", "opencode-zen": "opencode"},
+                                            2, False, False)
+                observe.return_value = snapshot
+                self.assertEqual((await reserve(stage)).route_id, route.route_id)
+                reserve_route.assert_awaited_once()
+                reserve_route.reset_mock()
+
+                observe.return_value = replace(snapshot, pending_original=True)
+                with self.assertRaisesRegex(UnconfirmedTurn, "requires reconciliation"):
+                    await reserve(stage)
+                observe.return_value = replace(snapshot, observations=(denied,))
+                self.assertIsNone(await reserve(stage))
+                observe.return_value = None
+                self.assertIsNone(await reserve(stage))
+                reserve_route.assert_not_awaited()
+                legacy.assert_not_awaited()
+
     async def test_shared_reserver_uses_next_qualified_route_after_explicit_no_start(self):
         workspace = "00000000-0000-0000-0000-000000000001"
         project = "00000000-0000-0000-0000-000000000002"

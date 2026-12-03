@@ -70,12 +70,22 @@ class ProviderSnapshot:
     pending_original: bool
 
 
-def provider_pool_reserver(observe, reserve_route, reserve_other_role):
-    """Distribute work within each role and current project roster."""
+def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled_lifecycle_roles=()):
+    """Distribute work within each role and current project roster.
+
+    Callers can register assess and publish with this pool when they already
+    have a scoped observer and sender. A pooled role uses only that snapshot.
+    Other roles continue through the enrolled callback. Publisher authority
+    and native publication preflight remain with the existing owner.
+    """
+    lifecycle_roles = frozenset(pooled_lifecycle_roles)
+    if not lifecycle_roles <= {"assess", "publish"}:
+        raise ValueError("Only assess and publish are optional pooled roles")
+    pooled_roles = {"author", "review"} | lifecycle_roles
     positions = {}
 
     async def reserve(stage):
-        if stage.role not in {"author", "review"}:
+        if stage.role not in pooled_roles:
             return await reserve_other_role(stage)
 
         snapshot = await observe(stage)
@@ -85,6 +95,8 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role):
         if (request.key.issue_id != stage.issue_id or request.scope_sha256 != stage.scope_sha256
                 or request.role != stage.role):
             raise Unavailable("Provider observations do not bind the current native stage")
+        if snapshot.pending_original is not False:
+            raise UnconfirmedTurn("Original provider operation requires reconciliation")
         allocation = None
         if request.intent == "new":
             roster = (request.key.workspace_id, request.key.project_id, request.role, request.route_ids)
