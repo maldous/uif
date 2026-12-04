@@ -76,6 +76,17 @@ class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
             "cwd": directory, "bound": "exact", "leaked": None,
         })
 
+    async def test_writable_execution_without_sandbox_refuses_before_spawn(self):
+        with tempfile.TemporaryDirectory() as directory:
+            command = self._command(directory, "print('never')")
+            argv = (*command.argv[:8], "uif-workspace", *command.argv[9:])
+            result = await execute_opencode_process(
+                replace(command, argv=argv, permission_mode="workspace-write"),
+                context=self._context(directory),
+            )
+            self.assertFalse(result.started)
+            self.assertIn("sandbox unavailable", result.stderr)
+
     async def test_os_error_is_proved_pre_start(self):
         with tempfile.TemporaryDirectory() as directory:
             command = self._command(directory, "print('never')")

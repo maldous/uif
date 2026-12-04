@@ -65,6 +65,7 @@ class SystemdOpenCodeBinding:
     stdout_limit_bytes: int
     stderr_limit_bytes: int
     terminate_grace_seconds: float
+    sandbox_sha256: str | None = None
 
 
 def _refuse() -> None:
@@ -328,6 +329,7 @@ def bind_systemd_opencode_executor(
         binding.stdout_limit_bytes,
         binding.stderr_limit_bytes,
         binding.terminate_grace_seconds,
+        sandbox_sha256=binding.sandbox_sha256,
     )
     try:
         executor = supervised_opencode_executor(context)

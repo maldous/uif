@@ -42,6 +42,7 @@ class OpenCodeExecutionContext:
     stdout_limit_bytes: int
     stderr_limit_bytes: int
     terminate_grace_seconds: float
+    sandbox_sha256: str | None = None
 
 
 async def _capture(stream: asyncio.StreamReader, limit: int, overflow: asyncio.Event) -> bytes:
@@ -213,6 +214,43 @@ def _launch_pins_match(command: OpenCodeCommand, context: OpenCodeExecutionConte
         return False
 
 
+def _writable_sandbox(command, context, environment):
+    """Keep the credentialed child outside host state and Core metadata."""
+    binary = Path("/usr/bin/bwrap")
+    try:
+        with binary.open("rb") as stream:
+            if file_digest(stream, "sha256").hexdigest() != context.sandbox_sha256:
+                return None
+        for name in (".git", ".stokowski"):
+            member = context.cwd / name
+            if not member.is_dir() or member.is_symlink():
+                return None
+    except OSError:
+        return None
+
+    cwd = str(context.cwd)
+    executable = command.argv[0]
+    argv = [str(binary), "--unshare-user", "--unshare-pid", "--unshare-ipc",
+            "--unshare-uts", "--as-pid-1", "--die-with-parent", "--cap-drop", "ALL",
+            "--ro-bind", "/usr", "/usr",
+            "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
+            "--symlink", "usr/lib64", "/lib64", "--dev", "/dev", "--proc", "/proc",
+            "--tmpfs", "/tmp", "--dir", "/tmp/uif-home",
+            "--ro-bind", "/etc/ssl/certs", "/etc/ssl/certs",
+            "--ro-bind", "/etc/resolv.conf", "/etc/resolv.conf",
+            "--ro-bind", executable, executable, "--bind", cwd, cwd]
+    for name in (".git", ".stokowski"):
+        member = str(context.cwd / name)
+        argv.extend(("--ro-bind", member, member))
+    env = dict(environment)
+    env.update(HOME="/tmp/uif-home", PATH="/usr/bin:/bin",
+               XDG_CONFIG_HOME="/tmp/uif-home/config",
+               XDG_DATA_HOME="/tmp/uif-home/data",
+               XDG_CACHE_HOME="/tmp/uif-home/cache",
+               XDG_STATE_HOME="/tmp/uif-home/state")
+    return (*argv, "--chdir", cwd, "--", *command.argv), env
+
+
 async def execute_opencode_process(
     command: OpenCodeCommand, *, context: OpenCodeExecutionContext,
 ) -> OpenCodeProcess:
@@ -237,9 +275,15 @@ async def execute_opencode_process(
         return _early_process(context, started=False, note="invalid enrolled process context")
     if not await asyncio.to_thread(_launch_pins_match, command, context, environment):
         return _early_process(context, started=False, note="enrolled OpenCode launch pins changed")
+    argv = command.argv
+    if command.permission_mode in {"auto", "workspace-write"}:
+        isolated = await asyncio.to_thread(_writable_sandbox, command, context, environment)
+        if isolated is None:
+            return _early_process(context, started=False, note="writable workspace sandbox unavailable")
+        argv, environment = isolated
     try:
         process = await asyncio.create_subprocess_exec(
-            *command.argv,
+            *argv,
             cwd=str(context.cwd),
             env=environment,
             stdin=asyncio.subprocess.DEVNULL,
