@@ -95,6 +95,14 @@ def bind_trial_author_systemd(binding):
                     for row in value.pop("postimages")
                 )
                 process = OpenCodeProcess(**value.pop("process"))
+                if process.started is False and process.returncode is None and not postimages:
+                    if (value.get("source_commit") != source.commit
+                            or type(value.get("author_uid")) is not int
+                            or value["author_uid"] <= 0
+                            or not isinstance(value.get("unit_invocation"), str)
+                            or not re.fullmatch(r"[0-9a-f]{32}", value["unit_invocation"])):
+                        raise ValueError("Protected author no-start identity differs")
+                    return process
                 return TrialAuthorExit(process=process, postimages=postimages,
                                        child_tree_gone=True, **value)
             except (KeyError, TypeError, ValueError):
