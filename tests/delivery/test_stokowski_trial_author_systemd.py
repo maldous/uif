@@ -1,6 +1,7 @@
 from dataclasses import asdict
 from hashlib import sha256
 import json
+import stat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ from unittest.mock import patch
 
 from uif.native_model_adapter import UnconfirmedTurn
 from uif.stokowski_trial_author_owner import TrialAuthorSource
-from uif.stokowski_trial_author_systemd import TrialAuthorSystemd, bind_trial_author_systemd
+from uif.stokowski_trial_author_systemd import TrialAuthorSystemd, _trusted, bind_trial_author_systemd
 from uif.stokowski_trial_author_transport import TrialAuthorOriginal
 
 
@@ -64,3 +65,28 @@ class TrialAuthorSystemdTests(unittest.TestCase):
                 worker.write_bytes(b"drift")
                 self.assertFalse(launch(original, source, "test prompt").started)
                 self.assertEqual(execute.call_count, 2)
+
+
+    def test_kernel_mode_checks_for_unknown_dynamic_uid(self):
+        root = Path("/opt/protected")
+        package = root / "release.zip"
+        worker = root / "worker"
+        mode = {}
+
+        def read_mode(path):
+            default = stat.S_IFDIR | 0o755
+            return SimpleNamespace(st_mode=mode.get(path, default), st_uid=0, st_nlink=1)
+
+        with patch.object(Path, "resolve", lambda path, **_: path), patch.object(Path, "stat", read_mode):
+            mode[package] = stat.S_IFREG | 0o600
+            mode[worker] = stat.S_IFREG | 0o700
+            self.assertFalse(_trusted(package, public=True))
+            self.assertFalse(_trusted(worker, executable=True))
+            mode[package] = stat.S_IFREG | 0o444
+            mode[worker] = stat.S_IFREG | 0o555
+            mode[root] = stat.S_IFDIR | 0o700
+            self.assertFalse(_trusted(package, public=True))
+            self.assertFalse(_trusted(worker, executable=True))
+            mode[root] = stat.S_IFDIR | 0o711
+            self.assertTrue(_trusted(package, public=True))
+            self.assertTrue(_trusted(worker, executable=True))

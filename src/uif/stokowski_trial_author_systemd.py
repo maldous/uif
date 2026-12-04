@@ -31,11 +31,15 @@ def _trusted(path, *, executable=False, public=False):
     if not isinstance(path, Path) or not path.is_absolute() or path.resolve(strict=True) != path:
         return False
     metadata = path.stat()
+    parents = tuple(parent.stat() for parent in path.parents)
     return (
         stat.S_ISREG(metadata.st_mode) and metadata.st_uid == 0
         and metadata.st_nlink == 1 and not metadata.st_mode & 0o022
-        and (bool(metadata.st_mode & 0o111) if executable else public or not metadata.st_mode & 0o077)
-        and all(p.stat().st_uid == 0 and not p.stat().st_mode & 0o022 for p in path.parents)
+        and (bool(metadata.st_mode & 0o001) if executable
+             else bool(metadata.st_mode & 0o004) if public else not metadata.st_mode & 0o077)
+        and all(parent.st_uid == 0 and not parent.st_mode & 0o022
+                and (not (public or executable) or parent.st_mode & 0o001)
+                for parent in parents)
         and re.fullmatch(r"/[A-Za-z0-9_./-]+", str(path)) is not None
     )
 
@@ -47,8 +51,9 @@ def bind_trial_author_systemd(binding):
         or type(binding.timeout_seconds) is not int or not 1 <= binding.timeout_seconds <= 600
         or not isinstance(binding.worker_sha256, str)
         or not re.fullmatch(r"[0-9a-f]{64}", binding.worker_sha256)
-        or not _trusted(binding.worker, executable=True) or not _trusted(binding.credential)
         or type(binding.release_artifacts) is not tuple
+        or any(type(row) is not tuple or len(row) != 2 for row in binding.release_artifacts)
+        or not _trusted(binding.worker, executable=True) or not _trusted(binding.credential)
         or any(not isinstance(path, Path) or not isinstance(pin, str)
                or not re.fullmatch(r"[0-9a-f]{64}", pin) for path, pin in binding.release_artifacts)
     ):
@@ -57,6 +62,8 @@ def bind_trial_author_systemd(binding):
     def launch(original, source, prompt):
         if not re.fullmatch(r"[0-9a-f]{32}", original.invocation):
             raise ValueError("Invalid trial author invocation")
+        if not _trusted(binding.worker, executable=True):
+            return OpenCodeProcess(False, None, "", "protected author worker is not executable")
         with binding.worker.open("rb") as compiled:
             if file_digest(compiled, "sha256").hexdigest() != binding.worker_sha256:
                 return OpenCodeProcess(False, None, "", "protected author worker pin changed")
