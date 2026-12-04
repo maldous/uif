@@ -758,3 +758,46 @@ def build_uif_github_publisher(
         poll_interval_seconds=poll_interval_seconds,
         timeout_seconds=timeout_seconds,
     )
+
+
+NativeRepositoryCustody = Callable[
+    [ProtectedGitPublicationRequest], Awaitable[RepositoryMetadataReceipt]
+]
+
+
+def build_native_uif_github_publisher(
+    binding: GitHubPublisherExecutionBinding,
+    requirements_source: UIFCheckRequirementsSource,
+    transfer_custody: NativeRepositoryCustody,
+):
+    """Expose the exact accepted operation to the enrolled workspace owner.
+
+    The owner callback must read back its existing exclusive transfer. This
+    bridge never manufactures a custody receipt from filesystem metadata.
+    """
+    if not _valid_binding(binding) or not callable(transfer_custody):
+        raise ValueError("Invalid native GitHub publisher binding")
+    requirements = revision_bound_uif_requirements(requirements_source)
+
+    async def publish(request: ProtectedGitPublicationRequest):
+        if (type(request) is not ProtectedGitPublicationRequest
+                or not callable(request.assert_current)
+                or not _canonical_directory(request.workspace)
+                or not request.workspace.is_relative_to(binding.workspace_root)
+                or request.workspace == binding.workspace_root):
+            raise ValueError("Native GitHub publisher workspace is not enrolled")
+        await requirements(request)
+        await request.assert_current()
+
+        async def custody(workspace: Path):
+            if workspace != request.workspace:
+                raise ValueError("Native GitHub publisher workspace changed")
+            await request.assert_current()
+            receipt = await transfer_custody(request)
+            await request.assert_current()
+            return receipt
+
+        publisher = GitHubCliPublisher(bind_github_cli_executor(binding, custody), requirements)
+        return await publisher(request)
+
+    return publish

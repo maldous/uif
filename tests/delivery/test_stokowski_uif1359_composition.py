@@ -535,7 +535,7 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
                                  self.issue_id, self.scope)
         with (
             patch("uif.stokowski_uif1359_release.bind_systemd_opencode_executor") as author,
-            patch("uif.stokowski_uif1359_release.build_uif_github_publisher") as publisher,
+            patch("uif.stokowski_uif1359_release.build_native_uif_github_publisher") as publisher,
             patch("uif.stokowski_uif1359_release.bind_uif1359_model_runner") as assemble,
             patch("uif.stokowski_uif1359_release.original_for_stage", return_value=None) as original,
         ):

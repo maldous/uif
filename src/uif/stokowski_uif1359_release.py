@@ -9,9 +9,9 @@ from .provider_pool import PoolRequest
 from .quota_handoff import LinearKey
 from .stokowski_github_publisher_runtime import (
     GitHubPublisherExecutionBinding,
-    RepositoryCustody,
+    NativeRepositoryCustody,
     UIFCheckRequirementsSource,
-    build_uif_github_publisher,
+    build_native_uif_github_publisher,
 )
 from .stokowski_native_provider_runner import NativeStage
 from .stokowski_llamacpp_sender import LlamaCppSender
@@ -40,7 +40,7 @@ class UIF1359Release:
     opencode: SystemdOpenCodeBinding
     github: GitHubPublisherExecutionBinding
     check_requirements: UIFCheckRequirementsSource
-    repository_custody: RepositoryCustody
+    repository_custody: NativeRepositoryCustody
     issue_id: str
     scope_sha256: str
 
@@ -95,7 +95,7 @@ def bind_release(release: UIF1359Release):
         raise ValueError("UIF-1359 release inputs do not match the enrolled trial")
 
     execute = bind_systemd_opencode_executor(release.opencode)
-    publish = build_uif_github_publisher(
+    publish = build_native_uif_github_publisher(
         release.github, release.check_requirements, release.repository_custody,
     )
     # Native supplies the stage after the task, claim and slot are registered.

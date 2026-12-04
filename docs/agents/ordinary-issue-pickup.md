@@ -51,7 +51,11 @@ its bytes with the existing `--model-runner` argument. The release configuration
 binds the approved issue, scope, workspace and prepared source authority, the
 root-owned OpenCode executable and systemd mount, an independently qualified
 loopback reviewer, and the existing protected GitHub publisher configuration
-and repository custody callback. Verify the endpoint and receipt from the
+and repository custody callback. The callback receives the exact accepted
+publication request and returns the native owner's observed transfer for its
+workspace. The publisher rechecks the current request on both sides of that
+readback and compares the receipt with current disk metadata before each
+command. Verify the endpoint and receipt from the
 reviewer owner before enrollment. The binder verifies executable and key pins. At first matching native author
 dispatch it binds the registered run and attempt from the current owner
 observation, and rejects competing stages and routes. Core's existing

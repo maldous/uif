@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from uif.stokowski_github_publish_port import CliCommand, GitHubCliPublisher
 from uif import stokowski_github_publisher_runtime as runtime
@@ -16,6 +16,7 @@ from uif.stokowski_github_publisher_runtime import (
     RepositoryMetadataReceipt,
     UIFCheckRequirementsSource,
     bind_github_cli_executor,
+    build_native_uif_github_publisher,
     build_uif_github_publisher,
     revision_bound_uif_requirements,
 )
@@ -373,6 +374,37 @@ class GitHubPublisherRuntimeTests(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaisesRegex(ValueError, "do not bind"):
             await requirements(self._request(workspace, baseline="d" * 40))
+
+    async def test_native_handoff_checks_exact_operation_and_live_repository(self):
+        _root, workspace, binding = self._fixture()
+        current = AsyncMock()
+        request = replace(self._request(workspace), assert_current=current)
+        transfer = AsyncMock(return_value=self._receipt(workspace))
+
+        class ReadOnlyFixturePublisher:
+            def __init__(self, execute, requirements):
+                self.execute = execute
+
+            async def __call__(self, request):
+                return await self.execute(CliCommand(("git", "rev-parse", "HEAD"),
+                                                     request.workspace, 2))
+
+        with patch.object(runtime, "GitHubCliPublisher", ReadOnlyFixturePublisher):
+            publish = build_native_uif_github_publisher(binding, self._source(), transfer)
+            result = await publish(request)
+            transfer.assert_awaited_once_with(request)
+            self.assertEqual(current.await_count, 3)
+            self.assertTrue(result.started)
+
+            transfer.return_value = replace(self._receipt(workspace), exclusive_publisher=False)
+            result = await publish(request)
+            self.assertFalse(result.started)
+
+            transfer.reset_mock()
+            current.side_effect = RuntimeError("native task no longer owns the original")
+            with self.assertRaisesRegex(RuntimeError, "no longer owns"):
+                await publish(request)
+            transfer.assert_not_awaited()
 
     async def test_factory_returns_existing_protected_publisher_without_installing(self):
         _root, workspace, binding = self._fixture()
