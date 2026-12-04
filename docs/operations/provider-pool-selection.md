@@ -58,7 +58,10 @@ An OpenCode tool step can precede the terminal response. Preserve its original
 invocation after a partial result. On the free route, retain the correlated
 terminal and zero step costs. For a Git result, also verify that the sealed
 candidate matches the recorded writer's workspace changes. Core's checkpoint
-identifies the commit to review and the review invocation.
+identifies the commit to review and the review invocation. The protected Git
+publisher uses the existing repository credentials and required checks. Its
+runner reads the publisher's current custody record for the exact workspace
+and verifies the bound Git configuration before running the existing command.
 
 ### Recurring catalogue qualification
 
