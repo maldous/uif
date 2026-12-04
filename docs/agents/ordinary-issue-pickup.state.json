@@ -70,7 +70,7 @@
       "response": "The current author can write inside its issue worktree. Core retains the result and continues through independent review and protected publication.",
       "evidence": {
         "fixture": ["tests/delivery/test_stokowski_native_offmenu_author_runner.py"],
-        "required_live": "Join the prepared-source readback, mode-selection log and actual Codex launch for one issue and run. Verify retained source, independent review, protected destination, terminal settlement and release separately."
+        "required_live": "Join the prepared-source readback, effective launch declaration and mode-selection log to the same issue, scope, run, attempt, source receipt, selected commit and actual Codex launch. The static workflow plan value remains distinct from this verified prepared-author workspace-write launch. Verify retained source, independent review, protected destination, terminal settlement and release separately."
       }
     },
     {
@@ -82,7 +82,7 @@
       "response": "Retain a verified configuration for enabled projects; scope mismatched or uncertain evidence to dependent work and do not replay.",
       "evidence": {
         "fixture": [],
-        "required_live": "Independent effective Foo release and mount readback, original custody and claim reconciliation, then POLL-01 for each enabled project. Verify the exact inherited workflow, prompt and ledger pins separately from the approved project row/private root, authenticated owner mounts and registered/effective paired candidate."
+        "required_live": "Independent effective Foo release and mount readback, original custody and claim reconciliation, then POLL-01 for each enabled project. A sparse optional pool.projects observation before startup convergence is not a failed rollout: read the authoritative top-level projects roster, effective manager/process and configured enabled/paused lanes. After restart, a dashboard gate is not durable Linear state; read both separately. Verify the exact inherited workflow, prompt and ledger pins separately from the approved project row/private root, authenticated owner mounts and registered/effective paired candidate."
       }
     },
     {

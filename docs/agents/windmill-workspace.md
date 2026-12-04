@@ -86,6 +86,12 @@ another write. Check both the terminal host action and the live application
 result. For example, the separate prepared-author activation and readback
 identified the exact service and selected release. [Activation](https://windmill.aldous.info/run/01a239b0-00f7-6afa-e801-8cfd36dc89d2?workspace=foo) · [Service readback](https://windmill.aldous.info/run/01a239b3-c9ea-5487-04e2-a3be4adc8762?workspace=foo)
 
+The diagnostic `pool.projects` view lists projects with a recorded slot,
+configured cap or pause. Enabled idle projects can be absent. Read the manager,
+selected release and authoritative top-level `projects` roster before
+classifying startup. After a restart, read the durable Linear hold and native
+dashboard separately. The dashboard repopulates as intake examines candidates.
+
 Reserve separate bounded observation windows for drain, the unit's configured
 systemd stop/start timeout, and post-start service readback. On a helper
 timeout, reconcile the exact invocation, old and new PID, ready endpoint, and

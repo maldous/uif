@@ -68,6 +68,21 @@ the selected commit. Follow the existing independent review and protected
 publisher. Read `Prepared OffMenu author using workspace-write` with the
 matching native launch, retained candidate and later destination receipts.
 
+On 4 December, Foo readback verified that the running service selected the
+prepared-author correction and the intended project roster. When an eligible
+prepared author launches, the declaration binds workspace-write to the exact
+verified issue, scope, run, attempt, source receipt and checkout. The workflow
+still configures `plan` as its default. Verify the actual launch, independent
+review, protected publication, settlement and release separately.
+[PR #306](https://github.com/maldous/uif/pull/306)
+
+That rollout first observed a sparse optional `pool.projects` view before
+startup convergence. The authoritative top-level roster and service readback
+then showed the selected enabled/paused configuration, and all eight retained
+historical settlements compared byte-for-byte. Use the effective manager,
+selected release, roster and original custody to classify startup. Verify
+unattended delivery independently.
+
 ### CARE record for retained-source recovery
 
 UIF-504 retained a twelve-file run-2 packet with index
