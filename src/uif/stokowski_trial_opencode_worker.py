@@ -137,23 +137,43 @@ async def run_trial_opencode_worker(config, packet):
     return {**envelope, "process": asdict(process), "postimages": postimages}
 
 
-def render_trial_opencode_worker(configuration: Path, digest: str) -> bytes:
-    """Render the exact worker entry point for a protected configuration."""
-    if not configuration.is_absolute() or not re.fullmatch(r"[0-9a-f]{64}", digest):
-        raise ValueError("Invalid protected OpenCode worker configuration pin")
+def render_trial_opencode_worker(
+    configuration: Path, configuration_sha256: str, package: Path, package_sha256: str,
+) -> bytes:
+    """Render a worker pinned to a protected configuration and package archive."""
+    if (
+        not configuration.is_absolute() or not package.is_absolute()
+        or not all(re.fullmatch(r"[0-9a-f]{64}", value)
+                   for value in (configuration_sha256, package_sha256))
+    ):
+        raise ValueError("Invalid protected OpenCode worker release pins")
     return f'''#!/usr/bin/python3 -I
 import asyncio
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
 from pathlib import Path
+import stat
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+package = Path({str(package)!r})
+if package.resolve(strict=True) != package:
+    raise SystemExit("Protected OpenCode worker package is not canonical")
+for parent in package.parents:
+    info = parent.stat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise SystemExit("Protected OpenCode worker package parent is writable")
+info = package.stat()
+if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022 or info.st_nlink != 1:
+    raise SystemExit("Protected OpenCode worker package is not root-owned")
+with package.open("rb") as stream:
+    if file_digest(stream, "sha256").hexdigest() != {package_sha256!r}:
+        raise SystemExit("Protected OpenCode worker package digest differs")
+sys.path.insert(0, str(package))
 from uif.stokowski_trial_opencode_worker import run_trial_opencode_worker
 
 path = Path({str(configuration)!r})
 raw = path.read_bytes()
-if sha256(raw).hexdigest() != {digest!r}:
+if sha256(raw).hexdigest() != {configuration_sha256!r}:
     raise SystemExit("Protected OpenCode worker configuration digest differs")
 namespace = {{"__file__": str(path), "__name__": "_protected_opencode_worker"}}
 exec(compile(raw, str(path), "exec"), namespace)
