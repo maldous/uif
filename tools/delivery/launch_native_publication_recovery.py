@@ -41,8 +41,10 @@ def install_pause_polling(orchestrator_type) -> None:
     orchestrator_type._startup_cleanup = startup_cleanup
 
 
-def main(*, install_model_runner=None) -> None:
+def main(*, install_model_runner=None, preflight=False) -> None:
     """Start the pinned service with the caller's enrolled runner, if supplied."""
+    if preflight and install_model_runner is None:
+        raise ValueError("Runner preflight requires a pinned installer")
     for path, digest in PINNED.items():
         if sha256(path.read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"Native release pin changed: {path}")
@@ -68,6 +70,9 @@ def main(*, install_model_runner=None) -> None:
     install_pause_polling(Orchestrator)
     if install_model_runner is not None:
         install_model_runner(orchestrator, publication)
+    if preflight:
+        print("native_runner_installer_bound=true")
+        return
     runpy.run_path(str(PREDECESSOR / "native-entry.py"), run_name="__main__")
 
 
@@ -77,7 +82,13 @@ def cli(argv=None) -> None:
         "--model-runner", nargs=2, metavar=("RELEASE_FILE", "SHA256"),
         help="load the enrolled installer from an exact reviewed release file",
     )
-    args = parser.parse_args(argv)
+    parser.add_argument(
+        "--model-runner-preflight", action="store_true",
+        help="bind the pinned installer to Core in this process without starting intake",
+    )
+    args, native_argv = parser.parse_known_args(argv)
+    if args.model_runner_preflight and not args.model_runner:
+        parser.error("--model-runner-preflight requires --model-runner")
     installer = None
     if args.model_runner:
         filename, expected = args.model_runner
@@ -93,7 +104,16 @@ def cli(argv=None) -> None:
         installer = namespace.get("install_model_runner")
         if not callable(installer):
             parser.error("model runner release file must export install_model_runner")
-    main(install_model_runner=installer)
+    if args.model_runner_preflight:
+        main(install_model_runner=installer, preflight=True)
+        return
+    original_argv = sys.argv
+    try:
+        # Native Core owns the workflow argument. Keep release options out of it.
+        sys.argv = [original_argv[0], *native_argv]
+        main(install_model_runner=installer)
+    finally:
+        sys.argv = original_argv
 
 
 if __name__ == "__main__":
