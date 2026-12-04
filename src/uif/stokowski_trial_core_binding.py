@@ -1,10 +1,12 @@
 """Read the protected author reservation at the installed Core boundary."""
 
 from dataclasses import dataclass
+from hashlib import sha256
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import stat
 import subprocess
 
 from .native_model_adapter import Unavailable
@@ -38,6 +40,39 @@ class CoreAuthorWorkspace:
     preimages: tuple[tuple[str, str | None], ...]
 
 
+def _verify_core_preimages(workspace, files):
+    """Fail closed on partial adoption before another launch can be reserved."""
+    scopes = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    for name, expected in files.items():
+        path = PurePosixPath(name)
+        directory = os.open(workspace, scopes)
+        try:
+            for part in path.parts[:-1]:
+                child = os.open(part, scopes, dir_fd=directory)
+                os.close(directory)
+                directory = child
+            try:
+                fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                             dir_fd=directory)
+            except FileNotFoundError:
+                actual = None
+            else:
+                with os.fdopen(fd, "rb") as stream:
+                    info = os.fstat(stream.fileno())
+                    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                        raise Unavailable("Native author preimage is not an ordinary file")
+                    contents = stream.read(1024 * 1024 + 1)
+                if len(contents) > 1024 * 1024:
+                    raise Unavailable("Native author preimage exceeds the approved bound")
+                actual = sha256(contents).hexdigest()
+            if actual != expected:
+                raise Unavailable("Native author checkout changed; reconcile the original")
+        except OSError as exc:
+            raise Unavailable("Native author preimage is unavailable") from exc
+        finally:
+            os.close(directory)
+
+
 def read_core_author_reservation(binding, publication, original):
     """Verify the current owning reservation and prepared edition, without effects.
 
@@ -45,7 +80,7 @@ def read_core_author_reservation(binding, publication, original):
     service. The receiver still needs its atomic ownership/adoption operation.
     """
     selected = TrialAuthorSource(binding.source_commit, binding.preimages)
-    _source_files(selected)
+    preimages = _source_files(selected)
     if (
         not isinstance(binding.workspace, Path) or not binding.workspace.is_absolute()
         or binding.workspace.resolve() != binding.workspace
@@ -98,6 +133,7 @@ def read_core_author_reservation(binding, publication, original):
         or ".." in PurePosixPath(branch).parts
     ):
         raise Unavailable("Native author reservation or prepared source does not match the original")
+    _verify_core_preimages(binding.workspace, preimages)
     return selected
 
 

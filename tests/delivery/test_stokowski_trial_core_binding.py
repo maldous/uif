@@ -6,11 +6,12 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from uif.native_model_adapter import Unavailable, UnconfirmedTurn
 from uif.stokowski_trial_author_transport import TrialAuthorOriginal
 from uif.stokowski_trial_core_binding import (
-    CoreAuthorWorkspace, adopt_core_trial_postimages, read_core_author_reservation,
+    CoreAuthorWorkspace, _verify_core_preimages, adopt_core_trial_postimages, read_core_author_reservation,
 )
 from uif.stokowski_trial_author_owner import TrialAuthorPostimage, TrialAuthorSource
 
@@ -89,3 +90,39 @@ class CoreTrialBindingTests(unittest.TestCase):
             with self.assertRaises(UnconfirmedTurn):
                 adopt_core_trial_postimages(binding, source, (change,), os.getuid())
             self.assertEqual(document.read_bytes(), b"after")
+
+
+    def test_partial_write_is_detected_before_another_author_reservation(self):
+        with TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            env = {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent"}
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=workspace, env=env, text=True).strip()
+
+            git("init", "-q")
+            paths = ("a.md", "b.md")
+            for name in paths:
+                path = workspace / name
+                path.write_bytes(b"before")
+                path.chmod(0o644)
+            git("add", *paths)
+            git("-c", "user.email=fixture@example.invalid", "-c", "user.name=Fixture", "commit", "-qm", "Fixture")
+            commit = git("rev-parse", "HEAD")
+            preimages = tuple((name, sha256(b"before").hexdigest()) for name in paths)
+            binding = CoreAuthorWorkspace(workspace, "issue", "FIX-1", "a" * 64, "free", commit, preimages)
+            source = TrialAuthorSource(commit, preimages)
+            changes = tuple(TrialAuthorPostimage(name, digest, b"after") for name, digest in preimages)
+            native_replace = os.replace
+
+            def fail_second(src, target, **kwargs):
+                if target == "b.md":
+                    raise OSError("synthetic interrupted adoption")
+                return native_replace(src, target, **kwargs)
+
+            with patch("uif.stokowski_trial_core_binding.os.replace", side_effect=fail_second):
+                with self.assertRaisesRegex(OSError, "interrupted adoption"):
+                    adopt_core_trial_postimages(binding, source, changes, os.getuid())
+            self.assertEqual((workspace / "a.md").read_bytes(), b"after")
+            self.assertEqual((workspace / "b.md").read_bytes(), b"before")
+            with self.assertRaisesRegex(Unavailable, "reconcile the original"):
+                _verify_core_preimages(workspace, dict(preimages))
