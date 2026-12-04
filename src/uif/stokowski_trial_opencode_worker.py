@@ -8,9 +8,9 @@ import os
 from pathlib import Path
 import re
 
-from .native_model_adapter import OpenCodeCommand, OpenCodeTransport, opencode_agent
+from .native_model_adapter import OpenCodeCommand, OpenCodeProcess, OpenCodeTransport, opencode_agent
 from .stokowski_opencode_systemd_credential import (
-    SystemdOpenCodeBinding, bind_systemd_opencode_executor,
+    SystemdOpenCodeBinding, SystemdOpenCodeCredentialUnavailable, bind_systemd_opencode_executor,
 )
 from .stokowski_trial_author_owner import TrialAuthorSource, _source_files
 from .stokowski_trial_author_transport import TrialAuthorEndpoint, _original
@@ -101,9 +101,15 @@ async def run_trial_opencode_worker(config, packet):
     for name in (".config", ".local/share", ".local/state", ".cache"):
         (home / name).mkdir(mode=0o700, parents=True, exist_ok=True)
     _snapshot(config, files, workspace)
-    execute = bind_systemd_opencode_executor(
-        replace(cred, unit=unit + ".service", uid=uid, gid=gid, workspace=workspace, isolated_home=home)
-    )
+    envelope = {"unit": unit, "original": asdict(original), "unit_invocation": invocation,
+                "author_uid": uid, "source_commit": source.commit}
+    try:
+        execute = bind_systemd_opencode_executor(
+            replace(cred, unit=unit + ".service", uid=uid, gid=gid, workspace=workspace, isolated_home=home)
+        )
+    except SystemdOpenCodeCredentialUnavailable:
+        refusal = OpenCodeProcess(False, None, "", "protected OpenCode binding refused before start")
+        return {**envelope, "process": asdict(refusal), "postimages": []}
     permission = "workspace-write"
     command = OpenCodeCommand(
         (transport.executable, "--standalone", "run", "--format", "json",
@@ -128,22 +134,21 @@ async def run_trial_opencode_worker(config, packet):
                     raise ValueError("Protected OpenCode worker deleted an approved path")
                 postimages.append({"path": name, "before_sha256": digest,
                                    "content_base64": b64encode(data).decode("ascii")})
-    return {"unit": unit, "original": asdict(original), "process": asdict(process),
-            "unit_invocation": invocation, "author_uid": uid, "source_commit": source.commit,
-            "postimages": postimages}
+    return {**envelope, "process": asdict(process), "postimages": postimages}
 
 
 def render_trial_opencode_worker(configuration: Path, digest: str) -> bytes:
     """Render the exact worker entry point for a protected configuration."""
     if not configuration.is_absolute() or not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("Invalid protected OpenCode worker configuration pin")
-    return f'''#!/usr/bin/python3
+    return f'''#!/usr/bin/python3 -I
 import asyncio
 from hashlib import sha256
 import json
 from pathlib import Path
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 from uif.stokowski_trial_opencode_worker import run_trial_opencode_worker
 
 path = Path({str(configuration)!r})

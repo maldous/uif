@@ -6,7 +6,9 @@ import unittest
 from unittest.mock import patch
 
 from uif.native_model_adapter import OpenCodeProcess, OpenCodeTransport
-from uif.stokowski_opencode_systemd_credential import SystemdOpenCodeBinding
+from uif.stokowski_opencode_systemd_credential import (
+    SystemdOpenCodeBinding, SystemdOpenCodeCredentialUnavailable,
+)
 from uif.stokowski_trial_author_transport import TrialAuthorEndpoint, TrialAuthorOriginal
 from uif.stokowski_trial_opencode_worker import TrialOpenCodeWorker, run_trial_opencode_worker
 
@@ -68,3 +70,13 @@ class ProtectedOpenCodeWorkerTests(unittest.IsolatedAsyncioTestCase):
                     "content_base64": "YWZ0ZXI=",
                 }])
                 self.assertEqual(bind.call_args.args[0].unit, unit + ".service")
+                # A fresh runtime has no outputs after a binder refusal.
+                from shutil import rmtree
+
+                rmtree(runtime / "workspace")
+                rmtree(runtime / "home")
+                bind.side_effect = SystemdOpenCodeCredentialUnavailable
+                refused = await run_trial_opencode_worker(config, packet)
+                self.assertFalse(refused["process"]["started"])
+                self.assertEqual(refused["original"], asdict(original))
+                self.assertEqual(refused["postimages"], [])
