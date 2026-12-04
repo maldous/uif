@@ -48,12 +48,14 @@ configuration exporting a `UIF1359Release` as `release`. Select the reviewed
 UIF package from the protected release archive on the launcher import path.
 Use `render_installer` from that package to produce the launcher file and pin
 its bytes with the existing `--model-runner` argument. The release configuration
-binds the exact native author stage and prepared source authority, the
+binds the approved issue, scope, workspace and prepared source authority, the
 root-owned OpenCode executable and systemd mount, an independently qualified
 loopback reviewer, and the existing protected GitHub publisher configuration
 and repository custody callback. Verify the endpoint and receipt from the
-reviewer owner before enrollment. The binder verifies executable and key pins
-and rejects observations that offer a different route for the scoped trial.
+reviewer owner before enrollment. The binder verifies executable and key pins. At first matching native author
+dispatch it binds the registered run and attempt from the current owner
+observation, and rejects competing stages and routes. The owner must
+reconcile any retained attempt after restart before another reservation.
 The checked-in builder and isolated fixture are source evidence. Effective
 service selection and the exact native stage still require live readback.
 

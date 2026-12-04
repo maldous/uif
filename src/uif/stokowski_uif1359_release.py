@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 
 from .provider_discovery import NormalProviderDiscovery
+from .provider_pool import PoolRequest
+from .quota_handoff import LinearKey
 from .stokowski_github_publisher_runtime import (
     GitHubPublisherExecutionBinding,
     RepositoryCustody,
@@ -38,6 +40,8 @@ class UIF1359Release:
     github: GitHubPublisherExecutionBinding
     check_requirements: UIFCheckRequirementsSource
     repository_custody: RepositoryCustody
+    issue_id: str
+    scope_sha256: str
 
 
 def bind_release(release: UIF1359Release):
@@ -59,14 +63,14 @@ def bind_release(release: UIF1359Release):
         OpenRouterAuthorPort, LocalReviewerPort, ProtectedPublisherPort,
     ) or type(reviewer.sender) is not LlamaCppSender:
         raise ValueError("Missing enrolled trial sender configuration")
-    stage = author.writable_stage
     routes = {"author": author.route, "review": reviewer.route, "publish": publisher.route}
     enrolled = tuple(adapter.route for adapter in release.discovery.adapters)
     if (
-        type(stage) is not NativeStage
-        or (stage.stage, stage.role, stage.permission_mode) != ("investigate", "author", "plan")
-        or stage.workspace != release.opencode.workspace
-        or not stage.workspace.is_relative_to(release.github.workspace_root)
+        not isinstance(release.issue_id, str) or not release.issue_id
+        or not isinstance(release.scope_sha256, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", release.scope_sha256)
+        or author.writable_stage is not None or author.is_writable_stage is not None
+        or not release.opencode.workspace.is_relative_to(release.github.workspace_root)
         or not callable(author.source_authority)
         or not _author_port_identity_matches(author, author.route)
         or (release.opencode.opencode_executable_sha256, release.opencode.configuration_sha256)
@@ -93,22 +97,49 @@ def bind_release(release: UIF1359Release):
     publish = build_uif_github_publisher(
         release.github, release.check_requirements, release.repository_custody,
     )
-    ports = replace(release.ports, author=replace(author, execute=execute),
-                    publisher=replace(publisher, publish=publish))
+    # Native supplies the stage after the task, claim and slot are registered.
+    # The owner observer remains the authority for eligibility and originals.
+    selected: NativeStage | None = None
+
+    def is_selected(current):
+        return selected is not None and current == selected
+
+    ports = replace(release.ports, author=replace(author, execute=execute,
+                    is_writable_stage=is_selected), publisher=replace(publisher, publish=publish))
 
     async def observe(current):
+        nonlocal selected
         observation = await release.observe_owner(current)
-        if current.issue_id != stage.issue_id or current.role not in routes:
+        if current.issue_id != release.issue_id or current.role not in routes:
             return observation
+        route = routes[current.role]
         if (
             type(observation) is not OwnerProviderRequest
-            or current.run != stage.run
-            or current.scope_sha256 != stage.scope_sha256
-            or current.workspace != stage.workspace
-            or (current.role == "author" and current != stage)
-            or observation.enrolled_routes != (routes[current.role],)
-            or observation.request.route_ids != (routes[current.role].route_id,)
+            or observation.stage != current
+            or type(observation.request) is not PoolRequest
+            or type(observation.request.key) is not LinearKey
+            or observation.owner_paused is not False
+            or observation.pending_original is not False
+            or current.scope_sha256 != release.scope_sha256
+            or current.workspace != release.opencode.workspace
+            or observation.enrolled_routes != (route,)
+            or observation.request.route_ids != (route.route_id,)
+            or observation.request.key.issue_id != current.issue_id
+            or observation.request.scope_sha256 != current.scope_sha256
+            or observation.request.role != current.role
+            or observation.request.repository != route.repository
+            or observation.request.key.workspace_id != route.workspace_id
+            or observation.request.key.project_id != route.project_id
         ):
+            return None
+        if current.role == "author":
+            if (current.stage, current.permission_mode) != ("investigate", "plan"):
+                return None
+            if selected is None:
+                selected = current
+            elif not is_selected(current):
+                return None
+        elif selected is None or current.run != selected.run:
             return None
         return observation
 

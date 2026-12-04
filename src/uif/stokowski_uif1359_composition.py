@@ -80,6 +80,7 @@ class OpenRouterAuthorPort:
     adapter_route: dict
     source_authority: Callable[[ModelCall], Awaitable[AuthorCaptureAuthority]] | None = None
     writable_stage: NativeStage | None = None
+    is_writable_stage: Callable[[NativeStage], bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -237,7 +238,10 @@ async def reserve_uif1359_sender(
             # fence.  Recheck immediately before the one admitted process call.
             await call.assert_current()
             author_stage = stage
-            if stage.permission_mode == "plan" and port.writable_stage == stage:
+            if stage.permission_mode == "plan" and (
+                port.writable_stage == stage
+                or (port.is_writable_stage is not None and port.is_writable_stage(stage))
+            ):
                 if port.source_authority is None:
                     raise Unavailable("Writable source authority is unavailable")
                 author_stage = replace(stage, permission_mode="workspace-write")

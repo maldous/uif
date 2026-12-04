@@ -510,11 +510,11 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
         from uif.stokowski_native_provider_runner import NativeRunner
         from uif.stokowski_opencode_systemd_credential import SystemdOpenCodeBinding
         from uif.stokowski_uif1359_release import UIF1359Release, bind_release
+        from uif.stokowski_provider_observer import OwnerProviderRequest
 
         stage = self._stage("investigate", "author", "plan")
         ports = self._ports(AsyncMock())
-        ports = replace(ports, author=replace(ports.author, writable_stage=stage,
-                                             source_authority=AsyncMock()))
+        ports = replace(ports, author=replace(ports.author, source_authority=AsyncMock()))
         discovery = NormalProviderDiscovery(tuple(
             Adapter(route, AsyncMock(), lambda *_: None)
             for route in (self.author_route, self.review_route, self.publisher_route)
@@ -531,7 +531,8 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
         )
         owner = AsyncMock(return_value=NativeRunner.CONFIGURED)
         release = UIF1359Release(discovery, owner, AsyncMock(), ports, opencode, github,
-                                 UIFCheckRequirementsSource(b"fixture", "5" * 64), AsyncMock())
+                                 UIFCheckRequirementsSource(b"fixture", "5" * 64), AsyncMock(),
+                                 self.issue_id, self.scope)
         with (
             patch("uif.stokowski_uif1359_release.bind_systemd_opencode_executor") as author,
             patch("uif.stokowski_uif1359_release.build_uif_github_publisher") as publisher,
@@ -552,6 +553,24 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
             self.assertIs(bound.publisher.publish, publisher.return_value)
             self.assertIsNone(await observe(stage))
             self.assertIs(await observe(replace(stage, issue_id="other")), NativeRunner.CONFIGURED)
+            self.assertFalse(bound.author.is_writable_stage(stage))
+            author_request = self._choice(self.author_route, "author").observation.request
+            owner.return_value = OwnerProviderRequest(stage, author_request, (self.author_route,),
+                                                      False, True)
+            self.assertIsNone(await observe(stage))
+            self.assertFalse(bound.author.is_writable_stage(stage))
+            owner.return_value = replace(owner.return_value, pending_original=False)
+            self.assertIs(await observe(stage), owner.return_value)
+            self.assertTrue(bound.author.is_writable_stage(stage))
+            retry = replace(stage, attempt=stage.attempt + 1)
+            owner.return_value = replace(owner.return_value, stage=retry)
+            self.assertIsNone(await observe(retry))
+            self.assertFalse(bound.author.is_writable_stage(retry))
+            review = replace(stage, stage="independent-review", role="review")
+            review_request = self._choice(self.review_route, "review").observation.request
+            owner.return_value = OwnerProviderRequest(review, review_request, (self.review_route,),
+                                                      False, False)
+            self.assertIs(await observe(review), owner.return_value)
 
     def test_rendered_installer_executes_only_the_pinned_configuration(self):
         from uif.stokowski_uif1359_release import render_installer
