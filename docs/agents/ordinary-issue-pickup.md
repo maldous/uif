@@ -1,5 +1,31 @@
 # Ordinary issue pickup and refill
 
+## Select the effective operating edition
+
+On the native-only Foo release, fresh work enters through the installed
+Stokowski workflow. Resolve the immutable Linear issue, repository, scope,
+selected workflow and current stage. Native Core registers the attempt and
+reserves its slot. Verify the prepared source and the effective writer
+permission for that exact attempt. An assessment claim only covers assessment.
+
+UIF-1361 run 1 entered the UIF-only `docs-candidate` workflow through
+`uif-1360-docs-proof`. Its investigation used `auto` and produced the
+one-file candidate before independent review and publication recovery.
+The separate prepared-author shim applies to OffMenu and checks the registered
+task and prepared source before selecting workspace-write. UIF-1374 uses the
+default workflow. Its exception gate returns changed input to `assess`, and
+the default `investigate` runs in `plan`. The installed workflow has no verified
+writable selection for UIF-1374. Reconcile that exact selection and the enrolled
+runner with the native owner before dispatch. The old proof label does not
+authorize a different issue. [UIF-1361 entry](https://linear.app/maldous/issue/UIF-1361#comment-fef5a762-774e-4373-90a1-3b0c34c8a945) · [UIF-1374 assessment](https://linear.app/maldous/issue/UIF-1374#comment-5bba6b8a-80e0-4616-b331-4ffbac24afe4)
+
+The paired Control transitions below apply only to the paired edition. On the
+native-only release, use the original paired authority only to reconcile retained
+paired operations. Preserve unknown outcomes and continue unrelated eligible
+native work. For reviewed source-free results, reconcile the accepted intent and
+receiving authority for the same operation. The UIF-1361 Git recovery does not
+provide that continuation. [UIF-1366 receiving gap](https://linear.app/maldous/issue/UIF-1366#comment-4f7d2690-6fb7-4ae1-a57e-c4d9ff084125)
+
 ## Native Foo recovery and delivery proof
 
 Read the effective systemd launcher, workflow and ledger for the running

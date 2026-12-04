@@ -2,6 +2,18 @@
   "schema": "uif.ordinary-issue-pickup-state/1",
   "transitions": [
     {
+      "id": "NATIVE-FOO-07",
+      "from_state": "Candidate",
+      "to_state": "Claimed",
+      "context": "Native-only Foo. The effective workflow selects an eligible author stage with writable scope for the exact issue.",
+      "action": "Verify native task registration, reserved slot, prepared source and effective writer mode before the runner starts.",
+      "response": "A default plan investigation or an assessment registration cannot establish writable author custody. A retained paired claim is reconciled through its original authority.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "UIF-1361 run 1 docs-candidate investigate entry fef5a762-774e-4373-90a1-3b0c34c8a945 and retained one-file result. UIF-1374 has a recorded assessment only."
+      }
+    },
+    {
       "id": "NATIVE-FOO-01",
       "from_state": "ResultRetained",
       "to_state": "Reviewed",
@@ -170,7 +182,7 @@
       "id": "ADM-02",
       "from_state": "Candidate",
       "to_state": "Provisioned",
-      "context": "Exact owner-reviewed issue and workspace; permitted ordinary no-write plan.",
+      "context": "Paired edition only. Exact owner-reviewed issue and workspace; permitted ordinary no-write plan.",
       "action": "Bind workspace and existing authenticated Control grant, then atomically publish same issue record.",
       "response": "Return the exact protected original; no claim or dispatcher side effect.",
       "evidence": {
@@ -200,7 +212,7 @@
       "id": "CLM-01",
       "from_state": "Provisioned",
       "to_state": "Claimed",
-      "context": "Current enrollment, source, grant and workspace match; issue is eligible.",
+      "context": "Paired edition only. Current enrollment, source, grant and workspace match; issue is eligible.",
       "action": "Acquire using the existing shared claim preimage and current grant digest.",
       "response": "Exactly one owner. Stale grant, unauthorized stage or conflicting owner sends nothing.",
       "evidence": {
@@ -627,7 +639,7 @@
       "id": "CLM-05",
       "from_state": "Candidate",
       "to_state": "ClaimAbsent",
-      "context": "Authenticated current authority read confirms absence for the exact enrolled project, immutable issue and scope.",
+      "context": "Paired edition only. Authenticated current authority read confirms absence for the exact enrolled project, immutable issue and scope.",
       "action": "Route through existing enrolled Control intake when its standing binding is verified for the candidate.",
       "response": "Absence is not a claim, permission to engineer or dispatch, or authority for a substitute grant.",
       "evidence": {
