@@ -20,6 +20,7 @@ from .stokowski_opencode_systemd_credential import (
     bind_systemd_opencode_executor,
 )
 from .stokowski_provider_observer import OwnerProviderRequest
+from .stokowski_trial_original import original_for_stage, retain_trial_original
 from .stokowski_uif1359_composition import (
     LocalReviewerPort, OpenRouterAuthorPort, ProtectedPublisherPort,
     UIF1359CompositionPorts,
@@ -100,6 +101,7 @@ def bind_release(release: UIF1359Release):
     # Native supplies the stage after the task, claim and slot are registered.
     # The owner observer remains the authority for eligibility and originals.
     selected: NativeStage | None = None
+    native_publication = None
 
     def is_selected(current):
         return selected is not None and current == selected
@@ -132,18 +134,35 @@ def bind_release(release: UIF1359Release):
             or observation.request.key.project_id != route.project_id
         ):
             return None
+        original = original_for_stage(native_publication, current, author.route)
         if current.role == "author":
+            if original is not None:
+                return None
             if (current.stage, current.permission_mode) != ("investigate", "plan"):
                 return None
             if selected is None:
                 selected = current
             elif not is_selected(current):
                 return None
-        elif selected is None or current.run != selected.run:
+        elif (original is None or original["disposition"] != "complete"
+              or current.run != original["run"]):
             return None
         return observation
 
-    return bind_uif1359_model_runner(release.discovery, observe, release.reserve_other_role, ports)
+    install_runner = bind_uif1359_model_runner(
+        release.discovery, observe, release.reserve_other_role, ports,
+    )
+
+    def install(orchestrator, publication):
+        nonlocal native_publication
+        native_publication = publication
+        retain_trial_original(
+            orchestrator, publication, issue_id=release.issue_id,
+            workspace=release.opencode.workspace, scope=release.scope_sha256, route=author.route,
+        )
+        install_runner(orchestrator, publication)
+
+    return install
 
 
 def render_installer(configuration: Path, configuration_sha256: str) -> bytes:

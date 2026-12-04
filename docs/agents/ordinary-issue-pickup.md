@@ -54,8 +54,10 @@ loopback reviewer, and the existing protected GitHub publisher configuration
 and repository custody callback. Verify the endpoint and receipt from the
 reviewer owner before enrollment. The binder verifies executable and key pins. At first matching native author
 dispatch it binds the registered run and attempt from the current owner
-observation, and rejects competing stages and routes. The owner must
-reconcile any retained attempt after restart before another reservation.
+observation, and rejects competing stages and routes. Core's existing
+settlement carries the same original into successor stages. An unresolved
+original refuses a new author reservation. A completed original restores
+only the same run for review or publication.
 The checked-in builder and isolated fixture are source evidence. Effective
 service selection and the exact native stage still require live readback.
 

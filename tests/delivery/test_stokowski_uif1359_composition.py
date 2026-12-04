@@ -537,6 +537,7 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
             patch("uif.stokowski_uif1359_release.bind_systemd_opencode_executor") as author,
             patch("uif.stokowski_uif1359_release.build_uif_github_publisher") as publisher,
             patch("uif.stokowski_uif1359_release.bind_uif1359_model_runner") as assemble,
+            patch("uif.stokowski_uif1359_release.original_for_stage", return_value=None) as original,
         ):
             with self.assertRaises(ValueError):
                 bind_release(replace(release, opencode=replace(opencode,
@@ -544,7 +545,7 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
             author.assert_not_called()
             with self.assertRaises(ValueError):
                 bind_release(replace(release, repository_custody=None))
-            self.assertIs(bind_release(release), assemble.return_value)
+            self.assertTrue(callable(bind_release(release)))
             author.assert_called_once_with(opencode)
             publisher.assert_called_once_with(github, release.check_requirements,
                                               release.repository_custody)
@@ -562,6 +563,9 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
             owner.return_value = replace(owner.return_value, pending_original=False)
             self.assertIs(await observe(stage), owner.return_value)
             self.assertTrue(bound.author.is_writable_stage(stage))
+            original.return_value = {"disposition": "unresolved", "run": stage.run}
+            self.assertIsNone(await observe(stage))
+            original.return_value = None
             retry = replace(stage, attempt=stage.attempt + 1)
             owner.return_value = replace(owner.return_value, stage=retry)
             self.assertIsNone(await observe(retry))
@@ -570,6 +574,8 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
             review_request = self._choice(self.review_route, "review").observation.request
             owner.return_value = OwnerProviderRequest(review, review_request, (self.review_route,),
                                                       False, False)
+            self.assertIsNone(await observe(review))
+            original.return_value = {"disposition": "complete", "run": stage.run}
             self.assertIs(await observe(review), owner.return_value)
 
     def test_rendered_installer_executes_only_the_pinned_configuration(self):
