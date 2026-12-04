@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 import socket
+import struct
 
 from .native_model_adapter import OpenCodeProcess, Unavailable, UnconfirmedTurn
 from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals, _read_deadline
@@ -65,14 +66,20 @@ def _original(endpoint, value):
     return original
 
 
-def serve_trial_author(connection, endpoint, resolve_original, *, timeout=5):
+def serve_trial_author(connection, endpoint, resolve_original, *, timeout=5, current_owner_pid=None):
     """Handle one authenticated original on an already protected listener.
 
     resolve_original(action, original, prompt) must use existing owner
     custody, reserve atomically before launch and reconcile the same original
     on repeat. None represents an unresolved outcome, never start permission.
     """
-    _peer_equals(connection, endpoint.client_uid)
+    peer_pid, peer_uid, _ = struct.unpack("iII", connection.getsockopt(
+        socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"),
+    ))
+    if peer_uid != endpoint.client_uid or (
+        current_owner_pid is not None and (peer_pid <= 0 or current_owner_pid() != peer_pid)
+    ):
+        raise PermissionError("Protected trial author peer is not the enrolled Core process")
     body = _read_deadline(connection, timeout, limit=_REQUEST_MAX)
     request = json.loads(body)
     if type(request) is not dict or set(request) != {"action", "original", "prompt"} or _encode(request) != body:
@@ -84,6 +91,8 @@ def serve_trial_author(connection, endpoint, resolve_original, *, timeout=5):
         or action == "run" and isinstance(prompt, str) and prompt.strip()
     ):
         raise ValueError("Invalid protected trial author action")
+    if current_owner_pid is not None and current_owner_pid() != peer_pid:
+        raise PermissionError("Protected trial author Core process changed")
     outcome = resolve_original(action, original, prompt)
     if outcome is not None and type(outcome) is not OpenCodeProcess:
         raise ValueError("Invalid protected trial author outcome")
