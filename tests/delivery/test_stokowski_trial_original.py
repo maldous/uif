@@ -25,7 +25,7 @@ from pathlib import Path
 from uif.native_model_adapter import Unavailable
 from uif.provider_pool import ProviderRoute
 from uif.stokowski_native_provider_runner import NativeStage
-from uif.stokowski_trial_original import original_for_stage
+from uif.stokowski_trial_original import original_for_stage, permits_author_retry
 workspace, action, route_json = sys.argv[1:]
 route = json.loads(route_json)
 route["roles"] = frozenset(route["roles"])
@@ -38,7 +38,17 @@ except Unavailable:
     assert action == "mismatch"
 else:
     assert action != "mismatch"
-    assert (original["run"], original["attempt"], original["disposition"]) == (2, 1, action)
+    assert original["run"] == 2 and original["disposition"] == action
+    if action == "not-invoked":
+        assert permits_author_retry(original, 2, 1, "f" * 32)
+        assert not permits_author_retry(original, 2, 0, "f" * 32)
+        assert not permits_author_retry(original, 3, 1, "f" * 32)
+        assert not permits_author_retry(original, 2, 1, "0" * 32)
+    else:
+        assert not permits_author_retry(original, 2, 2, "1" * 32)
+    if action == "complete":
+        assert original["attempt"] == 1
+        assert original["not_invoked"][0]["intent"]["invocation"] == "0" * 32
 '''
         sys.path.insert(0, str(_CORE))
         self.addCleanup(sys.path.remove, str(_CORE))
@@ -67,7 +77,8 @@ else:
             original = {"issue_id": "issue", "identifier": "FIX-1", "scope_sha256": "a" * 64,
                         "run": 2, "attempt": 1, "state": "investigate", "phase": "report-unknown",
                         "provider_intent": intent}
-            owner._save_settlement(issue, original)
+            denied = {**original, "attempt": 0, "provider_intent": {**intent, "invocation": "0" * 32}}
+            owner._save_settlement(issue, denied)
             env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(Path("src").resolve()), str(_CORE))))
             route_json = json.dumps({**vars(route), "roles": sorted(route.roles)})
 
@@ -75,6 +86,11 @@ else:
                 subprocess.run([sys.executable, "-c", script, directory, disposition, binding],
                                env=env, check=True, timeout=10)
 
+            read_fresh("unresolved")
+            denied.update(phase="complete", provider_outcome="not-invoked")
+            owner._save_settlement(issue, denied)
+            read_fresh("not-invoked")
+            owner._save_settlement(issue, original)
             read_fresh("unresolved")
             before = AuthorFileState("file.md", None, None, None)
             after = AuthorFileState("file.md", "100644", "1" * 64, "2" * 40)

@@ -63,8 +63,21 @@ def retain_trial_original(orchestrator, publication, *, issue_id, workspace, sco
             if original is None:
                 original = {**identity, "disposition": "unresolved"}
             elif any(original.get(key) != value for key, value in identity.items()):
-                raise Unavailable("Native trial author original differs")
+                if (
+                    any(original.get(key) != identity[key] for key in
+                        ("issue_id", "identifier", "workspace", "scope"))
+                    or not permits_author_retry(original, identity["run"], identity["attempt"],
+                                                intent.get("invocation"))
+                ):
+                    raise Unavailable("Native trial author original differs")
+                prior_attempts = original.get("not_invoked", [])
+                previous = {key: value for key, value in original.items() if key != "not_invoked"}
+                original = {**identity, "disposition": "unresolved",
+                            "not_invoked": [*prior_attempts, previous]}
             receipt = record.get("provider_receipt")
+            if (record.get("phase") == "complete" and record.get("provider_outcome") == "not-invoked"
+                    and receipt is None and original["disposition"] == "unresolved"):
+                original = {**original, "disposition": "not-invoked"}
             if (
                 record.get("phase") == "complete"
                 and record.get("target") == "independent-review"
@@ -75,8 +88,10 @@ def retain_trial_original(orchestrator, publication, *, issue_id, workspace, sco
                 and receipt.get("session_id")
                 and receipt["session_id"] == record.get("session_id")
             ):
-                completed = {**identity, "disposition": "complete", "receipt": receipt}
-                if original["disposition"] == "complete" and original != completed:
+                completed = {**original, "disposition": "complete", "receipt": receipt}
+                if original["disposition"] == "not-invoked" or (
+                    original["disposition"] == "complete" and original != completed
+                ):
                     raise Unavailable("Completed native trial receipt changed")
                 original = completed
         if original is not None:
@@ -102,7 +117,7 @@ def original_for_stage(publication, stage, route):
         != (stage.issue_id, stage.issue_identifier, str(stage.workspace), stage.scope_sha256)
         or type(original.get("run")) is not int
         or type(original.get("attempt")) is not int
-        or original.get("disposition") not in {"unresolved", "complete"}
+        or original.get("disposition") not in {"unresolved", "complete", "not-invoked"}
     ):
         raise Unavailable("Retained native trial original does not match this workspace and scope")
     intent = original.get("intent")
@@ -128,3 +143,14 @@ def original_for_stage(publication, stage, route):
         ):
             raise Unavailable("Retained native author receipt differs from the original")
     return original
+
+
+def permits_author_retry(original, run, attempt, invocation):
+    """Only a positively unstarted send can admit a later Core attempt."""
+    return (
+        original["disposition"] == "not-invoked"
+        and run == original["run"]
+        and type(attempt) is int and attempt > original["attempt"]
+        and isinstance(invocation, str) and bool(invocation)
+        and invocation != original["intent"].get("invocation")
+    )

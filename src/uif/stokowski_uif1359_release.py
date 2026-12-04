@@ -20,7 +20,7 @@ from .stokowski_opencode_systemd_credential import (
     bind_systemd_opencode_executor,
 )
 from .stokowski_provider_observer import OwnerProviderRequest
-from .stokowski_trial_original import original_for_stage, retain_trial_original
+from .stokowski_trial_original import original_for_stage, permits_author_retry, retain_trial_original
 from .stokowski_uif1359_composition import (
     LocalReviewerPort, OpenRouterAuthorPort, ProtectedPublisherPort,
     UIF1359CompositionPorts,
@@ -136,11 +136,14 @@ def bind_release(release: UIF1359Release):
             return None
         original = original_for_stage(native_publication, current, author.route)
         if current.role == "author":
-            if original is not None:
+            retry = original is not None and permits_author_retry(
+                original, current.run, current.attempt, observation.request.operation_id,
+            )
+            if original is not None and not retry:
                 return None
             if (current.stage, current.permission_mode) != ("investigate", "plan"):
                 return None
-            if selected is None:
+            if selected is None or retry:
                 selected = current
             elif not is_selected(current):
                 return None
