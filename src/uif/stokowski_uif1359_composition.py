@@ -79,6 +79,7 @@ class OpenRouterAuthorPort:
     resolved_model: str
     adapter_route: dict
     source_authority: Callable[[ModelCall], Awaitable[AuthorCaptureAuthority]] | None = None
+    writable_stage: NativeStage | None = None
 
 
 @dataclass(frozen=True)
@@ -235,11 +236,16 @@ async def reserve_uif1359_sender(
             # Core records its provider intent only after its own current-stage
             # fence.  Recheck immediately before the one admitted process call.
             await call.assert_current()
+            author_stage = stage
+            if stage.permission_mode == "plan" and port.writable_stage == stage:
+                if port.source_authority is None:
+                    raise Unavailable("Writable source authority is unavailable")
+                author_stage = replace(stage, permission_mode="workspace-write")
             prepared = None
-            if stage.permission_mode in {"auto", "workspace-write"}:
+            if author_stage.permission_mode in {"auto", "workspace-write"}:
                 authority = await port.source_authority(call)
                 prepared = await prepare_author_workspace(
-                    stage.workspace, stage, call.turn, route, authority, call.assert_current,
+                    stage.workspace, author_stage, call.turn, route, authority, call.assert_current,
                     max_file_bytes=1024 * 1024,
                 )
             result = await run_opencode_turn(
@@ -254,7 +260,7 @@ async def reserve_uif1359_sender(
                 prompt=call.prompt,
                 max_output_tokens=port.max_output_tokens,
                 transport=port.transport,
-                permission_mode=stage.permission_mode,
+                permission_mode=author_stage.permission_mode,
                 workspace=stage.workspace,
                 original_selection=None,
                 execute=port.execute,

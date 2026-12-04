@@ -142,7 +142,8 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
         execute = AsyncMock(return_value=_opencode_receipt("exact result", session="session"))
         ports = self._ports(execute)
         authority = AsyncMock(side_effect=AssertionError("plan cannot ask for writable custody"))
-        ports = replace(ports, author=replace(ports.author, source_authority=authority))
+        ports = replace(ports, author=replace(ports.author, source_authority=authority,
+                                              writable_stage=replace(stage, run=stage.run + 1)))
         sender = await reserve_uif1359_sender(
             stage, self._choice(self.author_route, "author"), None,
             publication=object(), ports=ports,
@@ -309,8 +310,9 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
             publication = core_publication
             scope = publication.scope(issue)
             author_stage = NativeStage(self.issue_id, issue.identifier, "investigate", "author", 4, 0,
-                                       scope, "auto", workspace)
-            async def write_during_author(_command):
+                                       scope, "plan", workspace)
+            async def write_during_author(command):
+                self.assertEqual(command.permission_mode, "workspace-write")
                 (workspace / "candidate.txt").write_text("sealed committed candidate\n")
                 return _opencode_receipt("independent author report")
 
@@ -319,7 +321,7 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
             source_authority = AsyncMock(return_value=AuthorCaptureAuthority(
                 baseline, ("candidate.txt",), self.operation, True, True,
             ))
-            ports = replace(ports, author=replace(ports.author, source_authority=source_authority))
+            ports = replace(ports, author=replace(ports.author, source_authority=source_authority, writable_stage=author_stage))
             author = await self._pooled(
                 author_stage, self._choice(self.author_route, "author", scope=scope), publication, ports,
             )

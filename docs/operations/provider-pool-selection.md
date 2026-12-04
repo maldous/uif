@@ -54,6 +54,11 @@ OpenCode binary and configuration, and the current workspace bound to the
 same author operation. Read the actual service mount after activation. A key
 available in a terminal or user service manager does not establish that binding.
 
+An enrolled OpenRouter port can select workspace-write for one exact native
+investigation stage. Match the issue, scope, run, attempt and workspace, then
+verify the existing source authority before starting the child. This selection
+leaves the default workflow and stock runner permissions intact.
+
 An OpenCode tool step can precede the terminal response. Preserve its original
 invocation after a partial result. On the free route, retain the correlated
 terminal and zero step costs. For a Git result, also verify that the sealed
