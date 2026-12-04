@@ -225,7 +225,7 @@ def bind_trial_activation_release(release):
     """Compose the reviewed native release from the exact protected author socket."""
     from dataclasses import replace
 
-    from .stokowski_trial_discovery import bind_trial_discovery
+    from .stokowski_trial_discovery import bind_openrouter_trial_evidence, bind_trial_discovery
     from .stokowski_uif1359_release import UIF1359Release, bind_release
 
     if type(release) is not UIF1359Release or type(release.author_endpoint) is not TrialAuthorEndpoint:
@@ -234,7 +234,8 @@ def bind_trial_activation_release(release):
         release.author_endpoint, release.opencode.workspace, release.ports.author.route, release.github,
     )
 
-    discovery = bind_trial_discovery(release, release.credential_available)
+    release = bind_openrouter_trial_evidence(release)
+    discovery = bind_trial_discovery(release, release.credential_available, account_checks_mount=True)
 
     def install(orchestrator, publication):
         observe = bind_trial_core_observer(

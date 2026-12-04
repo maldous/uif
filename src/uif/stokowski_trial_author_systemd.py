@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+from uuid import uuid4
 from tempfile import TemporaryFile
 
 from .native_model_adapter import OpenCodeProcess, UnconfirmedTurn
@@ -129,3 +130,34 @@ def bind_trial_author_systemd(binding):
                 raise UnconfirmedTurn("Protected systemd author result is invalid") from None
 
     return launch
+
+
+def bind_trial_account_systemd(binding):
+    """Run the fixed metadata mode with the same reviewed worker and mount."""
+    def read():
+        try:
+            if not _trusted(binding.worker, executable=True) or not _trusted(binding.credential):
+                return None
+            with binding.worker.open("rb") as stream:
+                if file_digest(stream, "sha256").hexdigest() != binding.worker_sha256:
+                    return None
+            argv = (
+                _SYSTEMD_RUN, "--wait", "--pipe", "--quiet", "--collect",
+                f"--unit=uif1374-account-{uuid4().hex}",
+                "--property=DynamicUser=yes", "--property=NoNewPrivileges=yes",
+                "--property=ProtectHome=yes", "--property=ProtectSystem=strict",
+                "--property=CapabilityBoundingSet=", "--property=RuntimeMaxSec=16",
+                f"--property=LoadCredentialEncrypted=openrouter-api-key:{binding.credential}",
+                "--", str(binding.worker), "--account-readback",
+            )
+            with TemporaryFile() as output:
+                result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=output,
+                                        stderr=subprocess.DEVNULL, timeout=20, check=False,
+                                        env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"})
+                if result.returncode or output.tell() > 4096:
+                    return None
+                output.seek(0)
+                return json.loads(output.read(4096))
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return None
+    return read

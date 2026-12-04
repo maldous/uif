@@ -13,7 +13,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from .native_model_adapter import OpenCodeProcess, UnconfirmedTurn
 from .stokowski_trial_author_owner import TrialAuthorOwner
-from .stokowski_trial_author_systemd import TrialAuthorSystemd, bind_trial_author_systemd
+from .stokowski_trial_author_systemd import TrialAuthorSystemd, bind_trial_account_systemd, bind_trial_author_systemd
 from .stokowski_trial_author_transport import TrialAuthorEndpoint
 from .stokowski_trial_core_binding import (
     CoreAuthorScope, CoreAuthorWorkspace, _verify_core_preimages, bind_core_trial_receiver,
@@ -174,7 +174,10 @@ def bind_foo_trial_site(site, publication):
         finish(original, "not-invoked", result)
 
     owner = TrialAuthorOwner(site.endpoint.client_uid, reserve, launch_selected, adopt, status, no_start)
-    receive = bind_core_trial_receiver(site.endpoint, site.workspace, publication, owner)
+    receive = bind_core_trial_receiver(
+        site.endpoint, site.workspace, publication, owner,
+        read_account=bind_trial_account_systemd(site.systemd),
+    )
 
     def handle(connection):
         # Serialize the protected original's launch and receipt, including

@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace as Record
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -20,7 +21,7 @@ class TrialDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                          for route, reader in zip(routes, readers))
         release = Record(
             discovery=NormalProviderDiscovery(adapters, clock=lambda: 0, interval=2, timeout=1),
-            author_endpoint=Record(path=None, owner_uid=0, client_uid=1000),
+            author_endpoint=Record(path=Path("/nonexistent-socket"), owner_uid=0, client_uid=1000),
             github=object(),
             ports=Record(author=Record(route=routes[0]), reviewer=Record(route=routes[1], sender=Record(host="", port=0, role="review")),
                          publisher=Record(route=routes[2])),
@@ -50,3 +51,20 @@ class TrialDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await adapter.read())
             self.assertIsNone(adapter.project(None, object()))
             self.assertFalse(adapter.capabilities(None, object()))
+
+    def test_account_evidence_denies_stale_paid_wrong_identity_and_missing(self):
+        from uif.stokowski_trial_openrouter_readback import MODEL, eligible
+
+        row = dict(model=MODEL, observed_at=100, same_key=True, zero_cap=True,
+                   byok_in_cap=True, headroom=True, prompt_zero=True,
+                   completion_zero=True, request_price="unreported")
+        self.assertTrue(eligible(row, 189))
+        self.assertFalse(eligible(row, 190))
+        self.assertFalse(eligible(row, 99))
+        self.assertFalse(eligible(None, 101))
+        for field, value in (
+            ("model", "other"), ("same_key", False), ("zero_cap", False),
+            ("byok_in_cap", False), ("headroom", False), ("prompt_zero", False),
+            ("request_price", "nonzero"),
+        ):
+            self.assertFalse(eligible({**row, field: value}, 101), field)

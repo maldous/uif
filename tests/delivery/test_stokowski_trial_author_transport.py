@@ -90,6 +90,23 @@ class TrialAuthorTransportTests(unittest.IsolatedAsyncioTestCase):
                 await exchange(None, client_endpoint=replace(endpoint, owner_uid=uid + 1))
             self.assertEqual(launches, ["bounded report prompt"])
 
+    def test_account_readback_authenticates_peer_without_reserving_an_original(self):
+        from unittest.mock import Mock
+
+        uid = os.getuid()
+        endpoint = TrialAuthorEndpoint(Path("/unused"), uid + 1, uid, "fixture", "a" * 64)
+        resolve = Mock()
+        read_account = Mock(return_value={"same_key": True})
+        peer, server = socket.socketpair()
+        with peer, server:
+            peer.sendall(b'{"action":"account-readback"}')
+            peer.shutdown(socket.SHUT_WR)
+            serve_trial_author(server, endpoint, resolve, read_account=read_account,
+                               current_owner_pid=os.getpid)
+            self.assertEqual(peer.recv(4096), b'{"account":{"same_key":true}}')
+        read_account.assert_called_once_with()
+        resolve.assert_not_called()
+
     def test_owner_never_adopts_escaped_or_unsettled_candidate(self):
         from unittest.mock import Mock
 

@@ -177,6 +177,12 @@ if sha256(raw).hexdigest() != {configuration_sha256!r}:
     raise SystemExit("Protected OpenCode worker configuration digest differs")
 namespace = {{"__file__": str(path), "__name__": "_protected_opencode_worker"}}
 exec(compile(raw, str(path), "exec"), namespace)
+if sys.argv[1:] == ["--account-readback"]:
+    from uif.stokowski_trial_openrouter_readback import observe
+    print(json.dumps(observe(), ensure_ascii=True))
+    raise SystemExit(0)
+if sys.argv[1:]:
+    raise SystemExit("Invalid protected OpenCode worker mode")
 payload = sys.stdin.buffer.read(256 * 1024 + 1)
 if len(payload) > 256 * 1024:
     raise SystemExit("Protected OpenCode worker input exceeds bound")

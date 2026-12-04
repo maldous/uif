@@ -227,7 +227,7 @@ def read_core_author_reservation(binding, publication, original):
     return selected
 
 
-def bind_core_trial_receiver(endpoint, binding, publication, owner, *, current_pid=installed_core_main_pid):
+def bind_core_trial_receiver(endpoint, binding, publication, owner, *, current_pid=installed_core_main_pid, read_account=None):
     """Use the current Core original on both sides of the protected author."""
     from dataclasses import replace
 
@@ -261,7 +261,8 @@ def bind_core_trial_receiver(endpoint, binding, publication, owner, *, current_p
     resolve = bind_trial_author_owner(replace(owner, reserve=reserve, adopt=adopt))
 
     def receive(connection):
-        serve_trial_author(connection, endpoint, resolve, current_owner_pid=current_pid)
+        serve_trial_author(connection, endpoint, resolve, current_owner_pid=current_pid,
+                           read_account=read_account)
 
     return receive
 

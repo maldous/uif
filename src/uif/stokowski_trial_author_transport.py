@@ -66,7 +66,7 @@ def _original(endpoint, value):
     return original
 
 
-def serve_trial_author(connection, endpoint, resolve_original, *, timeout=5, current_owner_pid=None):
+def serve_trial_author(connection, endpoint, resolve_original, *, timeout=5, current_owner_pid=None, read_account=None):
     """Handle one authenticated original on an already protected listener.
 
     resolve_original(action, original, prompt) must use existing owner
@@ -82,6 +82,17 @@ def serve_trial_author(connection, endpoint, resolve_original, *, timeout=5, cur
         raise PermissionError("Protected trial author peer is not the enrolled Core process")
     body = _read_deadline(connection, timeout, limit=_REQUEST_MAX)
     request = json.loads(body)
+    if request == {"action": "account-readback"} and _encode(request) == body:
+        if read_account is None:
+            raise ValueError("Protected account readback is not enrolled")
+        if current_owner_pid is not None and current_owner_pid() != peer_pid:
+            raise PermissionError("Protected trial author Core process changed")
+        response = _encode({"account": read_account()})
+        if len(response) > 4096:
+            raise ValueError("Protected account readback exceeds its bound")
+        connection.settimeout(timeout)
+        connection.sendall(response)
+        return
     if type(request) is not dict or set(request) != {"action", "original", "prompt"} or _encode(request) != body:
         raise ValueError("Invalid protected trial author request")
     action, prompt = request["action"], request["prompt"]
@@ -148,3 +159,26 @@ def bind_trial_author_client(endpoint, *, timeout=300):
         return await asyncio.to_thread(exchange, original, prompt)
 
     return invoke
+
+
+def bind_trial_account_client(endpoint):
+    """Read fixed redacted metadata through the same authenticated socket."""
+    def exchange():
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                connection.settimeout(22)
+                connection.connect(str(endpoint.path))
+                _peer_equals(connection, endpoint.owner_uid)
+                connection.sendall(_encode({"action": "account-readback"}))
+                connection.shutdown(socket.SHUT_WR)
+                response = json.loads(_read_deadline(connection, 22, limit=4096))
+            if type(response) is dict and set(response) == {"account"}:
+                return response["account"]
+        except (OSError, ValueError):
+            return None
+        return None
+
+    async def read():
+        return await asyncio.to_thread(exchange)
+
+    return read

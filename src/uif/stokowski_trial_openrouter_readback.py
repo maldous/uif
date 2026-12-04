@@ -1,0 +1,69 @@
+"""Fixed read-only account and endpoint observation for the UIF-1374 author."""
+
+from decimal import Decimal
+from hashlib import sha256
+from http.client import HTTPSConnection
+import json
+import os
+from pathlib import Path
+import time
+
+MODEL = "baidu/ernie-5.5-flash-preview:free"
+KEY_SHA256 = "925de0af3e40294ddb7b19777e0693cc33af7fcf7b26c5ab9e99eb672a5f255c"
+
+
+def _get(path, key):
+    client = HTTPSConnection("openrouter.ai", timeout=6)
+    try:
+        client.request("GET", path, headers={
+            "Authorization": "Bearer " + key.decode("ascii"), "Cache-Control": "no-store",
+        })
+        response = client.getresponse()
+        raw = response.read(131073)
+        if response.status != 200 or len(raw) > 131072:
+            raise ValueError("OpenRouter metadata unavailable")
+        return json.loads(raw)["data"]
+    finally:
+        client.close()
+
+
+def observe():
+    """Run only in the credential-mounted, isolated worker."""
+    observed = int(time.time())
+    try:
+        path = Path(os.environ["CREDENTIALS_DIRECTORY"]) / "openrouter-api-key"
+        with path.open("rb") as stream:
+            key = stream.read(513)
+        if not 0 < len(key) <= 512 or sha256(key).hexdigest() != KEY_SHA256:
+            return None
+        account = _get("/api/v1/key", key)
+        offer = _get("/api/v1/models/baidu/ernie-5.5-flash-preview%3Afree/endpoints", key)
+        endpoints = [row for row in offer["endpoints"] if row.get("provider_name") == "Baidu"]
+        if len(endpoints) != 1 or offer.get("id") != MODEL:
+            return None
+        prices = endpoints[0]["pricing"]
+        remaining = account["free_model_daily_requests"]["remaining"]
+        return {
+            "model": MODEL, "observed_at": observed,
+            "same_key": True,
+            "zero_cap": type(account.get("limit")) in (int, float) and account["limit"] == 0,
+            "byok_in_cap": account.get("include_byok_in_limit") is True,
+            "headroom": type(remaining) is int and remaining > 0,
+            "prompt_zero": Decimal(str(prices["prompt"])) == 0,
+            "completion_zero": Decimal(str(prices["completion"])) == 0,
+            "request_price": ("unreported" if "request" not in prices else
+                              "zero" if Decimal(str(prices["request"])) == 0 else "nonzero"),
+        }
+    except (OSError, ValueError, TypeError, KeyError, ArithmeticError):
+        return None
+
+
+def eligible(row, now):
+    return (
+        type(row) is dict and row.get("model") == MODEL
+        and type(row.get("observed_at")) is int and 0 <= now - row["observed_at"] < 90
+        and all(row.get(field) is True for field in (
+            "same_key", "zero_cap", "byok_in_cap", "headroom", "prompt_zero", "completion_zero",
+        ))
+        and row.get("request_price") in ("zero", "unreported")
+    )

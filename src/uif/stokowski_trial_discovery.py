@@ -48,7 +48,7 @@ def _unobserved_adapter(route):
     return Adapter(route, read, project, capabilities, describe)
 
 
-def bind_trial_discovery(release, credential_available):
+def bind_trial_discovery(release, credential_available, *, account_checks_mount=False):
     """Add Foo readiness reads to the existing authenticated evidence adapters.
 
     The credential callback supplies only a redacted, same-key availability bit.
@@ -67,10 +67,10 @@ def bind_trial_discovery(release, credential_available):
 
     async def author_ready():
         return (
-            credential_available is not None
-            and os.geteuid() == endpoint.client_uid
+            os.geteuid() == endpoint.client_uid
             and _protected_path(endpoint.path, endpoint.owner_uid, stat.S_ISSOCK)
-            and await credential_available() is True
+            and (account_checks_mount
+                 or credential_available is not None and await credential_available() is True)
         )
 
     def wrap(adapter, role):
@@ -99,3 +99,55 @@ def bind_trial_discovery(release, credential_available):
         clock=existing.clock, interval=existing.interval, timeout=existing.timeout,
         diagnostics=existing.diagnostics,
     )
+
+
+def bind_openrouter_trial_evidence(release):
+    """Use the current protected readback for author selection and admission."""
+    from datetime import datetime, timedelta, timezone
+
+    from .handoff_store import digest
+    from .opencode_admission import FreeEvidence
+    from .provider_pool import RouteAvailability
+    from .stokowski_trial_author_transport import bind_trial_account_client
+    from .stokowski_trial_openrouter_readback import eligible, KEY_SHA256, MODEL
+
+    author = release.ports.author
+    route = author.route
+    if route.model != MODEL or release.opencode.credential_sha256 != KEY_SHA256:
+        raise ValueError("Protected account reader differs from the enrolled trial route")
+    read_account = bind_trial_account_client(release.author_endpoint)
+    current = None
+
+    async def read():
+        nonlocal current
+        current = await read_account()
+        return current
+
+    def project(row, request):
+        if not eligible(row, author.clock().timestamp()):
+            return None
+        observed = row["observed_at"]
+        return RouteAvailability(route, request, "available", observed, observed + 90,
+                                 digest(row), True, True, True)
+
+    async def evidence_for(availability):
+        if (
+            availability.route != route or not eligible(current, author.clock().timestamp())
+            or availability.receipt_sha256 != digest(current)
+        ):
+            return None
+        observed = datetime.fromtimestamp(current["observed_at"], timezone.utc)
+        return FreeEvidence(author.admission_route, observed, observed + timedelta(seconds=90),
+                            True, True)
+
+    existing = release.discovery
+    old = next((adapter for adapter in existing.adapters if adapter.route.route_id == route.route_id), None)
+    if old is not None and old.route != route:
+        raise ValueError("Protected account reader differs from enrolled route identity")
+    adapters = tuple(adapter for adapter in existing.adapters if adapter is not old)
+    discovery = NormalProviderDiscovery(
+        (*adapters, Adapter(route, read, project)), clock=existing.clock,
+        interval=max(existing.interval, 24), timeout=23, diagnostics=existing.diagnostics,
+    )
+    ports = replace(release.ports, author=replace(author, evidence_for=evidence_for))
+    return replace(release, discovery=discovery, ports=ports)
