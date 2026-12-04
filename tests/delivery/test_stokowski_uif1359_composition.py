@@ -12,12 +12,13 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from uif.native_model_adapter import OpenCodeProcess, OpenCodeTransport, TurnKey, UnconfirmedTurn
+from uif.native_model_adapter import OpenCodeProcess, OpenCodeTransport, TurnKey, Unavailable, UnconfirmedTurn
 from uif.opencode_admission import FreeEvidence, Route
 from uif.provider_pool import PoolRequest, PoolSelection, ProviderRoute, RouteAvailability
 from uif.quota_handoff import LinearKey
 from uif.handoff_store import digest
 from uif.stokowski_llamacpp_sender import LlamaCppSender
+from uif.stokowski_native_author_receipt import AuthorCaptureAuthority, encode_native_author_receipt
 from uif.stokowski_native_provider_runner import (
     ModelCall, NativeIssueObservation, NativeReviewReservation, NativeStage,
     ProviderSnapshot, provider_pool_reserver,
@@ -137,16 +138,21 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_exact_baidu_author_uses_one_injected_opencode_turn(self):
-        stage = self._stage("investigate", "author", "auto")
+        stage = self._stage("investigate", "author", "plan")
         execute = AsyncMock(return_value=_opencode_receipt("exact result", session="session"))
+        ports = self._ports(execute)
+        authority = AsyncMock(side_effect=AssertionError("plan cannot ask for writable custody"))
+        ports = replace(ports, author=replace(ports.author, source_authority=authority))
         sender = await reserve_uif1359_sender(
             stage, self._choice(self.author_route, "author"), None,
-            publication=object(), ports=self._ports(execute),
+            publication=object(), ports=ports,
         )
         current = AsyncMock()
         turn = TurnKey(self.issue_id, "investigate", 4, 0, self.operation, "opencode", self.model)
         result = await sender.invoke(ModelCall(turn, stage, "fixture prompt", None, None, current))
         self.assertEqual((result.session_id, result.text), ("session", "exact result"))
+        authority.assert_not_awaited()
+        execute.assert_awaited_once()
         current.assert_awaited_once()
         command = execute.await_args.args[0]
         self.assertEqual(command.provider, "openrouter")
@@ -154,8 +160,18 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(command.endpoint, "https://openrouter.ai/api/v1/chat/completions")
         self.assertEqual(command.argv[5:7], ("--model", "openrouter-baidu/" + self.model))
 
-    async def test_started_author_failure_is_not_retried_or_replaced(self):
+    async def test_writable_author_without_source_custody_does_not_reserve(self):
         stage = self._stage("investigate", "author", "auto")
+        execute = AsyncMock()
+        sender = await reserve_uif1359_sender(
+            stage, self._choice(self.author_route, "author"), None,
+            publication=object(), ports=self._ports(execute),
+        )
+        self.assertIsNone(sender)
+        execute.assert_not_awaited()
+
+    async def test_started_author_failure_is_not_retried_or_replaced(self):
+        stage = self._stage("investigate", "author", "plan")
         execute = AsyncMock(return_value=OpenCodeProcess(True, 1, ""))
         sender = await reserve_uif1359_sender(
             stage, self._choice(self.author_route, "author"), None,
@@ -170,7 +186,7 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
         execute.assert_awaited_once()
 
     async def test_author_availability_can_refresh_for_a_later_reservation(self):
-        stage = self._stage("investigate", "author", "auto")
+        stage = self._stage("investigate", "author", "plan")
         choice = self._choice(self.author_route, "author")
         stale = FreeEvidence(self.admission_route, self.now - timedelta(seconds=45),
                              self.now - timedelta(seconds=1), True, True)
@@ -204,7 +220,7 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
             publication = core_publication
             scope = publication.scope(issue)
             author_stage = NativeStage(self.issue_id, issue.identifier, "investigate", "author", 4, 0,
-                                       scope, "auto", workspace)
+                                       scope, "plan", workspace)
             author_execute = AsyncMock(return_value=_opencode_receipt("retained author evidence"))
             ports = self._ports(author_execute)
             author = await self._pooled(
@@ -276,6 +292,103 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(publication.full_accept(report, checkpoint))
             ports.publisher.publish.assert_not_awaited()
 
+    @unittest.skipUnless(_PINNED_CORE.is_dir() and os.getuid() == 1000, "pinned Foo Core and UID 1000 required")
+    async def test_git_checkpoint_requires_the_scoped_writer_receipt(self):
+        """A synthetic writer changes one file inside its correlated author operation."""
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            wrapper, baseline = self._git_candidate_workspace(workspace)
+            sys.path.insert(0, str(_PINNED_CORE))
+            try:
+                from stokowski import publication as core_publication
+                from stokowski import report as core_report
+            finally:
+                sys.path.remove(str(_PINNED_CORE))
+            issue = NativeIssueObservation(self.issue_id, "UIF-1359", "In Progress", "Title", "Scope")
+            comments = [{"id": "human-1", "body": "Review the exact committed candidate."}]
+            publication = core_publication
+            scope = publication.scope(issue)
+            author_stage = NativeStage(self.issue_id, issue.identifier, "investigate", "author", 4, 0,
+                                       scope, "auto", workspace)
+            async def write_during_author(_command):
+                (workspace / "candidate.txt").write_text("sealed committed candidate\n")
+                return _opencode_receipt("independent author report")
+
+            author_execute = AsyncMock(side_effect=write_during_author)
+            ports = self._ports(author_execute)
+            source_authority = AsyncMock(return_value=AuthorCaptureAuthority(
+                baseline, ("candidate.txt",), self.operation, True, True,
+            ))
+            ports = replace(ports, author=replace(ports.author, source_authority=source_authority))
+            author = await self._pooled(
+                author_stage, self._choice(self.author_route, "author", scope=scope), publication, ports,
+            )
+            author_result = await author.invoke(ModelCall(
+                TurnKey(self.issue_id, "investigate", 4, 0, self.operation, "opencode", self.model),
+                author_stage, "author prompt", None, None, AsyncMock(),
+            ))
+            self.assertIsNotNone(author_result.author_receipt)
+            authority = {
+                "role": "review", "repo": "maldous/uif", "base": "develop",
+                "origin": "https://github.com/maldous/uif.git",
+            }
+            with _core_git_environment(wrapper, baseline):
+                checkpoint = core_publication.checkpoint(workspace, issue, 4, authority, comments)
+            self.assertEqual(checkpoint["kind"], "git")
+            self.assertEqual(checkpoint["integration_baseline"], baseline)
+            self.assertNotEqual(checkpoint["candidate"], baseline)
+            settlement = _author_settlement(issue, scope, self.author_route, self.operation, author_result)
+            settlement["attempt"] = None  # Core stores None for the first author attempt.
+            retained = encode_native_author_receipt(author_result.author_receipt).decode("ascii")
+            review_stage = NativeStage(self.issue_id, issue.identifier, "independent-review", "review", 4, 0,
+                                       scope, "plan", workspace)
+            review_choice = self._choice(
+                self.review_route, "review", author_account=self.author_route.account_sha256,
+                source=hashlib.sha256(json.dumps(checkpoint, sort_keys=True).encode()).hexdigest(),
+                scope=scope, operation="4" * 32,
+            )
+            received = []
+            server = await _review_server(self.review_route.model, checkpoint, received)
+            port = server.sockets[0].getsockname()[1]
+            ports = self._ports(author_execute, LlamaCppSender("127.0.0.1", port,
+                                                                 self.review_route.model, "review", 64, 2))
+            reservation = NativeReviewReservation(
+                review_stage, issue, json.dumps(checkpoint).encode(), json.dumps(comments).encode(),
+                json.dumps(authority).encode(), json.dumps(settlement).encode(),
+                checkpoint["human_context_sha256"], AsyncMock(),
+            )
+            reviewer = await self._pooled(review_stage, review_choice, publication, ports, reservation)
+            review_call = ModelCall(
+                TurnKey(self.issue_id, "independent-review", 4, 0, "4" * 32,
+                        "llama.cpp", self.review_route.model),
+                review_stage, "native review prompt", None, None, AsyncMock(),
+            )
+            try:
+                with self.assertRaisesRegex(Unavailable, "actual author's workspace receipt"):
+                    await reviewer.invoke(review_call)
+                self.assertEqual(received, [])
+                settlement["provider_receipt"]["author_workspace_receipt"] = retained
+                wrong_attempt = {**settlement, "attempt": 2}
+                wrong_reservation = replace(reservation, author_settlement_json=json.dumps(wrong_attempt).encode())
+                wrong = await self._pooled(review_stage, review_choice, publication, ports, wrong_reservation)
+                with self.assertRaisesRegex(Unavailable, "settled writer attempt"):
+                    await wrong.invoke(review_call)
+                self.assertEqual(received, [])
+                bound = replace(reservation, author_settlement_json=json.dumps(settlement).encode())
+                reviewer = await self._pooled(review_stage, review_choice, publication, ports, bound)
+                result = await reviewer.invoke(review_call)
+            finally:
+                server.close()
+                await server.wait_closed()
+            self.assertIn("sealed committed candidate", received[0])
+            self.assertNotIn("independent author report", received[0])
+            with _core_git_environment(wrapper, baseline):
+                report = core_report.load(workspace, result.text)
+                self.assertTrue(core_publication.retain_acceptance(workspace, issue, 4, report))
+                record = core_publication.accepted(workspace, issue, 4, {**authority, "role": "publish"})
+            self.assertEqual(record["binding"], checkpoint)
+            self.assertEqual(record["accepted_review"], report)
+
     async def test_tampered_or_aliased_settlement_never_reaches_local_reviewer(self):
         for mutation in ("session", "alias", "identity", "author-account"):
             with self.subTest(mutation=mutation), tempfile.TemporaryDirectory() as directory:
@@ -346,6 +459,30 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
         git("add", "README.md")
         git("commit", "-qm", "baseline")
         git("update-ref", "refs/remotes/origin/develop", "HEAD")
+
+    def _git_candidate_workspace(self, workspace):
+        env = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
+        def git(*args):
+            return subprocess.run(["git", *args], cwd=workspace, env=env, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+        git("init", "-q", "-b", "develop")
+        git("config", "user.email", "fixture@example.invalid")
+        git("config", "user.name", "Fixture")
+        (workspace / "README.md").write_text("baseline\n")
+        git("add", "README.md")
+        git("commit", "-qm", "baseline")
+        baseline = git("rev-parse", "HEAD")
+        git("remote", "add", "origin", "https://github.com/maldous/uif.git")
+        git("update-ref", "refs/remotes/origin/develop", baseline)
+        wrapper = workspace / ".git" / "git-wrapper"
+        wrapper.mkdir()
+        (wrapper / "git").write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1\" = ls-remote ]; then printf '%s\\t%s\\n' \"$UIF_GIT_BASELINE\" \"$4\"; exit 0; fi\n"
+            "exec /usr/bin/git \"$@\"\n",
+        )
+        (wrapper / "git").chmod(0o700)
+        return wrapper, baseline
 
     def test_install_uses_existing_roster_with_protected_publish_pooling_only(self):
         ports = self._ports(AsyncMock())
@@ -466,6 +603,10 @@ async def _review_server(model, binding, received):
 class _core_git_environment:
     """Avoid inherited connector Git configs when exercising pinned Core only."""
 
+    def __init__(self, git_wrapper=None, baseline=None):
+        self.git_wrapper = git_wrapper
+        self.baseline = baseline
+
     def __enter__(self):
         self.values = {
             key: value for key, value in os.environ.items()
@@ -474,6 +615,13 @@ class _core_git_environment:
         }
         for key in self.values:
             os.environ.pop(key, None)
+        self.path = os.environ.get("PATH")
+        if self.git_wrapper is not None:
+            os.environ["PATH"] = str(self.git_wrapper) + ":" + self.path
+            os.environ["UIF_GIT_BASELINE"] = self.baseline
 
     def __exit__(self, exc_type, exc, traceback):
         os.environ.update(self.values)
+        if self.git_wrapper is not None:
+            os.environ["PATH"] = self.path
+            os.environ.pop("UIF_GIT_BASELINE", None)

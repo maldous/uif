@@ -537,6 +537,7 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                     issue.identifier, stage.run, stage.stage, sender.client, sender.model,
                     extra={"linked_to": issue.identifier})
 
+        author_workspace_receipt = None
         try:
             if sender.invoke is None:
                 cfg = replace(claude_cfg, model=sender.model, fallback_model=None)
@@ -557,6 +558,23 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
 
                 result = await run_selected_turn(key, selected=(sender.client, sender.model),
                                                  invoke=invoke)
+                if result.author_receipt is not None:
+                    from .stokowski_native_author_receipt import NativeAuthorReceipt, encode_native_author_receipt
+
+                    receipt = result.author_receipt
+                    if (
+                        type(receipt) is not NativeAuthorReceipt or role != "author"
+                        or receipt.route != sender.selected_route
+                        or (receipt.issue_id, receipt.identifier, receipt.scope_sha256, receipt.run, receipt.attempt)
+                        != (stage.issue_id, stage.issue_identifier, stage.scope_sha256, stage.run, stage.attempt)
+                        or (receipt.operation, receipt.invocation, receipt.session_id)
+                        != (sender.invocation, sender.invocation, result.session_id)
+                    ):
+                        raise UnconfirmedTurn("Native author workspace receipt does not match the selected operation")
+                    try:
+                        author_workspace_receipt = encode_native_author_receipt(receipt).decode("ascii")
+                    except (TypeError, ValueError, Unavailable) as exc:
+                        raise UnconfirmedTurn("Native author workspace receipt could not be retained") from exc
                 attempt.session_id = result.session_id
                 attempt.result_text = result.text
                 attempt.last_message = result.text[:200]
@@ -578,6 +596,8 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
         if not _owns_stage(owner, issue, attempt, task):
             raise UnconfirmedTurn("Provider completed after native custody changed")
         attempt.native_provider_receipt = {**binding, "session_id": attempt.session_id}
+        if author_workspace_receipt is not None:
+            attempt.native_provider_receipt["author_workspace_receipt"] = author_workspace_receipt
         return attempt
 
     native_settlement = orchestrator.Orchestrator._new_settlement
@@ -590,7 +610,8 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
             record["provider_receipt"] = receipt
             if "selected_route" in receipt:
                 record["provider_intent"] = {
-                    key: value for key, value in receipt.items() if key != "session_id"
+                    key: value for key, value in receipt.items()
+                    if key not in {"session_id", "author_workspace_receipt"}
                 }
             owner._save_settlement(issue, record)
         return record

@@ -9,7 +9,11 @@ from decimal import Decimal
 import json
 import re
 from pathlib import Path
-from typing import Awaitable, Callable
+from typing import TYPE_CHECKING, Awaitable, Callable
+
+
+if TYPE_CHECKING:
+    from .stokowski_native_author_receipt import NativeAuthorReceipt
 
 
 @dataclass(frozen=True)
@@ -28,6 +32,7 @@ class ModelResult:
     turn: TurnKey
     session_id: str
     text: str
+    author_receipt: "NativeAuthorReceipt | None" = None
 
 
 class Unavailable(Exception):

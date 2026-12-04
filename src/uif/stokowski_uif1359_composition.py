@@ -9,7 +9,8 @@ uncertainty is propagated rather than retried or substituted.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import asyncio
+from dataclasses import dataclass, replace
 from datetime import datetime
 import hashlib
 import json
@@ -33,6 +34,13 @@ from .stokowski_local_candidate_review import (
     LocalCandidateReview,
     ReviewContext,
     SourceFreeReceipt,
+)
+from .stokowski_native_author_receipt import (
+    AuthorCaptureAuthority,
+    capture_author_postimage,
+    prepare_author_workspace,
+    restore_native_author_receipt,
+    verify_author_candidate,
 )
 from .stokowski_native_git_publisher import (
     NativeGitPublisherSender,
@@ -70,6 +78,7 @@ class OpenRouterAuthorPort:
     submitted_model: str
     resolved_model: str
     adapter_route: dict
+    source_authority: Callable[[ModelCall], Awaitable[AuthorCaptureAuthority]] | None = None
 
 
 @dataclass(frozen=True)
@@ -129,6 +138,7 @@ def _author_port_identity_matches(port: OpenRouterAuthorPort, route: ProviderRou
         and (transport.provider, transport.model, transport.account)
         == (admission.provider, admission.model, admission.account)
         and callable(port.execute)
+        and (port.source_authority is None or callable(port.source_authority))
         and isinstance(port.submitted_model, str)
         and isinstance(port.resolved_model, str)
         and (route.model, admission.model, transport.model) == (port.submitted_model,) * 3
@@ -153,6 +163,9 @@ def _author_port_matches(port: OpenRouterAuthorPort, stage: NativeStage, route: 
         type(stage) is NativeStage
         and (stage.stage, stage.role) == ("investigate", "author")
         and _author_port_identity_matches(port, route)
+        and (stage.permission_mode == "plan" or (
+            stage.permission_mode in {"auto", "workspace-write"} and port.source_authority is not None
+        ))
     )
 
 
@@ -222,7 +235,14 @@ async def reserve_uif1359_sender(
             # Core records its provider intent only after its own current-stage
             # fence.  Recheck immediately before the one admitted process call.
             await call.assert_current()
-            return await run_opencode_turn(
+            prepared = None
+            if stage.permission_mode in {"auto", "workspace-write"}:
+                authority = await port.source_authority(call)
+                prepared = await prepare_author_workspace(
+                    stage.workspace, stage, call.turn, route, authority, call.assert_current,
+                    max_file_bytes=1024 * 1024,
+                )
+            result = await run_opencode_turn(
                 call.turn,
                 original=call.turn,
                 selected=(route.client, route.model),
@@ -239,6 +259,10 @@ async def reserve_uif1359_sender(
                 original_selection=None,
                 execute=port.execute,
             )
+            if prepared is not None:
+                receipt = await capture_author_postimage(prepared, result, call.assert_current)
+                result = replace(result, author_receipt=receipt)
+            return result
 
         return ReservedSender(stage, route.route_id, route.client, route.model, operation, invoke)
 
@@ -251,7 +275,7 @@ async def reserve_uif1359_sender(
         operation = _operation(choice, route)
 
         async def current(call: ModelCall) -> ReviewContext:
-            return await source_free_review_context(
+            return await native_review_context(
                 publication, call, review, choice.observation, ports.author,
             )
 
@@ -346,22 +370,16 @@ def _retained_source_free_artifact(settlement: dict) -> bytes:
     raise Unavailable("Settled author has no retained source-free artifact")
 
 
-async def source_free_review_context(
+async def native_review_context(
     publication: object,
     call: ModelCall,
     review: NativeReviewReservation,
     review_receipt: RouteAvailability,
     author_port: OpenRouterAuthorPort,
 ) -> ReviewContext:
-    """Derive source-free review lineage from protected Core settlement bytes.
-
-    The NativeReviewReservation is captured before provider intent.  Its
-    checkpoint proves the Core-created source-free binding; its settlement is
-    the only accepted author receipt/artifact source.  This function performs
-    no model or network operation.
-    """
+    """Derive candidate and writer lineage from protected Core settlement bytes."""
     if type(call) is not ModelCall or type(review) is not NativeReviewReservation:
-        raise Unavailable("Native source-free review inputs are unavailable")
+        raise Unavailable("Native review inputs are unavailable")
     if (
         call.stage != review.stage
         or (call.stage.stage, call.stage.role, call.stage.permission_mode)
@@ -369,7 +387,7 @@ async def source_free_review_context(
         or type(review_receipt) is not RouteAvailability
         or review_receipt.route.client != "llama.cpp"
     ):
-        raise Unavailable("Native source-free review inputs do not match the stage")
+        raise Unavailable("Native review inputs do not match the stage")
     await review.assert_current()
     checkpoint = _json_object(review.checkpoint_json, "review checkpoint")
     settlement = _json_object(review.author_settlement_json, "author settlement")
@@ -379,20 +397,19 @@ async def source_free_review_context(
     expected_checkpoint = {
         "issue": issue.identifier, "issue_id": issue.id,
         "state": "independent-review", "run": stage.run,
-        "scope_sha256": stage.scope_sha256, "kind": "source-free",
-        "candidate": issue.id, "invocation": checkpoint.get("invocation"),
+        "scope_sha256": stage.scope_sha256, "invocation": checkpoint.get("invocation"),
         "human_context_sha256": publication.human_context(comments),
     }
     if type(comments) is not list or authority.get("role") != "review":
-        raise Unavailable("Core source-free review authority is unavailable")
+        raise Unavailable("Core review authority is unavailable")
     if type(getattr(issue, "id", None)) is not str or type(getattr(issue, "identifier", None)) is not str:
-        raise Unavailable("Core source-free issue identity is unavailable")
+        raise Unavailable("Core review issue identity is unavailable")
     if publication.scope(issue) != stage.scope_sha256:
-        raise Unavailable("Core source-free scope changed before review")
-    if checkpoint != expected_checkpoint:
-        raise Unavailable("Core source-free checkpoint does not bind the current review")
+        raise Unavailable("Core scope changed before review")
+    if any(checkpoint.get(name) != value for name, value in expected_checkpoint.items()):
+        raise Unavailable("Core checkpoint does not bind the current review")
     if not isinstance(checkpoint["invocation"], str) or not _HEX32.fullmatch(checkpoint["invocation"]):
-        raise Unavailable("Core source-free checkpoint has no exact invocation")
+        raise Unavailable("Core checkpoint has no exact invocation")
     receipt = settlement.get("provider_receipt")
     author_route = _recorded_author_route(receipt)
     if not _author_port_identity_matches(author_port, author_route):
@@ -414,6 +431,28 @@ async def source_free_review_context(
         or not _HEX32.fullmatch(receipt["invocation"])
     ):
         raise Unavailable("Settled author receipt does not bind this review")
+    if checkpoint.get("kind") == "git":
+        raw_writer = receipt.get("author_workspace_receipt")
+        if type(raw_writer) is not str or not raw_writer.isascii():
+            raise Unavailable("Sealed Git candidate lacks the actual author's workspace receipt")
+        repo, base, _origin = publication.target(authority)
+        if (checkpoint.get("repo"), checkpoint.get("base")) != (repo, base):
+            raise Unavailable("Sealed Git candidate does not match current review authority")
+        writer = restore_native_author_receipt(
+            raw_writer.encode("ascii"), route=author_route, operation=receipt["invocation"],
+            session_id=receipt["session_id"],
+        )
+        settled_attempt = settlement.get("attempt")
+        if "attempt" not in settlement or (settled_attempt is not None and type(settled_attempt) is not int):
+            raise Unavailable("Sealed Git candidate lacks the settled writer attempt")
+        if (settled_attempt if settled_attempt is not None else 0) != writer.attempt:
+            raise Unavailable("Sealed Git candidate does not match the settled writer attempt")
+        await asyncio.to_thread(verify_author_candidate, stage.workspace, stage, author_route, writer, checkpoint)
+        await review.assert_current()
+        lineage = AuthorArtifactBinding(writer.operation, checkpoint["invocation"], checkpoint["candidate"])
+        return ReviewContext(issue, comments, authority, checkpoint, settlement, author_route, review_receipt, lineage)
+    if checkpoint != {**expected_checkpoint, "kind": "source-free", "candidate": issue.id}:
+        raise Unavailable("Core source-free checkpoint does not bind the current review")
     artifact = _retained_source_free_artifact(settlement)
     artifact_sha256 = hashlib.sha256(artifact).hexdigest()
     source_free = SourceFreeReceipt(

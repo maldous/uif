@@ -16,6 +16,9 @@ from uif.provider_discovery import NormalProviderDiscovery, ProviderReadCooldown
 from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability
 from uif.quota_handoff import LinearKey
 from uif.stokowski_provider_observer import OwnerProviderRequest, bind_provider_observer
+from uif.stokowski_native_author_receipt import (
+    AuthorFileState, NativeAuthorReceipt, restore_native_author_receipt,
+)
 from uif.stokowski_native_git_publisher import (
     NativeGitPublisherSender, ProtectedGitPublicationReceipt,
     register_native_git_publication,
@@ -816,6 +819,36 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.assertEqual(runner.records[-1]["phase"], "complete")
         self.assertEqual(runner.records[-1]["provider_outcome"], "not-invoked")
         self.assertEqual(attempt.status, "failed")
+        self.stock.assert_not_awaited()
+
+    async def test_writer_postimages_are_retained_with_the_exact_completed_route(self):
+        issue, attempt, runner = self.case()
+        route = ProviderRoute(
+            "author-route", "openrouter", "opencode", "exact-free", "b" * 64, "c" * 64,
+            "d" * 64, "e" * 64, "workspace", "project", "owner/repo", frozenset({"author"}),
+        )
+        operation = "f" * 32
+        session = "exact-writer-session"
+        preimage = AuthorFileState("candidate.md", None, None, None)
+        postimage = AuthorFileState("candidate.md", "100644", "1" * 64, "2" * 40)
+        receipt = NativeAuthorReceipt(
+            issue.id, issue.identifier, issue.scope, "investigate", "author", 3, 0, operation,
+            route.route_id, route.client, route.model, session, route, operation, "3" * 40,
+            (4, 5), (preimage,), (postimage,), 4096, True, True,
+        )
+
+        async def choose(stage):
+            async def invoke(call):
+                return ModelResult(call.turn, session, "completed writer report", receipt)
+            return ReservedSender(stage, route.route_id, route.client, route.model, operation, invoke, route)
+
+        self.reserve.side_effect = choose
+        await runner._run_worker(issue, attempt)
+        record = runner.records[-1]
+        self.assertNotIn("author_workspace_receipt", record["provider_intent"])
+        value = record["provider_receipt"]["author_workspace_receipt"].encode("ascii")
+        self.assertEqual(restore_native_author_receipt(value, route=route, operation=operation, session_id=session),
+                         receipt)
         self.stock.assert_not_awaited()
 
     async def test_wrong_reservation_and_changed_owner_never_send(self):
