@@ -43,6 +43,20 @@ Bind the service credential independently through systemd and
 verify its identity with a redacted readback. A key in a shell belongs to that
 shell's environment and is not inherited by an already running system unit.
 
+For the scoped UIF-1359 trial, the release custodian supplies a digest-pinned
+configuration exporting a `UIF1359Release` as `release`. Select the reviewed
+UIF package from the protected release archive on the launcher import path.
+Use `render_installer` from that package to produce the launcher file and pin
+its bytes with the existing `--model-runner` argument. The release configuration
+binds the exact native author stage and prepared source authority, the
+root-owned OpenCode executable and systemd mount, an independently qualified
+loopback reviewer, and the existing protected GitHub publisher configuration
+and repository custody callback. Verify the endpoint and receipt from the
+reviewer owner before enrollment. The binder verifies executable and key pins
+and rejects observations that offer a different route for the scoped trial.
+The checked-in builder and isolated fixture are source evidence. Effective
+service selection and the exact native stage still require live readback.
+
 The paired Control transitions below apply only to the paired edition. On the
 native-only release, use the original paired authority only to reconcile retained
 paired operations. Preserve unknown outcomes and continue unrelated eligible

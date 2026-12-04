@@ -502,6 +502,76 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(await install.call_args.args[3](stage), NativeRunner.CONFIGURED)
         owner.assert_awaited_once_with(stage)
 
+    async def test_release_binds_real_ports_and_refuses_trial_fallback(self):
+        from uif.provider_discovery import Adapter, NormalProviderDiscovery
+        from uif.stokowski_github_publisher_runtime import (
+            GitHubPublisherExecutionBinding, UIFCheckRequirementsSource,
+        )
+        from uif.stokowski_native_provider_runner import NativeRunner
+        from uif.stokowski_opencode_systemd_credential import SystemdOpenCodeBinding
+        from uif.stokowski_uif1359_release import UIF1359Release, bind_release
+
+        stage = self._stage("investigate", "author", "plan")
+        ports = self._ports(AsyncMock())
+        ports = replace(ports, author=replace(ports.author, writable_stage=stage,
+                                             source_authority=AsyncMock()))
+        discovery = NormalProviderDiscovery(tuple(
+            Adapter(route, AsyncMock(), lambda *_: None)
+            for route in (self.author_route, self.review_route, self.publisher_route)
+        ), clock=lambda: 2, interval=2, timeout=1)
+        opencode = SystemdOpenCodeBinding(
+            "fixture.service", "key", "a" * 64, 1000, 1000, stage.workspace,
+            Path("/fixture/home"), Path("/fixture/config"), "a" * 64,
+            Path(self.transport.executable), "b" * 64, "/usr/bin", 1024, 1024, 1, "e" * 64,
+        )
+        github = GitHubPublisherExecutionBinding(
+            1000, stage.workspace.parent, Path("/fixture/home"), "/usr/bin",
+            Path("/usr/bin/git"), "1" * 64, Path("/usr/bin/gh"), "2" * 64,
+            Path("/fixture/gitconfig"), "3" * 64, "4" * 64,
+        )
+        owner = AsyncMock(return_value=NativeRunner.CONFIGURED)
+        release = UIF1359Release(discovery, owner, AsyncMock(), ports, opencode, github,
+                                 UIFCheckRequirementsSource(b"fixture", "5" * 64), AsyncMock())
+        with (
+            patch("uif.stokowski_uif1359_release.bind_systemd_opencode_executor") as author,
+            patch("uif.stokowski_uif1359_release.build_uif_github_publisher") as publisher,
+            patch("uif.stokowski_uif1359_release.bind_uif1359_model_runner") as assemble,
+        ):
+            with self.assertRaises(ValueError):
+                bind_release(replace(release, opencode=replace(opencode,
+                                                               configuration_sha256="9" * 64)))
+            author.assert_not_called()
+            with self.assertRaises(ValueError):
+                bind_release(replace(release, repository_custody=None))
+            self.assertIs(bind_release(release), assemble.return_value)
+            author.assert_called_once_with(opencode)
+            publisher.assert_called_once_with(github, release.check_requirements,
+                                              release.repository_custody)
+            _, observe, _, bound = assemble.call_args.args
+            self.assertIs(bound.author.execute, author.return_value)
+            self.assertIs(bound.publisher.publish, publisher.return_value)
+            self.assertIsNone(await observe(stage))
+            self.assertIs(await observe(replace(stage, issue_id="other")), NativeRunner.CONFIGURED)
+
+    def test_rendered_installer_executes_only_the_pinned_configuration(self):
+        from uif.stokowski_uif1359_release import render_installer
+
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "release.py"
+            raw = b"release = 'fixture'\n"
+            config.write_bytes(raw)
+            namespace = {}
+            exec(render_installer(config, hashlib.sha256(raw).hexdigest()), namespace)
+            with patch("uif.stokowski_uif1359_release.bind_release") as bind:
+                # The generated launcher imports the binding when it is loaded.
+                exec(render_installer(config, hashlib.sha256(raw).hexdigest()), namespace)
+                namespace["install_model_runner"]("core", "publication")
+                bind.assert_called_once_with("fixture")
+                bind.return_value.assert_called_once_with("core", "publication")
+                config.write_bytes(b"raise AssertionError('must not execute')\n")
+                with self.assertRaisesRegex(ValueError, "digest differs"):
+                    namespace["install_model_runner"]("core", "publication")
+
     def test_install_uses_existing_roster_with_protected_publish_pooling_only(self):
         ports = self._ports(AsyncMock())
         with patch("uif.stokowski_uif1359_composition.install_provider_roster") as install:
