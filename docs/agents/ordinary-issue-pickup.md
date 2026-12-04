@@ -19,6 +19,27 @@ writable selection for UIF-1374. Reconcile that exact selection and the enrolled
 runner with the native owner before dispatch. The old proof label does not
 authorize a different issue. [UIF-1361 entry](https://linear.app/maldous/issue/UIF-1361#comment-fef5a762-774e-4373-90a1-3b0c34c8a945) · [UIF-1374 assessment](https://linear.app/maldous/issue/UIF-1374#comment-5bba6b8a-80e0-4616-b331-4ffbac24afe4)
 
+### Recover native writer inputs from their owners
+
+Read the installed orchestrator at `_native_stage_binding`,
+`_publish_run_report` and `_prepare_working_source`. A qualifying assessment
+can retain a controller-authored working-source selection and post a matching
+`stokowski:working-source` marker. At investigation entry,
+`publication.prepare_working_source` checks the current issue, scope, human
+context, original comment and trusted repository before preparing the checkout.
+A blocked assessment does not produce that source disposition. Compare the
+issue's settlement and `.stokowski/working-source.json` before requesting
+another assessment. An owner approval comment by itself supplies neither
+artifact.
+
+The runner's current-stage callback joins the exact Core task, claim, run and
+workspace to authenticated Linear readback. The author port still needs the
+prepared base, approved paths and observed writer isolation for that same
+operation. A client permission flag alone does not demonstrate process
+containment. Bind the service credential independently through systemd and
+verify its identity with a redacted readback. A key in a shell belongs to that
+shell's environment and is not inherited by an already running system unit.
+
 The paired Control transitions below apply only to the paired edition. On the
 native-only release, use the original paired authority only to reconcile retained
 paired operations. Preserve unknown outcomes and continue unrelated eligible

@@ -6,7 +6,7 @@
       "from_state": "Candidate",
       "to_state": "Claimed",
       "context": "Native-only Foo. The effective workflow selects an eligible author stage with writable scope for the exact issue.",
-      "action": "Verify native task registration, reserved slot, prepared source and effective writer mode before the runner starts.",
+      "action": "Verify native task registration and reserved slot, the controller working-source disposition and authenticated readback, then effective writer mode and actual confinement before the runner starts.",
       "response": "A default plan investigation or an assessment registration cannot establish writable author custody. A retained paired claim is reconciled through its original authority.",
       "evidence": {
         "fixture": [],
