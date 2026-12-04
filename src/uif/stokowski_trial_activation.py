@@ -183,6 +183,44 @@ def bind_trial_core_observer(binding, review, publish, publication):
     return observe
 
 
+def bind_trial_source_authority(binding, publication):
+    """Derive the approved docs-only author scope from Core's prepared source."""
+    from .stokowski_native_author_receipt import AuthorCaptureAuthority
+    from .stokowski_native_provider_runner import ModelCall
+
+    async def authority(call):
+        if type(call) is not ModelCall or not callable(call.assert_current):
+            raise Unavailable("Trial author has no current Core fence")
+        stage = call.stage
+        if (
+            (stage.issue_id, stage.scope_sha256, stage.workspace, stage.stage, stage.role)
+            != (binding.endpoint.issue_id, binding.endpoint.scope_sha256, binding.workspace,
+                "investigate", "author")
+            or (call.turn.issue_id, call.turn.run, call.turn.attempt)
+            != (stage.issue_id, stage.run, stage.attempt)
+        ):
+            raise Unavailable("Trial author scope differs from the native attempt")
+        await call.assert_current()
+        selected = publication.read(stage.workspace, publication.WORKING_SOURCE)
+        source = selected.get("selection")
+        if (
+            (selected.get("phase"), selected.get("issue_id"), selected.get("run"),
+             selected.get("scope_sha256"))
+            != ("prepared", stage.issue_id, stage.run, stage.scope_sha256)
+            or type(source) is not dict
+            or (source.get("repo"), source.get("ref")) != ("maldous/uif", "refs/heads/develop")
+            or not re.fullmatch(r"[0-9a-f]{40}", str(source.get("commit")))
+        ):
+            raise Unavailable("Trial author needs Core's exact prepared develop source")
+        await call.assert_current()
+        return AuthorCaptureAuthority(
+            source["commit"], ("docs/agents/delivery-continuation.md",),
+            call.turn.invocation, workspace_exclusive=True, sandbox_workspace_write=True,
+        )
+
+    return authority
+
+
 def bind_trial_activation_release(release):
     """Compose the reviewed native release from the exact protected author socket."""
     from dataclasses import replace
@@ -200,7 +238,9 @@ def bind_trial_activation_release(release):
             binding, release.ports.reviewer.route, release.ports.publisher.route, publication,
         )
         custody = bind_trial_publisher_custody(binding, publication)
-        return bind_release(replace(release, observe_owner=observe,
-                                    repository_custody=custody))(orchestrator, publication)
+        authority = bind_trial_source_authority(binding, publication)
+        ports = replace(release.ports, author=replace(release.ports.author, source_authority=authority))
+        configured = replace(release, observe_owner=observe, repository_custody=custody, ports=ports)
+        return bind_release(configured)(orchestrator, publication)
 
     return install

@@ -8,9 +8,9 @@ from uif.native_model_adapter import OpenCodeProcess, Unavailable
 from uif.provider_pool import ProviderRoute
 from uif.stokowski_github_publisher_runtime import GitHubPublisherExecutionBinding
 from uif.stokowski_native_git_publisher import GitPublicationBinding, ProtectedGitPublicationRequest
-from uif.stokowski_native_provider_runner import NativeRunner, NativeStage
+from uif.stokowski_native_provider_runner import ModelCall, NativeRunner, NativeStage
 from uif.stokowski_trial_activation import (
-    TrialPublisherCustody, bind_trial_core_observer, bind_trial_publisher_custody,
+    TrialPublisherCustody, bind_trial_core_observer, bind_trial_publisher_custody, bind_trial_source_authority,
 )
 from uif.stokowski_trial_author_transport import TrialAuthorEndpoint
 
@@ -45,6 +45,27 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result.request.route_ids, ("author",))
             self.assertIs(await observe(replace(self.stage, issue_id="other")), NativeRunner.CONFIGURED)
             self.assertIsNone(await observe(replace(self.stage, run=2)))
+
+    async def test_author_scope_requires_current_prepared_source(self):
+        record = {
+            "issue_id": self.stage.issue_id, "run": self.stage.run,
+            "scope_sha256": self.stage.scope_sha256, "phase": "prepared",
+            "selection": {"repo": "maldous/uif", "ref": "refs/heads/develop", "commit": "b" * 40},
+        }
+        publication = SimpleNamespace(WORKING_SOURCE=object(), read=lambda *_: record)
+        turn = SimpleNamespace(issue_id=self.stage.issue_id, run=self.stage.run,
+                               attempt=self.stage.attempt, invocation="7" * 32)
+        fence = AsyncMock()
+        call = ModelCall(turn, self.stage, "", None, None, fence)
+        authorize = bind_trial_source_authority(self.binding, publication)
+        authority = await authorize(call)
+        self.assertEqual(authority.source_base_commit, "b" * 40)
+        self.assertEqual(authority.approved_paths, ("docs/agents/delivery-continuation.md",))
+        self.assertEqual(authority.operation, turn.invocation)
+        self.assertEqual(fence.await_count, 2)
+        record["run"] += 1
+        with self.assertRaises(Unavailable):
+            await authorize(call)
 
     async def test_publisher_custody_requires_same_terminal_author(self):
         accepted = GitPublicationBinding(
