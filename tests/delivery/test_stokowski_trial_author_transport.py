@@ -8,6 +8,9 @@ import threading
 import unittest
 
 from uif.native_model_adapter import OpenCodeProcess, Unavailable, UnconfirmedTurn
+from uif.stokowski_trial_author_owner import (
+    TrialAuthorExit, TrialAuthorOwner, TrialAuthorPostimage, TrialAuthorSource, bind_trial_author_owner,
+)
 from uif.stokowski_trial_author_transport import (
     TrialAuthorEndpoint, TrialAuthorOriginal, bind_trial_author_client, serve_trial_author,
 )
@@ -28,16 +31,38 @@ class TrialAuthorTransportTests(unittest.IsolatedAsyncioTestCase):
             launches = []
             failures = []
 
-            def owner(action, key, prompt):
-                if action == "run" and key not in durable:
-                    launches.append(prompt)
-                    durable[key] = result
-                return durable.get(key)
+            source = TrialAuthorSource("d" * 40, (("fixture.md", None),))
+            reserved = set()
+
+            def reserve(key):
+                if key in reserved:
+                    return None
+                reserved.add(key)
+                return source
+
+            def launch(key, approved, prompt):
+                self.assertEqual(key, original)
+                self.assertEqual(approved, source)
+                launches.append(prompt)
+                return TrialAuthorExit(
+                    result, "e" * 32, uid + 2, True, source.commit,
+                    (TrialAuthorPostimage("fixture.md", None, b"checked"),),
+                )
+
+            def adopt(key, approved, invocation, postimages, process):
+                self.assertEqual(invocation, "e" * 32)
+                self.assertEqual(postimages[0].content, b"checked")
+                durable[key] = process
+
+            def build_owner():
+                return bind_trial_author_owner(TrialAuthorOwner(
+                    uid or 1000, reserve, launch, adopt, durable.get,
+                ))
 
             def server(listener, binding):
                 try:
                     with listener.accept()[0] as connection:
-                        serve_trial_author(connection, binding, owner)
+                        serve_trial_author(connection, binding, build_owner())
                 except Exception as exc:
                     failures.append(exc)
 
@@ -64,3 +89,27 @@ class TrialAuthorTransportTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Unavailable):
                 await exchange(None, client_endpoint=replace(endpoint, owner_uid=uid + 1))
             self.assertEqual(launches, ["bounded report prompt"])
+
+    def test_owner_never_adopts_escaped_or_unsettled_candidate(self):
+        from unittest.mock import Mock
+
+        original = TrialAuthorOriginal("fixture", "a" * 64, 1, 0, "b" * 32)
+        source = TrialAuthorSource("c" * 40, (("docs/approved.md", None),))
+        exited = TrialAuthorExit(
+            OpenCodeProcess(True, 0, "report", ""), "d" * 32, 65534, True,
+            source.commit, (TrialAuthorPostimage("docs/approved.md", None, b"checked"),),
+        )
+        for invalid in (
+            replace(exited, child_tree_gone=False),
+            replace(exited, source_commit="e" * 40),
+            replace(exited, author_uid=1000),
+            replace(exited, postimages=(TrialAuthorPostimage(".git/config", None, b"escaped"),)),
+        ):
+            with self.subTest(invalid=invalid):
+                adopt = Mock()
+                resolver = bind_trial_author_owner(TrialAuthorOwner(
+                    1000, Mock(return_value=source), Mock(return_value=invalid), adopt, Mock(),
+                ))
+                with self.assertRaises(UnconfirmedTurn):
+                    resolver("run", original, "fixture")
+                adopt.assert_not_called()
