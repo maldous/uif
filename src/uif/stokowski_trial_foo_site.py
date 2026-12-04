@@ -156,3 +156,86 @@ def receive_foo_trial_socket(site, publication):
         if connection.family != socket.AF_UNIX or connection.getsockname() != str(site.endpoint.path):
             raise ValueError("Foo trial site received a different socket")
         bind_foo_trial_site(site, publication)(connection)
+
+
+def render_foo_trial_receiver(*, configuration, configuration_sha256, package,
+                              package_sha256, publication_source, publication_sha256):
+    """Render an argument-free receiver from the exact protected release files."""
+    files = (
+        (configuration, configuration_sha256),
+        (package, package_sha256),
+        (publication_source, publication_sha256),
+    )
+    if any(
+        not isinstance(path, Path) or not path.is_absolute()
+        or not re.fullmatch(r"/[A-Za-z0-9_./-]+", str(path)) or ".." in path.parts
+        or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+        for path, digest in files
+    ):
+        raise ValueError("Expected absolute paths and exact Foo receiver release pins")
+    pinned = tuple((str(path), digest) for path, digest in files)
+    return f'''#!/usr/bin/python3 -I
+from hashlib import file_digest, sha256
+import os
+from pathlib import Path
+import stat
+import sys
+from types import ModuleType
+
+if os.geteuid() != 0 or len(sys.argv) != 1 or not sys.flags.isolated:
+    raise SystemExit("Expected fixed isolated Foo receiver")
+
+def pinned_file(name, digest):
+    path = Path(name)
+    if path.resolve(strict=True) != path:
+        raise SystemExit("Foo receiver artifact is not canonical")
+    info = path.stat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022 or info.st_nlink != 1:
+        raise SystemExit("Foo receiver artifact lacks root custody")
+    for parent in path.parents:
+        info = parent.stat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+            raise SystemExit("Foo receiver artifact parent lacks root custody")
+    with path.open("rb") as source:
+        if file_digest(source, "sha256").hexdigest() != digest:
+            raise SystemExit("Foo receiver artifact digest differs")
+    return path
+
+configuration, package, core = (pinned_file(*item) for item in {pinned!r})
+sys.path.insert(0, str(package))
+from uif.stokowski_trial_foo_site import receive_foo_trial_socket
+publication = ModuleType("_pinned_stokowski_publication")
+raw = core.read_bytes()
+if sha256(raw).hexdigest() != {publication_sha256!r}:
+    raise SystemExit("Foo receiver Core publication digest differs")
+exec(compile(raw, str(core), "exec"), publication.__dict__)
+namespace = {{"__file__": str(configuration), "__name__": "_pinned_foo_trial_site"}}
+raw = configuration.read_bytes()
+if sha256(raw).hexdigest() != {configuration_sha256!r}:
+    raise SystemExit("Foo receiver configuration digest differs")
+exec(compile(raw, str(configuration), "exec"), namespace)
+receive_foo_trial_socket(namespace["site"], publication)
+'''.encode("ascii")
+
+
+def render_foo_trial_units(*, socket_path, receiver, group):
+    """Return static units with no enablement or startup instruction."""
+    if (
+        not isinstance(socket_path, Path) or not isinstance(receiver, Path)
+        or not all(path.is_absolute() and ".." not in path.parts and
+                   re.fullmatch(r"/[A-Za-z0-9_./-]+", str(path)) for path in (socket_path, receiver))
+        or not isinstance(group, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", group)
+    ):
+        raise ValueError("Invalid fixed Foo receiver socket mapping")
+    return {
+        "uif1374-protected-author.socket": (
+            "[Unit]\nDescription=UIF-1374 protected author ingress\n\n"
+            f"[Socket]\nListenStream={socket_path}\nAccept=yes\n"
+            f"SocketUser=root\nSocketGroup={group}\nSocketMode=0660\nDirectoryMode=0755\n"
+        ),
+        "uif1374-protected-author@.service": (
+            "[Unit]\nDescription=UIF-1374 protected author operation\n\n"
+            f"[Service]\nType=exec\nUser=root\nExecStart=/usr/bin/python3 -I -B {receiver}\n"
+            "NoNewPrivileges=yes\nUMask=0077\n"
+        ),
+    }
