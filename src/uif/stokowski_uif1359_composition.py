@@ -81,6 +81,7 @@ class OpenRouterAuthorPort:
     source_authority: Callable[[ModelCall], Awaitable[AuthorCaptureAuthority]] | None = None
     writable_stage: NativeStage | None = None
     is_writable_stage: Callable[[NativeStage], bool] | None = None
+    execute_original: Callable[[ModelCall, object], Awaitable[OpenCodeProcess]] | None = None
 
 
 @dataclass(frozen=True)
@@ -252,6 +253,11 @@ async def reserve_uif1359_sender(
                     stage.workspace, author_stage, call.turn, route, authority, call.assert_current,
                     max_file_bytes=1024 * 1024,
                 )
+            async def execute(command):
+                if port.execute_original is not None:
+                    return await port.execute_original(call, command)
+                return await port.execute(command)
+
             result = await run_opencode_turn(
                 call.turn,
                 original=call.turn,
@@ -267,7 +273,7 @@ async def reserve_uif1359_sender(
                 permission_mode=author_stage.permission_mode,
                 workspace=stage.workspace,
                 original_selection=None,
-                execute=port.execute,
+                execute=execute,
             )
             if prepared is not None:
                 receipt = await capture_author_postimage(prepared, result, call.assert_current)

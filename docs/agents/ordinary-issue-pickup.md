@@ -62,6 +62,14 @@ observation, and rejects competing stages and routes. Core's existing
 settlement carries the same original into successor stages. An unresolved
 original refuses a new author reservation. A completed original restores
 only the same run for review or publication.
+For a separated author, the protected release can supply the fixed Unix
+`author_endpoint`. The client sends only the scoped native original and
+bounded prompt. The receiver authenticates the kernel peer and checks the
+original against its enrolled issue and scope. The existing owner must
+supply the resolver that checks current custody, reserves the original
+before launching the protected author, and returns its terminal readback.
+The receiver takes no executable, directory, UID or environment from the
+caller. A lost response is an uncertain original, requiring readback.
 The checked-in builder and isolated fixture are source evidence. Effective
 service selection and the exact native stage still require live readback.
 

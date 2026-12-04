@@ -20,6 +20,10 @@ from .stokowski_opencode_systemd_credential import (
     bind_systemd_opencode_executor,
 )
 from .stokowski_provider_observer import OwnerProviderRequest
+from .stokowski_trial_author_transport import (
+    TrialAuthorEndpoint, TrialAuthorOriginal, bind_trial_author_client,
+)
+from .native_model_adapter import Unavailable
 from .stokowski_trial_original import original_for_stage, permits_author_retry, retain_trial_original
 from .stokowski_uif1359_composition import (
     LocalReviewerPort, OpenRouterAuthorPort, ProtectedPublisherPort,
@@ -43,6 +47,7 @@ class UIF1359Release:
     repository_custody: NativeRepositoryCustody
     issue_id: str
     scope_sha256: str
+    author_endpoint: TrialAuthorEndpoint | None = None
 
 
 def bind_release(release: UIF1359Release):
@@ -94,7 +99,30 @@ def bind_release(release: UIF1359Release):
     ):
         raise ValueError("UIF-1359 release inputs do not match the enrolled trial")
 
-    execute = bind_systemd_opencode_executor(release.opencode)
+    execute_original = None
+    execute = author.execute
+    if release.author_endpoint is None:
+        execute = bind_systemd_opencode_executor(release.opencode)
+    else:
+        endpoint = release.author_endpoint
+        if (
+            type(endpoint) is not TrialAuthorEndpoint
+            or (endpoint.issue_id, endpoint.scope_sha256, endpoint.client_uid)
+            != (release.issue_id, release.scope_sha256, release.github.uid)
+        ):
+            raise ValueError("Protected author endpoint differs from the trial scope")
+        invoke = bind_trial_author_client(endpoint, timeout=author.transport.timeout_seconds)
+
+        async def protected_execute(call, command):
+            if not is_selected(call.stage) or command.permission_mode != "workspace-write":
+                raise Unavailable("Protected author request differs from the selected attempt")
+            await call.assert_current()
+            return await invoke(TrialAuthorOriginal(
+                call.stage.issue_id, call.stage.scope_sha256, call.stage.run,
+                call.stage.attempt, call.turn.invocation,
+            ), call.prompt)
+
+        execute_original = protected_execute
     publish = build_native_uif_github_publisher(
         release.github, release.check_requirements, release.repository_custody,
     )
@@ -107,7 +135,7 @@ def bind_release(release: UIF1359Release):
         return selected is not None and current == selected
 
     ports = replace(release.ports, author=replace(author, execute=execute,
-                    is_writable_stage=is_selected), publisher=replace(publisher, publish=publish))
+                    is_writable_stage=is_selected, execute_original=execute_original), publisher=replace(publisher, publish=publish))
 
     async def observe(current):
         nonlocal selected
