@@ -486,6 +486,22 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
         (wrapper / "git").chmod(0o700)
         return wrapper, baseline
 
+    async def test_launcher_factory_binds_current_owner_observer(self):
+        from uif.provider_discovery import NormalProviderDiscovery
+        from uif.stokowski_native_provider_runner import NativeRunner
+        from uif.stokowski_uif1359_composition import bind_uif1359_model_runner
+
+        stage = self._stage("investigate", "author", "plan")
+        owner = AsyncMock(return_value=NativeRunner.CONFIGURED)
+        discovery = NormalProviderDiscovery((), clock=lambda: 2, interval=2, timeout=1)
+        callback = bind_uif1359_model_runner(discovery, owner, AsyncMock(), self._ports(AsyncMock()))
+        orchestrator, publication = object(), object()
+        with patch("uif.stokowski_uif1359_composition.install_provider_roster") as install:
+            callback(orchestrator, publication)
+        self.assertEqual(install.call_args.args[:3], (orchestrator, publication, discovery))
+        self.assertIs(await install.call_args.args[3](stage), NativeRunner.CONFIGURED)
+        owner.assert_awaited_once_with(stage)
+
     def test_install_uses_existing_roster_with_protected_publish_pooling_only(self):
         ports = self._ports(AsyncMock())
         with patch("uif.stokowski_uif1359_composition.install_provider_roster") as install:

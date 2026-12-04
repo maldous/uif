@@ -493,3 +493,19 @@ def install_uif1359_provider_composition(
         orchestrator, publication, discovery, observe, reserve_route,
         reserve_other_role, pooled_lifecycle_roles=("publish",),
     )
+
+
+def bind_uif1359_model_runner(discovery, observe_owner, reserve_other_role, ports):
+    """Build the launcher callback from the existing enrolled owner ports."""
+    from .stokowski_provider_observer import bind_provider_observer
+
+    if type(ports) is not UIF1359CompositionPorts or not callable(reserve_other_role):
+        raise ValueError("UIF-1359 launcher requires enrolled runner ports")
+    observe = bind_provider_observer(discovery, observe_owner)
+
+    def install(orchestrator, publication):
+        install_uif1359_provider_composition(
+            orchestrator, publication, discovery, observe, reserve_other_role, ports,
+        )
+
+    return install
