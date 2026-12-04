@@ -32,6 +32,21 @@ class SystemdOpenCodeCredentialTests(unittest.IsolatedAsyncioTestCase):
             st_size=info.st_size,
         )
 
+    def setUp(self):
+        sandbox = patch.object(credential, "_SANDBOX", Path("/usr/bin/true"))
+        sandbox.start()
+        self.addCleanup(sandbox.stop)
+
+    def test_sandbox_digest_mismatch_refuses_before_credential_access(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            _, _, config = self._fixture(root)
+            binding = replace(self._binding(root, config), sandbox_sha256="0" * 64)
+            with patch.object(credential, "_credential") as read_credential:
+                with self.assertRaises(SystemdOpenCodeCredentialUnavailable):
+                    bind_systemd_opencode_executor(binding)
+                read_credential.assert_not_called()
+
     def _binding(self, root: Path, config: Path, dummy: str | None = None):
         return SystemdOpenCodeBinding(
             self.UNIT,
@@ -49,6 +64,7 @@ class SystemdOpenCodeCredentialTests(unittest.IsolatedAsyncioTestCase):
             4096,
             4096,
             0.1,
+            sandbox_sha256=hashlib.sha256(Path("/usr/bin/true").read_bytes()).hexdigest(),
         )
 
     def _fixture(self, root: Path, *, child_source="pass"):

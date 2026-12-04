@@ -36,7 +36,10 @@ The runner's current-stage callback joins the exact Core task, claim, run and
 workspace to authenticated Linear readback. The author port still needs the
 prepared base, approved paths and observed writer isolation for that same
 operation. A client permission flag alone does not demonstrate process
-containment. Bind the service credential independently through systemd and
+containment. The release binder supplies the approved SHA-256 of the installed
+root-owned /usr/bin/bwrap. The binder checks that pin before reading the
+credential, and the writable executor checks it again before spawning.
+Bind the service credential independently through systemd and
 verify its identity with a redacted readback. A key in a shell belongs to that
 shell's environment and is not inherited by an already running system unit.
 

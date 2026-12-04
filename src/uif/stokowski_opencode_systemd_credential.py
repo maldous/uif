@@ -25,6 +25,7 @@ from .stokowski_opencode_process import (
 
 
 _CREDENTIALS_ROOT = Path("/run/credentials")
+_SANDBOX = Path("/usr/bin/bwrap")
 _UNIT = re.compile(r"[A-Za-z0-9_.@-]+\.service")
 _NAME = re.compile(r"[A-Za-z0-9_.-]+")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -65,7 +66,7 @@ class SystemdOpenCodeBinding:
     stdout_limit_bytes: int
     stderr_limit_bytes: int
     terminate_grace_seconds: float
-    sandbox_sha256: str | None = None
+    sandbox_sha256: str
 
 
 def _refuse() -> None:
@@ -139,8 +140,7 @@ def _configuration(binding: SystemdOpenCodeBinding) -> str:
     return raw.decode("ascii")
 
 
-def _executable_matches(binding: SystemdOpenCodeBinding) -> bool:
-    path = binding.opencode_executable
+def _executable_matches(path: Path, expected_sha256: str) -> bool:
     try:
         if (
             not path.is_absolute()
@@ -169,7 +169,7 @@ def _executable_matches(binding: SystemdOpenCodeBinding) -> bool:
             os.close(fd)
     except OSError:
         return False
-    return observed.hexdigest() == binding.opencode_executable_sha256
+    return observed.hexdigest() == expected_sha256
 
 
 def _credential(binding: SystemdOpenCodeBinding) -> str:
@@ -249,6 +249,7 @@ def _valid(binding: object) -> bool:
         binding.configuration_sha256,
         binding.opencode_executable_sha256,
         binding.executable_path,
+        binding.sandbox_sha256,
     )):
         return False
     if not all(isinstance(value, Path) for value in (
@@ -273,6 +274,7 @@ def _valid(binding: object) -> bool:
         and bool(_SHA256.fullmatch(binding.credential_sha256))
         and bool(_SHA256.fullmatch(binding.configuration_sha256))
         and bool(_SHA256.fullmatch(binding.opencode_executable_sha256))
+        and bool(_SHA256.fullmatch(binding.sandbox_sha256))
         and type(binding.uid) is int
         and binding.uid > 0
         and type(binding.gid) is int
@@ -306,8 +308,10 @@ def bind_systemd_opencode_executor(
 
     if not _valid(binding):
         _refuse()
+    if not _executable_matches(_SANDBOX, binding.sandbox_sha256):
+        _refuse()
     configuration = _configuration(binding)
-    if not _executable_matches(binding):
+    if not _executable_matches(binding.opencode_executable, binding.opencode_executable_sha256):
         _refuse()
     secret = _credential(binding)
     home = binding.isolated_home
