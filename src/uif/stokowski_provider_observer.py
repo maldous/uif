@@ -7,7 +7,7 @@ from .native_model_adapter import Unavailable
 from .provider_discovery import NormalProviderDiscovery
 from .provider_pool import PoolRequest, ProviderRoute, RouteAvailability, select_route
 from .quota_handoff import LinearKey, TOKEN
-from .stokowski_native_provider_runner import NativeStage, ProviderSnapshot
+from .stokowski_native_provider_runner import NativeRunner, NativeStage, ProviderSnapshot
 
 
 @dataclass(frozen=True)
@@ -30,10 +30,12 @@ def _capabilities_valid(value):
 
 def bind_provider_observer(
     discovery: NormalProviderDiscovery,
-    observe_owner: Callable[[NativeStage], Awaitable[OwnerProviderRequest | None]],
-) -> Callable[[NativeStage], Awaitable[ProviderSnapshot | None]]:
+    observe_owner: Callable[[NativeStage], Awaitable[OwnerProviderRequest | NativeRunner | None]],
+) -> Callable[[NativeStage], Awaitable[ProviderSnapshot | NativeRunner | None]]:
     """Bind the native observer to existing cached readers and sender enrollment.
 
+    The owner can explicitly delegate an unenrolled stage to the original
+    native runner. A missing or invalid owner observation never delegates.
     An installed reader does not enroll a sender. Current enrollment supplied by
     the owner allows qualified additions and removals without a second model list.
     No discovery read, capacity reservation or effect runs at this boundary.
@@ -41,12 +43,12 @@ def bind_provider_observer(
     if type(discovery) is not NormalProviderDiscovery or not callable(observe_owner):
         raise ValueError("Expected enrolled discovery and native owner observer")
 
-    async def observe(stage: NativeStage) -> ProviderSnapshot | None:
+    async def observe(stage: NativeStage) -> ProviderSnapshot | NativeRunner | None:
         if type(stage) is not NativeStage:
             raise Unavailable("Provider observer requires a native stage")
         owner = await observe_owner(stage)
-        if owner is None:
-            return None
+        if owner is None or owner is NativeRunner.CONFIGURED:
+            return owner
         if type(owner) is not OwnerProviderRequest:
             raise Unavailable("Provider observer requires current owner inputs")
         if type(owner.stage) is not NativeStage or owner.stage != stage:

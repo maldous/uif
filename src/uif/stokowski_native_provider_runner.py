@@ -6,6 +6,7 @@ import asyncio
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from enum import Enum
 from functools import wraps
 from itertools import count
 import json
@@ -105,6 +106,12 @@ class ProviderSnapshot:
     pending_original: bool
 
 
+class NativeRunner(Enum):
+    """Explicit owner decision to use the workflow's unchanged runner."""
+
+    CONFIGURED = "configured"
+
+
 _NO_REVIEW_CAPTURE = object()
 
 
@@ -122,7 +129,7 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
     pooled_roles = {"author", "review"} | lifecycle_roles
     positions = {}
 
-    async def reserve(stage, review=_NO_REVIEW_CAPTURE):
+    async def reserve(stage, review=_NO_REVIEW_CAPTURE, *, capture_review=None):
         has_review_argument = review is not _NO_REVIEW_CAPTURE
         if review is not None and has_review_argument and (
             type(review) is not NativeReviewReservation
@@ -130,12 +137,16 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
             or stage.role != "review"
         ):
             raise Unavailable("Native review reservation does not match this stage")
+        if capture_review is not None and (has_review_argument or stage.role != "review"):
+            raise Unavailable("Native review capture does not match this stage")
         if stage.role not in pooled_roles:
             if has_review_argument:
                 raise Unavailable("Native review reservation cannot use a legacy role")
             return await reserve_other_role(stage)
 
         snapshot = await observe(stage)
+        if snapshot is NativeRunner.CONFIGURED:
+            return NativeRunner.CONFIGURED
         if snapshot is None:
             return None
         request = snapshot.request
@@ -164,6 +175,12 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
             )
             if choice.route is None or choice.route.route_id in attempted:
                 return None
+            if capture_review is not None and not has_review_argument:
+                review = await capture_review()
+                if review is not None and (type(review) is not NativeReviewReservation
+                                           or review.stage != stage):
+                    raise Unavailable("Native review reservation does not match this stage")
+                has_review_argument = True
             sender = (
                 await reserve_route(stage, choice, review)
                 if has_review_argument
@@ -372,7 +389,10 @@ def install_provider_roster(orchestrator, publication, discovery, observe, reser
     reserve = provider_pool_reserver(
         observe, reserve_route, reserve_other_role, pooled_lifecycle_roles=pooled_lifecycle_roles,
     )
-    install_provider_runner(orchestrator, publication, reserve, capture_review_reservation=True)
+    async def reserve_review(stage, capture):
+        return await reserve(stage, capture_review=capture)
+
+    install_provider_runner(orchestrator, publication, reserve, reserve_review=reserve_review)
 
     @wraps(native_start)
     async def start(owner):
@@ -381,7 +401,8 @@ def install_provider_roster(orchestrator, publication, discovery, observe, reser
     orchestrator.MultiOrchestrator.start = start
 
 
-def install_provider_runner(orchestrator, publication, reserve, *, capture_review_reservation=False):
+def install_provider_runner(orchestrator, publication, reserve, *, capture_review_reservation=False,
+                            reserve_review=None):
     """Use a registered reservation callback for native workflow roles.
 
     The caller supplies the existing quota and sender reservation. Core retains
@@ -389,6 +410,8 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
     """
     if type(capture_review_reservation) is not bool:
         raise ValueError("Native review capture selection must be explicit")
+    if reserve_review is not None and (capture_review_reservation or not callable(reserve_review)):
+        raise ValueError("Native review reservation cannot use both capture modes")
     native_worker = orchestrator.Orchestrator._run_worker
     native_run = orchestrator.run_turn
     active: ContextVar[tuple | None] = ContextVar("native_model_stage", default=None)
@@ -431,7 +454,8 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                 raise Unavailable("Native provider custody changed before dispatch")
 
         review = None
-        if capture_review_reservation and role == "review":
+        async def capture_review():
+            nonlocal review
             await assert_current()
             try:
                 review = await _capture_native_review(
@@ -442,9 +466,18 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                 # that needs it must decline its own reservation; unrelated
                 # established review paths remain eligible.
                 await assert_current()
-            sender = await reserve(stage, review)
+            return review
+
+        if role == "review" and reserve_review is not None:
+            sender = await reserve_review(stage, capture_review)
+        elif role == "review" and capture_review_reservation:
+            sender = await reserve(stage, await capture_review())
         else:
             sender = await reserve(stage)
+        if sender is NativeRunner.CONFIGURED:
+            await assert_current()
+            return await native_run(runner_type, claude_cfg, hooks_cfg, prompt, workspace_path,
+                                    issue, attempt, on_event, on_pid, env)
         if sender is None:
             attempt.status = "failed"
             attempt.error = "No current eligible model route"

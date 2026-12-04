@@ -15,12 +15,13 @@ from uif.provider_catalogue_refresh import ProviderCatalogueRefresh
 from uif.provider_discovery import NormalProviderDiscovery, ProviderReadCooldown
 from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability
 from uif.quota_handoff import LinearKey
+from uif.stokowski_provider_observer import OwnerProviderRequest, bind_provider_observer
 from uif.stokowski_native_git_publisher import (
     NativeGitPublisherSender, ProtectedGitPublicationReceipt,
     register_native_git_publication,
 )
 from uif.stokowski_native_provider_runner import (
-    NativeIssueObservation, NativeReviewReservation, NativeStage,
+    NativeIssueObservation, NativeReviewReservation, NativeRunner, NativeStage,
     ProviderSnapshot, ReservedSender, install_provider_roster, install_provider_runner,
     provider_pool_reserver,
 )
@@ -370,6 +371,64 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.assertEqual(result.session_id, "stock-session")
         self.assertFalse(discovery.active)
         observe.assert_not_awaited()
+
+    async def test_roster_preserves_unenrolled_native_review_and_holds_enrolled_review(self):
+        workspace = "00000000-0000-0000-0000-000000000001"
+        project = "00000000-0000-0000-0000-000000000002"
+        issue_id = "00000000-0000-0000-0000-000000000003"
+        request = PoolRequest(LinearKey(workspace, project, issue_id), "owner/repo",
+                              self.scope, self.scope, "review-operation", "ordinary-software",
+                              "review", "new", ("unavailable-reviewer",))
+
+        approved_unenrolled = True
+
+        async def current_owner(stage):
+            if stage.issue_id != issue_id:
+                return NativeRunner.CONFIGURED if approved_unenrolled else None
+            return OwnerProviderRequest(stage, request, (), False, pending_original)
+
+        self.module = self.make_core()
+        self.module.MultiOrchestrator = SimpleNamespace(start=AsyncMock())
+        discovery = NormalProviderDiscovery((), clock=lambda: 2, interval=2, timeout=1)
+        observe = bind_provider_observer(discovery, current_owner)
+        alternative = AsyncMock()
+        scope = SimpleNamespace(scope=lambda issue: issue.scope)
+        install_provider_roster(self.module, scope, discovery, observe, alternative, AsyncMock())
+
+        issue, attempt, owner = self.case(state="independent-review")
+        owner._publication_comments = AsyncMock(side_effect=AssertionError("unexpected review capture"))
+        self.assertIs(await owner._run_worker(issue, attempt), attempt)
+        self.assertEqual(attempt.session_id, "stock-session")
+        self.assertNotIn("provider_intent", owner.records[-1])
+        owner._publication_comments.assert_not_awaited()
+        self.stock.assert_awaited_once()
+        self.stock.reset_mock()
+
+        issue, attempt, owner = self.case(state="independent-review")
+        owner.current = SimpleNamespace(**{**vars(issue), "scope": "d" * 64})
+        with self.assertRaisesRegex(Unavailable, "custody changed before dispatch"):
+            await owner._run_worker(issue, attempt)
+        self.assertFalse(owner.records)
+
+        approved_unenrolled = False
+        issue, attempt, owner = self.case(state="independent-review")
+        self.assertIs(await owner._run_worker(issue, attempt), attempt)
+        self.assertEqual(attempt.error, "No current eligible model route")
+        self.assertFalse(owner.records)
+
+        pending_original = False
+        issue, attempt, owner = self.case(issue_id, state="independent-review")
+        self.assertIs(await owner._run_worker(issue, attempt), attempt)
+        self.assertEqual(attempt.error, "No current eligible model route")
+        self.assertFalse(owner.records)
+
+        pending_original = True
+        issue, attempt, owner = self.case(issue_id, state="independent-review")
+        with self.assertRaisesRegex(UnconfirmedTurn, "requires reconciliation"):
+            await owner._run_worker(issue, attempt)
+        self.assertFalse(owner.records)
+        self.stock.assert_not_awaited()
+        alternative.assert_not_awaited()
 
     @skipUnless(core_publication is not None, "pinned Foo Core is unavailable")
     async def test_hosted_author_distinct_review_and_publish_compose_at_native_seam(self):
