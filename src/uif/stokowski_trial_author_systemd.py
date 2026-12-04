@@ -24,16 +24,17 @@ class TrialAuthorSystemd:
     worker_sha256: str
     credential: Path
     timeout_seconds: int
+    release_artifacts: tuple[tuple[Path, str], ...] = ()
 
 
-def _trusted(path, *, executable=False):
+def _trusted(path, *, executable=False, public=False):
     if not isinstance(path, Path) or not path.is_absolute() or path.resolve(strict=True) != path:
         return False
     metadata = path.stat()
     return (
         stat.S_ISREG(metadata.st_mode) and metadata.st_uid == 0
         and metadata.st_nlink == 1 and not metadata.st_mode & 0o022
-        and (bool(metadata.st_mode & 0o111) if executable else not metadata.st_mode & 0o077)
+        and (bool(metadata.st_mode & 0o111) if executable else public or not metadata.st_mode & 0o077)
         and all(p.stat().st_uid == 0 and not p.stat().st_mode & 0o022 for p in path.parents)
         and re.fullmatch(r"/[A-Za-z0-9_./-]+", str(path)) is not None
     )
@@ -47,6 +48,9 @@ def bind_trial_author_systemd(binding):
         or not isinstance(binding.worker_sha256, str)
         or not re.fullmatch(r"[0-9a-f]{64}", binding.worker_sha256)
         or not _trusted(binding.worker, executable=True) or not _trusted(binding.credential)
+        or type(binding.release_artifacts) is not tuple
+        or any(not isinstance(path, Path) or not isinstance(pin, str)
+               or not re.fullmatch(r"[0-9a-f]{64}", pin) for path, pin in binding.release_artifacts)
     ):
         raise ValueError("Invalid protected systemd author binding")
 
@@ -56,6 +60,15 @@ def bind_trial_author_systemd(binding):
         with binding.worker.open("rb") as compiled:
             if file_digest(compiled, "sha256").hexdigest() != binding.worker_sha256:
                 return OpenCodeProcess(False, None, "", "protected author worker pin changed")
+        for path, pin in binding.release_artifacts:
+            try:
+                if not _trusted(path, public=True):
+                    return OpenCodeProcess(False, None, "", "protected author artifact custody changed")
+                with path.open("rb") as artifact:
+                    if file_digest(artifact, "sha256").hexdigest() != pin:
+                        return OpenCodeProcess(False, None, "", "protected author artifact pin changed")
+            except OSError:
+                return OpenCodeProcess(False, None, "", "protected author artifact unavailable")
         packet = json.dumps({"original": asdict(original), "source": asdict(source), "prompt": prompt},
                             ensure_ascii=True).encode("ascii")
         if len(packet) > 256 * 1024:

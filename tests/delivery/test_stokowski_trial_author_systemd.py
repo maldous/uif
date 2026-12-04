@@ -22,7 +22,12 @@ class TrialAuthorSystemdTests(unittest.TestCase):
             worker = Path(directory) / "worker"
             worker.write_bytes(b"synthetic executable")
             credential = Path(directory) / "encrypted"
-            binding = TrialAuthorSystemd(worker, sha256(worker.read_bytes()).hexdigest(), credential, 30)
+            package = Path(directory) / "release.zip"
+            package.write_bytes(b"pinned package")
+            binding = TrialAuthorSystemd(
+                worker, sha256(worker.read_bytes()).hexdigest(), credential, 30,
+                ((package, sha256(package.read_bytes()).hexdigest()),),
+            )
             with (
                 patch("uif.stokowski_trial_author_systemd._trusted", return_value=True),
                 patch("uif.stokowski_trial_author_systemd.os.geteuid", return_value=0),
@@ -54,6 +59,8 @@ class TrialAuthorSystemdTests(unittest.TestCase):
                 execute.return_value = SimpleNamespace(returncode=1)
                 with self.assertRaises(UnconfirmedTurn):
                     launch(original, source, "test prompt")
+                package.write_bytes(b"package drift")
+                self.assertFalse(launch(original, source, "test prompt").started)
                 worker.write_bytes(b"drift")
                 self.assertFalse(launch(original, source, "test prompt").started)
                 self.assertEqual(execute.call_count, 2)
