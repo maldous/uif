@@ -56,7 +56,7 @@ class TrialAuthorTransportTests(unittest.IsolatedAsyncioTestCase):
 
             def build_owner():
                 return bind_trial_author_owner(TrialAuthorOwner(
-                    uid or 1000, reserve, launch, adopt, durable.get,
+                    uid or 1000, reserve, launch, adopt, durable.get, durable.__setitem__,
                 ))
 
             def server(listener, binding):
@@ -108,8 +108,25 @@ class TrialAuthorTransportTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(invalid=invalid):
                 adopt = Mock()
                 resolver = bind_trial_author_owner(TrialAuthorOwner(
-                    1000, Mock(return_value=source), Mock(return_value=invalid), adopt, Mock(),
+                    1000, Mock(return_value=source), Mock(return_value=invalid), adopt, Mock(), Mock(),
                 ))
                 with self.assertRaises(UnconfirmedTurn):
                     resolver("run", original, "fixture")
                 adopt.assert_not_called()
+
+
+    def test_proved_no_start_is_retained_without_adoption(self):
+        from unittest.mock import Mock
+
+        original = TrialAuthorOriginal("fixture", "a" * 64, 1, 0, "b" * 32)
+        result = OpenCodeProcess(False, None, "", "pre-start refusal")
+        source = TrialAuthorSource("c" * 40, (("docs/approved.md", None),))
+        adopt = Mock()
+        records = {}
+        owner = TrialAuthorOwner(1000, Mock(return_value=source), Mock(return_value=result),
+                                 adopt, records.get, records.__setitem__)
+        self.assertEqual(bind_trial_author_owner(owner)("run", original, "fixture"), result)
+        self.assertEqual(bind_trial_author_owner(owner)("status", original, None), result)
+        adopt.assert_not_called()
+        with self.assertRaises(UnconfirmedTurn):
+            bind_trial_author_owner(replace(owner, status=lambda _: None))("run", original, "fixture")

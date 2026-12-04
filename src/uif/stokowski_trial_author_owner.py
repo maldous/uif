@@ -52,6 +52,7 @@ class TrialAuthorOwner:
     launch: Callable
     adopt: Callable
     status: Callable
+    record_no_start: Callable
 
 
 def _source_files(source):
@@ -106,7 +107,7 @@ def bind_trial_author_owner(owner):
     if (
         type(owner) is not TrialAuthorOwner or type(owner.publisher_uid) is not int
         or owner.publisher_uid <= 0
-        or not all(map(callable, (owner.reserve, owner.launch, owner.adopt, owner.status)))
+        or not all(map(callable, (owner.reserve, owner.launch, owner.adopt, owner.status, owner.record_no_start)))
     ):
         raise ValueError("Invalid protected author owner binding")
 
@@ -120,6 +121,14 @@ def bind_trial_author_owner(owner):
             return owner.status(original)
         files = _source_files(source)
         exited = owner.launch(original, source, prompt)
+        if type(exited) is OpenCodeProcess and exited.started is False:
+            if exited.returncode is not None:
+                raise UnconfirmedTurn("Protected author no-start receipt is inconsistent")
+            owner.record_no_start(original, exited)
+            result = owner.status(original)
+            if result != exited:
+                raise UnconfirmedTurn("Protected author no-start was not durably recorded")
+            return result
         postimages = _checked_postimages(source, files, exited, owner.publisher_uid)
         # The owner rechecks its fence and trusted checkout preimages during
         # adoption. No output is returned before that original is durable.
