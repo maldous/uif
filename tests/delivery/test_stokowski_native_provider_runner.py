@@ -844,7 +844,12 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
 
         self.reserve.side_effect = choose
         await runner._run_worker(issue, attempt)
+        original = next(row for row in runner.records if row.get("provider_receipt"))
+        self.assertEqual(original["phase"], "report-unknown")
+        self.assertEqual(original["session_id"], session)
+        self.assertEqual(original["provider_intent"]["invocation"], operation)
         record = runner.records[-1]
+        self.assertEqual(record["provider_receipt"], original["provider_receipt"])
         self.assertNotIn("author_workspace_receipt", record["provider_intent"])
         value = record["provider_receipt"]["author_workspace_receipt"].encode("ascii")
         self.assertEqual(restore_native_author_receipt(value, route=route, operation=operation, session_id=session),

@@ -593,11 +593,20 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
 
             await run_hook(hooks_cfg.after_run, workspace_path, hooks_cfg.timeout_ms, "after_run")
 
-        if not _owns_stage(owner, issue, attempt, task):
+        if (not _owns_stage(owner, issue, attempt, task)
+                or getattr(attempt, "settlement_record", None) is not intent):
             raise UnconfirmedTurn("Provider completed after native custody changed")
         attempt.native_provider_receipt = {**binding, "session_id": attempt.session_id}
         if author_workspace_receipt is not None:
             attempt.native_provider_receipt["author_workspace_receipt"] = author_workspace_receipt
+        # Core updates this original in place on worker exit. A new settlement
+        # is not guaranteed to be created after a provider has started.
+        intent["provider_receipt"] = attempt.native_provider_receipt
+        intent["session_id"] = attempt.session_id
+        try:
+            owner._save_settlement(issue, intent)
+        except Exception as exc:
+            raise UnconfirmedTurn("Provider result could not be retained on the original") from exc
         return attempt
 
     native_settlement = orchestrator.Orchestrator._new_settlement
