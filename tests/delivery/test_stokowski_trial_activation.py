@@ -18,23 +18,23 @@ from uif.stokowski_trial_author_transport import TrialAuthorEndpoint
 class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.workspace = Path("/fixture/workspace")
-        self.endpoint = TrialAuthorEndpoint(Path("/fixture/author.sock"), 0, 1000, "issue", "a" * 64)
+        self.endpoint = TrialAuthorEndpoint(Path("/fixture/author.sock"), 0, 1000, "00000000-0000-4000-8000-000000000003", "a" * 64)
         self.author = ProviderRoute("author", "openrouter", "opencode", "free:free",
                                     *("b" * 64 for _ in range(4)),
-                                    "workspace", "project", "maldous/uif", frozenset({"author"}))
+                                    "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "maldous/uif", frozenset({"author"}))
         self.publisher = GitHubPublisherExecutionBinding(
             1000, Path("/fixture"), Path("/home/user"), "/usr/bin", Path("/usr/bin/git"), "1" * 64,
             Path("/usr/local/bin/gh"), "2" * 64, Path("/fixture/config"), "3" * 64, "4" * 64,
         )
         self.binding = TrialPublisherCustody(self.endpoint, self.workspace, self.author, self.publisher)
-        self.stage = NativeStage("issue", "FIX-1", "investigate", "author", 1, 0,
+        self.stage = NativeStage("00000000-0000-4000-8000-000000000003", "FIX-1", "investigate", "author", 1, 0,
                                  "a" * 64, "plan", self.workspace)
 
     async def test_observer_selects_exact_prepared_author_and_preserves_other_work(self):
         def route(role):
             return replace(self.author, route_id=role, roles=frozenset({role}))
 
-        record = {"issue_id": "issue", "run": 1, "scope_sha256": "a" * 64, "phase": "prepared",
+        record = {"issue_id": "00000000-0000-4000-8000-000000000003", "run": 1, "scope_sha256": "a" * 64, "phase": "prepared",
                   "selection": {"repo": "maldous/uif", "ref": "refs/heads/develop", "commit": "b" * 40}}
         publication = SimpleNamespace(WORKING_SOURCE=Path(".stokowski/working-source.json"),
                                       read=lambda *_: record)
@@ -48,7 +48,7 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_publisher_custody_requires_same_terminal_author(self):
         accepted = GitPublicationBinding(
-            "FIX-1", "issue", "independent-review", 1, "a" * 64, "c" * 40,
+            "FIX-1", "00000000-0000-4000-8000-000000000003", "independent-review", 1, "a" * 64, "c" * 40,
             "stokowski/fix-1", "maldous/uif", "develop", "git", "d" * 32, "e" * 40, "f" * 64,
         )
         request = ProtectedGitPublicationRequest(
