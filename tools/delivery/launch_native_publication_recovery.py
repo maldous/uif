@@ -1,5 +1,6 @@
 """Launch the pinned native service with the approved publication continuation."""
 
+import argparse
 from hashlib import sha256
 from pathlib import Path
 import runpy
@@ -70,5 +71,30 @@ def main(*, install_model_runner=None) -> None:
     runpy.run_path(str(PREDECESSOR / "native-entry.py"), run_name="__main__")
 
 
+def cli(argv=None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--model-runner", nargs=2, metavar=("RELEASE_FILE", "SHA256"),
+        help="load the enrolled installer from an exact reviewed release file",
+    )
+    args = parser.parse_args(argv)
+    installer = None
+    if args.model_runner:
+        filename, expected = args.model_runner
+        path = Path(filename)
+        if not path.is_absolute():
+            parser.error("model runner release file must have an absolute path")
+        raw = path.read_bytes()
+        if sha256(raw).hexdigest() != expected:
+            parser.error("model runner release file digest differs")
+        # Execute the bytes verified above, without reopening the release file.
+        namespace = {"__file__": str(path), "__name__": "_enrolled_model_runner"}
+        exec(compile(raw, str(path), "exec"), namespace)
+        installer = namespace.get("install_model_runner")
+        if not callable(installer):
+            parser.error("model runner release file must export install_model_runner")
+    main(install_model_runner=installer)
+
+
 if __name__ == "__main__":
-    main()
+    cli()
