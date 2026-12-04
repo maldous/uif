@@ -48,6 +48,7 @@ class UIF1359Release:
     issue_id: str
     scope_sha256: str
     author_endpoint: TrialAuthorEndpoint | None = None
+    credential_available: object = None
 
 
 def bind_release(release: UIF1359Release):
