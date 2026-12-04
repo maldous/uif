@@ -597,6 +597,21 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(ValueError, "digest differs"):
                     namespace["install_model_runner"]("core", "publication")
 
+    def test_rendered_trial_installer_selects_native_activation_binding(self):
+        from uif.stokowski_uif1359_release import render_installer
+
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "release.py"
+            raw = b"release = 'fixture'\n"
+            config.write_bytes(raw)
+            launcher = render_installer(config, hashlib.sha256(raw).hexdigest(), native_trial=True)
+            namespace = {}
+            with patch("uif.stokowski_trial_activation.bind_trial_activation_release") as bind:
+                exec(launcher, namespace)
+                namespace["install_model_runner"]("core", "publication")
+                bind.assert_called_once_with("fixture")
+                bind.return_value.assert_called_once_with("core", "publication")
+
     def test_install_uses_existing_roster_with_protected_publish_pooling_only(self):
         ports = self._ports(AsyncMock())
         with patch("uif.stokowski_uif1359_composition.install_provider_roster") as install:

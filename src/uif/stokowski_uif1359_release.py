@@ -196,14 +196,20 @@ def bind_release(release: UIF1359Release):
     return install
 
 
-def render_installer(configuration: Path, configuration_sha256: str) -> bytes:
+def render_installer(
+    configuration: Path, configuration_sha256: str, *, native_trial: bool = False,
+) -> bytes:
     """Render launcher bytes pinned to the trusted owner's configuration file."""
     if not configuration.is_absolute() or not re.fullmatch(r"[0-9a-f]{64}", configuration_sha256):
         raise ValueError("Expected an absolute release configuration and exact digest")
+    binding_import = (
+        "from uif.stokowski_trial_activation import bind_trial_activation_release as bind_release"
+        if native_trial else "from uif.stokowski_uif1359_release import bind_release"
+    )
     return f'''from hashlib import sha256
 from pathlib import Path
 
-from uif.stokowski_uif1359_release import bind_release
+{binding_import}
 
 def install_model_runner(orchestrator, publication):
     path = Path({str(configuration)!r})
