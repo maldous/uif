@@ -40,6 +40,95 @@ class CoreAuthorWorkspace:
     preimages: tuple[tuple[str, str | None], ...]
 
 
+@dataclass(frozen=True)
+class CoreAuthorScope:
+    """Dormant authorization; Core chooses the exact base only on dispatch."""
+
+    workspace: Path
+    issue_id: str
+    identifier: str
+    scope_sha256: str
+    route_id: str
+    approved_paths: tuple[str, ...]
+    publisher_uid: int
+
+
+def _read_prepared_source(publication, workspace):
+    directory = publication._open_scoped_directory(workspace, (".stokowski",))
+    try:
+        value = json.loads(publication._read_regular_bytes(
+            "working-source.json", max_bytes=1024 * 1024, dir_fd=directory,
+        ))
+    finally:
+        os.close(directory)
+    if type(value) is not dict:
+        raise Unavailable("Native prepared source record is unavailable")
+    return value
+
+
+def resolve_core_author_workspace(binding, publication, original):
+    """Derive preimages from Core's exact Git base, never from dirty work."""
+    if type(binding) is CoreAuthorWorkspace:
+        return binding
+    if type(binding) is not CoreAuthorScope:
+        raise ValueError("Invalid dormant native author scope")
+    workspace = binding.workspace
+    if (
+        workspace.resolve(strict=True) != workspace
+        or (original.issue_id, original.scope_sha256) != (binding.issue_id, binding.scope_sha256)
+        or type(binding.approved_paths) is not tuple or not binding.approved_paths
+        or tuple(sorted(set(binding.approved_paths))) != binding.approved_paths
+    ):
+        raise Unavailable("Dormant author scope differs from the native original")
+    metadata = workspace.stat()
+    if metadata.st_uid != binding.publisher_uid or binding.publisher_uid <= 0:
+        raise Unavailable("Dormant author checkout ownership differs")
+    prepared = _read_prepared_source(publication, workspace)
+    selection = prepared.get("selection")
+    if type(selection) is not dict:
+        raise Unavailable("Native source selection is unavailable")
+    commit = selection.get("commit")
+    if (
+        (prepared.get("issue_id"), prepared.get("scope_sha256"), prepared.get("run"), prepared.get("phase"))
+        != (original.issue_id, original.scope_sha256, original.run, "prepared")
+        or (selection.get("repo"), selection.get("ref")) != ("maldous/uif", "refs/heads/develop")
+        or not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit)
+    ):
+        raise Unavailable("Native prepared source differs from the enrolled trial")
+    _source_files(TrialAuthorSource(commit, tuple((path, None) for path in binding.approved_paths)))
+
+    identity = {"user": binding.publisher_uid, "group": metadata.st_gid, "extra_groups": ()}
+    if os.getuid() == binding.publisher_uid and os.getgid() == metadata.st_gid:
+        identity = {}
+
+    def git(*args):
+        return subprocess.run(
+            ["/usr/bin/git", "--no-optional-locks", *args], cwd=workspace,
+            env={"PATH": "/usr/bin:/bin", "HOME": "/nonexistent", "GIT_CONFIG_NOSYSTEM": "1",
+                 "GIT_CONFIG_GLOBAL": "/dev/null"}, capture_output=True, check=True, timeout=5,
+            **identity,
+        ).stdout
+
+    if git("rev-parse", "HEAD^{commit}").decode().strip() != commit:
+        raise Unavailable("Native prepared source checkout moved")
+    preimages = []
+    for path in binding.approved_paths:
+        entries = git("--literal-pathspecs", "ls-tree", "-z", commit, "--", path)
+        if not entries:
+            preimages.append((path, None))
+            continue
+        metadata, name = entries.rstrip(b"\0").split(b"\t", 1)
+        mode, kind, blob = metadata.split(b" ")
+        if name.decode() != path or kind != b"blob" or mode not in {b"100644", b"100755"}:
+            raise Unavailable("Native prepared path is not an ordinary Git file")
+        object_id = blob.decode("ascii")
+        if int(git("cat-file", "-s", object_id)) > 1024 * 1024:
+            raise Unavailable("Native prepared source preimage exceeds its bound")
+        preimages.append((path, sha256(git("cat-file", "blob", object_id)).hexdigest()))
+    return CoreAuthorWorkspace(workspace, binding.issue_id, binding.identifier, binding.scope_sha256,
+                               binding.route_id, commit, tuple(preimages))
+
+
 def _verify_core_preimages(workspace, files):
     """Fail closed on partial adoption before another launch can be reserved."""
     scopes = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -79,6 +168,7 @@ def read_core_author_reservation(binding, publication, original):
     Call only after verifying the connecting PID belongs to the enrolled native
     service. The receiver still needs its atomic ownership/adoption operation.
     """
+    binding = resolve_core_author_workspace(binding, publication, original)
     selected = TrialAuthorSource(binding.source_commit, binding.preimages)
     preimages = _source_files(selected)
     if (
@@ -145,7 +235,8 @@ def bind_core_trial_receiver(endpoint, binding, publication, owner, *, current_p
     from .stokowski_trial_author_transport import serve_trial_author
 
     if (
-        type(binding) is not CoreAuthorWorkspace or type(owner) is not TrialAuthorOwner
+        type(binding) not in {CoreAuthorWorkspace, CoreAuthorScope} or type(owner) is not TrialAuthorOwner
+        or (type(binding) is CoreAuthorScope and binding.publisher_uid != owner.publisher_uid)
         or (endpoint.issue_id, endpoint.scope_sha256, endpoint.client_uid)
         != (binding.issue_id, binding.scope_sha256, owner.publisher_uid)
         or not callable(current_pid)
@@ -162,7 +253,8 @@ def bind_core_trial_receiver(endpoint, binding, publication, owner, *, current_p
     def adopt(original, source, invocation, files, process):
         if read_core_author_reservation(binding, publication, original) != source:
             raise Unavailable("Protected author adoption no longer matches native custody")
-        adopt_core_trial_postimages(binding, source, files, owner.publisher_uid)
+        exact = resolve_core_author_workspace(binding, publication, original)
+        adopt_core_trial_postimages(exact, source, files, owner.publisher_uid)
         # The enrolled owner now records the completed adoption on this original.
         owner.adopt(original, source, invocation, files, process)
 

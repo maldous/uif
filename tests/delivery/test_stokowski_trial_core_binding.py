@@ -11,7 +11,8 @@ from unittest.mock import patch
 from uif.native_model_adapter import Unavailable, UnconfirmedTurn
 from uif.stokowski_trial_author_transport import TrialAuthorOriginal
 from uif.stokowski_trial_core_binding import (
-    CoreAuthorWorkspace, _verify_core_preimages, adopt_core_trial_postimages, read_core_author_reservation,
+    CoreAuthorScope, CoreAuthorWorkspace, _verify_core_preimages, adopt_core_trial_postimages,
+    read_core_author_reservation, resolve_core_author_workspace,
 )
 from uif.stokowski_trial_author_owner import TrialAuthorPostimage, TrialAuthorSource
 
@@ -80,6 +81,19 @@ class CoreTrialBindingTests(unittest.TestCase):
             binding = CoreAuthorWorkspace(workspace, "issue", "FIX-1", "a" * 64, "free",
                                           commit, source.preimages)
             change = TrialAuthorPostimage("approved.md", pin, b"after")
+            original = TrialAuthorOriginal("issue", "a" * 64, 2, 0, "c" * 32)
+            scope = CoreAuthorScope(workspace, "issue", "FIX-1", "a" * 64, "free",
+                                    ("approved.md",), os.getuid())
+            metadata = workspace / ".stokowski"
+            metadata.mkdir()
+            (metadata / "working-source.json").write_text(json.dumps({
+                "issue_id": "issue", "scope_sha256": "a" * 64, "run": 2, "phase": "prepared",
+                "selection": {"repo": "maldous/uif", "ref": "refs/heads/develop", "commit": commit},
+            }))
+            self.assertEqual(resolve_core_author_workspace(scope, _RecordReader, original), binding)
+            document.write_bytes(b"dirty")
+            self.assertEqual(resolve_core_author_workspace(scope, _RecordReader, original), binding)
+            document.write_bytes(b"before")
             excluded = TrialAuthorPostimage(".git/config", None, b"unsafe")
             with self.assertRaises(UnconfirmedTurn):
                 adopt_core_trial_postimages(binding, source, (change, excluded), os.getuid())

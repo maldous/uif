@@ -28,7 +28,7 @@ class TrialOpenCodeWorker:
     credential: SystemdOpenCodeBinding
     transport: OpenCodeTransport
     snapshot: Path
-    source_commit: str
+    source_commit: str | None
 
 
 def _bounded_file(path):
@@ -80,7 +80,7 @@ async def run_trial_opencode_worker(config, packet):
     runtime = Path("/run") / unit
     invocation = os.environ.get("INVOCATION_ID", "")
     if (
-        source.commit != config.source_commit or not files
+        (config.source_commit is not None and source.commit != config.source_commit) or not files
         or uid == 0 or uid == config.endpoint.client_uid
         or os.environ.get("RUNTIME_DIRECTORY") != str(runtime)
         or not re.fullmatch(r"[0-9a-f]{32}", invocation)

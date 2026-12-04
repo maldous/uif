@@ -9,14 +9,15 @@ from pathlib import Path
 import re
 import socket
 import stat
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from .native_model_adapter import OpenCodeProcess, UnconfirmedTurn
 from .stokowski_trial_author_owner import TrialAuthorOwner
 from .stokowski_trial_author_systemd import TrialAuthorSystemd, bind_trial_author_systemd
 from .stokowski_trial_author_transport import TrialAuthorEndpoint
 from .stokowski_trial_core_binding import (
-    CoreAuthorWorkspace, bind_core_trial_receiver, read_core_author_reservation,
+    CoreAuthorScope, CoreAuthorWorkspace, _verify_core_preimages, bind_core_trial_receiver,
+    read_core_author_reservation,
 )
 
 _MAX_RECEIPT = 3 * 1024 * 1024
@@ -28,16 +29,17 @@ class FooTrialSite:
     workspace: CoreAuthorWorkspace
     systemd: TrialAuthorSystemd
     receipt_directory: Path
+    snapshot_directory: Path | None = None
 
 
-def _protected_directory(path):
+def _protected_directory(path, *, private=True):
     if not isinstance(path, Path) or not path.is_absolute() or path.resolve(strict=True) != path:
         raise ValueError("Foo trial receipt directory is not canonical")
     for directory in (path, *path.parents):
         owner = directory.stat()
         if not stat.S_ISDIR(owner.st_mode) or owner.st_uid != 0 or owner.st_mode & 0o022:
             raise ValueError("Foo trial receipt directory is outside protected custody")
-    if path.stat().st_mode & 0o077:
+    if private and path.stat().st_mode & 0o077:
         raise ValueError("Foo trial receipt directory is accessible outside its owner")
 
 
@@ -46,13 +48,52 @@ def bind_foo_trial_site(site, publication):
     if (
         type(site) is not FooTrialSite or os.geteuid() != 0
         or type(site.endpoint) is not TrialAuthorEndpoint or site.endpoint.owner_uid != 0
-        or type(site.workspace) is not CoreAuthorWorkspace
+        or type(site.workspace) not in {CoreAuthorScope, CoreAuthorWorkspace}
+        or (type(site.workspace) is CoreAuthorScope and not isinstance(site.snapshot_directory, Path))
         or type(site.systemd) is not TrialAuthorSystemd
         or len(site.systemd.release_artifacts) != 2
     ):
         raise ValueError("Foo trial site lacks exact protected bindings")
     _protected_directory(site.receipt_directory)
     launch = bind_trial_author_systemd(site.systemd)
+    if site.snapshot_directory is not None:
+        _protected_directory(site.snapshot_directory.parent, private=False)
+
+    def launch_selected(original, source, prompt):
+        snapshot = site.snapshot_directory
+        if snapshot is not None:
+            preimages = dict(source.preimages)
+            if snapshot.exists():
+                _protected_directory(snapshot, private=False)
+                _verify_core_preimages(snapshot, preimages)
+            else:
+                with TemporaryDirectory(dir=snapshot.parent) as temporary:
+                    material = Path(temporary) / "snapshot"
+                    material.mkdir(mode=0o755)
+                    material.chmod(0o755)
+                    for name, expected in source.preimages:
+                        dest = material / name
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        for parent in dest.parents:
+                            if parent == material:
+                                break
+                            parent.chmod(0o755)
+                        if expected is None:
+                            continue
+                        path = site.workspace.workspace / name
+                        if path.resolve(strict=True) != path:
+                            raise UnconfirmedTurn("Core trial snapshot path changed")
+                        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                        with os.fdopen(fd, "rb") as file:
+                            if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                                raise UnconfirmedTurn("Core trial snapshot is not a regular file")
+                            data = file.read(1024 * 1024 + 1)
+                        if len(data) > 1024 * 1024 or sha256(data).hexdigest() != expected:
+                            raise UnconfirmedTurn("Core trial snapshot preimage changed")
+                        dest.write_bytes(data)
+                        dest.chmod(0o444)
+                    material.rename(snapshot)
+        return launch(original, source, prompt)
 
     def locator(original):
         if not re.fullmatch(r"[0-9a-f]{32}", original.invocation):
@@ -132,7 +173,7 @@ def bind_foo_trial_site(site, publication):
     def no_start(original, result):
         finish(original, "not-invoked", result)
 
-    owner = TrialAuthorOwner(site.endpoint.client_uid, reserve, launch, adopt, status, no_start)
+    owner = TrialAuthorOwner(site.endpoint.client_uid, reserve, launch_selected, adopt, status, no_start)
     receive = bind_core_trial_receiver(site.endpoint, site.workspace, publication, owner)
 
     def handle(connection):
