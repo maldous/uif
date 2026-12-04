@@ -1,3 +1,4 @@
+from pathlib import Path
 from dataclasses import replace
 from importlib.util import find_spec
 from types import SimpleNamespace
@@ -172,19 +173,100 @@ class OpenCodeTransportTests(IsolatedAsyncioTestCase):
             account=self.route.account, max_output_tokens=80,
         )
 
-    def receipt(self, *, session='ses_fixture', text='exact output', reason='stop', cost=None):
+    @staticmethod
+    def event(kind, part_type, message, *, session="ses_fixture", **fields):
+        return {"type": kind, "sessionID": session, "part": {
+            "type": part_type, "sessionID": session, "messageID": message, **fields,
+        }}
+
+    @staticmethod
+    def process_receipt(events):
         import json
+
+        return OpenCodeProcess(True, 0, "\n".join(json.dumps(event) for event in events))
+
+    def receipt(self, *, session="ses_fixture", text="exact output", reason="stop", cost=0):
+        event = self.event
         events = (
-            {'type': 'step_start', 'sessionID': session,
-             'part': {'type': 'step-start', 'sessionID': session}},
-            {'type': 'text', 'sessionID': session,
-             'part': {'type': 'text', 'sessionID': session, 'text': text}},
-            {'type': 'step_finish', 'sessionID': session,
-             'part': {'type': 'step-finish', 'sessionID': session, 'reason': reason}},
+            event("step_start", "step-start", "first", session=session),
+            event("text", "text", "first", session=session, text=text),
+            event("step_finish", "step-finish", "first", session=session, reason=reason),
         )
         if cost is not None:
-            events[-1]['part']['cost'] = cost
-        return OpenCodeProcess(True, 0, '\n'.join(json.dumps(event) for event in events))
+            events[-1]["part"]["cost"] = cost
+        return self.process_receipt(events)
+
+    def tool_steps(self):
+        # Shapes and ordering captured from installed v2.3.2 against the
+        # network-isolated synthetic edit fixture, not from provider API wire.
+        event = self.event
+        return [
+            event("step_start", "step-start", "first"),
+            event("tool_use", "tool", "first", partID="prt_edit", id="call_edit", tool="edit",
+                  state={"status": "completed", "input": {"path": "tool-marker.txt"},
+                         "output": "synthetic output"}),
+            event("step_finish", "step-finish", "first", reason="tool-calls", cost=0),
+            event("step_start", "step-start", "second"),
+            event("text", "text", "second", text="final result"),
+            event("step_finish", "step-finish", "second", reason="stop", cost=0),
+        ]
+
+    async def test_confirmed_tool_steps_return_only_final_response(self):
+        events = self.tool_steps()
+        events.insert(1, self.event("text", "text", "first", text="preliminary tool preamble"))
+        execute = AsyncMock(return_value=self.process_receipt(events))
+        self.assertEqual((await self.call(execute, permission_mode="auto")).text, "final result")
+        execute.assert_awaited_once()
+
+    async def test_malformed_or_uncertain_tool_steps_never_retry(self):
+        from copy import deepcopy
+
+        cases = {}
+        for name, index, field, value in (
+            ("failed tool", 1, "state", {"status": "error", "error": "fixture"}),
+            ("unfinished tool", 1, "state", {"status": "running", "input": {}}),
+            ("mixed message", 1, "messageID", "wrong"),
+            ("early stop", 2, "reason", "stop"),
+            ("billed intermediate step", 2, "cost", 1),
+            ("billed terminal step", 5, "cost", 1),
+            ("reused message", 3, "messageID", "first"),
+            ("bad finish", 5, "reason", "length"),
+        ):
+            events = self.tool_steps()
+            events[index]["part"][field] = value
+            cases[name] = events
+        events = self.tool_steps()
+        events[1]["sessionID"] = "other_session"
+        cases["mixed session"] = events
+        events = self.tool_steps()
+        cases["duplicate tool"] = events[:2] + [deepcopy(events[1])] + events[2:]
+        cases["tool finish without confirmed tool"] = events[:1] + events[2:]
+        cases["missing terminal stop"] = events[:-1]
+        cases["post terminal part"] = events + [deepcopy(events[4])]
+        cases["terminal error amid continuation"] = events[:3] + [
+            {"type": "error", "sessionID": "ses_fixture", "error": {"type": "provider.internal"}},
+        ] + events[3:]
+        events = self.tool_steps()
+        del events[2]["part"]["cost"]
+        cases["missing tool step cost"] = events
+
+        for name, events in cases.items():
+            with self.subTest(name=name):
+                execute = AsyncMock(return_value=self.process_receipt(events))
+                with self.assertRaises(UnconfirmedTurn):
+                    await self.call(execute, permission_mode="auto")
+                execute.assert_awaited_once()
+
+    async def test_free_route_requires_zero_cost_and_respects_plan_tool_mode(self):
+        for receipt, message in (
+            (self.receipt(cost=None), "exact zero step cost"),
+            (self.process_receipt(self.tool_steps()), "native stage permissions"),
+        ):
+            execute = AsyncMock(return_value=receipt)
+            with self.assertRaises(UnconfirmedTurn) as raised:
+                await self.call(execute, permission_mode="plan")
+            self.assertIn(message, str(raised.exception.__cause__))
+            execute.assert_awaited_once()
 
     async def call(self, execute, **overrides):
         from uif.native_model_adapter import run_opencode_turn
@@ -193,7 +275,7 @@ class OpenCodeTransportTests(IsolatedAsyncioTestCase):
                       route=self.route, evidence=self.evidence, now=self.now,
                       observed_binary_sha256=self.route.binary_sha256,
                       observed_configuration_sha256=self.transport.configuration_sha256,
-                      prompt='fixture',
+                      prompt='fixture', permission_mode='plan', workspace=Path('/tmp/native-fixture'),
                       max_output_tokens=80, transport=self.transport, execute=execute)
         return await run_opencode_turn(self.turn, **(kwargs | overrides))
 
@@ -204,7 +286,7 @@ class OpenCodeTransportTests(IsolatedAsyncioTestCase):
         command = execute.await_args.args[0]
         self.assertEqual(command.argv, (
             '/opt/opencode/bin/opencode', '--standalone', 'run', '--format', 'json',
-            '--model', 'free-router-fixture/fixture/model:free', '--title',
+            '--model', 'free-router-fixture/fixture/model:free', '--agent', 'uif-plan', '--title',
             'UIF native turn', '--archived', '--', 'fixture',
         ))
         self.assertEqual((command.provider, command.model, command.endpoint,
@@ -213,11 +295,28 @@ class OpenCodeTransportTests(IsolatedAsyncioTestCase):
             'https://openrouter.ai/api/v1/chat/completions', 60,
         ))
         self.assertEqual(command.configuration_sha256, 'b' * 64)
+        self.assertEqual(command.binary_sha256, 'a' * 64)
+        self.assertEqual(command.permission_mode, 'plan')
+        self.assertEqual(command.workspace, Path('/tmp/native-fixture'))
+
         self.assertEqual(command.account, self.route.account)
         self.assertEqual(command.max_output_tokens, 80)
         self.assertNotIn('--auto', command.argv)
         self.assertNotIn('--continue', command.argv)
         self.assertNotIn('--file', command.argv)
+
+    async def test_writable_agent_requires_exact_supported_native_mode(self):
+        execute = AsyncMock(return_value=self.receipt())
+        for mode in ('auto', 'workspace-write'):
+            await self.call(execute, permission_mode=mode)
+            command = execute.await_args.args[0]
+            self.assertEqual(command.argv[7:9], ('--agent', 'uif-workspace'))
+            self.assertEqual(command.permission_mode, mode)
+        execute.reset_mock()
+        for mode in ('allowedTools', 'build', 'unknown'):
+            with self.assertRaises(Unavailable):
+                await self.call(execute, permission_mode=mode)
+        execute.assert_not_awaited()
 
     async def test_preserves_a_stricter_configured_bound_and_literal_prompt(self):
         execute = AsyncMock(return_value=self.receipt())

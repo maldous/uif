@@ -234,6 +234,8 @@ async def reserve_uif1359_sender(
                 prompt=call.prompt,
                 max_output_tokens=port.max_output_tokens,
                 transport=port.transport,
+                permission_mode=stage.permission_mode,
+                workspace=stage.workspace,
                 original_selection=None,
                 execute=port.execute,
             )

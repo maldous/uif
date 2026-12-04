@@ -1,4 +1,6 @@
 import asyncio
+from dataclasses import replace
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -20,17 +22,40 @@ from uif.stokowski_opencode_process import (
 
 
 class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
+    config = json.dumps({"agent": {
+        "uif-plan": {"mode": "primary", "permission": {
+            "*": "deny", "read": "allow", "grep": "allow", "glob": "allow", "list": "allow",
+        }},
+        "uif-workspace": {"mode": "primary", "permission": {
+            "*": "deny", "read": "allow", "grep": "allow", "glob": "allow", "list": "allow", "edit": "allow",
+        }},
+    }})
+    config_sha = sha256(config.encode()).hexdigest()
+
+    def setUp(self):
+        binary_directory = tempfile.TemporaryDirectory()
+        self.addCleanup(binary_directory.cleanup)
+        self.binary = Path(binary_directory.name) / "opencode-fixture"
+        self.binary.write_text(f"#!{sys.executable}\nimport sys\nexec(sys.argv[-1])\n")
+        self.binary.chmod(0o700)
+
     def _context(self, cwd, *, stdout=4096, stderr=4096, grace=1):
         return OpenCodeExecutionContext(
-            Path(cwd), os.getuid(), (("BOUND_VALUE", "exact"),), stdout, stderr, grace,
+            Path(cwd), os.getuid(), (
+                ("BOUND_VALUE", "exact"),
+                ("OPENCODE_DISABLE_PROJECT_CONFIG", "true"),
+                ("OPENCODE_CONFIG_CONTENT", self.config),
+            ), stdout, stderr, grace,
         )
 
-    @staticmethod
-    def _command(*arguments, timeout=2):
+    def _command(self, workspace, code, *, timeout=2):
         return OpenCodeCommand(
-            (sys.executable, "-c", *arguments), "openrouter", "fixture:free",
-            "https://openrouter.ai/api/v1/chat/completions", timeout, "a" * 64,
-            "fixture-account", 32,
+            (str(self.binary), "--standalone", "run", "--format", "json", "--model",
+             "fixture/fixture:free", "--agent", "uif-plan", "--title", "UIF native turn",
+             "--archived", "--", code),
+            "openrouter", "fixture:free", "https://openrouter.ai/api/v1/chat/completions",
+            timeout, self.config_sha, "fixture-account", 32,
+            sha256(self.binary.read_bytes()).hexdigest(), "fixture", Path(workspace), "plan",
         )
 
     async def test_uses_exact_isolated_environment_and_supplied_cwd(self):
@@ -43,7 +68,7 @@ class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
                 "'leaked': os.environ.get('INHERITED_SHOULD_NOT_LEAK')}))"
             )
             result = await execute_opencode_process(
-                self._command(code), context=self._context(directory),
+                self._command(directory, code), context=self._context(directory),
             )
         self.assertTrue(result.started)
         self.assertEqual(result.returncode, 0)
@@ -53,11 +78,8 @@ class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_os_error_is_proved_pre_start(self):
         with tempfile.TemporaryDirectory() as directory:
-            command = OpenCodeCommand(
-                ("/definitely/not/an-opencode-binary",), "openrouter", "fixture:free",
-                "https://openrouter.ai/api/v1/chat/completions", 2, "a" * 64,
-                "fixture-account", 32,
-            )
+            command = self._command(directory, "print('never')")
+            self.binary.chmod(0o600)
             result = await execute_opencode_process(command, context=self._context(directory, stderr=1))
         self.assertFalse(result.started)
         self.assertIsNone(result.returncode)
@@ -66,7 +88,7 @@ class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
     async def test_timeout_is_started_uncertain_and_child_is_stopped(self):
         with tempfile.TemporaryDirectory() as directory:
             result = await execute_opencode_process(
-                self._command("import time; time.sleep(60)", timeout=1),
+                self._command(directory, "import time; time.sleep(60)", timeout=1),
                 context=self._context(directory),
             )
         self.assertTrue(result.started)
@@ -76,7 +98,7 @@ class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
     async def test_output_overflow_is_started_uncertain(self):
         with tempfile.TemporaryDirectory() as directory:
             result = await execute_opencode_process(
-                self._command("print('x' * 1024)"), context=self._context(directory, stdout=64),
+                self._command(directory, "print('x' * 1024)"), context=self._context(directory, stdout=64),
             )
         self.assertTrue(result.started)
         self.assertIsNone(result.returncode)
@@ -96,7 +118,7 @@ class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
             process_port, "_capture", side_effect=delayed_capture,
         ):
             result = await execute_opencode_process(
-                self._command("import sys; sys.stderr.write('x' * 1024)"),
+                self._command(directory, "import sys; sys.stderr.write('x' * 1024)"),
                 context=self._context(directory, stderr=32),
             )
         self.assertTrue(result.started)
@@ -106,7 +128,7 @@ class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_utf8_and_diagnostic_caps_are_byte_exact(self):
         with tempfile.TemporaryDirectory() as directory:
             result = await execute_opencode_process(
-                self._command("import sys; sys.stdout.buffer.write(b'\\xff'); sys.stderr.buffer.write(b'\\xff')"),
+                self._command(directory, "import sys; sys.stdout.buffer.write(b'\\xff'); sys.stderr.buffer.write(b'\\xff')"),
                 context=self._context(directory, stdout=1, stderr=1),
             )
         self.assertTrue(result.started)
@@ -122,7 +144,7 @@ class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
                 "time.sleep(60)" % str(pid_file)
             )
             task = asyncio.create_task(execute_opencode_process(
-                self._command(code, timeout=2), context=self._context(directory),
+                self._command(directory, code, timeout=2), context=self._context(directory),
             ))
             for _ in range(100):
                 if pid_file.exists():
@@ -156,7 +178,7 @@ class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
                 f"subprocess.Popen([sys.executable, '-c', {child_code!r}]); time.sleep(60)"
             )
             result = await execute_opencode_process(
-                self._command(parent_code, timeout=1), context=self._context(workspace, grace=0.05),
+                self._command(workspace, parent_code, timeout=1), context=self._context(workspace, grace=0.05),
             )
             self.assertTrue(child_file.exists())
             self.assertTrue(await dead(int(parent_file.read_text())))
@@ -184,7 +206,7 @@ class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
                 "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(.1)"
             )
             result = await execute_opencode_process(
-                self._command(leader_code), context=self._context(workspace, grace=0.05),
+                self._command(workspace, leader_code), context=self._context(workspace, grace=0.05),
             )
             self.assertTrue(child_file.exists())
             self.assertTrue(await dead(int(child_file.read_text())))
@@ -197,17 +219,17 @@ class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
             invalid = OpenCodeExecutionContext(
                 workspace, os.getuid() + 1, (("BOUND_VALUE", "exact"),), 1, 1, 1,
             )
-            invalid_result = await execute_opencode_process(self._command("print('never')"), context=invalid)
+            invalid_result = await execute_opencode_process(self._command(workspace, "print('never')"), context=invalid)
             self.assertFalse(invalid_result.started)
             self.assertLessEqual(len(invalid_result.stderr.encode()), 1)
 
             invalid_limit = OpenCodeExecutionContext(
                 workspace, os.getuid() + 1, (("BOUND_VALUE", "exact"),), 1, 0, 1,
             )
-            no_limit_result = await execute_opencode_process(self._command("print('never')"), context=invalid_limit)
+            no_limit_result = await execute_opencode_process(self._command(workspace, "print('never')"), context=invalid_limit)
             self.assertEqual(no_limit_result.stderr, "")
 
-            sleeper = self._command("import time; time.sleep(60)")
+            sleeper = self._command(workspace, "import time; time.sleep(60)")
             with patch.object(process_port.os, "getpgid", side_effect=lambda pid: pid + 1):
                 group_result = await execute_opencode_process(
                     sleeper, context=self._context(workspace, stderr=1, grace=0.05),
@@ -220,10 +242,43 @@ class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
             context = OpenCodeExecutionContext(
                 Path(directory), os.getuid() + 1, (("BOUND_VALUE", "exact"),), 64, 64, 1,
             )
-            result = await execute_opencode_process(self._command("print('never')"), context=context)
+            result = await execute_opencode_process(self._command(directory, "print('never')"), context=context)
             with self.assertRaises(ValueError):
                 supervised_opencode_executor(context)
         self.assertFalse(result.started)
+
+    def test_context_representation_omits_child_environment(self):
+        context = replace(self._context("/tmp"), environment=(("OWNER_KEY", "synthetic-secret"),))
+        self.assertNotIn("synthetic-secret", repr(context))
+
+    async def test_drift_or_mismatched_stage_configuration_never_spawns(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            command = self._command(workspace, "print('never')")
+            context = self._context(workspace)
+            permissive = self.config.replace('"*": "deny"', '"*": "allow"')
+            permissive_environment = tuple(
+                (name, permissive if name == "OPENCODE_CONFIG_CONTENT" else value)
+                for name, value in context.environment
+            )
+            mixed_mode = command.argv[:8] + ("uif-workspace",) + command.argv[9:]
+            with patch.object(process_port.asyncio, "create_subprocess_exec") as spawn:
+                for bad_command, bad_context in (
+                    (replace(command, binary_sha256="0" * 64), context),
+                    (replace(command, configuration_sha256="0" * 64), context),
+                    (replace(command, argv=mixed_mode), context),
+                    (replace(command, provider_id="other"), context),
+                    (replace(command, workspace=workspace / "other"), context),
+                    (command, replace(context, environment=context.environment + (
+                        ("OPENCODE_CONFIG", "/unverified-config"),
+                    ))),
+                    (replace(command, configuration_sha256=sha256(permissive.encode()).hexdigest()),
+                     replace(context, environment=permissive_environment)),
+                ):
+                    with self.subTest(command=bad_command):
+                        result = await execute_opencode_process(bad_command, context=bad_context)
+                        self.assertFalse(result.started)
+                spawn.assert_not_called()
 
     async def test_started_timeout_is_uncertain_at_existing_adapter_without_fallback(self):
         from datetime import UTC, datetime, timedelta
@@ -238,11 +293,12 @@ class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
             )
             executable.chmod(0o700)
             now = datetime(2026, 12, 4, tzinfo=UTC)
-            route = Route("openrouter", "fixture/model:free", "a" * 64,
+            binary_sha = sha256(executable.read_bytes()).hexdigest()
+            route = Route("openrouter", "fixture/model:free", binary_sha,
                           "fixture-account", "fixture-upstream")
             evidence = FreeEvidence(route, now, now + timedelta(seconds=30), True, True)
             transport = OpenCodeTransport(
-                str(executable), "a" * 64, "b" * 64, "openrouter", route.model,
+                str(executable), binary_sha, self.config_sha, "openrouter", route.model,
                 "https://openrouter.ai/api/v1/chat/completions", 1, "fixture-router",
                 route.account, 32,
             )
@@ -251,8 +307,9 @@ class OpenCodeProcessTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(UnconfirmedTurn):
                 await run_opencode_turn(
                     turn, original=turn, selected=("opencode", route.model), route=route,
-                    evidence=evidence, now=now, observed_binary_sha256="a" * 64,
-                    observed_configuration_sha256="b" * 64, prompt="fixture", max_output_tokens=32,
+                    evidence=evidence, now=now, observed_binary_sha256=binary_sha,
+                    observed_configuration_sha256=self.config_sha, prompt="fixture", max_output_tokens=32,
+                    permission_mode="plan", workspace=workspace,
                     transport=transport, execute=supervised_opencode_executor(self._context(workspace)),
                 )
             self.assertEqual(count.read_text(), "one")

@@ -138,13 +138,7 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_exact_baidu_author_uses_one_injected_opencode_turn(self):
         stage = self._stage("investigate", "author", "auto")
-        receipt = "\n".join(json.dumps(event) for event in (
-            {"type": "text", "sessionID": "session", "part": {
-                "type": "text", "sessionID": "session", "text": "exact result"}},
-            {"type": "step_finish", "sessionID": "session", "part": {
-                "type": "step-finish", "sessionID": "session", "reason": "stop"}},
-        ))
-        execute = AsyncMock(return_value=OpenCodeProcess(True, 0, receipt))
+        execute = AsyncMock(return_value=_opencode_receipt("exact result", session="session"))
         sender = await reserve_uif1359_sender(
             stage, self._choice(self.author_route, "author"), None,
             publication=object(), ports=self._ports(execute),
@@ -405,12 +399,15 @@ class _FixturePublication:
         return value
 
 
-def _opencode_receipt(text):
-    return OpenCodeProcess(True, 0, "\n".join(json.dumps(event) for event in (
-        {"type": "text", "sessionID": "author-session", "part": {
-            "type": "text", "sessionID": "author-session", "text": text}},
-        {"type": "step_finish", "sessionID": "author-session", "part": {
-            "type": "step-finish", "sessionID": "author-session", "reason": "stop"}},
+def _opencode_receipt(text, *, session="author-session"):
+    def event(name, kind, **contents):
+        part = {"type": kind, "sessionID": session, "messageID": "author-message", **contents}
+        return json.dumps({"type": name, "sessionID": session, "part": part})
+
+    return OpenCodeProcess(True, 0, "\n".join((
+        event("step_start", "step-start"),
+        event("text", "text", text=text),
+        event("step_finish", "step-finish", reason="stop", cost=0),
     )))
 
 

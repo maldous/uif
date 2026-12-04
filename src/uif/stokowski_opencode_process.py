@@ -9,14 +9,18 @@ environment that were separately qualified for the selected ``OpenCodeCommand``.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from hashlib import file_digest, sha256
+import json
 import os
 from pathlib import Path
 import re
 import signal
 from typing import Awaitable, Callable
 
-from .native_model_adapter import OpenCodeCommand, OpenCodeProcess
+from .native_model_adapter import (
+    OpenCodeCommand, OpenCodeProcess, opencode_agent, unique_opencode_json_object,
+)
 
 
 _ENVIRONMENT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -34,7 +38,7 @@ class OpenCodeExecutionContext:
 
     cwd: Path
     uid: int
-    environment: tuple[tuple[str, str], ...]
+    environment: tuple[tuple[str, str], ...] = field(repr=False)
     stdout_limit_bytes: int
     stderr_limit_bytes: int
     terminate_grace_seconds: float
@@ -143,7 +147,7 @@ def _environment(context: OpenCodeExecutionContext) -> dict[str, str] | None:
         or not context.cwd.is_absolute()
         or not context.cwd.is_dir()
         or type(context.uid) is not int
-        or context.uid != os.getuid()
+        or context.uid != os.getuid() or context.uid != os.geteuid()
         or type(context.stdout_limit_bytes) is not int
         or type(context.stderr_limit_bytes) is not int
         or not 0 < context.stdout_limit_bytes <= 1024 * 1024
@@ -165,6 +169,48 @@ def _environment(context: OpenCodeExecutionContext) -> dict[str, str] | None:
             return None
         values[item[0]] = item[1]
     return values
+
+
+def _launch_pins_match(command: OpenCodeCommand, context: OpenCodeExecutionContext,
+                       environment: dict[str, str]) -> bool:
+    agent = opencode_agent(command.permission_mode)
+    if (
+        agent is None or not isinstance(command.workspace, Path)
+        or command.workspace != context.cwd
+        or len(command.argv) != 14 or not Path(command.argv[0]).is_absolute()
+        or command.argv[1:6] != ("--standalone", "run", "--format", "json", "--model")
+        or command.argv[6] != f"{command.provider_id}/{command.model}"
+        or command.argv[7:13] != ("--agent", agent, "--title", "UIF native turn", "--archived", "--")
+        or environment.get("OPENCODE_DISABLE_PROJECT_CONFIG") != "true"
+        or any(name in environment for name in (
+            "OPENCODE_CONFIG", "OPENCODE_CONFIG_DIR", "OPENCODE_PERMISSION",
+        ))
+    ):
+        return False
+    config_text = environment.get("OPENCODE_CONFIG_CONTENT")
+    if config_text is None:
+        return False
+    try:
+        if (context.cwd.resolve(strict=True) != context.cwd
+                or sha256(config_text.encode()).hexdigest() != command.configuration_sha256):
+            return False
+        config = json.loads(config_text, object_pairs_hook=unique_opencode_json_object)
+        permission = {
+            "*": "deny", "read": "allow", "grep": "allow", "glob": "allow", "list": "allow",
+        }
+        if agent == "uif-workspace":
+            permission["edit"] = "allow"
+        selected = config["agent"][agent]
+        if (selected["mode"] != "primary"
+                or list(selected["permission"].items()) != list(permission.items())):
+            return False
+        binary = Path(command.argv[0])
+        if not binary.is_file():
+            return False
+        with binary.open("rb") as executable:
+            return file_digest(executable, "sha256").hexdigest() == command.binary_sha256
+    except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+        return False
 
 
 async def execute_opencode_process(
@@ -189,6 +235,8 @@ async def execute_opencode_process(
         or environment is None
     ):
         return _early_process(context, started=False, note="invalid enrolled process context")
+    if not await asyncio.to_thread(_launch_pins_match, command, context, environment):
+        return _early_process(context, started=False, note="enrolled OpenCode launch pins changed")
     try:
         process = await asyncio.create_subprocess_exec(
             *command.argv,

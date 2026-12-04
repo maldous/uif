@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 import json
 import re
+from pathlib import Path
 from typing import Awaitable, Callable
 
 
@@ -48,6 +49,10 @@ class OpenCodeCommand:
     configuration_sha256: str
     account: str
     max_output_tokens: int
+    binary_sha256: str
+    provider_id: str
+    workspace: Path
+    permission_mode: str
 
 
 @dataclass(frozen=True)
@@ -104,6 +109,17 @@ class OpenCodeOriginalSelection:
 
 
 _SHA256 = re.compile(r"[a-f0-9]{64}")
+_OPENCODE_READ_TOOLS = frozenset({"read", "grep", "glob", "list"})
+_OPENCODE_EDIT_TOOLS = frozenset({"edit", "write", "patch", "apply_patch"})
+
+
+def opencode_agent(permission_mode: str) -> str | None:
+    """Names of the owner-configured agents, bound to Core permissions."""
+    if permission_mode == "plan":
+        return "uif-plan"
+    if permission_mode in ("auto", "workspace-write"):
+        return "uif-workspace"
+    return None
 
 
 def _opencode_destination(route):
@@ -141,50 +157,117 @@ def _valid_transport(transport, route, observed_binary_sha256,
     )
 
 
-def _parse_opencode_terminal(turn, captured, *, require_zero_cost=False):
-    """Parse the documented ``opencode run --format json`` terminal stream."""
+def unique_opencode_json_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate OpenCode JSON key")
+    return result
+
+
+def _invalid_json_constant(_):
+    raise ValueError("Nonfinite OpenCode JSON value")
+
+
+def _event_id(value):
+    return type(value) is str and bool(value.strip())
+
+
+def _parse_opencode_terminal(turn, captured, *, permission_mode):
+    """Parse correlated v2.3.2 steps through one normal terminal response."""
     if type(captured) is not OpenCodeProcess:
-        raise UnconfirmedTurn('OpenCode executor returned no process receipt')
+        raise UnconfirmedTurn("OpenCode executor returned no process receipt")
     if captured.started is False:
-        raise Unavailable('OpenCode denied before process start')
+        raise Unavailable("OpenCode denied before process start")
     if captured.started is not True:
-        raise UnconfirmedTurn('OpenCode process start marker is malformed')
-    if captured.returncode != 0 or not isinstance(captured.stdout, str):
-        raise UnconfirmedTurn('OpenCode process outcome unknown')
+        raise UnconfirmedTurn("OpenCode process start marker is malformed")
+    if type(captured.returncode) is not int or captured.returncode != 0 or type(captured.stdout) is not str:
+        raise UnconfirmedTurn("OpenCode process outcome unknown")
+
+    permitted_tools = _OPENCODE_READ_TOOLS
+    if permission_mode in ("auto", "workspace-write"):
+        permitted_tools = permitted_tools | _OPENCODE_EDIT_TOOLS
+
     session_id = None
-    texts = []
-    terminal = False
+    active_message = None
+    messages = set()
+    tool_ids = set()
+    tool_parts = set()
+    step_used_tool = False
+    step_text = []
+    final_text = None
+
     for raw in captured.stdout.splitlines():
+        if final_text is not None:
+            raise UnconfirmedTurn("OpenCode emitted output after its terminal step")
         try:
-            event = json.loads(raw, parse_float=Decimal if require_zero_cost else float)
-        except (TypeError, ValueError):
-            raise UnconfirmedTurn('OpenCode emitted malformed structured output') from None
-        if type(event) is not dict or type(event.get('sessionID')) is not str:
-            raise UnconfirmedTurn('OpenCode event lacks a correlated session')
+            event = json.loads(
+                raw, parse_float=Decimal, parse_constant=_invalid_json_constant,
+                object_pairs_hook=unique_opencode_json_object,
+            )
+        except (ArithmeticError, TypeError, ValueError, RecursionError):
+            raise UnconfirmedTurn("OpenCode emitted malformed structured output") from None
+        if type(event) is not dict or not _event_id(event.get("sessionID")):
+            raise UnconfirmedTurn("OpenCode event lacks a correlated session")
         if session_id is None:
-            session_id = event['sessionID']
-        if event['sessionID'] != session_id or not session_id.strip():
-            raise UnconfirmedTurn('OpenCode output crossed session boundaries')
-        part = event.get('part')
-        if type(part) is not dict or part.get('sessionID') != session_id:
-            raise UnconfirmedTurn('OpenCode event part lacks the correlated session')
-        if event.get('type') == 'text' and part.get('type') == 'text':
-            text = part.get('text')
+            session_id = event["sessionID"]
+        if event["sessionID"] != session_id:
+            raise UnconfirmedTurn("OpenCode output crossed session boundaries")
+        if event.get("type") == "error":
+            raise UnconfirmedTurn("OpenCode reported a terminal error")
+        part = event.get("part")
+        if (type(part) is not dict or part.get("sessionID") != session_id
+                or not _event_id(part.get("messageID"))):
+            raise UnconfirmedTurn("OpenCode event part lacks a correlated message")
+        kind = (event.get("type"), part.get("type"))
+        message = part["messageID"]
+
+        if kind == ("step_start", "step-start"):
+            if active_message is not None or message in messages:
+                raise UnconfirmedTurn("OpenCode emitted an overlapping or duplicate step")
+            messages.add(message)
+            active_message = message
+            step_used_tool = False
+            step_text = []
+            continue
+        if message != active_message:
+            raise UnconfirmedTurn("OpenCode event does not belong to the current step")
+
+        if kind == ("text", "text"):
+            text = part.get("text")
             if type(text) is not str:
-                raise UnconfirmedTurn('OpenCode text event is malformed')
-            texts.append(text)
-        elif event.get('type') == 'step_finish' and part.get('type') == 'step-finish':
-            if terminal or part.get('reason') != 'stop':
-                raise UnconfirmedTurn('OpenCode did not report one normal terminal step')
-            if require_zero_cost and (type(part.get('cost')) not in (int, Decimal)
-                                      or isinstance(part.get('cost'), bool)
-                                      or part.get('cost') != 0):
-                raise UnconfirmedTurn('Stock Console did not report exact zero terminal cost')
-            terminal = True
-    text = ''.join(texts)
-    if not terminal or not session_id or not text.strip():
-        raise UnconfirmedTurn('OpenCode did not return a correlated terminal result')
-    return ModelResult(turn, session_id, text)
+                raise UnconfirmedTurn("OpenCode text event is malformed")
+            step_text.append(text)
+        elif kind == ("tool_use", "tool"):
+            tool_id, part_id, state = part.get("id"), part.get("partID"), part.get("state")
+            if (not _event_id(tool_id) or not _event_id(part_id) or not _event_id(part.get("tool"))
+                    or tool_id in tool_ids or part_id in tool_parts
+                    or type(state) is not dict or state.get("status") != "completed"
+                    or type(state.get("input")) is not dict or type(state.get("output")) is not str):
+                raise UnconfirmedTurn("OpenCode emitted a duplicate, incomplete or failed tool result")
+            if part["tool"] not in permitted_tools:
+                raise UnconfirmedTurn("OpenCode tool exceeded the native stage permissions")
+            tool_ids.add(tool_id)
+            tool_parts.add(part_id)
+            step_used_tool = True
+        elif kind == ("step_finish", "step-finish"):
+            reason = part.get("reason")
+            cost = part.get("cost")
+            if type(cost) not in (int, Decimal) or cost != 0:
+                raise UnconfirmedTurn("OpenCode did not report exact zero step cost")
+            active_message = None
+            if reason == "tool-calls" and step_used_tool:
+                continue
+            if reason != "stop" or step_used_tool or not "".join(step_text).strip():
+                raise UnconfirmedTurn("OpenCode did not report one normal terminal response")
+            final_text = "".join(step_text)
+        else:
+            raise UnconfirmedTurn("OpenCode emitted an unexpected event")
+
+    if final_text is None:
+        raise UnconfirmedTurn("OpenCode did not return a correlated terminal result")
+    # Tool stdout is transport metadata. It proves neither a source change nor
+    # any protected effect, and is never merged into the final model response.
+    return ModelResult(turn, session_id, final_text)
 
 
 async def run_selected_turn(turn: TurnKey, *, selected: tuple[str, str] | None,
@@ -236,6 +319,7 @@ async def run_opencode_turn(
     route, evidence, now, observed_binary_sha256: str,
     observed_configuration_sha256: str, prompt: str,
     max_output_tokens: int, transport: OpenCodeTransport,
+    permission_mode: str, workspace: Path,
     original_selection: OpenCodeOriginalSelection | None = None,
     execute: Callable[[OpenCodeCommand], Awaitable[OpenCodeProcess]],
 ) -> ModelResult:
@@ -251,7 +335,10 @@ async def run_opencode_turn(
     """
     from uif.opencode_admission import admissible
 
-    if (turn != original or turn.runner != 'opencode' or not turn.invocation
+    agent = opencode_agent(permission_mode)
+    if (type(permission_mode) is not str or agent is None
+            or not isinstance(workspace, Path) or not workspace.is_absolute()
+            or turn != original or turn.runner != 'opencode' or not turn.invocation
             or selected != (turn.runner, turn.model)
             or not admissible(route, evidence, now=now,
                               observed_binary_sha256=observed_binary_sha256,
@@ -273,7 +360,7 @@ async def run_opencode_turn(
 
     command = OpenCodeCommand(
         argv=(transport.executable, '--standalone', 'run', '--format', 'json',
-              '--model', f'{transport.provider_id}/{route.model}',
+              '--model', f'{transport.provider_id}/{route.model}', '--agent', agent,
               '--title', 'UIF native turn', '--archived', '--', prompt),
         provider=route.provider,
         model=route.model,
@@ -282,6 +369,10 @@ async def run_opencode_turn(
         configuration_sha256=transport.configuration_sha256,
         account=transport.account,
         max_output_tokens=transport.max_output_tokens,
+        binary_sha256=transport.binary_sha256,
+        provider_id=transport.provider_id,
+        workspace=workspace,
+        permission_mode=permission_mode,
     )
 
     async def invoke(key):
@@ -291,9 +382,7 @@ async def run_opencode_turn(
             raise
         except Exception as exc:
             raise UnconfirmedTurn('OpenCode executor outcome unknown') from exc
-        result = _parse_opencode_terminal(key, captured,
-                                         require_zero_cost=route.provider == 'opencode')
-        return result
+        return _parse_opencode_terminal(key, captured, permission_mode=permission_mode)
 
     return await run_selected_turn(turn, selected=selected, invoke=invoke)
 

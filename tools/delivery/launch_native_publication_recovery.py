@@ -40,7 +40,8 @@ def install_pause_polling(orchestrator_type) -> None:
     orchestrator_type._startup_cleanup = startup_cleanup
 
 
-def main() -> None:
+def main(*, install_model_runner=None) -> None:
+    """Start the pinned service with the caller's enrolled runner, if supplied."""
     for path, digest in PINNED.items():
         if sha256(path.read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"Native release pin changed: {path}")
@@ -64,6 +65,8 @@ def main() -> None:
     install_uif93_run16_retry(orchestrator, publication, parse_latest_tracking)
     install_uif1315_workspace_hold(orchestrator)
     install_pause_polling(Orchestrator)
+    if install_model_runner is not None:
+        install_model_runner(orchestrator, publication)
     runpy.run_path(str(PREDECESSOR / "native-entry.py"), run_name="__main__")
 
 

@@ -41,6 +41,25 @@ the affected route after verified reset. Keep an unknown outcome bound to
 its original session. A definitive failure before any effect leaves other
 routes eligible for fresh work through the existing selector.
 
+### Native OpenCode execution
+
+The launcher can attach an enrolled model runner before entering the existing
+native service loop. The runner keeps the configured native path for an
+explicit owner decision outside the alternate roster. Missing observations
+or unresolved originals leave enrolled work pending reconciliation.
+
+Use the service's existing systemd credential mechanism for an approved
+OpenRouter key. Keep the same key, the nonsecret fingerprint, the selected
+OpenCode binary and configuration, and the current workspace bound to the
+same author operation. Read the actual service mount after activation. A key
+available in a terminal or user service manager does not establish that binding.
+
+An OpenCode tool step can precede the terminal response. Preserve its original
+invocation after a partial result. On the free route, retain the correlated
+terminal and zero step costs. For a Git result, also verify that the sealed
+candidate matches the recorded writer's workspace changes. Core's checkpoint
+identifies the commit to review and the review invocation.
+
 ### Recurring catalogue qualification
 
 The OpenRouter reader fits the existing provider discovery lifecycle. It
