@@ -22,7 +22,7 @@ class TrialDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             discovery=NormalProviderDiscovery(adapters, clock=lambda: 0, interval=2, timeout=1),
             author_endpoint=Record(path=None, owner_uid=0, client_uid=1000),
             github=object(),
-            ports=Record(author=Record(route=routes[0]), reviewer=Record(route=routes[1], sender=None),
+            ports=Record(author=Record(route=routes[0]), reviewer=Record(route=routes[1], sender=Record(host="", port=0, role="review")),
                          publisher=Record(route=routes[2])),
         )
         credential = AsyncMock(return_value=False)
@@ -44,5 +44,9 @@ class TrialDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(await adapter.read(), reader.return_value)
                 reader.assert_awaited_once()
         release.discovery = NormalProviderDiscovery((), clock=lambda: 0, interval=2, timeout=1)
-        with self.assertRaisesRegex(ValueError, "missing enrolled"):
-            bind_trial_discovery(release, credential)
+        discovery = bind_trial_discovery(release, None)
+        self.assertEqual(tuple(adapter.route for adapter in discovery.adapters), tuple(routes))
+        for adapter in discovery.adapters:
+            self.assertIsNone(await adapter.read())
+            self.assertIsNone(adapter.project(None, object()))
+            self.assertFalse(adapter.capabilities(None, object()))

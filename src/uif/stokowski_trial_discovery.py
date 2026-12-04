@@ -6,7 +6,7 @@ import os
 import stat
 import subprocess
 
-from .provider_discovery import NormalProviderDiscovery
+from .provider_discovery import Adapter, NormalProviderDiscovery
 from .stokowski_github_publisher_runtime import _valid_binding
 
 
@@ -32,6 +32,22 @@ def _reviewer_active(sender):
     return result.returncode == 0
 
 
+def _unobserved_adapter(route):
+    async def read():
+        return None
+
+    def project(evidence, request):
+        return None
+
+    def capabilities(evidence, request):
+        return frozenset()
+
+    def describe(evidence, *, now):
+        return None, "enrolled-evidence-unavailable", None, None
+
+    return Adapter(route, read, project, capabilities, describe)
+
+
 def bind_trial_discovery(release, credential_available):
     """Add Foo readiness reads to the existing authenticated evidence adapters.
 
@@ -39,8 +55,8 @@ def bind_trial_discovery(release, credential_available):
     Local readiness narrows eligibility. It cannot supply quota, identity, or
     original-operation evidence in place of an enrolled upstream reader.
     """
-    if not callable(credential_available):
-        raise ValueError("Trial discovery needs the protected credential metadata reader")
+    if credential_available is not None and not callable(credential_available):
+        raise ValueError("Invalid protected credential metadata reader")
     existing = release.discovery
     endpoint = release.author_endpoint
     routes = {
@@ -51,7 +67,8 @@ def bind_trial_discovery(release, credential_available):
 
     async def author_ready():
         return (
-            os.geteuid() == endpoint.client_uid
+            credential_available is not None
+            and os.geteuid() == endpoint.client_uid
             and _protected_path(endpoint.path, endpoint.owner_uid, stat.S_ISSOCK)
             and await credential_available() is True
         )
@@ -69,11 +86,16 @@ def bind_trial_discovery(release, credential_available):
             return await adapter.read()
         return replace(adapter, read=read)
 
-    if set(routes) - {adapter.route for adapter in existing.adapters}:
-        raise ValueError("Trial discovery is missing enrolled author, reviewer or publisher evidence")
+    enrolled = {adapter.route.route_id: adapter for adapter in existing.adapters}
+    for route in routes:
+        adapter = enrolled.get(route.route_id)
+        if adapter is not None and adapter.route != route:
+            raise ValueError("Trial discovery route identity differs from enrolled evidence")
+        enrolled[route.route_id] = wrap(
+            adapter if adapter is not None else _unobserved_adapter(route), routes[route],
+        )
     return NormalProviderDiscovery(
-        tuple(wrap(adapter, routes[adapter.route]) if adapter.route in routes else adapter
-              for adapter in existing.adapters),
+        tuple(enrolled.values()),
         clock=existing.clock, interval=existing.interval, timeout=existing.timeout,
         diagnostics=existing.diagnostics,
     )
