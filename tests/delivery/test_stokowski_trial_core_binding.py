@@ -1,13 +1,18 @@
 from dataclasses import replace
+from hashlib import sha256
 import json
 import os
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from uif.native_model_adapter import Unavailable
+from uif.native_model_adapter import Unavailable, UnconfirmedTurn
 from uif.stokowski_trial_author_transport import TrialAuthorOriginal
-from uif.stokowski_trial_core_binding import CoreAuthorWorkspace, read_core_author_reservation
+from uif.stokowski_trial_core_binding import (
+    CoreAuthorWorkspace, adopt_core_trial_postimages, read_core_author_reservation,
+)
+from uif.stokowski_trial_author_owner import TrialAuthorPostimage, TrialAuthorSource
 
 
 class _RecordReader:
@@ -52,3 +57,35 @@ class CoreTrialBindingTests(unittest.TestCase):
                 read_core_author_reservation(binding, _RecordReader, replace(original, run=5))
             with self.assertRaises(Unavailable):
                 read_core_author_reservation(binding, _RecordReader, replace(original, invocation="d" * 32))
+
+
+    def test_adoption_uses_owned_checkout_and_does_not_apply_twice(self):
+        with TemporaryDirectory() as directory:
+            workspace = Path(directory)
+            env = {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent"}
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=workspace, env=env, text=True).strip()
+
+            git("init", "-q")
+            document = workspace / "approved.md"
+            document.write_bytes(b"before")
+            document.chmod(0o644)
+            git("add", "approved.md")
+            git("-c", "user.email=fixture@example.invalid", "-c", "user.name=Fixture",
+                "commit", "-qm", "base")
+            commit = git("rev-parse", "HEAD")
+            pin = sha256(b"before").hexdigest()
+            source = TrialAuthorSource(commit, (("approved.md", pin),))
+            binding = CoreAuthorWorkspace(workspace, "issue", "FIX-1", "a" * 64, "free",
+                                          commit, source.preimages)
+            change = TrialAuthorPostimage("approved.md", pin, b"after")
+            excluded = TrialAuthorPostimage(".git/config", None, b"unsafe")
+            with self.assertRaises(UnconfirmedTurn):
+                adopt_core_trial_postimages(binding, source, (change, excluded), os.getuid())
+            self.assertEqual(document.read_bytes(), b"before")
+            adopt_core_trial_postimages(binding, source, (change,), os.getuid())
+            self.assertEqual(document.read_bytes(), b"after")
+            self.assertEqual(git("rev-parse", "HEAD"), commit)
+            with self.assertRaises(UnconfirmedTurn):
+                adopt_core_trial_postimages(binding, source, (change,), os.getuid())
+            self.assertEqual(document.read_bytes(), b"after")

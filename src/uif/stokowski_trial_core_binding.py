@@ -126,6 +126,8 @@ def bind_core_trial_receiver(endpoint, binding, publication, owner, *, current_p
     def adopt(original, source, invocation, files, process):
         if read_core_author_reservation(binding, publication, original) != source:
             raise Unavailable("Protected author adoption no longer matches native custody")
+        adopt_core_trial_postimages(binding, source, files, owner.publisher_uid)
+        # The enrolled owner now records the completed adoption on this original.
         owner.adopt(original, source, invocation, files, process)
 
     resolve = bind_trial_author_owner(replace(owner, reserve=reserve, adopt=adopt))
@@ -134,3 +136,102 @@ def bind_core_trial_receiver(endpoint, binding, publication, owner, *, current_p
         serve_trial_author(connection, endpoint, resolve, current_owner_pid=current_pid)
 
     return receive
+
+
+def adopt_core_trial_postimages(binding, source, postimages, publisher_uid):
+    """Publish checked files into the Core-owned workspace.
+
+    Each rename is atomic. The caller retains the existing unsettled original
+    across the batch, so interruption cannot be mistaken for a new attempt
+    or a completed candidate.
+    """
+    from hashlib import sha256
+    import stat
+    import subprocess
+    import uuid
+
+    from .native_model_adapter import UnconfirmedTurn
+
+    workspace = binding.workspace
+    owner = workspace.stat()
+    if (owner.st_uid != publisher_uid or type(postimages) is not tuple or not postimages
+            or source.commit != binding.source_commit or source.preimages != binding.preimages):
+        raise UnconfirmedTurn("Protected author adoption workspace changed")
+
+    def head():
+        identity = {"user": publisher_uid, "group": owner.st_gid, "extra_groups": ()} if os.geteuid() == 0 else {}
+        if not identity and os.geteuid() != publisher_uid:
+            raise UnconfirmedTurn("Protected author adoption has no owner identity")
+        result = subprocess.run(
+            ["/usr/bin/git", "--no-optional-locks", "rev-parse", "HEAD^{commit}"],
+            cwd=workspace, env={"PATH": "/usr/bin:/bin", "HOME": "/nonexistent",
+                                "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"},
+            capture_output=True, check=True, text=True, timeout=5, **identity,
+        )
+        if result.stdout.strip() != source.commit:
+            raise UnconfirmedTurn("Protected author checkout base changed")
+
+    files = _source_files(source)
+    if len({entry.path for entry in postimages}) != len(postimages):
+        raise UnconfirmedTurn("Repeated protected author postimage")
+    head()
+    staged = []
+    try:
+        for entry in postimages:
+            if entry.path not in files or files[entry.path] != entry.before_sha256:
+                raise UnconfirmedTurn("Protected author postimage is outside the selected source")
+            rel = PurePosixPath(entry.path)
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            directory = os.open(workspace, flags)
+            try:
+                info = os.fstat(directory)
+                if (info.st_dev, info.st_ino) != (owner.st_dev, owner.st_ino):
+                    raise UnconfirmedTurn("Protected author checkout identity changed")
+                for piece in rel.parts[:-1]:
+                    next_fd = os.open(piece, flags, dir_fd=directory)
+                    os.close(directory)
+                    directory = next_fd
+                info = os.fstat(directory)
+                if info.st_uid != publisher_uid or info.st_mode & 0o022:
+                    raise UnconfirmedTurn("Protected author parent directory custody changed")
+                try:
+                    fd = os.open(rel.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+                except FileNotFoundError:
+                    before, mode = None, 0o644
+                else:
+                    with os.fdopen(fd, "rb") as stream:
+                        file = os.fstat(stream.fileno())
+                        if (not stat.S_ISREG(file.st_mode) or file.st_nlink != 1
+                                or file.st_uid != publisher_uid or file.st_mode & 0o7022):
+                            raise UnconfirmedTurn("Protected author preimage is not an ordinary owned file")
+                        content = stream.read(1024 * 1024 + 1)
+                    if len(content) > 1024 * 1024:
+                        raise UnconfirmedTurn("Protected author preimage exceeds its bound")
+                    before, mode = sha256(content).hexdigest(), stat.S_IMODE(file.st_mode)
+                if before != entry.before_sha256:
+                    raise UnconfirmedTurn("Protected author preimage changed before adoption")
+                temporary = ".stokowski-adopt-" + uuid.uuid4().hex
+                fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                             0o600, dir_fd=directory)
+                staged.append((directory, temporary, rel.name))
+                directory = None
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(entry.content)
+                    os.fchown(stream.fileno(), publisher_uid, info.st_gid)
+                    os.fchmod(stream.fileno(), mode)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            finally:
+                if directory is not None:
+                    os.close(directory)
+        for directory, temporary, name in staged:
+            os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
+            os.fsync(directory)
+    finally:
+        for directory, temporary, _name in staged:
+            try:
+                os.unlink(temporary, dir_fd=directory)
+            except FileNotFoundError:
+                pass
+            finally:
+                os.close(directory)
