@@ -20,8 +20,8 @@ from .stokowski_trial_author_transport import TrialAuthorEndpoint, _encode
 from .stokowski_trial_hosted_capture import CompletionCapture
 from .stokowski_trial_hosted_transport import bind_hosted_account_reader, bind_hosted_trial_sender, serve_hosted_trial
 from .stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL, REVIEW_MODEL, eligible, observe
-from .stokowski_trial_recovery_site import ORIGINAL, RUN7_ORIGINAL
-from .stokowski_trial_unknown_recovery import ISSUE_ID, RUN6, RUN7, SCOPE_SHA256
+from .stokowski_trial_recovery_site import ORIGINAL, RUN7_ORIGINAL, RUN8_ORIGINAL
+from .stokowski_trial_unknown_recovery import ISSUE_ID, RUN6, RUN7, RUN8, SCOPE_SHA256
 
 MODELS = {"assess": EXACT_MODEL, "review": EXACT_REVIEW_MODEL}
 _RUNTIME = Path("/run/uif1374-hosted-readonly")
@@ -42,6 +42,8 @@ def _previous_assessment_was_unsent(stage):
         prior, expected = RUN6, ORIGINAL
     elif stage.run == 8:
         prior, expected = RUN7, RUN7_ORIGINAL
+    elif stage.run == 9:
+        prior, expected = RUN8, RUN8_ORIGINAL
     else:
         return False
     record = publication.read(stage.workspace, Path(".stokowski/settlement.json"))

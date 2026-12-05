@@ -139,7 +139,18 @@ def bind_hosted_trial_sender(endpoint, route, role, *, readback=False):
         }
         _validate(endpoint, role, route.model, packet)
         wire = {**packet, "action": "completion-readback"} if readback else packet
-        reply = await asyncio.to_thread(exchange, wire)
+        try:
+            reply = await asyncio.to_thread(exchange, wire)
+        except UnconfirmedTurn:
+            if readback:
+                raise
+            # This invocation still owns Core's persisted intent. Ask only
+            # for its sealed response, with no second provider submission.
+            await call.assert_current()
+            try:
+                reply = await asyncio.to_thread(exchange, {**packet, "action": "completion-readback"})
+            except Unavailable:
+                raise UnconfirmedTurn("Hosted original readback unavailable") from None
         await call.assert_current()
         try:
             response, generation = reply["response"], reply["generation"]

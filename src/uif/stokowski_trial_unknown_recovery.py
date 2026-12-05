@@ -36,27 +36,46 @@ RUN7 = RecoveryOriginal(
 )
 
 
+RUN8 = RecoveryOriginal(
+    8, "49d939a4915394ab03f8f0ef82f47269", "aff41cd0-dd22-4dfa-840a-46cb4e4dbccf",
+    (("generation", "gen-1796443874-l1uwsXXbDVQVKe4JzOsm"),
+     ("model", "baidu/ernie-5.5-flash-preview-20261110:free"), ("provider", "Baidu"),
+     ("cost", 0), ("finish", "stop"), ("windmill_receipt", "01a24466-ffcd-6239-3252-1cd0802dd7c6")),
+)
+
+
 RUN7_RECEIPT_PATH = Path("/opt/uif-stokowski/uif1374-run7-openrouter-evidence/generation.json")
 RUN7_RECEIPT_SHA256 = "ce392aa5265d652d9bd321f050eab2310376c14c554d3138aaac64345a7f9849"
 
 
+RUN8_RECEIPT_PATH = Path("/opt/uif-stokowski/uif1374-run8-openrouter-evidence/generation.json")
+RUN8_RECEIPT_SHA256 = "0e70f7fee56f99e6d2dfaf029b7f1f69f300ef7a6f06ed320516dd1c69e7c5a1"
+
+
 def _read_run7_receipt():
-    fd = os.open(RUN7_RECEIPT_PATH, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    return _read_receipt(RUN7_RECEIPT_PATH)
+
+
+def _read_receipt(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o222:
-            raise ValueError("Run-7 generation receipt custody differs")
+            raise ValueError("Hosted generation receipt custody differs")
         return stream.read(4097)
 
 
 def verified_provider_receipt(original_spec):
     if not original_spec.receipt:
         return {}
-    if original_spec != RUN7:
+    if original_spec == RUN7:
+        raw, expected_sha = _read_run7_receipt(), RUN7_RECEIPT_SHA256
+    elif original_spec == RUN8:
+        raw, expected_sha = _read_receipt(RUN8_RECEIPT_PATH), RUN8_RECEIPT_SHA256
+    else:
         raise ValueError("No protected receipt for this original")
-    raw = _read_run7_receipt()
-    if len(raw) > 4096 or sha256(raw).hexdigest() != RUN7_RECEIPT_SHA256:
-        raise ValueError("Run-7 generation receipt digest differs")
+    if len(raw) > 4096 or sha256(raw).hexdigest() != expected_sha:
+        raise ValueError("Hosted generation receipt digest differs")
     row = json.loads(raw)
     expected = dict(original_spec.receipt)
     if (
@@ -65,9 +84,9 @@ def verified_provider_receipt(original_spec):
         or type(row.get("total_cost")) not in (int, float) or row["total_cost"] != expected["cost"]
         or row.get("same_key") is not True or row.get("response_content_available") is not False
     ):
-        raise ValueError("Run-7 generation receipt facts differ")
+        raise ValueError("Hosted generation receipt facts differ")
     return {"provider_receipt": {
-        "windmill_receipt": expected["windmill_receipt"], "sha256": RUN7_RECEIPT_SHA256,
+        "windmill_receipt": expected["windmill_receipt"], "sha256": expected_sha,
         "receipt_base64": base64.b64encode(raw).decode("ascii"),
     }}
 
