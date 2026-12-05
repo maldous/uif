@@ -10,7 +10,7 @@ import socket
 import stat
 
 from .stokowski_trial_recovery_ingress import install_trial_recovery_owner
-from .stokowski_trial_unknown_recovery import ISSUE_ID, RUN6, RUN7, RUN8, SCOPE_SHA256, inspect_trial_recovery, verified_provider_receipt
+from .stokowski_trial_unknown_recovery import ISSUE_ID, RUN6, RUN7, RUN8, RUN9, RUN9_ORIGINAL, SCOPE_SHA256, inspect_trial_recovery, verified_provider_receipt
 
 SOCKET = Path("/run/uif1374-native-recovery/owner.sock")
 ORIGINAL = "9443ae43ad24ee33ce833fa6e488d558c0a2a6ec9640652b983c54ab60ed7992"
@@ -62,7 +62,7 @@ RUN8_ORIGINAL = "7b8d004ddc20c5d62c42f9995990fa3feec9c5122f975915f6f55e98fca488e
 
 def bind_site_recovery(orchestrator, publication, release_digest, parse_tracking, *, original_spec=RUN6):
     """Use the active Core task and authenticated issue for all identity reads."""
-    originals = {RUN6: ORIGINAL, RUN7: RUN7_ORIGINAL, RUN8: RUN8_ORIGINAL}
+    originals = {RUN6: ORIGINAL, RUN7: RUN7_ORIGINAL, RUN8: RUN8_ORIGINAL, RUN9: RUN9_ORIGINAL}
     if original_spec not in originals:
         raise ValueError("Unknown fixed recovery original")
     expected = originals[original_spec]
