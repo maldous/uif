@@ -74,6 +74,8 @@ def install_trial_recovery_owner(orchestrator, publication, *, mount, owner_uid,
     if not all(callable(callback) for callback in (mount, authenticate_owner, read_identity)):
         raise ValueError("Trial recovery has no protected owner mount")
     original_start = orchestrator.Orchestrator.start
+    if getattr(original_start, "_uif1374_recovery_owner", False):
+        raise ValueError("Trial recovery owner is already installed")
 
     @wraps(original_start)
     async def start(owner):
@@ -94,4 +96,5 @@ def install_trial_recovery_owner(orchestrator, publication, *, mount, owner_uid,
         async with mount(handler):
             return await original_start(owner)
 
+    start._uif1374_recovery_owner = True
     orchestrator.Orchestrator.start = start

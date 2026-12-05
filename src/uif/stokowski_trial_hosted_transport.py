@@ -38,14 +38,20 @@ def _validate(endpoint, role, model, packet):
         raise ValueError("Hosted trial packet differs from its enrolled route")
 
 
-def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, assert_isolated):
+def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, assert_isolated, read_account=None):
     """Serve one turn from the enrolled Core PID in the confined worker."""
     peer_pid, peer_uid, _ = struct.unpack("iII", connection.getsockopt(
         socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"),
     ))
-    if peer_uid != endpoint.client_uid or peer_pid <= 0 or current_owner_pid() != peer_pid:
+    if peer_uid != endpoint.client_uid or peer_pid <= 0:
         raise PermissionError("Hosted trial caller is not the current Core")
     packet = json.loads(_read_deadline(connection, 4, limit=_LIMIT))
+    if packet == {"action": "account-readback"} and read_account is not None:
+        if assert_isolated() is not True:
+            raise PermissionError("Hosted worker custody changed")
+        connection.settimeout(4)
+        connection.sendall(_encode({"account": read_account()}))
+        return
     _validate(endpoint, role, model, packet)
     if assert_isolated() is not True or current_owner_pid() != peer_pid:
         raise PermissionError("Hosted trial custody changed")
@@ -115,3 +121,24 @@ def bind_hosted_trial_sender(endpoint, route, role):
         )
 
     return HostedReadOnlySender(route, role, invoke)
+
+
+def bind_hosted_account_reader(endpoint):
+    """Read redacted quota evidence without sending a model prompt."""
+    def read():
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                connection.settimeout(15)
+                connection.connect(str(endpoint.path))
+                _peer_equals(connection, endpoint.owner_uid)
+                connection.sendall(b'{"action":"account-readback"}')
+                connection.shutdown(socket.SHUT_WR)
+                result = json.loads(_read_deadline(connection, 15, limit=4096))
+            return result["account"] if set(result) == {"account"} else None
+        except Exception:
+            return None
+
+    async def observe():
+        return await asyncio.to_thread(read)
+
+    return observe

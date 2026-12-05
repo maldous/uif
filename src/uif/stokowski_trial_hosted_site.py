@@ -9,11 +9,15 @@ import stat
 import re
 import subprocess
 import sys
+import time
 
+from .handoff_store import digest
+from .provider_discovery import Adapter, NormalProviderDiscovery
+from .provider_pool import RouteAvailability
 from .stokowski_native_provider_runner import ReservedSender
 from .stokowski_trial_author_transport import TrialAuthorEndpoint, _encode
-from .stokowski_trial_hosted_transport import bind_hosted_trial_sender, serve_hosted_trial
-from .stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL
+from .stokowski_trial_hosted_transport import bind_hosted_account_reader, bind_hosted_trial_sender, serve_hosted_trial
+from .stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL, REVIEW_MODEL, eligible, observe
 from .stokowski_trial_unknown_recovery import ISSUE_ID, SCOPE_SHA256
 
 MODELS = {"assess": EXACT_MODEL, "review": EXACT_REVIEW_MODEL}
@@ -66,8 +70,24 @@ def bind_release_roles(release, assessor, reviewer, *, source_commit, run):
     review_port = replace(
         release.ports.reviewer, route=reviewer, sender=bind_hosted_trial_sender(endpoint("review"), reviewer, "review"),
     )
+    review_reader = bind_hosted_account_reader(endpoint("review"))
+
+    def project_review(row, request):
+        if not eligible(row, time.time(), model=REVIEW_MODEL):
+            return None
+        observed = row["observed_at"]
+        return RouteAvailability(
+            reviewer, request, "available", observed, observed + 90, digest(row), True, True, True,
+        )
+
+    existing = release.discovery
+    discovery = NormalProviderDiscovery(
+        (*existing.adapters, Adapter(reviewer, review_reader, project_review)),
+        clock=existing.clock, interval=existing.interval, timeout=existing.timeout,
+        diagnostics=existing.diagnostics,
+    )
     return replace(
-        release, assessment_source_commit=source_commit, assessment_run=run,
+        release, discovery=discovery, assessment_source_commit=source_commit, assessment_run=run,
         assessment_sender=assess_sender, reserve_other_role=reserve_assessment,
         ports=replace(release.ports, reviewer=review_port),
     )
@@ -132,7 +152,10 @@ def serve(role):
             connection, _ = listener.accept()
             with connection:
                 try:
-                    serve_hosted_trial(connection, target, role, MODELS[role], _core_pid, _isolated)
+                    serve_hosted_trial(
+                        connection, target, role, MODELS[role], _core_pid, _isolated,
+                        read_account=(lambda: observe(model=REVIEW_MODEL, provider="Nvidia")) if role == "review" else None,
+                    )
                 except Exception:
                     # Even provider errors may include remote or prompt data.
                     # The caller treats a lost post-submit response as uncertain.

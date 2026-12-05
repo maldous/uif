@@ -1,10 +1,13 @@
 from dataclasses import dataclass, replace
 from pathlib import Path
 import stat
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from uif.provider_discovery import NormalProviderDiscovery
+from uif.provider_pool import ProviderRoute
 from uif.stokowski_native_provider_runner import NativeStage
 from uif.stokowski_trial_hosted_site import MODELS, bind_release_roles, endpoint
 
@@ -24,6 +27,7 @@ class Ports:
 class Release:
     opencode: object
     ports: Ports = Ports()
+    discovery: object = None
     assessment_source_commit: str | None = None
     assessment_run: int | None = None
     assessment_sender: object = None
@@ -35,8 +39,10 @@ class HostedSiteTests(unittest.IsolatedAsyncioTestCase):
         workspace = Path("/disposable")
         assessed = endpoint("assess")
         assessor = SimpleNamespace(route_id="fixture-ernie", client="opencode", model=MODELS["assess"])
-        reviewer = SimpleNamespace(model=MODELS["review"])
-        release = bind_release_roles(Release(SimpleNamespace(workspace=workspace)),
+        reviewer = ProviderRoute("review", "openrouter", "opencode", MODELS["review"],
+                                 "a"*64, "b"*64, "c"*64, "d"*64, "workspace", "project",
+                                 "maldous/uif", frozenset({"review"}))
+        release = bind_release_roles(Release(SimpleNamespace(workspace=workspace), discovery=NormalProviderDiscovery((), clock=time.time, interval=24, timeout=8)),
                                      assessor, reviewer, source_commit="a" * 40, run=7)
         stage = NativeStage(assessed.issue_id, "UIF-1374", "assess", "assess", 7, 0,
                             assessed.scope_sha256, "plan", workspace)
