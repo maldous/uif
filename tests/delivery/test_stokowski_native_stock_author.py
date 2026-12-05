@@ -61,6 +61,9 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
         stock.route = StockCodexRoute(self.model, "fixture-user", "pro")
         stock.socket_path = "/run/fixture.sock"
         stock._connection_error = ConnectionError
+        stock._cooldown_until = None
+        stock._busy = False
+        stock._dispatch_reservation = None
 
         @asynccontextmanager
         async def connect(*_args, **_kwargs):

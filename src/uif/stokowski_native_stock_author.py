@@ -1,6 +1,7 @@
 """Authenticate one prepared writable turn on the enrolled stock App Server."""
 import asyncio
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from hashlib import file_digest, sha256
 from pathlib import Path
 import re
@@ -13,7 +14,7 @@ from .codex_quota_observation import parse_account_rate_limits
 from .handoff_store import Hold, digest, wire
 from .native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability
-from .stokowski_cloudflare.stock_codex import StockCodexBinding, _StockRPC
+from .stokowski_cloudflare.stock_codex import StockCodexBinding, _COOLDOWN, _StockRPC
 from .stokowski_native_author_receipt import (
     AuthorCaptureAuthority, capture_author_postimage, prepare_author_workspace,
     restore_native_author_receipt, verify_author_candidate,
@@ -150,7 +151,7 @@ def _thread_matches(thread, workspace, model):
     )
 
 
-async def _author_result(port, call, prepared):
+async def _author_result(port, call, prepared, reservation):
     stock, route = port.stock, port.route
     workspace = str(prepared.workspace)
     entered = False
@@ -200,13 +201,21 @@ async def _author_result(port, call, prepared):
                 if fresh_workspace != prepared:
                     raise ValueError("Prepared stock author workspace changed before send")
                 await call.assert_current()
+                if stock.reservation_ready(
+                    reservation, min(port.max_turn_seconds, 60), model=route.model,
+                    issue_id=call.stage.issue_id, attempt_id=call.turn.invocation,
+                ) is not True:
+                    raise ValueError("Stock Codex writer reservation changed before send")
                 accepted = []
                 entered = True
                 text, exhausted = await rpc.turn(
                     thread_id, route.model, call.prompt,
                     on_started=lambda: None, on_turn_id=accepted.append,
                 )
-                if exhausted or len(accepted) != 1 or not text:
+                if exhausted:
+                    stock._cooldown_until = datetime.now(UTC) + _COOLDOWN
+                    raise ValueError("Stock Codex writer usage limit reached")
+                if len(accepted) != 1 or not text:
                     raise ValueError("Stock Codex author terminal is unavailable")
                 await _account(rpc, port, allowance=False)
                 if (_socket_identity(connection, port.owner_pid) != pid
@@ -225,7 +234,8 @@ async def _author_result(port, call, prepared):
         result = ModelResult(call.turn, thread_id, text, stock_author_proof=proof)
         receipt = await capture_author_postimage(prepared, result, call.assert_current)
         return replace(result, author_receipt=receipt)
-    except (Hold, OSError, KeyError, TypeError, ValueError, stock._connection_error, Unavailable):
+    except (Hold, OSError, KeyError, TypeError, ValueError, TimeoutError,
+            stock._connection_error, Unavailable):
         if entered:
             raise UnconfirmedTurn("Authenticated stock author outcome requires reconciliation") from None
         raise Unavailable("Authenticated stock author refused before turn submission") from None
@@ -248,6 +258,8 @@ async def reserve_stock_native_author(stage, choice, port):
                 choice.observation.included_only is True and choice.observation.can_reserve is True
                 and choice.observation.fallback_disabled is True)):
         return None
+    if port.stock.ready(datetime.now(UTC), min(port.max_turn_seconds, 60), model=port.route.model) is None:
+        return None
 
     async def invoke(call):
         if call.stage != stage or not callable(call.assert_current):
@@ -263,7 +275,16 @@ async def reserve_stock_native_author(stage, choice, port):
                 or request.scope_sha256 != stage.scope_sha256 or request.role != "author"
                 or request.source_sha256 != sha256(prepared.base_commit.encode("ascii")).hexdigest()):
             raise Unavailable("Stock author source differs from the reserved route")
-        return await _author_result(port, call, prepared)
+        reservation = port.stock.reserve_dispatch(
+            datetime.now(UTC), min(port.max_turn_seconds, 60), model=port.route.model,
+            issue_id=stage.issue_id, attempt_id=call.turn.invocation,
+        )
+        if reservation is None:
+            raise Unavailable("Stock author admission unavailable before turn submission")
+        try:
+            return await _author_result(port, call, prepared, reservation)
+        finally:
+            port.stock.release_dispatch(reservation)
 
     return ReservedSender(stage, port.route.route_id, port.route.client, port.route.model,
                           choice.observation.request.operation_id, invoke)

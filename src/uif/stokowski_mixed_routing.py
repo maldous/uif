@@ -27,6 +27,9 @@ from .stokowski_native_guarded_review import (
     GuardedNativeReviewPort, install_guarded_review_recovery, reserve_guarded_native_review,
 )
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
+from .stokowski_native_stock_assessment import (
+    StockNativeAssessmentPort, reserve_stock_native_assessment, stock_native_assessment_adapter,
+)
 from .stokowski_native_stock_author import (
     StockNativeAuthorPort, reserve_stock_native_author, retained_stock_author_proof,
 )
@@ -55,6 +58,7 @@ class MixedRoutingRelease:
     openrouter_catalogue: OpenRouterCatalogueReader | None = None
     guarded_review: GuardedNativeReviewPort | None = None
     stock_author: StockNativeAuthorPort | None = None
+    stock_assessment: StockNativeAssessmentPort | None = None
 
 
 def bind_mixed_routing(release: MixedRoutingRelease):
@@ -62,6 +66,21 @@ def bind_mixed_routing(release: MixedRoutingRelease):
     if type(release) is not MixedRoutingRelease:
         raise ValueError("Expected enrolled mixed routing configuration")
     discovery = release.discovery
+    stock_assessment = release.stock_assessment
+    if stock_assessment is not None:
+        owner = release.observe_owner
+        if (
+            type(stock_assessment) is not StockNativeAssessmentPort
+            or type(discovery) is not NormalProviderDiscovery
+            or type(owner) is not OrdinaryRouteOwner or stock_assessment.owner is not owner
+            or stock_assessment.route not in owner.routes
+        ):
+            raise ValueError("Stock assessment requires its enrolled native owner")
+        discovery = NormalProviderDiscovery(
+            (*discovery.adapters, stock_native_assessment_adapter(stock_assessment, clock=discovery.clock)),
+            clock=discovery.clock, interval=discovery.interval, timeout=discovery.timeout,
+            diagnostics=discovery.diagnostics,
+        )
     if release.openrouter_catalogue is not None:
         if type(release.observe_owner) is not OrdinaryRouteOwner:
             raise ValueError("Ordinary catalogue has no enrolled Core owner")
@@ -87,6 +106,12 @@ def bind_mixed_routing(release: MixedRoutingRelease):
         != ("codex", "codex", frozenset({"author"}))
     ):
         raise ValueError("Stock author requires an enrolled prepared writer route")
+    if (
+        stock_assessment is not None and stock_author is not None
+        and stock_assessment.stock is not stock_author.stock
+        and Path(stock_assessment.stock.socket_path).resolve() == Path(stock_author.stock.socket_path).resolve()
+    ):
+        raise ValueError("Assessment and author on one stock listener require the same reservation owner")
     guarded = release.guarded_review
     if guarded is not None and (
         type(guarded) is not GuardedNativeReviewPort or guarded.route not in observed
@@ -204,6 +229,8 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 return await reserve_guarded_native_review(publication, stage, choice, review, guarded)
             if stage.role == "author" and stock_author is not None and route == stock_author.route:
                 return await reserve_stock_native_author(stage, choice, stock_author)
+            if stage.role == "assess" and stock_assessment is not None and route == stock_assessment.route:
+                return await reserve_stock_native_assessment(stage, choice, stock_assessment)
             if (route.provider, route.client) == ("codex", "codex") and stage.role != "publish":
                 return ReservedSender(
                     stage, route.route_id, route.client, route.model,
