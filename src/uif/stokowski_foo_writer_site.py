@@ -1,0 +1,123 @@
+"""Compose the enrolled Foo stock writer without changing other native roles."""
+
+from dataclasses import replace
+from pathlib import Path
+import stat
+
+from .provider_discovery import Adapter, NormalProviderDiscovery
+from .provider_pool import ProviderRoute
+from .stokowski_cloudflare.stock_codex import StockCodexBinding
+from .stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
+from .stokowski_native_stock_author import bind_stock_native_author
+from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
+from .stokowski_stock_launch_boundary import bind_stock_writer_isolation
+
+
+_NATIVE_ROOT = Path("/var/lib/uif-stokowski/native-core-workspaces/uif")
+
+
+def _private_socket_identity(path):
+    root = path.parent.parent.lstat()
+    runtime = path.parent.lstat()
+    listener = path.lstat()
+    if (
+        not stat.S_ISDIR(root.st_mode) or root.st_uid != 0 or root.st_mode & 0o022
+        or not stat.S_ISDIR(runtime.st_mode) or runtime.st_uid not in (0, 1000) or runtime.st_mode & 0o022
+        or not stat.S_ISSOCK(listener.st_mode) or listener.st_uid not in (0, 1000)
+    ):
+        return None
+    # A foreign user must not both traverse the runtime directory and connect
+    # to the App Server. Owner-only directories can protect permissive sockets.
+    def foreign_access(info, group_bit, other_bit):
+        return bool(info.st_mode & other_bit or (info.st_mode & group_bit and info.st_gid not in (0, 1000)))
+
+    if foreign_access(runtime, 0o010, 0o001) and foreign_access(listener, 0o020, 0o002):
+        return None
+    return (root.st_dev, root.st_ino, runtime.st_dev, runtime.st_ino, listener.st_dev, listener.st_ino)
+
+
+def bind_foo_writer_site(base, *, release, route, stock, owner_pid, credential_epoch,
+                         verify_enrolled_policy, capture_authority, limit_id, max_turn_seconds,
+                         author_adapter=None):
+    """Return the protected site's `install_model_runner` export.
+
+    Pass the fixed site file and its digest to the existing launcher's
+    `--model-runner` option. The site supplies the enrolled owner readers
+    and exact route, while the launcher supplies the active publication
+    implementation. Construction does not connect to the candidate listener.
+    """
+    if (
+        type(base) is not MixedRoutingRelease or type(base.discovery) is not NormalProviderDiscovery
+        or type(base.observe_owner) is not OrdinaryRouteOwner or base.stock_author is not None
+        or type(route) is not ProviderRoute or type(stock) is not StockCodexBinding
+        or not all(callable(reader) for reader in (
+            owner_pid, credential_epoch, verify_enrolled_policy, capture_authority,
+        ))
+    ):
+        raise ValueError("Expected the separately enrolled Foo stock writer")
+    owner = base.observe_owner
+    if (
+        owner.workspace_root != _NATIVE_ROOT or owner.repository != "maldous/uif"
+        or (route.provider, route.client, route.repository, route.roles)
+        != ("codex", "codex", owner.repository, frozenset({"author"}))
+        or (route.workspace_id, route.project_id) != (owner.workspace_id, owner.project_id)
+        or stock.route.model != route.model
+        or type(limit_id) is not str or not limit_id
+        or type(max_turn_seconds) is not int or not 1 <= max_turn_seconds <= 3600
+    ):
+        raise ValueError("Foo writer does not match its protected owner and discovery")
+
+    discovery = base.discovery
+    if author_adapter is None:
+        if route not in owner.routes or not any(adapter.route == route for adapter in discovery.adapters):
+            raise ValueError("Foo writer requires its enrolled author discovery adapter")
+    else:
+        if (
+            type(author_adapter) is not Adapter or author_adapter.route != route
+            or any(existing.route_id == route.route_id for existing in owner.routes)
+            or any(adapter.route.route_id == route.route_id for adapter in discovery.adapters)
+            or any(existing.route_id == route.route_id for existing, _ in base.hosted)
+            or owner.native_roles is not None and "author" not in owner.native_roles
+        ):
+            raise ValueError("Foo writer adapter does not replace the configured author")
+        enrolled = replace(owner, routes=(*owner.routes, route),
+                           native_roles=None if owner.native_roles is None else owner.native_roles - {"author"})
+        assessment = base.stock_assessment
+        if assessment is not None:
+            if assessment.owner is not owner:
+                raise ValueError("Stock assessment owner differs from the installed Foo owner")
+            assessment = replace(assessment, owner=enrolled)
+        discovery = NormalProviderDiscovery(
+            (*discovery.adapters, author_adapter), clock=discovery.clock,
+            interval=discovery.interval, timeout=discovery.timeout, diagnostics=discovery.diagnostics,
+        )
+        base = replace(base, observe_owner=enrolled, discovery=discovery, stock_assessment=assessment)
+        owner = enrolled
+
+    # The release name is checked by the existing launch boundary. It selects
+    # a distinct runtime sibling of the unchanged stock App Server.
+    async def current_policy(prepared, peer_pid):
+        identity = _private_socket_identity(socket_path)
+        return (
+            stock.socket_path == str(socket_path)
+            and identity is not None
+            and await verify_enrolled_policy(prepared, peer_pid) is True
+            and stock.socket_path == str(socket_path)
+            and _private_socket_identity(socket_path) == identity
+        )
+
+    isolated = bind_stock_writer_isolation(release, owner_pid=owner_pid,
+                                           verify_enrolled_policy=current_policy)
+    socket_path = Path("/run") / release / "app.sock"
+    if stock.socket_path != str(socket_path):
+        raise ValueError("Expected the private candidate stock writer socket")
+
+    def install_model_runner(orchestrator, publication):
+        author = bind_stock_native_author(
+            owner, publication, route=route, stock=stock, owner_pid=owner_pid,
+            credential_epoch=credential_epoch, assert_isolated=isolated,
+            capture_authority=capture_authority, limit_id=limit_id, max_turn_seconds=max_turn_seconds,
+        )
+        bind_mixed_routing(replace(base, stock_author=author))(orchestrator, publication)
+
+    return install_model_runner

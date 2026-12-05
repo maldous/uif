@@ -708,6 +708,21 @@ the actual candidate listener without sending a model turn. Obtain the
 protected credential and tool-policy bindings and the exact claim and path
 grant through their existing owners before selecting writable work.
 
+For the Foo assessment pool, the protected mixed configuration can call
+`commission_foo_assessment` with the enabled base release, its enrolled
+stock subscription and route, the approved hosted assessment descriptors,
+and the existing catalogue reader. It binds Codex to the peer of the stock
+systemd service and queries each hosted route through the ordinary assessment
+socket. Core continues to select using current allowance and exact endpoint
+evidence. The returned release retains the other configured stages.
+
+For a separately commissioned writer, the pinned site file can export the
+callback returned by `bind_foo_writer_site` as `install_model_runner`.
+Its installer receives the running Core publication interface. The protected
+owner supplies the private socket, account epoch, tool-policy readback and
+per-attempt capture authority. Verify the socket peer and daemon working
+directory on that private unit before selecting it.
+
 The reviewer maintainer binds `GuardedNativeReviewPort` to the existing
 UID 883 read-only profile and UID 879 guard through the protected owner.
 The actor using UID 1000 supplies the verified current Core assertion for
