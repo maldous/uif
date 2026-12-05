@@ -26,6 +26,7 @@ class StockNativeAuthorPort:
     stock: StockCodexBinding
     owner_pid: object
     credential_epoch: object
+    assert_isolated: object
     capture_authority: object
     limit_id: str
     max_turn_seconds: int
@@ -108,7 +109,8 @@ async def _author_result(port, call, prepared):
                                       max_size=256 * 1024, close_timeout=1) as connection:
                 pid = _socket_identity(connection, port.owner_pid)
                 if (port.credential_epoch() != route.credential_epoch_sha256
-                        or not await asyncio.to_thread(_binary_matches, pid, route.client_build_sha256)):
+                        or not await asyncio.to_thread(_binary_matches, pid, route.client_build_sha256)
+                        or await port.assert_isolated(prepared, pid) is not True):
                     raise ValueError("Protected Codex executable differs")
                 rpc = _StockRPC(connection, stock.route.plan_type)
                 await rpc.request("initialize", {
@@ -136,8 +138,10 @@ async def _author_result(port, call, prepared):
                 await _account(rpc, port, allowance=True)
                 await call.assert_current()
                 if (_socket_identity(connection, port.owner_pid) != pid
-                        or port.credential_epoch() != route.credential_epoch_sha256):
+                        or port.credential_epoch() != route.credential_epoch_sha256
+                        or await port.assert_isolated(prepared, pid) is not True):
                     raise ValueError("Stock Codex owner changed before send")
+                await call.assert_current()
                 accepted = []
                 entered = True
                 text, exhausted = await rpc.turn(
@@ -149,7 +153,8 @@ async def _author_result(port, call, prepared):
                 await _account(rpc, port, allowance=False)
                 if (_socket_identity(connection, port.owner_pid) != pid
                         or port.credential_epoch() != route.credential_epoch_sha256
-                        or not await asyncio.to_thread(_binary_matches, pid, route.client_build_sha256)):
+                        or not await asyncio.to_thread(_binary_matches, pid, route.client_build_sha256)
+                        or await port.assert_isolated(prepared, pid) is not True):
                     raise ValueError("Stock Codex owner changed after send")
                 await call.assert_current()
         proof = StockNativeAuthorProof(
@@ -176,7 +181,7 @@ async def reserve_stock_native_author(stage, choice, port):
             or (port.route.provider, port.route.client, port.route.roles, port.route.repository)
             != ("codex", "codex", frozenset({"author"}), "maldous/uif")
             or port.stock.route.model != port.route.model or not callable(port.owner_pid)
-            or not callable(port.credential_epoch)
+            or not callable(port.credential_epoch) or not callable(port.assert_isolated)
             or not callable(port.capture_authority) or type(port.max_turn_seconds) is not int
             or not 1 <= port.max_turn_seconds <= 3600 or not port.limit_id
             or (stage.stage, stage.role) != ("investigate", "author")

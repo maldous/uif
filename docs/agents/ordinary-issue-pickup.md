@@ -688,7 +688,10 @@ observation. A changed invocation for the same attempt cannot reserve again.
 For a stock author, the native runner accepts a separately enrolled
 `StockNativeAuthorPort`. Bind the current stock App Server PID and build,
 protected credential epoch, included subscription route, and Core's authority
-for the exact prepared workspace and paths. The port verifies the account
+for the exact prepared workspace and paths. The protected owner also verifies
+that the App Server applies the existing author execution boundary, including
+its isolated environment and approved tool configuration. Do not point it at
+a personal or unrestricted App Server. The port verifies the account
 and effective workspace-write sandbox on the same authenticated Unix
 connection that returns the matching thread and turn. It retains the route,
 scope, source, terminal result and workspace postimages in Core's existing

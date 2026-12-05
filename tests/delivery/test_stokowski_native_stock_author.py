@@ -65,7 +65,8 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
             self.base, ("proof.md",), self.turn.invocation, True, True,
         ))
         self.port = StockNativeAuthorPort(self.route, stock, lambda: 1234,
-                                          lambda: self.route.credential_epoch_sha256, self.authority, "codex", 20)
+                                          lambda: self.route.credential_epoch_sha256,
+                                          AsyncMock(return_value=True), self.authority, "codex", 20)
         self.user = {"account": {"type": "chatgpt", "planType": "pro"}, "userId": "fixture-user"}
         self.quota = {"accountId": "fixture-subscription", "ordinaryUsageAllowed": True,
                       "rateLimitsByLimitId": {"codex": {
@@ -157,6 +158,12 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
 
     async def test_wrong_sandbox_or_initial_account_refuses_before_submit(self):
         await self.setup_fixture()
+        unqualified = replace(self.port, assert_isolated=AsyncMock(return_value=False))
+        unwritable = await reserve_stock_native_author(self.stage, self.choice, unqualified)
+        request, frames = self.protocol()
+        with request, frames, self.assertRaises(Unavailable):
+            await unwritable.invoke(self.call)
+        self.request.assert_not_awaited()
         sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
         self.thread_result["sandbox"]["writableRoots"].append("/tmp")
         request, frames = self.protocol()
