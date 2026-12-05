@@ -94,3 +94,26 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
             terminal.return_value = OpenCodeProcess(True, 1, "", "")
             with self.assertRaises(Unavailable):
                 await custody(request)
+
+    async def test_fresh_assessment_reserves_local_sender_for_exact_attempt(self):
+        from uif.stokowski_llamacpp_sender import LlamaCppSender
+        from uif.stokowski_trial_assessment import bind_trial_assessment
+
+        release = SimpleNamespace(
+            assessment_source_commit="b" * 40, issue_id=self.stage.issue_id,
+            scope_sha256=self.stage.scope_sha256, opencode=SimpleNamespace(workspace=self.workspace),
+            ports=SimpleNamespace(reviewer=SimpleNamespace(
+                sender=LlamaCppSender("127.0.0.1", 18969, "qwen3:8b", "review", 2048, 60),
+            )),
+        )
+        stage = replace(self.stage, stage="assess", role="assess", run=6)
+        ready = AsyncMock(return_value=True)
+        reserve = bind_trial_assessment(release, ready)
+        self.assertIsNone(await reserve(replace(stage, run=5)))
+        self.assertIsNone(await reserve(replace(stage, attempt=1)))
+        self.assertIs(await reserve(replace(stage, issue_id="another")), NativeRunner.CONFIGURED)
+        ready.assert_not_awaited()
+        selected = await reserve(stage)
+        self.assertEqual((selected.client, selected.model), ("llama.cpp", "qwen3:8b"))
+        ready.return_value = False
+        self.assertIsNone(await reserve(stage))
