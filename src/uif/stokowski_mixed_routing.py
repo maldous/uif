@@ -1,9 +1,11 @@
 """Bind ordinary pooled routes to the native scheduler and protected senders."""
 
 from dataclasses import dataclass, replace
+import json
 from pathlib import Path
 from typing import Awaitable, Callable
 
+from .native_model_adapter import Unavailable
 from .provider_discovery import NormalProviderDiscovery
 from .provider_pool import PoolSelection, ProviderRoute
 from .stokowski_github_publisher_runtime import (
@@ -20,7 +22,9 @@ from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
 from .stokowski_provider_observer import OwnerProviderRequest, bind_provider_observer
 from .stokowski_trial_core_binding import OrdinaryCoreAuthorScope
 from .stokowski_trial_original import retain_trial_original
-from .stokowski_uif1359_composition import UIF1359CompositionPorts, reserve_uif1359_sender
+from .stokowski_uif1359_composition import (
+    UIF1359CompositionPorts, _recorded_author_route, reserve_uif1359_sender,
+)
 
 
 @dataclass(frozen=True)
@@ -117,14 +121,28 @@ def bind_mixed_routing(release: MixedRoutingRelease):
 
         async def reserve(stage, choice, review=None):
             route = choice.route
+            if stage.role == "review":
+                if (stage.permission_mode != "plan" or type(review) is not NativeReviewReservation
+                        or review.stage != stage):
+                    return None
+                try:
+                    retained = json.loads(review.author_settlement_json)
+                    author = _recorded_author_route(retained["provider_receipt"])
+                except (ValueError, KeyError, TypeError, Unavailable):
+                    return None
+                request = choice.observation.request
+                if (author.workspace_id, author.project_id, author.repository,
+                    author.account_sha256, author.model) != (
+                    request.key.workspace_id, request.key.project_id, request.repository,
+                    request.author_account_sha256, request.author_model,
+                ):
+                    return None
             if (route.provider, route.client) == ("codex", "codex") and stage.role != "publish":
                 return ReservedSender(
                     stage, route.route_id, route.client, route.model,
                     choice.observation.request.operation_id, None,
                 )
             if route in ports:
-                if stage.role == "review" and review is None:
-                    return None
                 sender = await ports[route](stage, choice, review)
                 if sender is not None and (type(sender) is not ReservedSender or sender.invoke is None):
                     raise ValueError("Protected hosted port must reserve its exact sender")

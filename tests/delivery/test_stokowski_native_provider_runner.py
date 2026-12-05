@@ -534,7 +534,13 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
 
     @skipUnless(core_publication is not None, "pinned Foo Core is unavailable")
     async def test_hosted_author_distinct_review_and_publish_compose_at_native_seam(self):
-        """Offline composition evidence only; all three external ports are injected."""
+        for result in ("independent-hosted", "stock", "held", "mismatched-lineage"):
+            with self.subTest(result=result):
+                self.stock.reset_mock(side_effect=True)
+                await self._mixed_hosted_author_to_publish(result)
+
+    async def _mixed_hosted_author_to_publish(self, mode):
+        """Offline composition evidence; external provider and publisher effects are injected."""
         from uif.stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
         from uif.stokowski_uif1359_composition import ProtectedPublisherPort, UIF1359CompositionPorts
 
@@ -558,6 +564,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             client="opencode", model="fixture/reviewer:free", account_sha256="6" * 64,
             roles=frozenset({"review"}),
         )
+        stock_review = replace(stock, route_id="stock-review", roles=frozenset({"review"}))
         publisher_route = replace(
             author, route_id="protected-publisher", provider="github", client="github",
             model="protected-native-git", account_sha256="7" * 64,
@@ -631,8 +638,8 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
                 author_account = None
                 operation = "author-reservation"
             elif stage.role == "review":
-                routes = (reviewer,)
-                author_account = author.account_sha256
+                routes = (reviewer, stock_review)
+                author_account = "9" * 64 if mode == "mismatched-lineage" else author.account_sha256
                 operation = "review-reservation"
             else:
                 routes = (publisher_route,)
@@ -643,11 +650,16 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
                 pin, stage.scope_sha256, operation, "ordinary-software", stage.role,
                 "new", tuple(route.route_id for route in routes),
                 author_account_sha256=author_account,
+                author_model=author.model if stage.role == "review" else None,
             )
             return OwnerProviderRequest(stage, request, routes, False, False)
 
         async def observe_route(route):
-            return "hard-quota" if route == stock else "available"
+            if route in (stock, stock_review):
+                return "available" if route == stock_review and mode == "stock" else "hard-quota"
+            if route == reviewer and mode in ("stock", "held"):
+                return "throttled"
+            return "available"
 
         def adapter(route):
             def project(classification, request):
@@ -682,7 +694,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             self.module = self.make_core()
             self.module.MultiOrchestrator = SimpleNamespace(start=AsyncMock())
             discovery = NormalProviderDiscovery(
-                tuple(map(adapter, (stock, author, reviewer, publisher_route))),
+                tuple(map(adapter, (stock, author, reviewer, stock_review, publisher_route))),
                 clock=lambda: 2, interval=10, timeout=5,
             )
             discovery._running = True
@@ -738,11 +750,27 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             (root / core_publication.BINDING).write_text(json.dumps(checkpoint) + "\n")
             (metadata / "settlement.json").write_text(json.dumps(settlement) + "\n")
 
+            async def stock_verdict(*args, **kwargs):
+                self.assertEqual(args[0], "codex")
+                self.assertIsNone(args[1].fallback_model)
+                attempt = await self.stock_result(*args, **kwargs)
+                attempt.result_text = json.dumps({"verdict": "approve", "routing": checkpoint})
+                return attempt
+
+            self.stock.side_effect = stock_verdict
             await review_owner._run_worker(issue, review_attempt)
-            self.assertEqual(review_attempt.session_id, "independent-review-turn")
+            if mode in ("held", "mismatched-lineage"):
+                self.assertEqual(review_attempt.error, "No current eligible model route")
+                self.assertFalse(destinations)
+                self.assertFalse(review_owner.records)
+                self.stock.assert_not_awaited()
+                return
+            chosen = stock_review if mode == "stock" else reviewer
+            expected_session = "stock-session" if mode == "stock" else "independent-review-turn"
+            self.assertEqual(review_attempt.session_id, expected_session)
             self.assertEqual(
                 review_attempt.native_provider_receipt["selected_route"]["account_sha256"],
-                reviewer.account_sha256,
+                chosen.account_sha256,
             )
 
             operation = "f" * 32
@@ -764,7 +792,10 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             self.assertEqual(len(destinations), 1)
             self.assertEqual(destinations[0].binding.candidate, candidate)
             self.assertEqual(destinations[0].operation, operation)
-            self.stock.assert_not_awaited()
+            if mode == "stock":
+                self.stock.assert_awaited_once()
+            else:
+                self.stock.assert_not_awaited()
 
     async def test_pool_passes_capture_only_to_the_selected_review_route(self):
         workspace = "00000000-0000-0000-0000-000000000001"
