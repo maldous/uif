@@ -40,7 +40,7 @@ def _validate(endpoint, role, model, packet):
         raise ValueError("Hosted trial packet differs from its enrolled route")
 
 
-def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, assert_isolated, read_account=None):
+def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, assert_isolated, read_account=None, capture=None):
     """Serve one turn from the enrolled Core PID in the confined worker."""
     peer_pid, peer_uid, _ = struct.unpack("iII", connection.getsockopt(
         socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"),
@@ -57,11 +57,36 @@ def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, ass
         connection.settimeout(4)
         connection.sendall(_encode({"account": account}))
         return
+    readback = type(packet) is dict and packet.get("action") == "completion-readback"
+    if readback:
+        packet = {key: value for key, value in packet.items() if key != "action"}
     _validate(endpoint, role, model, packet)
     if assert_isolated() is not True or current_owner_pid() != peer_pid:
         raise PermissionError("Hosted trial custody changed")
     logger.info("Hosted trial worker invocation=%s role=%s", packet["turn"]["invocation"], role)
-    response, generation = run_readonly(role, packet["prompt"])
+    try:
+        if capture is None:
+            if readback:
+                raise UnconfirmedTurn("hosted-capture-missing")
+            response, generation = run_readonly(role, packet["prompt"])
+        elif readback:
+            original = capture.read(packet)
+            response, generation = run_readonly(role, packet["prompt"], original_response=original)
+        else:
+            capture.assert_unused(packet)
+            response, generation = run_readonly(
+                role, packet["prompt"], retain=lambda raw: capture.retain(packet, raw),
+            )
+    except (OSError, ValueError, Unavailable, UnconfirmedTurn) as exc:
+        codes = {
+            "hosted-http-unconfirmed", "hosted-response-unconfirmed", "hosted-response-shape",
+            "hosted-capture-failed", "hosted-generation-unconfirmed", "hosted-original-already-captured",
+            "hosted-capture-missing",
+        }
+        candidate = str(exc) if type(exc) is UnconfirmedTurn else None
+        logger.warning("Hosted trial worker disposition invocation=%s code=%s",
+                       packet["turn"]["invocation"], candidate if candidate in codes else "hosted-worker-rejected")
+        raise
     if current_owner_pid() != peer_pid:
         raise PermissionError("Hosted trial owner changed after submission")
     payload = _encode({
@@ -74,7 +99,7 @@ def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, ass
     connection.sendall(payload)
 
 
-def bind_hosted_trial_sender(endpoint, route, role):
+def bind_hosted_trial_sender(endpoint, route, role, *, readback=False):
     """Bind the enrolled Core caller to its separately confined exact role."""
     if type(endpoint) is not TrialAuthorEndpoint or endpoint.owner_uid != 883 or role not in _STAGES:
         raise ValueError("Invalid hosted trial endpoint")
@@ -113,7 +138,8 @@ def bind_hosted_trial_sender(endpoint, route, role):
             "prompt_sha256": sha256(call.prompt.encode()).hexdigest(),
         }
         _validate(endpoint, role, route.model, packet)
-        reply = await asyncio.to_thread(exchange, packet)
+        wire = {**packet, "action": "completion-readback"} if readback else packet
+        reply = await asyncio.to_thread(exchange, wire)
         await call.assert_current()
         try:
             response, generation = reply["response"], reply["generation"]

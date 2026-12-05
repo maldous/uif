@@ -17,6 +17,7 @@ from .provider_discovery import Adapter, NormalProviderDiscovery
 from .provider_pool import RouteAvailability
 from .stokowski_native_provider_runner import ReservedSender
 from .stokowski_trial_author_transport import TrialAuthorEndpoint, _encode
+from .stokowski_trial_hosted_capture import CompletionCapture
 from .stokowski_trial_hosted_transport import bind_hosted_account_reader, bind_hosted_trial_sender, serve_hosted_trial
 from .stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL, REVIEW_MODEL, eligible, observe
 from .stokowski_trial_recovery_site import ORIGINAL, RUN7_ORIGINAL
@@ -135,6 +136,8 @@ User=uif-review
 Group=user
 RuntimeDirectory=uif1374-hosted-readonly/{role}
 RuntimeDirectoryMode=0750
+StateDirectory=uif1374-hosted-completions/{role}
+StateDirectoryMode=0700
 UMask=0007
 NoNewPrivileges=yes
 ProtectHome=yes
@@ -170,6 +173,7 @@ def serve(role):
         or not stat.S_ISDIR(parent.st_mode) or stat.S_IMODE(parent.st_mode) & 0o022
     ):
         raise PermissionError("Hosted worker runtime custody is invalid")
+    capture = CompletionCapture(Path("/var/lib/uif1374-hosted-completions") / role)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
         socket_path = target.path
         listener.bind(str(socket_path))
@@ -182,6 +186,7 @@ def serve(role):
                     serve_hosted_trial(
                         connection, target, role, MODELS[role], _core_pid, _isolated,
                         read_account=(lambda: observe(model=REVIEW_MODEL, provider="Nvidia")) if role == "review" else None,
+                        capture=capture,
                     )
                 except Exception:
                     # Even provider errors may include remote or prompt data.

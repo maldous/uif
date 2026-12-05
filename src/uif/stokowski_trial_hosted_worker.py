@@ -16,11 +16,12 @@ from .stokowski_trial_openrouter_readback import (
 
 
 logger = logging.getLogger(__name__)
+_READONLY_UID = 883
 
 
-def run_readonly(role, prompt):
+def run_readonly(role, prompt, *, retain=None, original_response=None):
     """Perform one hosted request from its credential-mounted process."""
-    if os.geteuid() != 883:
+    if os.geteuid() != _READONLY_UID:
         raise Unavailable("Hosted worker has no enrolled read-only identity")
     if role == "review":
         model, exact, upstream = REVIEW_MODEL, EXACT_REVIEW_MODEL, "Nvidia"
@@ -37,9 +38,15 @@ def run_readonly(role, prompt):
             key = stream.read(513)
     except (KeyError, OSError):
         raise Unavailable("Protected hosted credential is unavailable") from None
-    if sha256(key).hexdigest() != KEY_SHA256 or not eligible(
-        observe(model=model, provider=upstream), time.time(), model=model,
-    ):
+    if sha256(key).hexdigest() != KEY_SHA256:
+        raise Unavailable("Protected hosted credential is unavailable")
+
+    if original_response is not None:
+        generation = read_generation(original_response, key)
+        if generation is None:
+            raise UnconfirmedTurn("hosted-generation-unconfirmed")
+        return original_response, generation
+    if not eligible(observe(model=model, provider=upstream), time.time(), model=model):
         raise Unavailable("Protected hosted route is unavailable")
 
     payload = {
@@ -62,15 +69,22 @@ def run_readonly(role, prompt):
         reply = client.getresponse()
         raw = reply.read(262145)
         if reply.status != 200 or len(raw) > 262144:
-            raise UnconfirmedTurn("Hosted worker completion was not confirmed")
+            raise UnconfirmedTurn("hosted-http-unconfirmed")
         response = json.loads(raw)
     except (OSError, ValueError):
-        raise UnconfirmedTurn("Hosted worker completion was not confirmed") from None
+        raise UnconfirmedTurn("hosted-response-unconfirmed") from None
     finally:
         client.close()
+    if type(response) is not dict:
+        raise UnconfirmedTurn("hosted-response-shape")
+    if retain is not None:
+        try:
+            retain(response)
+        except (OSError, ValueError):
+            raise UnconfirmedTurn("hosted-capture-failed") from None
     generation = read_generation(response, key)
     if generation is None:
-        raise UnconfirmedTurn("Hosted worker generation was not confirmed")
+        raise UnconfirmedTurn("hosted-generation-unconfirmed")
     choices = response.get("choices")
     finish = choices[0].get("finish_reason") if (
         type(choices) is list and len(choices) == 1 and type(choices[0]) is dict
