@@ -43,6 +43,26 @@ class CompletionCapture:
         finally:
             os.close(directory)
 
+    def reserve(self, packet):
+        """Fence this invocation before any upstream submission."""
+        operation, identity = _identity(packet)
+        directory = self._directory()
+        try:
+            self.assert_unused(packet)
+            try:
+                fd = os.open(operation + ".intent",
+                             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                             0o600, dir_fd=directory)
+            except FileExistsError:
+                raise UnconfirmedTurn("hosted-original-already-captured") from None
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(json.dumps(identity, sort_keys=True).encode())
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
     def retain(self, packet, response):
         operation, identity = _identity(packet)
         raw = json.dumps({"identity": identity, "response": response}, sort_keys=True).encode()

@@ -1,10 +1,11 @@
 """Authenticated Unix transport for the one approved hosted read-only trial."""
 
 import asyncio
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
 import logging
+from pathlib import Path
 import re
 import socket
 import struct
@@ -20,20 +21,44 @@ _STAGES = {"assess": "assess", "review": "independent-review"}
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class OrdinaryHostedEndpoint:
+    """A separately enrolled read-only service for the ordinary Core owner."""
+
+    path: Path
+    role: str
+    client_uid: int = 1000
+    owner_uid: int = 883
+
+    def __post_init__(self):
+        if (self.role not in _STAGES or self.client_uid != 1000 or self.owner_uid != 883
+                or self.path != Path("/run/uif-ordinary-hosted") / self.role / "worker.sock"):
+            raise ValueError("Invalid ordinary hosted role binding")
+
+
 def _validate(endpoint, role, model, packet):
     if type(packet) is not dict or set(packet) != {"turn", "scope", "prompt", "prompt_sha256"}:
         raise ValueError("Invalid hosted trial packet")
     turn, prompt = packet["turn"], packet["prompt"]
+    ordinary = type(endpoint) is OrdinaryHostedEndpoint
+    if ordinary:
+        if endpoint.role != role or not re.fullmatch(r"[0-9a-f]{64}", str(packet["scope"])):
+            raise ValueError("Ordinary hosted packet differs from its enrolled role")
+    elif type(endpoint) is not TrialAuthorEndpoint:
+        raise ValueError("Hosted endpoint is not enrolled")
     if (
         type(turn) is not dict or set(turn) != {
             "issue_id", "stage", "run", "attempt", "invocation", "runner", "model",
         }
-        or (turn["issue_id"], turn["stage"], turn["runner"], turn["model"])
-        != (endpoint.issue_id, _STAGES[role], "opencode", model)
-        or type(turn["run"]) is not int or turn["run"] <= 6
+        or (turn["stage"], turn["runner"], turn["model"]) != (_STAGES[role], "opencode", model)
+        or (ordinary and not re.fullmatch(
+            r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", str(turn["issue_id"]),
+        ))
+        or (not ordinary and turn["issue_id"] != endpoint.issue_id)
+        or type(turn["run"]) is not int or turn["run"] < (1 if ordinary else 7)
         or type(turn["attempt"]) is not int or turn["attempt"] < 0
         or not isinstance(turn["invocation"], str) or not re.fullmatch(r"[0-9a-f]{32}", turn["invocation"])
-        or packet["scope"] != endpoint.scope_sha256
+        or (not ordinary and packet["scope"] != endpoint.scope_sha256)
         or type(prompt) is not str or not prompt.strip()
         or packet["prompt_sha256"] != sha256(prompt.encode()).hexdigest()
     ):
@@ -42,6 +67,8 @@ def _validate(endpoint, role, model, packet):
 
 def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, assert_isolated, read_account=None, capture=None):
     """Serve one turn from the enrolled Core PID in the confined worker."""
+    if type(endpoint) is OrdinaryHostedEndpoint and (endpoint.role != role or capture is None):
+        raise ValueError("Ordinary hosted service requires protected original capture")
     peer_pid, peer_uid, _ = struct.unpack("iII", connection.getsockopt(
         socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"),
     ))
@@ -73,7 +100,10 @@ def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, ass
             original = capture.read(packet)
             response, generation = run_readonly(role, packet["prompt"], original_response=original)
         else:
-            capture.assert_unused(packet)
+            if type(endpoint) is OrdinaryHostedEndpoint:
+                capture.reserve(packet)
+            else:
+                capture.assert_unused(packet)
             response, generation = run_readonly(
                 role, packet["prompt"], retain=lambda raw: capture.retain(packet, raw),
             )
@@ -101,7 +131,7 @@ def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, ass
 
 def bind_hosted_trial_sender(endpoint, route, role, *, readback=False):
     """Bind the enrolled Core caller to its separately confined exact role."""
-    if type(endpoint) is not TrialAuthorEndpoint or endpoint.owner_uid != 883 or role not in _STAGES:
+    if type(endpoint) not in {TrialAuthorEndpoint, OrdinaryHostedEndpoint} or endpoint.owner_uid != 883 or role not in _STAGES:
         raise ValueError("Invalid hosted trial endpoint")
 
     def exchange(packet):
@@ -130,7 +160,11 @@ def bind_hosted_trial_sender(endpoint, route, role, *, readback=False):
             raise Unavailable("Hosted trial worker could not be authenticated") from None
 
     async def invoke(call):
-        if call.assert_current is None or call.stage.scope_sha256 != endpoint.scope_sha256:
+        if call.assert_current is None or (
+            type(endpoint) is TrialAuthorEndpoint and call.stage.scope_sha256 != endpoint.scope_sha256
+        ) or (call.stage.issue_id, call.stage.run, call.stage.attempt) != (
+            call.turn.issue_id, call.turn.run, call.turn.attempt
+        ):
             raise Unavailable("Hosted trial requires its current native fence")
         await call.assert_current()
         packet = {

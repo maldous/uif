@@ -129,22 +129,33 @@ def bind_release_roles(release, assessor, reviewer, *, source_commit, run):
     )
 
 
-def render_worker_unit(role, staged_module_path):
+def ordinary_endpoint(role):
+    from .stokowski_trial_hosted_transport import OrdinaryHostedEndpoint
+
+    return OrdinaryHostedEndpoint(Path("/run/uif-ordinary-hosted") / role / "worker.sock", role)
+
+
+def render_worker_unit(role, staged_module_path, *, ordinary=False):
     """Render one fixed inactive worker unit for a protected release path."""
-    endpoint(role)
+    (ordinary_endpoint if ordinary else endpoint)(role)
     if not isinstance(staged_module_path, str) or not re.fullmatch(
         r"/opt/uif-stokowski/[A-Za-z0-9._-]+/(?:runtime\.zip|src)", staged_module_path,
     ):
         raise ValueError("Hosted worker requires the protected staged module path")
+    runtime = "uif-ordinary-hosted" if ordinary else "uif1374-hosted-readonly"
+    state = "uif-ordinary-hosted-completions" if ordinary else "uif1374-hosted-completions"
+    hidden = "/var/lib/uif-stokowski/native-core-workspaces" if ordinary else _CHECKOUT
+    argument = " ordinary" if ordinary else ""
+    description = "UIF ordinary" if ordinary else "UIF-1374"
     return f"""[Unit]
-Description=UIF-1374 hosted {role} worker
+Description={description} hosted {role} worker
 
 [Service]
 User=uif-review
 Group=user
-RuntimeDirectory=uif1374-hosted-readonly/{role}
+RuntimeDirectory={runtime}/{role}
 RuntimeDirectoryMode=0750
-StateDirectory=uif1374-hosted-completions/{role}
+StateDirectory={state}/{role}
 StateDirectoryMode=0700
 UMask=0007
 NoNewPrivileges=yes
@@ -152,10 +163,10 @@ ProtectHome=yes
 ProtectSystem=strict
 PrivateTmp=yes
 CapabilityBoundingSet=
-InaccessiblePaths=-{_CHECKOUT}
+InaccessiblePaths=-{hidden}
 LoadCredentialEncrypted=openrouter-api-key:/etc/credstore.encrypted/uif1374-openrouter-api-key.cred
 Environment=PYTHONPATH={staged_module_path}
-ExecStart=/usr/bin/python3 -m uif.stokowski_trial_hosted_site {role}
+ExecStart=/usr/bin/python3 -m uif.stokowski_trial_hosted_site {role}{argument}
 """.encode()
 
 
@@ -167,21 +178,25 @@ def _core_pid():
     return int(result.stdout)
 
 
-def _isolated():
+def _isolated(*, ordinary=False):
+    hidden = Path("/var/lib/uif-stokowski/native-core-workspaces") if ordinary else _CHECKOUT
     return os.geteuid() == 883 and not any(
-        os.access(path, os.R_OK | os.X_OK) for path in (_CHECKOUT, Path("/home/user"))
+        os.access(path, os.R_OK | os.X_OK) for path in (hidden, Path("/home/user"))
     )
 
 
-def serve(role):
-    target = endpoint(role)
+def serve(role, *, ordinary=False):
+    target = (ordinary_endpoint if ordinary else endpoint)(role)
+    def isolated():
+        return _isolated(ordinary=ordinary)
     parent = target.path.parent.stat()
     if (
-        not _isolated() or parent.st_uid != target.owner_uid
+        not isolated() or parent.st_uid != target.owner_uid
         or not stat.S_ISDIR(parent.st_mode) or stat.S_IMODE(parent.st_mode) & 0o022
     ):
         raise PermissionError("Hosted worker runtime custody is invalid")
-    capture = CompletionCapture(Path("/var/lib/uif1374-hosted-completions") / role)
+    state = "uif-ordinary-hosted-completions" if ordinary else "uif1374-hosted-completions"
+    capture = CompletionCapture(Path("/var/lib") / state / role)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
         socket_path = target.path
         listener.bind(str(socket_path))
@@ -192,7 +207,7 @@ def serve(role):
             with connection:
                 try:
                     serve_hosted_trial(
-                        connection, target, role, MODELS[role], _core_pid, _isolated,
+                        connection, target, role, MODELS[role], _core_pid, isolated,
                         read_account=(lambda: observe(model=REVIEW_MODEL, provider="Nvidia")) if role == "review" else None,
                         capture=capture,
                     )
@@ -203,9 +218,9 @@ def serve(role):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != "ordinary"):
         raise SystemExit("Expected one fixed hosted trial role")
     logging.basicConfig(level=logging.WARNING)
     for module in ("stokowski_trial_hosted_transport", "stokowski_trial_hosted_worker"):
         logging.getLogger(f"uif.{module}").setLevel(logging.INFO)
-    serve(sys.argv[1])
+    serve(sys.argv[1], ordinary=len(sys.argv) == 3)
