@@ -669,9 +669,6 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             def read(self, _workspace, _relative):
                 return deepcopy(self.record)
 
-            def full_accept(self, report, binding):
-                return report == {"verdict": "approve", "routing": binding}
-
             def clean_head(self, _workspace, _binding):
                 return True
 
@@ -696,6 +693,15 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
                 json.dumps(result, sort_keys=True, separators=(",", ":")),
             )
 
+        def approval(binding):
+            return {"verdict": "approve", "routing": {
+                **binding,
+                "scope": "full-original-issue",
+                "scope_complete": True,
+                "unresolved_findings": [],
+                "remaining_human_decision": False,
+            }}
+
         async def independent_review(call):
             review = captured_reviews[-1]
             checkpoint = json.loads(review.checkpoint_json)
@@ -709,8 +715,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
                 self.assertEqual(selected["credential_epoch_sha256"], reviewer.credential_epoch_sha256)
             else:
                 self.assertNotEqual(selected["account_sha256"], reviewer.account_sha256)
-            verdict = {"verdict": "approve", "routing": checkpoint}
-            return ModelResult(call.turn, "independent-review-turn", json.dumps(verdict))
+            return ModelResult(call.turn, "independent-review-turn", json.dumps(approval(checkpoint)))
 
         async def publish(request):
             await request.assert_current()
@@ -851,7 +856,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
                 self.assertEqual(args[0], "codex")
                 self.assertIsNone(args[1].fallback_model)
                 attempt = await self.stock_result(*args, **kwargs)
-                attempt.result_text = json.dumps({"verdict": "approve", "routing": checkpoint})
+                attempt.result_text = json.dumps(approval(checkpoint))
                 return attempt
 
             self.stock.side_effect = stock_verdict
@@ -876,6 +881,21 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
                 "accepted_review": json.loads(review_attempt.result_text),
                 "publication_intent": {"binding": checkpoint, "operation": operation},
             }
+            from uif.stokowski_native_git_publisher import register_native_git_publication
+
+            stage = NativeStage(issue_id, issue.identifier, "publish", "publish", 3, 0,
+                                self.scope, "workspace-write", root)
+            accepted = publication_fixture.record["accepted_review"]
+            stale = approval({**checkpoint, "candidate": "4" * 40})
+            findings = approval(checkpoint)
+            findings["routing"]["unresolved_findings"] = ["unresolved fixture finding"]
+            for invalid in ({"accepted": True}, stale, findings):
+                publication_fixture.record["accepted_review"] = invalid
+                with self.assertRaisesRegex(ValueError, "does not accept this exact full Git candidate"):
+                    register_native_git_publication(stage, runner="github", model="protected-native-git",
+                                                    publication=publication_fixture)
+            publication_fixture.record["accepted_review"] = accepted
+            self.assertEqual(destinations, [])
             publication_fixture.canonical_value = {
                 "binding": checkpoint,
                 "pr": {"url": f"https://github.com/{repo}/pull/1"},
