@@ -9,6 +9,8 @@ from types import SimpleNamespace
 
 from unittest.mock import patch
 
+from uif.stokowski_hosted_readonly import HostedReadOnlySender, VerifiedOpenRouterCompletion
+from uif.stokowski_trial_openrouter_readback import EXACT_REVIEW_MODEL, MODEL
 from uif.native_model_adapter import ModelResult, TurnKey, Unavailable, UnconfirmedTurn
 from uif.stokowski_local_candidate_review import (
     AuthorArtifactBinding,
@@ -74,6 +76,12 @@ class LocalCandidateReviewTests(unittest.IsolatedAsyncioTestCase):
     async def test_wrong_lineage(self):
         await self._review('wrong-lineage')
 
+    async def test_ordinary_same_account_verified_hosted_review(self):
+        for case in ("shared-free", "shared-wrong-cost", "shared-wrong-uid"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                self.workspace = Path(directory)
+                await self._review(case)
+
     async def test_missing_account(self):
         await self._review('missing-account')
 
@@ -87,7 +95,9 @@ class LocalCandidateReviewTests(unittest.IsolatedAsyncioTestCase):
         git("init", "-q", "-b", "develop")
         git("config", "user.email", "fixture@example.invalid")
         git("config", "user.name", "Fixture")
-        origin = "https://github.com/example/fixture.git"
+        shared = case.startswith("shared-")
+        repo = "maldous/uif" if shared else "example/fixture"
+        origin = f"https://github.com/{repo}.git"
         git("remote", "add", "origin", origin)
         source = tmp_path / "recipe.txt"
         source.write_text("unchanged context\noriginal quantity\n")
@@ -101,7 +111,7 @@ class LocalCandidateReviewTests(unittest.IsolatedAsyncioTestCase):
         issue = SimpleNamespace(id="00000000-0000-0000-0000-000000000003", identifier="UIF-FIXTURE", title="Correct quantity",
                                 description="Keep the unchanged line.")
         comments = [{"id": "fixture-owner", "body": "Verify the original quantity."}]
-        authority = {"role": "review", "repo": "example/fixture", "base": "develop", "origin": origin}
+        authority = {"role": "review", "repo": repo, "base": "develop", "origin": origin}
         actual_git = publication.git
 
         def checkpoint_git(path, *args):
@@ -119,15 +129,20 @@ class LocalCandidateReviewTests(unittest.IsolatedAsyncioTestCase):
         artifact = b"Exact documentary candidate"
         key = LinearKey("00000000-0000-0000-0000-000000000001",
                         "00000000-0000-0000-0000-000000000002", issue.id)
-        author_client = "opencode" if case == "non-codex" else "codex"
+        if shared:
+            key = LinearKey("af4f493a-b39f-4eaf-a9b4-ed11debdf98c",
+                            "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0", issue.id)
+        author_client = "opencode" if shared or case == "non-codex" else "codex"
         author_route = ProviderRoute(
-            "fixture-author", author_client, author_client, "fixture-author-model", "d" * 64,
+            "fixture-author", "openrouter" if shared else author_client, author_client,
+            MODEL if shared else "fixture-author-model", "d" * 64,
             "a" * 64, "e" * 64, "f" * 64, key.workspace_id, key.project_id,
             authority["repo"], frozenset({"author"}),
         )
         review_route = ProviderRoute(
-            "fixture-review", "llama.cpp", "llama.cpp", "qwen3:8b", "d" * 64,
-            "" if case == "missing-account" else ("a" if case == "same-provider" else "b") * 64,
+            "fixture-review", "openrouter" if shared else "llama.cpp",
+            "opencode" if shared else "llama.cpp", EXACT_REVIEW_MODEL if shared else "qwen3:8b", "d" * 64,
+            "" if case == "missing-account" else ("a" if shared or case == "same-provider" else "b") * 64,
             "e" * 64, "f" * 64, key.workspace_id, key.project_id,
             authority["repo"], frozenset({"review"}),
         )
@@ -135,6 +150,8 @@ class LocalCandidateReviewTests(unittest.IsolatedAsyncioTestCase):
             key, authority["repo"], hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest(),
             scope, "review-fixture", "candidate-review", "review", "new", (review_route.route_id,),
             author_account_sha256=author_route.account_sha256,
+            author_model=author_route.model if shared else None,
+            openrouter_author_credential_epoch_sha256=author_route.credential_epoch_sha256 if shared else None,
         )
         review_receipt = RouteAvailability(review_route, request, "available", 1, 10, "c" * 64, True, True, True)
         author_run = 2 if case in ("same-run", "non-codex", "unsettled", "wrong-lineage") else 1
@@ -157,7 +174,7 @@ class LocalCandidateReviewTests(unittest.IsolatedAsyncioTestCase):
         )
         ctx = ReviewContext(issue, comments, authority, binding, settled, author_route,
                             review_receipt, lineage, receipt if case == "source-free" else None)
-        turn = TurnKey(issue.id, "independent-review", 2, 0, "selected", "llama.cpp", "qwen3:8b")
+        turn = TurnKey(issue.id, "independent-review", 2, 0, "selected", review_route.client, review_route.model)
         stage = NativeStage(issue.id, issue.identifier, "independent-review", "review", 2, 0,
                             scope, "plan", tmp_path)
         checks = []
@@ -198,19 +215,38 @@ class LocalCandidateReviewTests(unittest.IsolatedAsyncioTestCase):
             publication.save(tmp_path, report_module.REPORT_PATH, {"summary": "stale"})
 
         call = ModelCall(turn, stage, "unused tool-oriented Core prompt", None, None, assert_current)
-        invoke = LocalCandidateReview(publication, current, sender, 128 if case == "budget" else 8192)
+        async def verified_sender(call):
+            result = await sender(call)
+            identifier = "gen-actual-fixture"
+            result = ModelResult(call.turn, identifier, result.text)
+            return VerifiedOpenRouterCompletion(
+                result,
+                {"id": identifier, "model": EXACT_REVIEW_MODEL, "provider": "Nvidia",
+                 "usage": {"cost": 0},
+                 "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": result.text}}]},
+                {"id": identifier, "model": EXACT_REVIEW_MODEL, "provider_name": "Nvidia",
+                 "total_cost": 0.01 if case == "shared-wrong-cost" else 0},
+                reviewer_uid=1000 if case == "shared-wrong-uid" else 883,
+                repository_inaccessible=True, account_sha256=review_route.account_sha256,
+                credential_epoch_sha256=review_route.credential_epoch_sha256,
+            )
+
+        invoke = LocalCandidateReview(
+            publication, current, HostedReadOnlySender(review_route, "review", verified_sender) if shared else sender,
+            128 if case == "budget" else 8192,
+        )
         if case in ("budget", "stale", "receipt-missing", "same-provider", "unsettled", "wrong-lineage", "missing-account"):
             with self.assertRaises(Unavailable):
                 await invoke(call)
             self.assertFalse(calls)
-        elif case in ("move", "binding"):
+        elif case in ("move", "binding", "shared-wrong-cost", "shared-wrong-uid"):
             with self.assertRaises(UnconfirmedTurn):
                 await invoke(call)
             self.assertEqual(len(calls), 1)
         else:
             result = await invoke(call)
             self.assertEqual(len(calls), 1)
-            self.assertEqual(len(checks), 4)
+            self.assertEqual(len(checks), 6 if shared else 4)
             report = report_module.load(tmp_path, result.text)
             self.assertEqual(report["verdict"], "blocked" if case == "blocked" else "approve")
             self.assertEqual(publication.full_accept(report, binding), case != "blocked")
