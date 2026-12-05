@@ -15,7 +15,12 @@ those placeholder bindings and normal environment HTTPS proxy. Do not unset
 proxy settings or redirect the request. An environment republish does not
 retroactively bind a running task.
 
-From exact UIF source in that environment:
+From exact UIF source in that environment, use curl 8.4 or newer for bounded
+HTTPS response reads. The diagnostic uses curl's default user agent and TLS
+verification. It supplies placeholders over standard input and disables curl
+configuration files and redirect following.
+
+Run the diagnostic with:
 
 ```sh
 python3 -I -S -B tools/delivery/morgan_cloud_status.py
