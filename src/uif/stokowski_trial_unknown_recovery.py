@@ -143,21 +143,28 @@ async def issue_trial_recovery_fence(owner, issue, publication, expected_sha256,
         or record.get("provider_intent", {}).get("invocation") != OPERATION
     ):
         return False
-    current = await owner._ensure_linear_client().fetch_issue(issue.id, owner.cfg.tracker.project_slug)
-    comments = await owner._publication_comments(issue.id)
-    tracking = parse_tracking(comments)
-    if (
-        current is None or current.id != ISSUE_ID or publication.scope(current) != SCOPE_SHA256
-        or current.state != issue.state
-        or not isinstance(tracking, dict)
-        or (tracking.get("type"), tracking.get("state"), tracking.get("run")) != ("state", "assess", 6)
-    ):
-        return False
-    markers = [index for index, comment in enumerate(comments) if comment.get("id") == RUN_STATE_COMMENT]
-    if len(markers) != 1 or parse_tracking([comments[markers[0]]]) != tracking or any(
-        comment.get("body", "").lstrip().startswith("<!-- stokowski:report")
-        for comment in comments[markers[0] + 1:]
-    ):
+    async def current_original():
+        current = await owner._ensure_linear_client().fetch_issue(issue.id, owner.cfg.tracker.project_slug)
+        comments = await owner._publication_comments(issue.id)
+        tracking = parse_tracking(comments)
+        if (
+            current is None or current.id != ISSUE_ID or publication.scope(current) != SCOPE_SHA256
+            or current.state != issue.state
+            or not isinstance(tracking, dict)
+            or (tracking.get("type"), tracking.get("state"), tracking.get("run")) != ("state", "assess", 6)
+        ):
+            return None
+        markers = [index for index, comment in enumerate(comments)
+                   if comment.get("id") == RUN_STATE_COMMENT]
+        if len(markers) != 1 or parse_tracking([comments[markers[0]]]) != tracking or any(
+            comment.get("body", "").lstrip().startswith("<!-- stokowski:report")
+            for comment in comments[markers[0] + 1:]
+        ):
+            return None
+        return current
+
+    current = await current_original()
+    if current is None:
         return False
     if (
         owner._tasks.get(issue.id) is not old or owner.running.get(issue.id) is not attempt
@@ -168,6 +175,8 @@ async def issue_trial_recovery_fence(owner, issue, publication, expected_sha256,
 
     async def recover():
         async def assert_fenced():
+            if await current_original() is None:
+                raise RuntimeError("Original UIF-1374 Linear state or report changed")
             if not old.done() or owner._tasks.get(issue.id) is not asyncio.current_task():
                 raise RuntimeError("Original Core task fence changed")
         return await reconcile_unknown_trial_assessment(
@@ -178,3 +187,28 @@ async def issue_trial_recovery_fence(owner, issue, publication, expected_sha256,
     recovery = asyncio.create_task(recover())
     owner._tasks[issue.id] = recovery
     return await recovery
+
+
+def bind_trial_unknown_owner_action(owner, publication, expected_sha256, parse_tracking,
+                                    authenticate_owner):
+    """Bind the fixed operation to the existing protected owner's ingress.
+
+    The transport supplies its enrolled caller check. The action accepts no
+    caller-selected issue, path, digest, run, or mutation. It must be mounted
+    in the live Core process by the existing protected owner.
+    """
+    if (
+        owner.project_name != "UIF" or not callable(authenticate_owner)
+        or not isinstance(expected_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256)
+    ):
+        raise ValueError("Trial recovery action lacks its exact owner binding")
+
+    async def recover(operation):
+        if operation != OPERATION or await authenticate_owner(operation, expected_sha256) is not True:
+            return False
+        issue = await owner._ensure_linear_client().fetch_issue(ISSUE_ID, owner.cfg.tracker.project_slug)
+        if issue is None or issue.id != ISSUE_ID or publication.scope(issue) != SCOPE_SHA256:
+            return False
+        return await issue_trial_recovery_fence(owner, issue, publication, expected_sha256, parse_tracking)
+
+    return recover

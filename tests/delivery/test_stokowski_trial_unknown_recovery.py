@@ -132,6 +132,9 @@ class TrialUnknownRecoveryTests(unittest.IsolatedAsyncioTestCase):
         async def reconcile(_owner, _issue, _publication, _pin, fence):
             self.assertIsNot(owner._tasks[ISSUE_ID], old)
             await fence()
+            client.fetch_issue.return_value = SimpleNamespace(id=ISSUE_ID, state="In Progress")
+            with self.assertRaisesRegex(RuntimeError, "Linear state or report changed"):
+                await fence()
             return True
 
         with patch("uif.stokowski_trial_unknown_recovery.reconcile_unknown_trial_assessment",
@@ -142,3 +145,28 @@ class TrialUnknownRecoveryTests(unittest.IsolatedAsyncioTestCase):
             comments.pop()
             self.assertTrue(await issue_trial_recovery_fence(*args))
             settle.assert_awaited_once()
+
+    async def test_protected_action_is_fixed_to_exact_original_and_authenticated_caller(self):
+        from unittest.mock import patch
+        from uif.stokowski_trial_unknown_recovery import bind_trial_unknown_owner_action
+
+        issue = SimpleNamespace(id=ISSUE_ID, state="Todo")
+        client = SimpleNamespace(fetch_issue=AsyncMock(return_value=issue))
+        owner = SimpleNamespace(
+            project_name="UIF", _ensure_linear_client=lambda: client,
+            cfg=SimpleNamespace(tracker=SimpleNamespace(project_slug="uif")),
+        )
+        publication = SimpleNamespace(scope=lambda _: SCOPE_SHA256)
+        authenticate = AsyncMock(return_value=False)
+        parse_tracking = lambda _: None
+        bound = bind_trial_unknown_owner_action(owner, publication, "a" * 64, parse_tracking, authenticate)
+        self.assertFalse(await bound("other-operation"))
+        authenticate.assert_not_awaited()
+        self.assertFalse(await bound(OPERATION))
+        client.fetch_issue.assert_not_awaited()
+        authenticate.return_value = True
+        with patch("uif.stokowski_trial_unknown_recovery.issue_trial_recovery_fence",
+                   new=AsyncMock(return_value=True)) as issue_fence:
+            self.assertTrue(await bound(OPERATION))
+            client.fetch_issue.assert_awaited_once_with(ISSUE_ID, "uif")
+            issue_fence.assert_awaited_once_with(owner, issue, publication, "a" * 64, parse_tracking)
