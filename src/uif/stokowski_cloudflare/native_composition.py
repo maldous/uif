@@ -14,6 +14,7 @@ from dataclasses import asdict, dataclass
 from functools import wraps
 from datetime import UTC, datetime, timedelta
 from hashlib import sha1, sha256
+from importlib.resources import files
 from inspect import Parameter, getsource, signature
 from pathlib import Path
 from secrets import token_hex
@@ -2275,7 +2276,8 @@ class NativeComposition:
             return self._provider_discovery
         # Only the already installed fixed Workers AI clients have a proven
         # endpoint in this composition. No caller paths, creds, or URL plans.
-        build = sha256(Path(workers_ai_client.__file__).read_bytes()).hexdigest()
+        client_source = files(workers_ai_client.__package__).joinpath('client.py')
+        build = sha256(client_source.read_bytes()).hexdigest()
         adapters = []
         for name, exact in self.remote.routes.items():
             route = ProviderRoute(

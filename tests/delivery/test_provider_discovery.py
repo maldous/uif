@@ -182,6 +182,24 @@ class TestRuntimeDiscovery(unittest.IsolatedAsyncioTestCase):
             (30, (("codex", "observed"),), True),
         ])
 
+    def test_installed_workers_ai_build_pin_uses_package_resource(self):
+        from hashlib import sha256
+        from importlib.resources import files
+        from types import SimpleNamespace
+        from uif.stokowski_cloudflare import client
+        from uif.stokowski_cloudflare.account_admission import FreeRoute
+        from uif.stokowski_cloudflare.native_composition import NativeComposition
+
+        remote = SimpleNamespace(
+            routes={'OffMenu': FreeRoute('a' * 32, client.GLM_MODEL, None, 'b' * 64)},
+            workspace_id='00000000-0000-0000-0000-000000000001',
+            project_id='00000000-0000-0000-0000-000000000002',
+        )
+        expected = sha256(files(client.__package__).joinpath('client.py').read_bytes()).hexdigest()
+        with patch.object(client, '__file__', '/runtime.zip/uif/stokowski_cloudflare/client.py'):
+            adapter, = NativeComposition(remote, '/unread-roster-fixture')._installed_provider_discovery().adapters
+        self.assertEqual(adapter.route.client_build_sha256, expected)
+
     async def test_authenticated_but_stale_account_receipts_do_not_reset_polling(self):
         from datetime import datetime, timedelta, timezone
         from types import SimpleNamespace
