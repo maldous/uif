@@ -92,7 +92,7 @@ def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, ass
             raise PermissionError("Hosted worker custody changed")
         if ordinary_metadata:
             offered = ExactOpenRouterOffer(**packet["offer"])
-            if offered.role != role:
+            if offered.role != role and (role, offered.role) != ("assess", "author"):
                 raise ValueError("Ordinary account read does not match the enrolled role")
             account = ordinary_account(offered)
         else:

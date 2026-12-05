@@ -22,16 +22,17 @@ class OrdinaryOpenRouterModels(IsolatedAsyncioTestCase):
         author_model = "fixture/cobalt-20261201:free"
         review_model = "fixture/topaz-20261202:free"
         alias = "fixture/topaz-latest:free"
+        review_catalogue = "fixture/topaz:free"
         models = []
         endpoints = {}
-        for model, canonical in ((author_model, author_model), (review_model, review_model), (alias, review_model)):
+        for model, canonical in ((author_model, author_model), (review_catalogue, review_model), (alias, review_model)):
             models.append({
                 "id": model, "canonical_slug": canonical.removesuffix(":free"),
                 "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
                 "pricing": {"prompt": "0", "completion": "0", "request": "0"},
             })
             endpoints[model] = {"data": {"id": model, "endpoints": [{
-                "id": "fixture-endpoint", "name": "Fixture Upstream | " + canonical,
+                "name": "Fixture Upstream | " + canonical,
                 "provider_name": "Fixture Upstream", "tag": "fixture-upstream", "model_id": canonical,
                 "pricing": {"prompt": "0", "completion": "0", "request": "0"},
                 "supported_parameters": ["tools", "response_format", "structured_outputs"],
@@ -65,7 +66,7 @@ class OrdinaryOpenRouterModels(IsolatedAsyncioTestCase):
         row = adapter.project(await adapter.read(), None)
         self.assertTrue(row.can_reserve)
         self.assertEqual(row.openrouter_offer, review)
-        response = {"id": "gen-fixture-topaz", "model": review_model, "provider": review.upstream,
+        response = {"id": "gen-fixture-topaz", "model": review_catalogue, "provider": review.upstream,
                     "usage": {"cost": 0}, "choices": [{"finish_reason": "stop"}]}
         receipt = {"id": response["id"], "model": review.canonical, "provider_name": review.upstream,
                    "total_cost": 0}
@@ -99,4 +100,5 @@ class OrdinaryOpenRouterModels(IsolatedAsyncioTestCase):
                 with self.assertRaises(UnconfirmedTurn):
                     worker.run_ordinary_readonly(review, "fixture prompt", original_response=actual)
             self.assertFalse(worker.verified_ordinary_generation(review, {**response, "model": alias}, receipt))
+            self.assertFalse(worker.verified_ordinary_generation(review, response, {**receipt, "model": review_catalogue}))
             self.assertFalse(worker.verified_ordinary_generation(replace(review, upstream="Wrong"), response, receipt))

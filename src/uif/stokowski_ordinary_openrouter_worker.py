@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from .native_model_adapter import Unavailable, UnconfirmedTurn
 from .openrouter_catalogue import _endpoints
-from .stokowski_ordinary_openrouter import ExactOpenRouterOffer, _zero_endpoint
+from .stokowski_ordinary_openrouter import ExactOpenRouterOffer, _zero_endpoint, endpoint_identity
 from .stokowski_trial_hosted_worker import _assessment_format
 from .stokowski_trial_openrouter_readback import KEY_SHA256, _get, _read_generation
 
@@ -40,7 +40,7 @@ def ordinary_account(offer, *, key=None):
     try:
         account = _get("/api/v1/key", key)
         listed = _get("/api/v1/models/" + quote(offer.model, safe="/") + "/endpoints", key)
-        endpoints = _endpoints({"data": listed}, offer.model)
+        endpoints = _endpoints({"data": listed}, offer.catalogue_id or offer.model)
         rows = [row for row in endpoints["records"] if row["tag"] == offer.provider_slug]
         if endpoints["state"] != "observed" or len(rows) != 1:
             return None
@@ -48,7 +48,7 @@ def ordinary_account(offer, *, key=None):
         version = row["versioned_model_id"] or row["model_id"]
         required = {"assess": {"structured_outputs"}, "review": {"response_format", "structured_outputs"}, "author": {"tools"}}[offer.role]
         if (
-            (row["id"], row["provider_name"]) != (offer.endpoint_id, offer.upstream)
+            (endpoint_identity(row, model=offer.model), row["provider_name"]) != (offer.endpoint_id, offer.upstream)
             or not isinstance(version, str) or version.removesuffix(":free") != offer.canonical
             or not _zero_endpoint(row) or row["deprecated"] or row["expiration_date"]
             or not required.intersection(row["supported_parameters"] or ())
@@ -76,10 +76,11 @@ def verified_ordinary_generation(offer, response, generation):
     identifier = response.get("id")
     usage = response.get("usage")
     exact = {offer.model, offer.canonical}
+    response_models = exact | ({offer.catalogue_id} if offer.catalogue_id is not None else set())
     if not isinstance(identifier, str) or not re.fullmatch(r"gen-[A-Za-z0-9-]{1,140}", identifier):
         return False
     return (
-        response.get("model") in exact and generation.get("model") in exact
+        response.get("model") in response_models and generation.get("model") in exact
         and response.get("provider") == generation.get("provider_name") == offer.upstream
         and generation.get("id") == identifier
         and type(usage) is dict and type(usage.get("cost")) in (int, float) and usage["cost"] == 0

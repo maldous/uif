@@ -87,7 +87,7 @@ def bind_ordinary_reviewer_port(route, *, shared_key_author, max_prompt_bytes):
     return LocalReviewerPort(route, ordinary_endpoint("review"), max_prompt_bytes)
 
 
-def ordinary_openrouter_adapter(route, *, catalogue, account, clock):
+def ordinary_openrouter_adapter(route, *, catalogue, account, clock, author_port=None):
     """Project refreshed catalogue and protected account evidence into a role."""
     from uif.provider_discovery import Adapter
     from uif.provider_pool import RouteAvailability
@@ -103,16 +103,25 @@ def ordinary_openrouter_adapter(route, *, catalogue, account, clock):
     ):
         raise ValueError("Ordinary OpenRouter adapter requires exact role enrollment")
     role = next(iter(route.roles))
+    if role == "author" and (
+        type(author_port) is not OpenRouterAuthorPort or author_port.route != route
+        or digest(author_port.adapter_route) != route.adapter_route_sha256
+    ):
+        raise ValueError("Ordinary author offer requires its separately enrolled write port")
+
+    def endpoint_matches(offer):
+        if offer.model != route.model:
+            return False
+        if role == "author":
+            return offer.provider_slug == author_port.admission_route.upstream
+        return digest({
+            "model": offer.model, "canonical": offer.canonical, "upstream": offer.upstream,
+            "provider_slug": offer.provider_slug, "endpoint_id": offer.endpoint_id, "role": role,
+        }) == route.adapter_route_sha256
 
     async def read():
         offers = exact_openrouter_offers(catalogue() or {}, role=role, now=clock())
-        candidates = [
-            offer for offer in offers
-            if offer.model == route.model and digest({
-                "model": offer.model, "canonical": offer.canonical, "upstream": offer.upstream,
-                "provider_slug": offer.provider_slug, "endpoint_id": offer.endpoint_id, "role": role,
-            }) == route.adapter_route_sha256
-        ]
+        candidates = [offer for offer in offers if endpoint_matches(offer)]
         if len(candidates) != 1:
             return None
         offer = candidates[0]
@@ -170,3 +179,38 @@ async def reserve_ordinary_openrouter_assessment(stage, choice, review=None):
         return replace(result, text="```json\n" + json.dumps(body) + "\n```")
 
     return ReservedSender(stage, route.route_id, route.client, route.model, operation, assess)
+
+
+def with_ordinary_openrouter_readers(discovery, reader, routes, *, author_port=None):
+    """Mount metadata and protected account readers in the existing poll."""
+    from uif.openrouter_catalogue import OpenRouterCatalogueReader
+    from uif.provider_discovery import NormalProviderDiscovery
+    from uif.stokowski_trial_hosted_transport import bind_hosted_account_reader
+
+    if type(reader) is not OpenRouterCatalogueReader or type(discovery) is not NormalProviderDiscovery:
+        raise ValueError("Ordinary OpenRouter readers require the native discovery lifecycle")
+    name = "ordinary-openrouter-catalogue"
+    existing = {adapter.route.route_id for adapter in discovery.adapters}
+    adapters = []
+    for route in routes:
+        scoped_author = type(author_port) is OpenRouterAuthorPort and route == author_port.route
+        if route.provider != "openrouter" or (
+            not scoped_author and route.roles not in (frozenset({"assess"}), frozenset({"review"}))
+        ):
+            continue
+        if route.route_id in existing:
+            raise ValueError("Ordinary OpenRouter role cannot reuse a different account reader")
+        endpoint = ordinary_endpoint("assess" if scoped_author else next(iter(route.roles)))
+
+        async def account(offer, endpoint=endpoint):
+            return await bind_hosted_account_reader(endpoint, offer=offer)()
+
+        adapters.append(ordinary_openrouter_adapter(
+            route, catalogue=lambda: composed.observed(name), account=account, clock=discovery.clock,
+            author_port=author_port if scoped_author else None,
+        ))
+    composed = NormalProviderDiscovery(
+        (*discovery.adapters, *adapters), clock=discovery.clock, interval=discovery.interval,
+        timeout=discovery.timeout, diagnostics=(*discovery.diagnostics, reader.metadata_adapter(name)),
+    )
+    return composed

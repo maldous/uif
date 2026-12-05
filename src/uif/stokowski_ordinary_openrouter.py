@@ -1,6 +1,8 @@
 """Exact ordinary OpenRouter offers projected from the existing refresh."""
 
 from dataclasses import dataclass
+from hashlib import sha256
+import json
 from math import isfinite
 import re
 
@@ -28,10 +30,12 @@ class ExactOpenRouterOffer:
     fingerprint: str
     observed_at: float
     expires_at: float
+    catalogue_id: str | None = None
 
     def __post_init__(self):
         if (
             not exact_free_model(self.model) or self.canonical != self.model.removesuffix(":free")
+            or (self.catalogue_id is not None and not exact_free_model(self.catalogue_id))
             or self.role not in _REQUIREMENTS
             or not isinstance(self.upstream, str) or not 0 < len(self.upstream) <= 128
             or not self.upstream.isprintable()
@@ -44,6 +48,13 @@ class ExactOpenRouterOffer:
 
     def current(self, now):
         return self.observed_at <= now < self.expires_at
+
+
+def endpoint_identity(endpoint, *, model):
+    """Use OpenRouter's ID or a fingerprint of its exact dated endpoint tuple."""
+    return endpoint.get("id") or sha256(json.dumps([
+        model, endpoint.get("provider_name"), endpoint.get("tag"),
+    ], separators=(",", ":")).encode()).hexdigest()
 
 
 def _zero_endpoint(endpoint):
@@ -68,7 +79,7 @@ def exact_openrouter_offers(snapshot, *, role, now):
         canonical = record.get("canonical_slug")
         if (
             not exact_free_model(model) or not isinstance(canonical, str)
-            or canonical.removesuffix(":free") != model.removesuffix(":free")
+            or not exact_free_model(canonical.removesuffix(":free") + ":free")
             or record.get("alias_target") or not record.get("advertised") or record.get("exclusion")
             or record.get("deprecated") or record.get("expiration_date")
             or "text" not in (record.get("input_modalities") or ())
@@ -86,6 +97,7 @@ def exact_openrouter_offers(snapshot, *, role, now):
             or not 0 <= seen <= now < endpoint_until
         ):
             continue
+        exact_model = canonical.removesuffix(":free") + ":free"
         for endpoint in endpoints.get("records", ()):
             version = endpoint.get("versioned_model_id") or endpoint.get("model_id")
             parameters = endpoint.get("supported_parameters") or ()
@@ -100,9 +112,9 @@ def exact_openrouter_offers(snapshot, *, role, now):
                 continue
             try:
                 offer = ExactOpenRouterOffer(
-                    model, model.removesuffix(":free"), endpoint["provider_name"], endpoint["tag"],
-                    endpoint["id"], role, record["fingerprint"], now,
-                    min(now + 90, valid_until, endpoint_until),
+                    exact_model, exact_model.removesuffix(":free"), endpoint["provider_name"], endpoint["tag"],
+                    endpoint_identity(endpoint, model=exact_model), role, record["fingerprint"], now,
+                    min(now + 90, valid_until, endpoint_until), model,
                 )
             except (TypeError, KeyError, ValueError):
                 continue

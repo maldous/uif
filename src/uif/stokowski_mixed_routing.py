@@ -7,11 +7,15 @@ from typing import Awaitable, Callable
 
 from .native_model_adapter import Unavailable
 from .provider_discovery import NormalProviderDiscovery
+from .openrouter_catalogue import OpenRouterCatalogueReader
 from .provider_pool import PoolSelection, ProviderRoute
 from .stokowski_github_publisher_runtime import (
     GitHubPublisherExecutionBinding, UIFCheckRequirementsSource, build_native_uif_github_publisher,
 )
-from .stokowski_ordinary_hosted_ports import bind_ordinary_author_port, bind_ordinary_reviewer_port
+from .stokowski_ordinary_hosted_ports import (
+    bind_ordinary_author_port, bind_ordinary_reviewer_port,
+    reserve_ordinary_openrouter_assessment, with_ordinary_openrouter_readers,
+)
 from .stokowski_trial_activation import TrialPublisherCustody, bind_trial_publisher_custody
 from .stokowski_trial_author_transport import OrdinaryAuthorEndpoint
 from .stokowski_native_provider_runner import (
@@ -41,14 +45,23 @@ class MixedRoutingRelease:
     ordinary_author: OrdinaryCoreAuthorScope | None = None
     ordinary_publisher: GitHubPublisherExecutionBinding | None = None
     check_requirements: UIFCheckRequirementsSource | None = None
+    openrouter_catalogue: OpenRouterCatalogueReader | None = None
 
 
 def bind_mixed_routing(release: MixedRoutingRelease):
     """Build the normal launcher callback from enrolled, exact routes."""
     if type(release) is not MixedRoutingRelease:
         raise ValueError("Expected enrolled mixed routing configuration")
+    discovery = release.discovery
+    if release.openrouter_catalogue is not None:
+        if type(release.observe_owner) is not OrdinaryRouteOwner:
+            raise ValueError("Ordinary catalogue has no enrolled Core owner")
+        discovery = with_ordinary_openrouter_readers(
+            discovery, release.openrouter_catalogue, release.observe_owner.routes,
+            author_port=release.composition.author if release.ordinary_author is not None and release.composition else None,
+        )
     ports = dict(release.hosted)
-    observed = tuple(adapter.route for adapter in release.discovery.adapters)
+    observed = tuple(adapter.route for adapter in discovery.adapters)
     if len(ports) != len(release.hosted) or any(
         type(route) is not ProviderRoute or route not in observed
         or route.provider not in {"openrouter", "groq", "cloudflare", "openai-responses"}
@@ -86,7 +99,7 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                                    scoped.source_free_publisher),
                     issue_scope=(scope.issue_id, scope.scope_sha256, scope.workspace),
                 )
-        observe = bind_provider_observer(release.discovery, owner)
+        observe = bind_provider_observer(discovery, owner)
         composition = release.composition
         if scope is not None:
             endpoint = OrdinaryAuthorEndpoint(
@@ -155,6 +168,11 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                     stage, route.route_id, route.client, route.model,
                     choice.observation.request.operation_id, None,
                 )
+            if (
+                release.openrouter_catalogue is not None and route.provider == "openrouter"
+                and stage.role == "assess" and route.roles == frozenset({"assess"})
+            ):
+                return await reserve_ordinary_openrouter_assessment(stage, choice, review)
             if route in ports:
                 sender = await ports[route](stage, choice, review)
                 if sender is not None and (type(sender) is not ReservedSender or sender.invoke is None):
@@ -173,7 +191,7 @@ def bind_mixed_routing(release: MixedRoutingRelease):
             return None
 
         install_provider_roster(
-            orchestrator, publication, release.discovery, observe, reserve, configured,
+            orchestrator, publication, discovery, observe, reserve, configured,
             pooled_lifecycle_roles=("assess", "publish"),
         )
         if type(release.observe_owner) is OrdinaryRouteOwner and release.observe_owner.repository == "maldous/uif":
