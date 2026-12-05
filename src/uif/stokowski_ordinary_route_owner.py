@@ -59,6 +59,8 @@ class OrdinaryRouteOwner:
             ):
                 return None
             key = (stage.issue_id, stage.scope_sha256, stage.workspace)
+            if issue_scope is not None and stage.issue_id == issue_scope[0] and key != issue_scope:
+                return None
             routes = tuple(
                 route for route in self.routes
                 if stage.role in route.roles and (route not in scoped_routes or key == issue_scope)
