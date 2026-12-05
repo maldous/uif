@@ -1,5 +1,7 @@
 """Join Core's sealed Git review to the enrolled independent reviewer."""
+import asyncio
 from dataclasses import asdict, dataclass
+from functools import wraps
 from enum import Enum
 from hashlib import sha256
 import json
@@ -21,7 +23,7 @@ from .stokowski_local_candidate_review import (
     _full_git_input, _read_binding, _review_prompt, _validate_review_report,
 )
 from .stokowski_native_provider_runner import (
-    ModelCall, NativeReviewReservation, ReservedSender, _validate_review_inputs,
+    ModelCall, NativeReviewReservation, ReservedSender, _protected_review_records, _validate_review_inputs,
 )
 from .stokowski_native_git_publisher import validated_git_publication_binding
 
@@ -197,7 +199,7 @@ async def reserve_guarded_native_review(publication, stage, choice, review, port
 
     async def invoke(call):
         if (type(call) is not ModelCall or call.stage != review.stage or not callable(call.assert_current)
-                or type(call.turn) is not TurnKey
+                or not callable(call.retain_review_request) or type(call.turn) is not TurnKey
                 or (call.turn.issue_id, call.turn.stage, call.turn.run, call.turn.attempt,
                     call.turn.invocation, call.turn.runner, call.turn.model)
                 != (stage.issue_id, stage.stage, stage.run, stage.attempt,
@@ -230,6 +232,9 @@ async def reserve_guarded_native_review(publication, stage, choice, review, port
             )
         except (OSError, KeyError, TypeError, ValueError):
             raise Unavailable("Guarded review candidate evidence is unavailable") from None
+        await call.assert_current()
+        await review.assert_current()
+        call.retain_review_request(asdict(request))
         try:
             result = await port.observe(request)
             if result is None:
@@ -250,8 +255,114 @@ async def reserve_guarded_native_review(publication, stage, choice, review, port
             report = _validate_review_report(publication, result.report, binding)
         except (Hold, OSError, KeyError, TypeError, ValueError, Unavailable):
             raise UnconfirmedTurn("Guarded review is unresolved on its original attempt") from None
-        return ModelResult(call.turn, result.evaluator_session_id,
-                           "```json\n" + json.dumps(report, ensure_ascii=True) + "\n```")
+        return _model_result(request, result, report)
 
     return ReservedSender(stage, port.route.route_id, port.route.client, port.route.model,
                           observation.request.operation_id, invoke)
+
+
+def _model_result(request, result, report):
+    return ModelResult(request.turn, result.evaluator_session_id,
+                       "```json\n" + json.dumps(report, ensure_ascii=True) + "\n```")
+
+
+def _read_original(record, issue, attempt, port):
+    fields = record["guarded_review_request"]
+    request = GuardedNativeReviewRequest(**{**fields, "turn": TurnKey(**fields["turn"])})
+    turn = request.turn
+    intent = record["provider_intent"]
+    if (
+        (record["issue_id"], record["identifier"], record["scope_sha256"], record["state"],
+         record["run"], record.get("attempt") or 0)
+        != (issue.id, issue.identifier, request.scope_sha256, turn.stage, turn.run, turn.attempt)
+        or (turn.issue_id, turn.stage, turn.runner, turn.model)
+        != (issue.id, "independent-review", port.route.client, port.route.model)
+        or (attempt.state_name, attempt.attempt or 0) != (turn.stage, turn.attempt)
+        or (intent["invocation"], intent["route_id"], intent["client"], intent["model"], intent["role"])
+        != (turn.invocation, port.route.route_id, turn.runner, turn.model, "review")
+        or request.reviewer_profile_sha256 != port.profile_sha256
+        or request.reviewer_account_sha256 != port.route.account_sha256
+        or asdict(request) != fields
+    ):
+        raise UnconfirmedTurn("Retained review request does not match the native original")
+    return request
+
+
+def install_guarded_review_recovery(orchestrator, publication, port):
+    """Observe a retained review on Core's existing settlement continuation."""
+    native_resume = orchestrator.Orchestrator._resume_settlement
+
+    @wraps(native_resume)
+    async def resume(owner, issue, attempt):
+        record = getattr(attempt, "settlement_record", None)
+        if (
+            type(record) is not dict or "guarded_review_request" not in record
+            or record.get("kind") != "worker" or record.get("phase") != "report-unknown"
+            or record.get("report_posted") is True or "expected_report_body" in record
+            or "guarded_review_report_started" in record
+        ):
+            return await native_resume(owner, issue, attempt)
+        task = asyncio.current_task()
+
+        def owns():
+            return (
+                owner.project_name == "UIF" and owner.running.get(issue.id) is attempt
+                and owner._tasks.get(issue.id) is task and issue.id in owner.claimed
+                and attempt.settlement_record is record and issue.id not in owner._pending_gates
+                and not (owner.pool and owner.pool.is_paused(owner.project_name))
+            )
+
+        try:
+            request = _read_original(record, issue, attempt, port)
+            workspace = owner._settlement_path(issue)
+            if not owns() or attempt.workspace_path not in (None, str(workspace)):
+                return False
+            result = await port.observe(request)
+            if not _matches_result(request, result) or not owns():
+                return False
+            current = await owner._publication_current_issue(issue)
+            comments = await owner._publication_comments(issue.id)
+            config = owner._states_for(current)[request.turn.stage]
+            authority = owner._delivery_authority(config.publication)
+            if (
+                not owns() or (current.id, current.identifier, current.state)
+                != (issue.id, issue.identifier, issue.state)
+                or publication.scope(current) != request.scope_sha256
+                or owner._issue_state_runs.get(issue.id) != request.turn.run
+                or owner._issue_current_state.get(issue.id) != request.turn.stage
+                or authority.get("role") != "review"
+            ):
+                return False
+            checkpoint, current_record = _protected_review_records(publication, workspace)
+            binding = json.loads(checkpoint)
+            exact = validated_git_publication_binding(binding)
+            if (
+                _bytes_pin(checkpoint) != request.checkpoint_sha256
+                or json.loads(current_record) != record
+                or exact.candidate != request.candidate or exact.repo != port.route.repository
+                or exact.human_context_sha256 != publication.human_context(comments)
+            ):
+                return False
+            await _full_git_input(publication, workspace, authority, binding, _LIMIT)
+            report = _validate_review_report(publication, result.report, binding)
+            latest_checkpoint, latest_record = _protected_review_records(publication, workspace)
+            if not owns() or latest_checkpoint != checkpoint or latest_record != current_record:
+                return False
+            # Persist before the existing report writer. If that writer loses
+            # its reply, Core reads its exact expected body; never invoke it
+            # again on an unresolved recovery.
+            model_result = _model_result(request, result, report)
+            record.update(guarded_review_report_started=True, original_status="succeeded",
+                          provider_receipt={**record["provider_intent"], "session_id": model_result.session_id},
+                          result_text=model_result.text, session_id=model_result.session_id)
+            owner._save_settlement(issue, record)
+            attempt.session_id = model_result.session_id
+            attempt.result_text = model_result.text
+            attempt.error = None
+            attempt.publication_event = None
+            await owner._publish_run_report(issue, attempt, workspace, request.turn.stage)
+        except (Hold, OSError, KeyError, TypeError, ValueError, Unavailable, UnconfirmedTurn):
+            return False
+        return await native_resume(owner, issue, attempt)
+
+    orchestrator.Orchestrator._resume_settlement = resume

@@ -82,6 +82,7 @@ class ModelCall:
     on_event: Callable | None
     on_pid: Callable | None
     assert_current: Callable[[], Awaitable[None]] | None = None
+    retain_review_request: Callable[[dict], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -555,7 +556,18 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                 attempt.started_at = attempt.started_at or now
                 attempt.last_event_at = now
                 attempt.turn_count += 1
-                call = ModelCall(key, stage, prompt, on_event, on_pid, assert_current)
+                def retain_review_request(request):
+                    if role != "review" or type(request) is not dict:
+                        raise Unavailable("Only the native review attempt can retain its guarded request")
+                    if (not _owns_stage(owner, issue, attempt, task)
+                            or getattr(attempt, "settlement_record", None) is not intent
+                            or intent.get("guarded_review_request", request) != request):
+                        raise UnconfirmedTurn("Guarded review request lost its native original")
+                    intent["guarded_review_request"] = request
+                    owner._save_settlement(issue, intent)
+
+                call = ModelCall(key, stage, prompt, on_event, on_pid, assert_current,
+                                 retain_review_request if role == "review" else None)
 
                 async def invoke(_key):
                     return await sender.invoke(call)

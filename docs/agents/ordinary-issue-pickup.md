@@ -690,10 +690,12 @@ guarded submit, current Core attempt assertion and authenticated terminal
 reader. The review route also needs the original author's protected identity
 in the Core settlement. The configured stock writer does not currently emit
 that pooled route evidence. Obtain it from the actual native owner before
-enrolling that combination. If Core has already retained a report-unknown
-settlement, use a same-original native continuation that can consume the
-reviewer's full report. Keep the original held when that continuation is
-unavailable. The guarded worker can read the result without a new model call.
+enrolling that combination. For a report-unknown settlement with a retained guarded request, the
+native continuation observes the same attempt. After verifying the current
+issue, candidate and context, it records the report-write intent and calls
+Core's existing report writer once. Core uses its existing exact comment
+readback if that reply is lost. A missing terminal or unresolved report
+write retains the original. Recovery sends no model request.
 
 ### Diagnose before calling the next action
 

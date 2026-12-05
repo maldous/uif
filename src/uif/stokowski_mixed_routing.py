@@ -22,7 +22,9 @@ from .stokowski_native_provider_runner import (
     NativeReviewReservation, NativeRunner, NativeStage, ReservedSender, install_provider_roster,
 )
 from .stokowski_native_offmenu_author_runner import install_prepared_author
-from .stokowski_native_guarded_review import GuardedNativeReviewPort, reserve_guarded_native_review
+from .stokowski_native_guarded_review import (
+    GuardedNativeReviewPort, install_guarded_review_recovery, reserve_guarded_native_review,
+)
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
 from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from .stokowski_provider_observer import OwnerProviderRequest, bind_provider_observer
@@ -215,6 +217,8 @@ def bind_mixed_routing(release: MixedRoutingRelease):
             orchestrator, publication, discovery, observe, reserve, configured,
             pooled_lifecycle_roles=("assess", "publish"),
         )
+        if guarded is not None:
+            install_guarded_review_recovery(orchestrator, publication, guarded)
         if type(release.observe_owner) is OrdinaryRouteOwner and release.observe_owner.repository == "maldous/uif":
             install_prepared_author(
                 orchestrator, publication, project="UIF",
