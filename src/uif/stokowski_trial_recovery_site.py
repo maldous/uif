@@ -10,7 +10,7 @@ import socket
 import stat
 
 from .stokowski_trial_recovery_ingress import install_trial_recovery_owner
-from .stokowski_trial_unknown_recovery import ISSUE_ID, OPERATION, SCOPE_SHA256
+from .stokowski_trial_unknown_recovery import ISSUE_ID, OPERATION, SCOPE_SHA256, inspect_trial_recovery
 
 SOCKET = Path("/run/uif1374-native-recovery/owner.sock")
 ORIGINAL = "9443ae43ad24ee33ce833fa6e488d558c0a2a6ec9640652b983c54ab60ed7992"
@@ -88,8 +88,15 @@ def bind_site_recovery(orchestrator, publication, release_digest, parse_tracking
     async def authenticate(owner, operation, digest):
         return operation == OPERATION and digest == ORIGINAL and await read_identity(owner)
 
+    async def diagnose(owner):
+        issue = await owner._ensure_linear_client().fetch_issue(ISSUE_ID, owner.cfg.tracker.project_slug)
+        if issue is None:
+            return "linear-issue-missing"
+        _, reason = await inspect_trial_recovery(owner, issue, publication, parse_tracking)
+        return reason or "pre-fence-checks-match"
+
     install_trial_recovery_owner(
         orchestrator, publication, mount=mount_owner_socket, owner_uid=0, release_sha256=release_digest,
         expected_sha256=ORIGINAL, parse_tracking=parse_tracking, authenticate_owner=authenticate,
-        read_identity=read_identity,
+        read_identity=read_identity, diagnose=diagnose,
     )

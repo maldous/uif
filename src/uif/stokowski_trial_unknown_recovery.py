@@ -122,60 +122,67 @@ async def reconcile_unknown_trial_assessment(owner, issue, publication, expected
 RUN_STATE_COMMENT = "36f59426-c28e-4766-b581-da91899bcf29"
 
 
-async def issue_trial_recovery_fence(owner, issue, publication, expected_sha256, parse_tracking):
-    """Transfer the exact completed native task to a scoped recovery task.
+async def _read_recovery_tracking(owner, issue, publication, parse_tracking):
+    current = await owner._ensure_linear_client().fetch_issue(issue.id, owner.cfg.tracker.project_slug)
+    if current is None or current.id != ISSUE_ID or publication.scope(current) != SCOPE_SHA256:
+        return None, "linear-scope-changed"
+    if current.state != issue.state:
+        return None, "linear-state-changed"
+    comments = await owner._publication_comments(issue.id)
+    tracking = parse_tracking(comments)
+    if (
+        not isinstance(tracking, dict)
+        or (tracking.get("type"), tracking.get("state"), tracking.get("run")) != ("state", "assess", 6)
+    ):
+        return None, "linear-tracking-changed"
+    markers = [index for index, comment in enumerate(comments)
+               if comment.get("id") == RUN_STATE_COMMENT]
+    if len(markers) != 1 or parse_tracking([comments[markers[0]]]) != tracking:
+        return None, "linear-marker-mismatch"
+    if any(comment.get("body", "").lstrip().startswith("<!-- stokowski:report")
+           for comment in comments[markers[0] + 1:]):
+        return None, "later-report-present"
+    return current, None
 
-    Entry is for the admitted Core owner operation only. Read the original
-    issue and complete Linear thread through Core's authenticated client before
-    shifting task custody. Do not call this from a tracker edit or a timer.
-    """
+
+async def inspect_trial_recovery(owner, issue, publication, parse_tracking):
+    """Read the exact pre-fence checks without changing native custody."""
     old = owner._tasks.get(issue.id)
     attempt = owner.running.get(issue.id)
-    if (
-        owner.project_name != "UIF" or issue.id != ISSUE_ID or attempt is None
-        or old is None or not old.done() or issue.id not in owner.claimed
-        or publication.scope(issue) != SCOPE_SHA256
-    ):
-        return False
+    if owner.project_name != "UIF" or issue.id != ISSUE_ID or publication.scope(issue) != SCOPE_SHA256:
+        return None, "owner-scope-mismatch"
+    if attempt is None or old is None or issue.id not in owner.claimed:
+        return None, "original-owner-missing"
+    if not old.done():
+        return None, "original-task-still-running"
     record = attempt.settlement_record
     if (
         record.get("phase") != "report-unknown" or record.get("run") != 6
         or record.get("provider_intent", {}).get("invocation") != OPERATION
     ):
-        return False
-    async def current_original():
-        current = await owner._ensure_linear_client().fetch_issue(issue.id, owner.cfg.tracker.project_slug)
-        comments = await owner._publication_comments(issue.id)
-        tracking = parse_tracking(comments)
-        if (
-            current is None or current.id != ISSUE_ID or publication.scope(current) != SCOPE_SHA256
-            or current.state != issue.state
-            or not isinstance(tracking, dict)
-            or (tracking.get("type"), tracking.get("state"), tracking.get("run")) != ("state", "assess", 6)
-        ):
-            return None
-        markers = [index for index, comment in enumerate(comments)
-                   if comment.get("id") == RUN_STATE_COMMENT]
-        if len(markers) != 1 or parse_tracking([comments[markers[0]]]) != tracking or any(
-            comment.get("body", "").lstrip().startswith("<!-- stokowski:report")
-            for comment in comments[markers[0] + 1:]
-        ):
-            return None
-        return current
-
-    current = await current_original()
-    if current is None:
-        return False
+        return None, "in-memory-original-mismatch"
+    current, reason = await _read_recovery_tracking(owner, issue, publication, parse_tracking)
+    if reason is not None:
+        return None, reason
     if (
         owner._tasks.get(issue.id) is not old or owner.running.get(issue.id) is not attempt
         or attempt.settlement_record is not record or not old.done() or issue.id not in owner.claimed
         or owner._issue_state_runs.get(issue.id) != 6
     ):
+        return None, "owner-changed-during-read"
+    return (current, old), None
+
+
+async def issue_trial_recovery_fence(owner, issue, publication, expected_sha256, parse_tracking):
+    """Transfer the exact completed native task to a scoped recovery task."""
+    context, reason = await inspect_trial_recovery(owner, issue, publication, parse_tracking)
+    if reason is not None:
         return False
+    current, old = context
 
     async def recover():
         async def assert_fenced():
-            if await current_original() is None:
+            if (await _read_recovery_tracking(owner, issue, publication, parse_tracking))[1] is not None:
                 raise RuntimeError("Original UIF-1374 Linear state or report changed")
             if not old.done() or owner._tasks.get(issue.id) is not asyncio.current_task():
                 raise RuntimeError("Original Core task fence changed")

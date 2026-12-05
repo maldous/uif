@@ -106,7 +106,7 @@ class TrialUnknownRecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_fence_issuer_replaces_only_a_completed_original_task(self):
         import asyncio
         from unittest.mock import patch
-        from uif.stokowski_trial_unknown_recovery import issue_trial_recovery_fence, RUN_STATE_COMMENT
+        from uif.stokowski_trial_unknown_recovery import inspect_trial_recovery, issue_trial_recovery_fence, RUN_STATE_COMMENT
 
         issue = SimpleNamespace(id=ISSUE_ID, identifier="UIF-1374", state="Todo")
         attempt = SimpleNamespace(settlement_record={
@@ -127,6 +127,8 @@ class TrialUnknownRecoveryTests(unittest.IsolatedAsyncioTestCase):
         args = (owner, issue, publication, "a" * 64, tracking)
         self.assertFalse(await issue_trial_recovery_fence(*args))
         client.fetch_issue.assert_not_awaited()
+        self.assertEqual(await inspect_trial_recovery(owner, issue, publication, tracking),
+                         (None, "original-task-still-running"))
         old.set_result(None)
 
         async def reconcile(_owner, _issue, _publication, _pin, fence):
@@ -142,6 +144,9 @@ class TrialUnknownRecoveryTests(unittest.IsolatedAsyncioTestCase):
             comments.append({"id": "later", "body": "<!-- stokowski:report -->"})
             self.assertFalse(await issue_trial_recovery_fence(*args))
             self.assertIs(owner._tasks[ISSUE_ID], old)
+            self.assertEqual(await inspect_trial_recovery(owner, issue, publication, tracking),
+                             (None, "later-report-present"))
+            settle.assert_not_awaited()
             comments.pop()
             self.assertTrue(await issue_trial_recovery_fence(*args))
             settle.assert_awaited_once()

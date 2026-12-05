@@ -8,7 +8,7 @@ from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals, _read_d
 from .stokowski_trial_unknown_recovery import OPERATION
 
 
-def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, recover=None):
+def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, recover=None, diagnose=None):
     """Bind a protected peer to status or the single configured owner action.
 
     The existing owner transport provides the connected socket and the
@@ -19,6 +19,7 @@ def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, rec
         type(owner_uid) is not int or owner_uid < 0
         or not isinstance(release_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", release_sha256)
         or not callable(read_identity) or (recover is not None and not callable(recover))
+        or (diagnose is not None and not callable(diagnose))
     ):
         raise ValueError("Recovery ingress lacks its commissioned owner binding")
 
@@ -43,6 +44,8 @@ def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, rec
                 "identity_matches": await read_identity() is True,
                 "recovery_mounted": recover is not None,
             }
+            if diagnose is not None and response["identity_matches"]:
+                response["diagnostic"] = await diagnose()
         elif recover is None:
             response = {"operation": OPERATION, "accepted": False}
         else:
@@ -54,7 +57,7 @@ def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, rec
 
 
 def bind_trial_live_recovery_ingress(*, owner, publication, owner_uid, release_sha256,
-                                     expected_sha256, parse_tracking, authenticate_owner, read_identity):
+                                     expected_sha256, parse_tracking, authenticate_owner, read_identity, diagnose=None):
     """Compose the existing Core action into the owner-only transport."""
     from .stokowski_trial_unknown_recovery import bind_trial_unknown_owner_action
 
@@ -62,12 +65,12 @@ def bind_trial_live_recovery_ingress(*, owner, publication, owner_uid, release_s
         owner, publication, expected_sha256, parse_tracking, authenticate_owner,
     )
     return bind_trial_recovery_ingress(
-        owner_uid=owner_uid, release_sha256=release_sha256, read_identity=read_identity, recover=recover,
+        owner_uid=owner_uid, release_sha256=release_sha256, read_identity=read_identity, recover=recover, diagnose=diagnose,
     )
 
 
 def install_trial_recovery_owner(orchestrator, publication, *, mount, owner_uid, release_sha256,
-                                 expected_sha256, parse_tracking, authenticate_owner, read_identity):
+                                 expected_sha256, parse_tracking, authenticate_owner, read_identity, diagnose=None):
     """Mount the fixed action with the enrolled UIF owner's service lifetime."""
     from functools import wraps
 
@@ -88,10 +91,14 @@ def install_trial_recovery_owner(orchestrator, publication, *, mount, owner_uid,
         async def authenticate(operation, digest):
             return await authenticate_owner(owner, operation, digest)
 
+        async def diagnose_owner():
+            return await diagnose(owner)
+
         handler = bind_trial_live_recovery_ingress(
             owner=owner, publication=publication, owner_uid=owner_uid, release_sha256=release_sha256,
             expected_sha256=expected_sha256, parse_tracking=parse_tracking,
             authenticate_owner=authenticate, read_identity=identity,
+            diagnose=diagnose_owner if diagnose is not None else None,
         )
         async with mount(handler):
             return await original_start(owner)
