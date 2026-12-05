@@ -7,6 +7,13 @@ import re
 from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals, _read_deadline
 from .stokowski_trial_unknown_recovery import OPERATION
 
+_DIAGNOSTICS = frozenset({
+    "linear-issue-missing", "linear-scope-changed", "linear-state-changed",
+    "linear-tracking-changed", "linear-marker-mismatch", "later-report-present",
+    "owner-scope-mismatch", "original-owner-missing", "original-task-still-running",
+    "in-memory-original-mismatch", "owner-changed-during-read", "pre-fence-checks-match",
+})
+
 
 def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, recover=None, diagnose=None):
     """Bind a protected peer to status or the single configured owner action.
@@ -39,13 +46,26 @@ def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, rec
         action = await asyncio.to_thread(receive, connection)
         if action == "status":
             # The native owner reads its current task and exact held original.
+            try:
+                identity = await read_identity() is True
+            except (OSError, ValueError, RuntimeError):
+                if diagnose is None:
+                    raise
+                identity = False
             response = {
                 "operation": OPERATION, "release_sha256": release_sha256,
-                "identity_matches": await read_identity() is True,
-                "recovery_mounted": recover is not None,
+                "identity_matches": identity, "recovery_mounted": recover is not None,
             }
-            if diagnose is not None and response["identity_matches"]:
-                response["diagnostic"] = await diagnose()
+            if diagnose is not None:
+                try:
+                    reason = await asyncio.wait_for(diagnose(), timeout=20)
+                except Exception:
+                    reason = None
+                if type(reason) is not str or reason not in _DIAGNOSTICS:
+                    reason = "diagnostic-unavailable"
+                elif reason == "pre-fence-checks-match" and not identity:
+                    reason = "retained-identity-mismatch"
+                response["diagnostic"] = reason
         elif recover is None:
             response = {"operation": OPERATION, "accepted": False}
         else:
