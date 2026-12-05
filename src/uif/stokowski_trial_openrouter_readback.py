@@ -12,6 +12,12 @@ MODEL = "baidu/ernie-5.5-flash-preview:free"
 KEY_SHA256 = "925de0af3e40294ddb7b19777e0693cc33af7fcf7b26c5ab9e99eb672a5f255c"
 
 
+class MetadataStatus(ValueError):
+    def __init__(self, status):
+        super().__init__("OpenRouter metadata unavailable")
+        self.status = status
+
+
 def _get(path, key):
     client = HTTPSConnection("openrouter.ai", timeout=6)
     try:
@@ -20,7 +26,9 @@ def _get(path, key):
         })
         response = client.getresponse()
         raw = response.read(131073)
-        if response.status != 200 or len(raw) > 131072:
+        if response.status != 200:
+            raise MetadataStatus(response.status)
+        if len(raw) > 131072:
             raise ValueError("OpenRouter metadata unavailable")
         return json.loads(raw)["data"]
     finally:
@@ -127,8 +135,17 @@ def _read_generation(response, key, verify):
         or type(key) is not bytes or not 0 < len(key) <= 512 or sha256(key).hexdigest() != KEY_SHA256
     ):
         return None
+    path = "/api/v1/generation?id=" + quote(identifier, safe="")
     try:
-        generation = _get("/api/v1/generation?id=" + quote(identifier, safe=""), key)
+        try:
+            generation = _get(path, key)
+        except MetadataStatus as exc:
+            if exc.status != 404:
+                return None
+            # Generation indexing can lag behind the completion response.
+            # Repeat only this exact metadata GET, never the model request.
+            time.sleep(2)
+            generation = _get(path, key)
     except (OSError, ValueError, KeyError, TypeError):
         return None
     if not verify(response, generation):

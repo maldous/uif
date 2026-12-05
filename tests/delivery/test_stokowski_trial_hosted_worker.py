@@ -47,3 +47,25 @@ class HostedWorkerTests(unittest.TestCase):
                         worker.run_readonly("assess", "fixture")
                     client.request.assert_called_once()
                     self.assertEqual(json.loads(client.request.call_args.kwargs["body"])["max_tokens"], 8192)
+
+
+    def test_generation_lookup_only_repeats_same_get_when_indexing_lags(self):
+        from uif import stokowski_trial_openrouter_readback as readback
+
+        key = b"fixture"
+        response = {"id": "gen-fixture", "model": readback.EXACT_MODEL,
+                    "provider": "Baidu", "usage": {"cost": 0}}
+        receipt = {"id": "gen-fixture", "model": readback.EXACT_MODEL,
+                   "provider_name": "Baidu", "total_cost": 0}
+        with (patch.object(readback, "KEY_SHA256", sha256(key).hexdigest()),
+              patch.object(readback, "_get", side_effect=[readback.MetadataStatus(404), receipt]) as get,
+              patch.object(readback.time, "sleep") as delay):
+            self.assertEqual(readback.read_ernie_generation(response, key), receipt)
+            self.assertEqual(get.call_args_list[0], get.call_args_list[1])
+            delay.assert_called_once_with(2)
+        with (patch.object(readback, "KEY_SHA256", sha256(key).hexdigest()),
+              patch.object(readback, "_get", side_effect=readback.MetadataStatus(403)) as get,
+              patch.object(readback.time, "sleep") as delay):
+            self.assertIsNone(readback.read_ernie_generation(response, key))
+            get.assert_called_once()
+            delay.assert_not_called()

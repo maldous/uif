@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from hashlib import sha256
+import logging
 import os
 from pathlib import Path
 import socket
@@ -191,4 +192,7 @@ def serve(role):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         raise SystemExit("Expected one fixed hosted trial role")
+    logging.basicConfig(level=logging.WARNING)
+    for module in ("stokowski_trial_hosted_transport", "stokowski_trial_hosted_worker"):
+        logging.getLogger(f"uif.{module}").setLevel(logging.INFO)
     serve(sys.argv[1])
