@@ -42,6 +42,8 @@ def bind_trial_assessment(release, reviewer_ready):
                 "and return the full Core report as one JSON object. If an input remains "
                 "unavailable, report blocked without choosing a substitute edition."
             )
+            if not await reviewer_ready():
+                raise Unavailable("Pinned Qwen has insufficient runtime for this assessment")
             result = await sender(replace(call, prompt=prompt))
             await call.assert_current()
             text = result.text.strip()

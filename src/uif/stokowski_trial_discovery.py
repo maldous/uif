@@ -5,6 +5,7 @@ from dataclasses import replace
 import os
 import stat
 import subprocess
+import time
 
 from .provider_discovery import Adapter, NormalProviderDiscovery
 from .stokowski_github_publisher_runtime import _valid_binding
@@ -23,13 +24,20 @@ def _reviewer_active(sender):
         return False
     try:
         result = subprocess.run(
-            ("/usr/bin/systemctl", "is-active", "--quiet", "uif1374-qwen-reviewer.service"),
-            env={"PATH": "/usr/bin:/bin"}, stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3,
+            ("/usr/bin/systemctl", "show", "uif1374-qwen-reviewer.service",
+             "-p", "ActiveState", "-p", "ActiveEnterTimestampMonotonic", "-p", "RuntimeMaxUSec"),
+            env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}, stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, check=True, timeout=3,
         )
-    except (OSError, subprocess.TimeoutExpired):
+        status = dict(line.split("=", 1) for line in result.stdout.splitlines())
+        if status["ActiveState"] != "active" or status["RuntimeMaxUSec"] != "5min":
+            return False
+        entered = int(status["ActiveEnterTimestampMonotonic"]) / 1_000_000
+        age = time.monotonic() - entered
+        # Leave enough life for a cached readiness observation and the whole send.
+        return entered > 0 and 0 <= age < 300 - 60 - sender.timeout_seconds
+    except (OSError, subprocess.SubprocessError, KeyError, ValueError):
         return False
-    return result.returncode == 0
 
 
 def _unobserved_adapter(route):

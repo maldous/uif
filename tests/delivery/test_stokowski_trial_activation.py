@@ -117,6 +117,7 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((selected.client, selected.model), ("llama.cpp", "qwen3:8b"))
         ready.return_value = False
         self.assertIsNone(await reserve(stage))
+        ready.return_value = True
         import json
         from uif.native_model_adapter import ModelResult, UnconfirmedTurn
 

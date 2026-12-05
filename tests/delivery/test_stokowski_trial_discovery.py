@@ -68,3 +68,18 @@ class TrialDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             ("request_price", "nonzero"),
         ):
             self.assertFalse(eligible({**row, field: value}, 101), field)
+
+    def test_qwen_active_without_enough_lifetime_is_unavailable(self):
+        from uif.stokowski_llamacpp_sender import LlamaCppSender
+        from uif.stokowski_trial_discovery import _reviewer_active
+
+        sender = LlamaCppSender("127.0.0.1", 18969, "qwen3:8b", "review", 2048, 60)
+        properties = "ActiveState=active\nActiveEnterTimestampMonotonic=1000000000\nRuntimeMaxUSec=5min\n"
+        prefix = "uif.stokowski_trial_discovery."
+        with (
+            patch(prefix + "subprocess.run", return_value=Record(stdout=properties)),
+            patch(prefix + "time.monotonic", return_value=1100) as clock,
+        ):
+            self.assertTrue(_reviewer_active(sender))
+            clock.return_value = 1270
+            self.assertFalse(_reviewer_active(sender))
