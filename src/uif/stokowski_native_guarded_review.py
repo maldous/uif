@@ -9,7 +9,7 @@ import os
 import re
 from typing import Awaitable, Callable
 
-from .handoff_store import Hold, wire
+from .handoff_store import Hold, require, wire
 from .native_model_adapter import ModelResult, TurnKey, Unavailable, UnconfirmedTurn
 from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability, review_route_is_distinct
 from .stokowski_cloudflare.native_composition import (
@@ -76,6 +76,9 @@ class GuardedNativeReviewPort:
     profile_sha256: str
     submit: Callable[[GuardedNativeReviewRequest, str], Awaitable[None]]
     observe: Callable[[GuardedNativeReviewRequest], Awaitable[GuardedNativeReviewResult | GuardedNativeReviewState | None]]
+    # A Core-owned factory may derive a one-attempt client that carries the
+    # process-local current assertion to the protected site transport.
+    bind_current: Callable | None = None
 
 
 def _bytes_pin(raw):
@@ -89,6 +92,94 @@ def _matches_result(request, result):
         and result.evaluator_session_id != request.author_session_id
         and type(result.report) is str and 0 < len(result.report.encode()) <= _LIMIT
     )
+
+
+def bind_current_guarded_review_assertion(call, review, request):
+    """Expose one exact active Core-review assertion to the protected site.
+
+    The closure is deliberately process-local: it retains the real Core
+    ``ModelCall`` and ``NativeReviewReservation`` rather than serializing a
+    claim, workspace, or fabricated ordinary-review signal.  A site may use
+    it only while this reservation is active; a changed request for the same
+    attempt is rejected before either Core callback is invoked.
+    """
+    if not (
+        type(call) is ModelCall and type(review) is NativeReviewReservation
+        and type(request) is GuardedNativeReviewRequest and type(request.turn) is TurnKey
+        and call.stage == review.stage and call.turn == request.turn
+        and (call.stage.issue_id, call.stage.stage, call.stage.run, call.stage.attempt,
+             call.stage.scope_sha256, call.stage.role, call.stage.permission_mode)
+        == (request.turn.issue_id, request.turn.stage, request.turn.run, request.turn.attempt,
+            request.scope_sha256, "review", "plan")
+        and all(callable(item) for item in (call.assert_current, review.assert_current))
+    ):
+        raise ValueError("Expected the active Core guarded-review reservation")
+    try:
+        checkpoint = json.loads(review.checkpoint_json)
+        settlement = json.loads(review.author_settlement_json)
+        authority = json.loads(review.authority_json)
+        comments = json.loads(review.comments_json)
+        _validate_review_inputs(call.stage, checkpoint, settlement)
+        require(
+            type(authority) is dict and type(comments) is list
+            and (request.checkpoint_sha256, request.author_settlement_sha256,
+                 request.authority_sha256, request.comments_sha256,
+                 request.candidate, request.author_session_id)
+            == (_bytes_pin(review.checkpoint_json), _bytes_pin(review.author_settlement_json),
+                _bytes_pin(_canonical_json(authority, "review authority")),
+                _bytes_pin(_canonical_json(comments, "review comments")),
+                checkpoint["candidate"], settlement["session_id"]),
+            "native_guarded_review_sealed_inputs",
+        )
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Guarded reviewer request differs from sealed Core inputs") from None
+    original = request.original()
+    exact = _bytes_pin(wire(asdict(request)))
+
+    async def assert_current(candidate):
+        if (type(candidate) is not GuardedNativeReviewRequest
+                or candidate.original() != original
+                or _bytes_pin(wire(asdict(candidate))) != exact
+                or candidate != request):
+            raise Unavailable("Guarded reviewer request differs from the active Core original")
+        await call.assert_current()
+        await review.assert_current()
+
+    return assert_current
+
+
+def bind_guarded_native_review_site_port(route, profile_sha256, *, timeout_seconds, client_factory=None):
+    """Build the opt-in site port from the protected transport factory.
+
+    The base client deliberately has no Core assertion: settlement recovery
+    may only observe its retained same-original request through the separate
+    reviewer-side assertion.  Each active reservation obtains a second client
+    from the same site factory with the live Core closure supplied above.
+    """
+    if client_factory is None:
+        # The import stays lazy so the transport can import this module's
+        # request and port types without creating an import cycle.
+        from .stokowski_native_guarded_review_transport import bind_native_guarded_review_client
+        client_factory = bind_native_guarded_review_client
+    if not callable(client_factory):
+        raise ValueError("Expected the guarded-review site client factory")
+    base = client_factory(route, profile_sha256, timeout_seconds=timeout_seconds)
+    if (type(base) is not GuardedNativeReviewPort or base.route != route
+            or base.profile_sha256 != profile_sha256 or base.bind_current is not None):
+        raise ValueError("Guarded-review site factory returned a different base port")
+
+    def bind_current(request, assert_current):
+        if type(request) is not GuardedNativeReviewRequest or not callable(assert_current):
+            raise Unavailable("Guarded-review site lacks the active Core assertion")
+        active = client_factory(route, profile_sha256, timeout_seconds=timeout_seconds,
+                                assert_current=assert_current)
+        if (type(active) is not GuardedNativeReviewPort or active.route != route
+                or active.profile_sha256 != profile_sha256 or active.bind_current is not None):
+            raise Unavailable("Guarded-review site factory returned a different active port")
+        return active
+
+    return GuardedNativeReviewPort(base.route, base.profile_sha256, base.submit, base.observe,
+                                   bind_current)
 
 
 def bind_guarded_native_review_worker(custody, profile_sha256, *, reviewer_account_sha256,
@@ -188,6 +279,7 @@ async def reserve_guarded_native_review(publication, stage, choice, review, port
         != ("codex", "codex", frozenset({"review"}), "maldous/uif")
         or type(port.profile_sha256) is not str or not _DIGEST.fullmatch(port.profile_sha256)
         or not callable(port.submit) or not callable(port.observe)
+        or port.bind_current is not None and not callable(port.bind_current)
         or type(review) is not NativeReviewReservation or review.stage != stage
         or (stage.stage, stage.role, stage.permission_mode) != ("independent-review", "review", "plan")
     ):
@@ -238,23 +330,32 @@ async def reserve_guarded_native_review(publication, stage, choice, review, port
             )
         except (OSError, KeyError, TypeError, ValueError):
             raise Unavailable("Guarded review candidate evidence is unavailable") from None
-        await call.assert_current()
-        await review.assert_current()
+        assert_current = bind_current_guarded_review_assertion(call, review, request)
+        await assert_current(request)
+        active_port = port
+        if port.bind_current is not None:
+            try:
+                active_port = port.bind_current(request, assert_current)
+            except (Hold, OSError, TypeError, ValueError, Unavailable):
+                raise Unavailable("Guarded reviewer site could not bind the active Core reservation") from None
+            if (type(active_port) is not GuardedNativeReviewPort
+                    or active_port.route != port.route
+                    or active_port.profile_sha256 != port.profile_sha256
+                    or active_port.bind_current is not None):
+                raise Unavailable("Guarded reviewer site returned a different reservation port")
         call.retain_review_request(asdict(request))
         try:
-            result = await port.observe(request)
+            result = await active_port.observe(request)
             if result is None:
-                await call.assert_current()
-                await review.assert_current()
+                await assert_current(request)
                 try:
-                    await port.submit(request, prompt)
+                    await active_port.submit(request, prompt)
                 except (OSError, UnconfirmedTurn):
                     # Submission may have reached the guarded owner. Only
                     # read this exact original after an ambiguous reply.
                     pass
-                result = await port.observe(request)
-            await call.assert_current()
-            await review.assert_current()
+                result = await active_port.observe(request)
+            await assert_current(request)
             if (not _matches_result(request, result) or _read_binding(publication, stage.workspace) != binding
                     or await _full_git_input(publication, stage.workspace, authority, binding, _LIMIT) != contents):
                 raise ValueError()

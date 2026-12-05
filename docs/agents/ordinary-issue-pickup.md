@@ -746,6 +746,15 @@ and observation for the exact existing attempt. A submission receipt
 confirms the original was recorded. Only the separately observed full
 terminal report can advance native review.
 
+The native site can select `bind_guarded_native_review_site_port` for the
+registered reviewer and enable `core_challenge` on its receiver. For active
+observations and submissions, the reviewer asks the connected Core task to
+verify the exact request against its sealed candidate, current ownership and
+reservation. The reviewer also checks its local guard authority. Both checks
+run within the configured review timeout. After restart, Core can observe its
+retained original using the protected recovery reader. The evaluator and its
+full-report reader still require the guard owner's registered helper and slot.
+
 The protected Pool owner can prepare the full report with
 `bind_native_report_launch` when it holds the current Core model call,
 review reservation, and existing guarded lease for the same scope. It checks
