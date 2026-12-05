@@ -351,6 +351,11 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             owner = OrdinaryRouteOwner(root, workspace_id, project_id, "owner/repo",
                                        "b" * 40, (route,)).bind(core_publication)
             self.assertEqual((await owner(stage)).request.role, "assess")
+            scoped_owner = OrdinaryRouteOwner(
+                root, workspace_id, project_id, "owner/repo", "b" * 40, (route,),
+            ).bind(core_publication, scoped_routes=(route,), issue_scope=(issue_id, self.scope, workspace))
+            self.assertEqual((await scoped_owner(stage)).request.role, "assess")
+            self.assertIs(await scoped_owner(replace(stage, issue_id="other")), NativeRunner.CONFIGURED)
             author = replace(stage, stage="investigate", role="author", permission_mode="workspace-write")
             self.assertIsNone(await owner(author))
             self.assertIs(await owner(replace(stage, workspace=root.parent / "OFF-1")), NativeRunner.CONFIGURED)

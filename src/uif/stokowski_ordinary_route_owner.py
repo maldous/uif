@@ -38,7 +38,7 @@ class OrdinaryRouteOwner:
             and re.fullmatch(r"[0-9a-f]{40}", selection["commit"]) is not None
         )
 
-    def bind(self, publication):
+    def bind(self, publication, *, scoped_routes=(), issue_scope=None):
         if (
             not self.workspace_root.is_absolute()
             or not re.fullmatch(r"[0-9a-f]{40}", self.assessment_source)
@@ -58,7 +58,11 @@ class OrdinaryRouteOwner:
                 r"[A-Za-z][A-Za-z0-9_-]*-[0-9]+", stage.issue_identifier,
             ):
                 return None
-            routes = tuple(route for route in self.routes if stage.role in route.roles)
+            key = (stage.issue_id, stage.scope_sha256, stage.workspace)
+            routes = tuple(
+                route for route in self.routes
+                if stage.role in route.roles and (route not in scoped_routes or key == issue_scope)
+            )
             if not routes:
                 return NativeRunner.CONFIGURED
             try:

@@ -71,7 +71,16 @@ def bind_mixed_routing(release: MixedRoutingRelease):
     def install(orchestrator, publication):
         owner = release.observe_owner
         if type(owner) is OrdinaryRouteOwner:
-            owner = owner.bind(publication)
+            if scope is None:
+                owner = owner.bind(publication)
+            else:
+                scoped = release.composition
+                owner = owner.bind(
+                    publication,
+                    scoped_routes=(scoped.author.route, scoped.reviewer.route, scoped.publisher.route,
+                                   scoped.source_free_publisher),
+                    issue_scope=(scope.issue_id, scope.scope_sha256, scope.workspace),
+                )
         observe = bind_provider_observer(release.discovery, owner)
         composition = release.composition
         if scope is not None:
