@@ -182,11 +182,20 @@ def _route_hold(route, request, registered_clients):
     if request.original_route is not None and route != request.original_route:
         return "original-route-drift"
     if request.role == "review":
-        if request.author_model is not None:
-            if route.model == request.author_model:
-                return "independent-review-required"
-        elif route.account_sha256 == request.author_account_sha256:
+        if route.model == request.author_model:
             return "independent-review-required"
+        if route.account_sha256 == request.author_account_sha256:
+            from .stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL, MODEL, REVIEW_MODEL
+
+            if not (
+                request.key.issue_id == "1c3c18ec-c9e6-4797-a9e5-a124f8c32432"
+                and request.repository == "maldous/uif"
+                and route.provider == "openrouter"
+                and route.roles == frozenset({"review"})
+                and request.author_model in {MODEL, EXACT_MODEL}
+                and route.model in {REVIEW_MODEL, EXACT_REVIEW_MODEL}
+            ):
+                return "independent-review-required"
     return None
 
 

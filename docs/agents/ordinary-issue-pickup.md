@@ -49,8 +49,8 @@ UIF package from the protected release archive on the launcher import path.
 Use `render_installer` from that package to produce the launcher file and pin
 its bytes with the existing `--model-runner` argument. The release configuration
 binds the approved issue, scope, workspace and prepared source authority, the
-root-owned OpenCode executable and systemd mount, independently qualified
-hosted assessment and review callbacks, and the existing protected GitHub publisher configuration
+root-owned OpenCode executable and systemd mount, the protected hosted assessment
+and review callbacks when enrolled, and the existing protected GitHub publisher configuration
 and repository custody callback. The callback receives the exact accepted
 publication request and returns the native owner's observed transfer for its
 workspace. The publisher rechecks the current request on both sides of that
@@ -67,9 +67,10 @@ ERNIE generation. Independent review uses the pinned NVIDIA generation under
 the enrolled read-only reviewer identity, with a separate execution session
 and the original candidate digest. The two roles can share the existing
 zero-cap OpenRouter account. The protected callbacks must verify the exact
-generation, upstream provider, and zero cost. Synthetic provider qualification
-establishes model behavior and cost for that request. Native readiness also
-requires the protected callbacks to be bound under the real service identities.
+generation, upstream provider, and zero cost. A successful provider request with synthetic input proves behavior and cost
+for that request. The hosted callbacks are still unmounted. Native readiness
+requires binding them under the actual service identities and verifying the
+matched generation, entitlement and cost through protected readback.
 For a separated author, the protected release can supply the fixed Unix
 `author_endpoint`. The client sends only the scoped native original and
 bounded prompt. The receiver authenticates the kernel peer and checks the

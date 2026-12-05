@@ -313,17 +313,20 @@ class CommonPoolTests(unittest.TestCase):
         self.assertEqual(advise(replace(independent, author_account_sha256=None)).hold,
                          "request-not-admitted")
 
-    def test_trial_review_can_share_billing_account_but_not_author_model(self):
+    def test_same_account_exception_is_limited_to_the_hosted_trial(self):
+        from uif.stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL
+
         request = replace(REQUEST, role="review", author_account_sha256=ROUTE_A.account_sha256,
-                          author_model=ROUTE_A.model, route_ids=(ROUTE_B.route_id,))
-        same_account = replace(ROUTE_B, account_sha256=ROUTE_A.account_sha256, model="another:free")
-        self.assertEqual(
-            advise(request, routes=(same_account,), rows=(evidence(same_account, request),)).route,
-            same_account,
-        )
-        same_model = replace(same_account, model=ROUTE_A.model)
-        self.assertEqual(advise(request, routes=(same_model,), rows=(evidence(same_model, request),)).rejected,
-                         ((same_model.route_id, "independent-review-required"),))
+                          author_model=EXACT_MODEL, route_ids=(ROUTE_B.route_id,), repository="maldous/uif")
+        reviewer = replace(ROUTE_B, provider="openrouter", account_sha256=ROUTE_A.account_sha256,
+                           model=EXACT_REVIEW_MODEL, repository="maldous/uif", roles=frozenset({"review"}))
+        trial = replace(request, key=replace(request.key, issue_id="1c3c18ec-c9e6-4797-a9e5-a124f8c32432"))
+        self.assertEqual(advise(trial, routes=(reviewer,), rows=(evidence(reviewer, trial),)).route, reviewer)
+        for unrelated in (request, replace(trial, author_model=EXACT_REVIEW_MODEL)):
+            self.assertEqual(
+                advise(unrelated, routes=(reviewer,), rows=(evidence(reviewer, unrelated),)).rejected,
+                ((reviewer.route_id, "independent-review-required"),),
+            )
 
     def test_missing_ambiguous_or_malformed_rows_hold_only_the_affected_route(self):
         self.assertEqual(advise(rows=()).rejected, ((ROUTE_A.route_id, "evidence-missing"),))
