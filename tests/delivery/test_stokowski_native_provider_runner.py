@@ -333,6 +333,42 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.reserve.assert_awaited_once()
         self.assertEqual(len(self.reserve.await_args.args), 1)
 
+    @skipUnless(core_publication is not None, "pinned Foo Core is unavailable")
+    async def test_ordinary_owner_uses_current_stage_evidence_without_future_prerequisites(self):
+        from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
+
+        workspace_id = "00000000-0000-0000-0000-000000000001"
+        project_id = "00000000-0000-0000-0000-000000000002"
+        issue_id = "00000000-0000-0000-0000-000000000003"
+        route = ProviderRoute("stock", "codex", "codex", "included", *("a" * 64,) * 4,
+                              workspace_id, project_id, "owner/repo", frozenset({"assess", "author"}))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspace = root / "FIX-1"
+            workspace.mkdir()
+            stage = NativeStage(issue_id, workspace.name, "assess", "assess", 1, 0,
+                                self.scope, "plan", workspace)
+            owner = OrdinaryRouteOwner(root, workspace_id, project_id, "owner/repo",
+                                       "b" * 40, (route,)).bind(core_publication)
+            self.assertEqual((await owner(stage)).request.role, "assess")
+            author = replace(stage, stage="investigate", role="author", permission_mode="workspace-write")
+            self.assertIsNone(await owner(author))
+            self.assertIs(await owner(replace(stage, workspace=root.parent / "OFF-1")), NativeRunner.CONFIGURED)
+            metadata = workspace / ".stokowski"
+            metadata.mkdir(mode=0o700)
+            record = metadata / "settlement.json"
+            record.write_text(json.dumps({"phase": "report-unknown", "issue_id": issue_id}))
+            self.assertIsNone(await owner(stage))
+            record.write_text(json.dumps({"phase": "complete", "issue_id": "another"}))
+            self.assertIsNone(await owner(stage))
+            record.write_text(json.dumps({"phase": "complete", "issue_id": issue_id}))
+            core_publication._save_working_source(workspace, {
+                "phase": "prepared", "issue_id": issue_id, "scope_sha256": self.scope, "run": 1,
+                "selection": {"repo": "owner/repo", "ref": "refs/heads/develop", "commit": "b" * 40},
+            })
+            self.assertEqual((await owner(author)).request.role, "author")
+            self.assertIsNone(await owner(replace(author, run=2)))
+
     async def test_mixed_launcher_reserves_stock_or_hosted_using_current_evidence(self):
         from uif.stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
 
