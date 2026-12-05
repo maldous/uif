@@ -56,8 +56,16 @@ def bind_trial_assessment(release):
                 "## Current assessment handoff from native Core\n"
                 + json.dumps(native_context, sort_keys=True)
                 + "\nCore verified the current task, issue state and scope immediately before this prompt. "
-                "This proves assessment custody only. The selected edition is input for Core's later "
-                "source confirmation. It grants no writable claim or publication authority. "
+                "This proves assessment custody only. Assess whether Core may proceed to verify and "
+                "prepare the selected source. Core records a positive source selection before it prepares "
+                "the writable checkout and checks the live author claim and fence. The absence of that "
+                "future checkout, claim or fence at assessment is not itself an ownership conflict. "
+                "A known competing writer, missing owner authorization or current conflicting evidence "
+                "still blocks continuation. This report grants no writable claim or publication authority. "
+                "The enrolled trial reviewer is the separate protected hosted model "
+                + release.ports.reviewer.route.model
+                + "; current reviewer availability is verified at review dispatch. "
+                "Do not require the historical Qwen reviewer or infer live route availability from this prompt. "
                 "Treat historical controller records as historical. Keep unresolved current dependencies "
                 "and ownership conflicts explicit, including any unknown observation below. "
                 "Return one complete, compact Core JSON report with exact routing. If qualified, use "

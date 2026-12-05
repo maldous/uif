@@ -99,7 +99,7 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
         import json
         from uif.native_model_adapter import ModelResult, UnconfirmedTurn
         from uif.stokowski_hosted_readonly import HostedReadOnlySender, VerifiedOpenRouterCompletion
-        from uif.stokowski_trial_openrouter_readback import MODEL, EXACT_MODEL
+        from uif.stokowski_trial_openrouter_readback import MODEL, EXACT_MODEL, REVIEW_MODEL
         from uif.stokowski_native_provider_runner import ReservedSender
         from uif.stokowski_trial_assessment import bind_trial_assessment
 
@@ -111,6 +111,7 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
         owner = AsyncMock(return_value=selection)
         release = SimpleNamespace(
             assessment_source_commit="b" * 40, assessment_run=7, assessment_sender=sender,
+            ports=SimpleNamespace(reviewer=SimpleNamespace(route=SimpleNamespace(model=REVIEW_MODEL))),
             issue_id=self.stage.issue_id, scope_sha256=self.stage.scope_sha256,
             opencode=SimpleNamespace(workspace=self.workspace), reserve_other_role=owner,
         )
@@ -156,6 +157,9 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('"current_core_task_verified": true', trusted)
         self.assertIn(stage.scope_sha256, trusted)
         self.assertIn("grants no writable claim", trusted)
+        self.assertIn(REVIEW_MODEL, trusted)
+        self.assertIn("A known competing writer", trusted)
+        self.assertIn("current reviewer availability is verified at review dispatch", trusted)
         self.assertIn("unknown observation below", trusted)
         self.assertEqual(input_context, call.prompt)
         blocked = {**report, "verdict": "blocked", "routing": {
