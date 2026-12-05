@@ -38,6 +38,7 @@ class HostedWorkerTests(unittest.TestCase):
                 payload = json.loads(client.request.call_args.kwargs["body"])
                 self.assertEqual(payload["model"], worker.EXACT_REVIEW_MODEL)
                 self.assertEqual(payload["max_tokens"], 4096)
+                self.assertNotIn("response_format", payload)
                 self.assertFalse(payload["provider"]["allow_fallbacks"])
                 self.assertEqual(payload["provider"]["max_price"], {"prompt": 0, "completion": 0, "request": 0})
                 read.assert_called_once_with({"id": "gen-fixture"}, key)
@@ -46,7 +47,10 @@ class HostedWorkerTests(unittest.TestCase):
                     with self.assertRaises(UnconfirmedTurn):
                         worker.run_readonly("assess", "fixture")
                     client.request.assert_called_once()
-                    self.assertEqual(json.loads(client.request.call_args.kwargs["body"])["max_tokens"], 8192)
+                    assessment = json.loads(client.request.call_args.kwargs["body"])
+                    self.assertEqual(assessment["max_tokens"], 8192)
+                    self.assertEqual(assessment["response_format"], {"type": "json_object"})
+                    self.assertTrue(assessment["provider"]["require_parameters"])
 
 
     def test_generation_lookup_only_repeats_same_get_when_indexing_lags(self):

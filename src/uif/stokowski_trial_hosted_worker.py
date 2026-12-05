@@ -60,6 +60,8 @@ def run_readonly(role, prompt, *, retain=None, original_response=None):
             "max_price": {"prompt": 0, "completion": 0, "request": 0},
         },
     }
+    if role == "assess":
+        payload["response_format"] = {"type": "json_object"}
     client = HTTPSConnection("openrouter.ai", timeout=90)
     try:
         client.request("POST", "/api/v1/chat/completions", body=json.dumps(payload), headers={
