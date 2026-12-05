@@ -195,11 +195,21 @@ class TrialUnknownRecoveryTests(unittest.IsolatedAsyncioTestCase):
             pin = sha256(raw).hexdigest()
             with self.assertRaises(ValueError):
                 await retain_unknown_trial_assessment(publication, workspace, pin, AsyncMock())
-            await retain_unknown_trial_assessment(publication, workspace, pin, AsyncMock(), original_spec=RUN7)
+            with unittest.mock.patch(
+                "uif.stokowski_trial_unknown_recovery._read_run7_receipt", return_value=b"incorrect",
+            ):
+                with self.assertRaisesRegex(ValueError, "receipt digest differs"):
+                    await retain_unknown_trial_assessment(publication, workspace, pin, AsyncMock(), original_spec=RUN7)
+            retained_receipt = {"provider_receipt": {"sha256": "verified fixture"}}
+            with unittest.mock.patch(
+                "uif.stokowski_trial_unknown_recovery.verified_provider_receipt", return_value=retained_receipt,
+            ) as verify:
+                await retain_unknown_trial_assessment(publication, workspace, pin, AsyncMock(), original_spec=RUN7)
+            verify.assert_called_once_with(RUN7)
             args, kwargs = retain.call_args
             self.assertEqual(args[1], None)
             self.assertEqual(kwargs["run"], 7)
-            self.assertEqual(kwargs["context"]["provider_receipt"], dict(RUN7.receipt))
+            self.assertEqual(kwargs["context"]["provider_receipt"], retained_receipt["provider_receipt"])
             self.assertEqual(base64.b64decode(kwargs["context"]["settlement_base64"]), raw)
             raw = json.dumps({**row, "expected_report_body": "a later report"}).encode()
             with self.assertRaisesRegex(ValueError, "receipt reconciliation"):

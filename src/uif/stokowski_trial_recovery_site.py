@@ -10,7 +10,7 @@ import socket
 import stat
 
 from .stokowski_trial_recovery_ingress import install_trial_recovery_owner
-from .stokowski_trial_unknown_recovery import ISSUE_ID, RUN6, RUN7, SCOPE_SHA256, inspect_trial_recovery
+from .stokowski_trial_unknown_recovery import ISSUE_ID, RUN6, RUN7, SCOPE_SHA256, inspect_trial_recovery, verified_provider_receipt
 
 SOCKET = Path("/run/uif1374-native-recovery/owner.sock")
 ORIGINAL = "9443ae43ad24ee33ce833fa6e488d558c0a2a6ec9640652b983c54ab60ed7992"
@@ -91,7 +91,13 @@ def bind_site_recovery(orchestrator, publication, release_digest, parse_tracking
         )
 
     async def authenticate(owner, operation, digest):
-        return operation == original_spec.operation and digest == expected and await read_identity(owner)
+        if operation != original_spec.operation or digest != expected or not await read_identity(owner):
+            return False
+        try:
+            verified_provider_receipt(original_spec)
+        except (OSError, ValueError):
+            return False
+        return True
 
     async def diagnose(owner):
         issue = await owner._ensure_linear_client().fetch_issue(ISSUE_ID, owner.cfg.tracker.project_slug)

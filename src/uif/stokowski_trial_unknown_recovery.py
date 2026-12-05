@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from hashlib import sha256
 import json
 import os
+from pathlib import Path
+import stat
 import re
 
 
@@ -32,6 +34,42 @@ RUN7 = RecoveryOriginal(
      ("model", "baidu/ernie-5.5-flash-preview-20261110:free"), ("provider", "Baidu"),
      ("cost", 0), ("finish", "length"), ("windmill_receipt", "01a24456-684a-eef5-ea3f-657654b0b001")),
 )
+
+
+RUN7_RECEIPT_PATH = Path("/opt/uif-stokowski/uif1374-run7-openrouter-evidence/generation.json")
+RUN7_RECEIPT_SHA256 = "ce392aa5265d652d9bd321f050eab2310376c14c554d3138aaac64345a7f9849"
+
+
+def _read_run7_receipt():
+    fd = os.open(RUN7_RECEIPT_PATH, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o222:
+            raise ValueError("Run-7 generation receipt custody differs")
+        return stream.read(4097)
+
+
+def verified_provider_receipt(original_spec):
+    if not original_spec.receipt:
+        return {}
+    if original_spec != RUN7:
+        raise ValueError("No protected receipt for this original")
+    raw = _read_run7_receipt()
+    if len(raw) > 4096 or sha256(raw).hexdigest() != RUN7_RECEIPT_SHA256:
+        raise ValueError("Run-7 generation receipt digest differs")
+    row = json.loads(raw)
+    expected = dict(original_spec.receipt)
+    if (
+        (row.get("id"), row.get("model"), row.get("provider_name"), row.get("finish_reason"))
+        != (expected["generation"], expected["model"], expected["provider"], expected["finish"])
+        or type(row.get("total_cost")) not in (int, float) or row["total_cost"] != expected["cost"]
+        or row.get("same_key") is not True or row.get("response_content_available") is not False
+    ):
+        raise ValueError("Run-7 generation receipt facts differ")
+    return {"provider_receipt": {
+        "windmill_receipt": expected["windmill_receipt"], "sha256": RUN7_RECEIPT_SHA256,
+        "receipt_base64": base64.b64encode(raw).decode("ascii"),
+    }}
 
 
 async def retain_unknown_trial_assessment(publication, workspace, expected_sha256, assert_owner, *, original_spec=RUN6):
@@ -74,10 +112,11 @@ async def retain_unknown_trial_assessment(publication, workspace, expected_sha25
         or intent.get("model") != dict(original_spec.receipt)["model"]
     ):
         raise ValueError("Original hosted assessment does not bind the verified generation")
+    receipt = verified_provider_receipt(original_spec)
     await assert_owner()
     retained = publication.retain_stage_evidence(
         workspace, None, "", [], state="assess", run=original_spec.run,
-        context={**({"provider_receipt": dict(original_spec.receipt)} if original_spec.receipt else {}),
+        context={**receipt,
                  "disposition": "report-unknown", "invocation": original_spec.operation,
                  "settlement_sha256": expected_sha256,
                  "settlement_base64": base64.b64encode(raw).decode("ascii")},
