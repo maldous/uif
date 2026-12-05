@@ -22,6 +22,7 @@ from .stokowski_native_provider_runner import (
     NativeReviewReservation, NativeRunner, NativeStage, ReservedSender, install_provider_roster,
 )
 from .stokowski_native_offmenu_author_runner import install_prepared_author
+from .stokowski_native_guarded_review import GuardedNativeReviewPort, reserve_guarded_native_review
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
 from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from .stokowski_provider_observer import OwnerProviderRequest, bind_provider_observer
@@ -46,6 +47,7 @@ class MixedRoutingRelease:
     ordinary_publisher: GitHubPublisherExecutionBinding | None = None
     check_requirements: UIFCheckRequirementsSource | None = None
     openrouter_catalogue: OpenRouterCatalogueReader | None = None
+    guarded_review: GuardedNativeReviewPort | None = None
 
 
 def bind_mixed_routing(release: MixedRoutingRelease):
@@ -69,6 +71,16 @@ def bind_mixed_routing(release: MixedRoutingRelease):
         for route, reserve in ports.items()
     ):
         raise ValueError("Hosted route requires an enrolled protected reservation port")
+    guarded = release.guarded_review
+    if guarded is not None and (
+        type(guarded) is not GuardedNativeReviewPort or guarded.route not in observed
+        or guarded.route in ports
+        or type(release.observe_owner) is not OrdinaryRouteOwner
+        or guarded.route not in release.observe_owner.routes
+        or (guarded.route.provider, guarded.route.client, guarded.route.roles, guarded.route.repository)
+        != ("codex", "codex", frozenset({"review"}), "maldous/uif")
+    ):
+        raise ValueError("Guarded review requires its exact enrolled native route")
     if release.composition is not None and type(release.composition) is not UIF1359CompositionPorts:
         raise ValueError("Expected existing protected publication composition")
     if release.composition is not None and release.composition.reviewer.route.provider == "local-review":
@@ -168,6 +180,8 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                     request.author_account_sha256, request.author_model,
                 ):
                     return None
+            if stage.role == "review" and guarded is not None and route == guarded.route:
+                return await reserve_guarded_native_review(publication, stage, choice, review, guarded)
             if (route.provider, route.client) == ("codex", "codex") and stage.role != "publish":
                 return ReservedSender(
                     stage, route.route_id, route.client, route.model,

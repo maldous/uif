@@ -677,6 +677,24 @@ Keep missing or uncertain verdicts on their original operation. Verify both
 accepted and refused outcomes at Core's existing publication boundary before
 selecting the caller on Foo.
 
+The current Native Core composition accepts a `GuardedNativeReviewPort`
+for the enrolled included-Codex reviewer. Its UID 883 worker verifies the
+approved profile and runner provenance. Reserve the exact issue, run and
+attempt in the reviewer's existing private custody before evaluation.
+Correlate the terminal report to that immutable invocation, candidate,
+author settlement and reviewer profile. A pending receipt only allows
+observation. A changed invocation for the same attempt cannot reserve again.
+
+Mount the port only after the protected owner has connected the actual
+guarded submit, current Core attempt assertion and authenticated terminal
+reader. The review route also needs the original author's protected identity
+in the Core settlement. The configured stock writer does not currently emit
+that pooled route evidence. Obtain it from the actual native owner before
+enrolling that combination. If Core has already retained a report-unknown
+settlement, use a same-original native continuation that can consume the
+reviewer's full report. Keep the original held when that continuation is
+unavailable. The guarded worker can read the result without a new model call.
+
 ### Diagnose before calling the next action
 
 For a replacement ordinary release, report authenticated startup and each
