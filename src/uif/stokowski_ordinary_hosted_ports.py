@@ -69,13 +69,19 @@ def bind_ordinary_author_port(port, scope, endpoint, publication):
     return replace(port, source_authority=authority, execute_original=execute)
 
 
-def bind_ordinary_reviewer_port(route, *, max_prompt_bytes):
+def bind_ordinary_reviewer_port(route, *, shared_key_author, max_prompt_bytes):
     """Keep exact candidate review with the native composition."""
     if (
         type(route) is not ProviderRoute
         or (route.repository, route.provider, route.client, route.roles)
         != ("maldous/uif", "openrouter", "opencode", frozenset({"review"}))
         or route.model not in {REVIEW_MODEL, EXACT_REVIEW_MODEL}
+        # This socket uses the same pinned key as the ordinary author worker.
+        # Configuration cannot turn that into a distinct billing principal.
+        or type(shared_key_author) is not ProviderRoute
+        or shared_key_author.provider != "openrouter"
+        or (route.account_sha256, route.credential_epoch_sha256)
+        != (shared_key_author.account_sha256, shared_key_author.credential_epoch_sha256)
         or type(max_prompt_bytes) is not int or not 0 < max_prompt_bytes <= 65536
     ):
         raise ValueError("Expected the enrolled ordinary hosted reviewer route")

@@ -87,7 +87,8 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 composition,
                 author=bind_ordinary_author_port(composition.author, scope, endpoint, publication),
                 reviewer=bind_ordinary_reviewer_port(
-                    composition.reviewer.route, max_prompt_bytes=composition.reviewer.max_prompt_bytes,
+                    composition.reviewer.route, shared_key_author=scope.route,
+                    max_prompt_bytes=composition.reviewer.max_prompt_bytes,
                 ),
                 publisher=replace(
                     composition.publisher,
