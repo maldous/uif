@@ -1,6 +1,7 @@
 """Bind a native read-only turn to its enrolled hosted provider callback."""
 
 from dataclasses import dataclass
+import time
 
 from .native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from .provider_pool import ProviderRoute
@@ -17,6 +18,21 @@ class VerifiedOpenRouterCompletion:
 
 
 @dataclass(frozen=True)
+class VerifiedAntigravityReview:
+    """Evidence returned by the protected signed-in reviewer callback."""
+
+    result: ModelResult
+    account_sha256: str
+    credential_epoch_sha256: str
+    model: str
+    observed_at: float
+    expires_at: float
+    included_quota: bool
+    credits_enabled: bool
+    repository_inaccessible: bool
+
+
+@dataclass(frozen=True)
 class HostedReadOnlySender:
     route: ProviderRoute
     role: str
@@ -29,11 +45,14 @@ class HostedReadOnlySender:
     async def __call__(self, call):
         expected = {"assess": "assess", "review": "independent-review"}.get(self.role)
         stage = call.stage
-        clients = {"openrouter": "opencode", "groq": "opencode", "cloudflare": "workers-ai"}
+        clients = {"openrouter": "opencode", "groq": "opencode", "cloudflare": "workers-ai",
+                   "antigravity": "agy"}
         if (
             expected is None or self.route.provider not in clients
             or self.route.client != clients[self.route.provider]
             or (self.route.provider == "openrouter" and self.route.model not in (MODEL, EXACT_MODEL))
+            or (self.route.provider == "antigravity"
+                and (self.role, self.route.model) != ("review", "gemini-4-hydrogen-low"))
             or self.route.roles != frozenset({self.role})
             or (stage.stage, stage.role, stage.permission_mode) != (expected, self.role, "plan")
             or (call.turn.runner, call.turn.model) != (self.route.client, self.route.model)
@@ -60,6 +79,19 @@ class HostedReadOnlySender:
                 bound = False
             if not bound:
                 raise UnconfirmedTurn("Original OpenRouter completion differs from the native result")
+            result = result.result
+        if self.route.provider == "antigravity":
+            now = time.time()
+            if (
+                type(result) is not VerifiedAntigravityReview
+                or (result.account_sha256, result.credential_epoch_sha256, result.model)
+                != (self.route.account_sha256, self.route.credential_epoch_sha256, self.route.model)
+                or not result.observed_at <= now < result.expires_at
+                or now - result.observed_at > 90
+                or result.included_quota is not True or result.credits_enabled is not False
+                or result.repository_inaccessible is not True
+            ):
+                raise UnconfirmedTurn("Antigravity review evidence differs from the enrolled account")
             result = result.result
         if type(result) is not ModelResult or result.turn != call.turn or result.author_receipt is not None:
             raise UnconfirmedTurn("Hosted read-only result does not bind the original turn")

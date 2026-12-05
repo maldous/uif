@@ -6,13 +6,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import AsyncMock
 
 from uif.stokowski_trial_unknown_recovery import ISSUE_ID, OPERATION, SCOPE_SHA256, retain_unknown_trial_assessment
 
 
-class TrialUnknownRecoveryTests(unittest.TestCase):
-    def test_archive_is_exact_idempotent_and_leaves_original_held_after_interruption(self):
+class TrialUnknownRecoveryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_archive_is_exact_idempotent_and_leaves_original_held_after_interruption(self):
         row = {"issue_id": ISSUE_ID, "scope_sha256": SCOPE_SHA256, "run": 6, "state": "assess", "phase": "report-unknown",
                "report_posted": False, "provider_intent": {"invocation": OPERATION}}
         raw = json.dumps(row, indent=3).encode() + b"\n"
@@ -34,15 +34,71 @@ class TrialUnknownRecoveryTests(unittest.TestCase):
                 _read_regular_bytes=lambda *_a, **_kw: record.read_bytes(),
                 retain_stage_evidence=retain,
             )
-            owner = Mock(side_effect=[None, None, RuntimeError("owner changed after archive")])
+            owner = AsyncMock(side_effect=[None, None, RuntimeError("owner changed after archive")])
             with self.assertRaisesRegex(RuntimeError, "owner changed"):
-                retain_unknown_trial_assessment(publication, workspace, expected, owner)
+                await retain_unknown_trial_assessment(publication, workspace, expected, owner)
             self.assertEqual(len(archived), 1)
-            pin = retain_unknown_trial_assessment(publication, workspace, expected, Mock())
+            pin = await retain_unknown_trial_assessment(publication, workspace, expected, AsyncMock())
             self.assertEqual(list(archived), [pin])
             self.assertEqual(record.read_bytes(), raw)
             self.assertEqual(base64.b64decode(json.loads(archived[pin])["settlement_base64"]), raw)
             record.write_bytes(raw + b" ")
             with self.assertRaisesRegex(ValueError, "digest changed"):
-                retain_unknown_trial_assessment(publication, workspace, expected, Mock())
+                await retain_unknown_trial_assessment(publication, workspace, expected, AsyncMock())
             self.assertEqual(len(archived), 1)
+
+    async def test_native_gate_resume_preserves_one_original_and_refuses_stale_owner(self):
+        import asyncio
+        from uif.stokowski_trial_unknown_recovery import reconcile_unknown_trial_assessment
+
+        issue = SimpleNamespace(id=ISSUE_ID, identifier="UIF-1374")
+        row = {"issue_id": ISSUE_ID, "scope_sha256": SCOPE_SHA256, "run": 6, "state": "assess",
+               "phase": "report-unknown", "report_posted": False,
+               "provider_intent": {"invocation": OPERATION}}
+        raw = json.dumps(row, indent=2).encode()
+        pin = sha256(raw).hexdigest()
+        with TemporaryDirectory() as temporary:
+            workspace = Path(temporary)
+            path = workspace / "settlement.json"
+            path.write_bytes(raw)
+            archive = []
+            publication = SimpleNamespace(
+                scope=lambda _: SCOPE_SHA256,
+                _open_scoped_directory=lambda *_: os.open(workspace, os.O_RDONLY),
+                _read_regular_bytes=lambda *_a, **_kw: path.read_bytes(),
+                retain_stage_evidence=lambda *_a, context, **_kw: archive.append(context) or "archive",
+            )
+            attempt = SimpleNamespace(settlement_record=row)
+            owner = SimpleNamespace(
+                project_name="UIF", running={ISSUE_ID: attempt}, _tasks={ISSUE_ID: asyncio.current_task()},
+                claimed={ISSUE_ID}, _issue_state_runs={ISSUE_ID: 6},
+                _issue_current_state={ISSUE_ID: "assess"}, _settlement_path=lambda _: workspace,
+                _save_settlement=lambda _, replacement: path.write_text(json.dumps(replacement)),
+                _resume_settlement=AsyncMock(side_effect=RuntimeError("interrupted at gate settlement")),
+            )
+            fence = AsyncMock()
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                await reconcile_unknown_trial_assessment(owner, issue, publication, pin, fence)
+            self.assertEqual(base64.b64decode(archive[0]["settlement_base64"]), raw)
+            persisted = json.loads(path.read_text())
+            self.assertEqual((persisted["kind"], persisted["state"]), ("gate-only", "delivery-exception"))
+            self.assertFalse(persisted["report_posted"])
+            self.assertNotIn("provider_intent", persisted)
+            # A restarted Core restores the exact pending gate-only settlement;
+            # only its current registered task may resume the existing effects.
+            restored = SimpleNamespace(settlement_record=persisted)
+            owner.running[ISSUE_ID] = restored
+            owner._resume_settlement = AsyncMock(return_value=True)
+            owner._tasks[ISSUE_ID] = object()
+            with self.assertRaisesRegex(RuntimeError, "owner changed"):
+                await reconcile_unknown_trial_assessment(owner, issue, publication, pin, fence)
+            owner._resume_settlement.assert_not_awaited()
+            owner._tasks[ISSUE_ID] = asyncio.current_task()
+            self.assertTrue(await reconcile_unknown_trial_assessment(owner, issue, publication, pin, fence))
+            owner._resume_settlement.assert_awaited_once_with(issue, restored)
+            self.assertEqual(len(archive), 1)
+            # Core's existing gate retirement (simulated here) clears the old
+            # claim, and the handler cannot enter it again.
+            owner.running.clear()
+            owner.claimed.clear()
+            self.assertFalse(await reconcile_unknown_trial_assessment(owner, issue, publication, pin, fence))
