@@ -1,0 +1,197 @@
+from contextlib import asynccontextmanager
+from dataclasses import asdict, replace
+from hashlib import sha256
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import time
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock, patch
+
+from uif.handoff_store import digest
+from uif.native_model_adapter import TurnKey, Unavailable, UnconfirmedTurn
+from uif.provider_pool import PoolRequest, PoolSelection, ProviderRoute, RouteAvailability
+from uif.quota_handoff import LinearKey
+from uif.stokowski_cloudflare.stock_codex import StockCodexBinding, StockCodexRoute, _StockRPC
+from uif.stokowski_native_author_receipt import AuthorCaptureAuthority, encode_native_author_receipt
+from uif.stokowski_native_provider_runner import ModelCall, NativeStage
+from uif.stokowski_native_stock_author import StockNativeAuthorPort, reserve_stock_native_author, retained_stock_author_proof
+
+
+class StockNativeAuthorTests(IsolatedAsyncioTestCase):
+    thread = "11111111-1111-4111-8111-111111111111"
+    model = "gpt-6.2-sol"
+    workspace_id = "00000000-0000-4000-8000-000000000001"
+    project_id = "00000000-0000-4000-8000-000000000002"
+    issue_id = "00000000-0000-4000-8000-000000000003"
+
+    async def setup_fixture(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.env = {"PATH": "/usr/bin:/bin", "HOME": str(self.root),
+                    "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+                    "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid"}
+        self.git("init", "-q", "--initial-branch=fixture")
+        (self.root / "proof.md").write_text("baseline\n")
+        self.git("add", "proof.md")
+        self.git("commit", "-qm", "baseline")
+        self.base = self.git("rev-parse", "HEAD")
+        self.git("remote", "add", "origin", "https://github.com/maldous/uif.git")
+        self.git("update-ref", "refs/remotes/origin/develop", self.base)
+        self.stage = NativeStage(self.issue_id, "UIF-1", "investigate", "author", 3, 2,
+                                 "f" * 64, "auto", self.root)
+        self.route = ProviderRoute("stock-author", "codex", "codex", self.model, "a" * 64,
+                                   digest("fixture-subscription"), "c" * 64, "d" * 64,
+                                   self.workspace_id, self.project_id, "maldous/uif", frozenset({"author"}))
+        self.turn = TurnKey(self.stage.issue_id, "investigate", 3, 2, "e" * 32, "codex", self.model)
+        self.guard = AsyncMock()
+        self.call = ModelCall(self.turn, self.stage, "synthetic", None, None, self.guard)
+        req = PoolRequest(LinearKey(self.workspace_id, self.project_id, self.stage.issue_id), "maldous/uif",
+                          sha256(self.base.encode()).hexdigest(), self.stage.scope_sha256, self.turn.invocation,
+                          "ordinary-software", "author", "new", (self.route.route_id,))
+        self.choice = PoolSelection(self.route, RouteAvailability(
+            self.route, req, "available", 1, 2, "b" * 64, True, True, True,
+        ), None)
+        stock = object.__new__(StockCodexBinding)
+        stock.route = StockCodexRoute(self.model, "fixture-user", "pro")
+        stock.socket_path = "/run/fixture.sock"
+        stock._connection_error = ConnectionError
+
+        @asynccontextmanager
+        async def connect(*_args, **_kwargs):
+            yield AsyncMock()
+
+        stock._connect = connect
+        self.authority = AsyncMock(return_value=AuthorCaptureAuthority(
+            self.base, ("proof.md",), self.turn.invocation, True, True,
+        ))
+        self.port = StockNativeAuthorPort(self.route, stock, lambda: 1234,
+                                          lambda: self.route.credential_epoch_sha256,
+                                          AsyncMock(return_value=True), self.authority, "codex", 20)
+        self.user = {"account": {"type": "chatgpt", "planType": "pro"}, "userId": "fixture-user"}
+        self.quota = {"accountId": "fixture-subscription", "ordinaryUsageAllowed": True,
+                      "rateLimitsByLimitId": {"codex": {
+                          "limitId": "codex", "spendControlReached": False, "secondary": None,
+                          "primary": {"usedPercent": 25, "windowDurationMins": 300,
+                                      "resetsAt": int(time.time()) + 600}}}}
+        self.thread_result = {
+            "modelProvider": "openai", "model": self.model, "serviceTier": "default",
+            "approvalPolicy": "never", "cwd": str(self.root),
+            "thread": {"id": self.thread, "ephemeral": True, "modelProvider": "openai"},
+            "sandbox": {"type": "workspaceWrite", "writableRoots": [str(self.root)],
+                        "excludeSlashTmp": True, "excludeTmpdirEnvVar": True, "networkAccess": False},
+        }
+        self.enterContext(patch("uif.stokowski_native_stock_author._socket_identity", return_value=1234))
+        self.enterContext(patch("uif.stokowski_native_stock_author._binary_matches", return_value=True))
+
+    def git(self, *args):
+        return subprocess.check_output(("/usr/bin/git", *args), cwd=self.root, env=self.env, text=True).strip()
+
+    def protocol(self, *, final_user=None, wrong_terminal=False, drift_workspace=False):
+        async def request(name, params):
+            if name == "initialize":
+                return {}
+            if name == "thread/start":
+                self.assertEqual(params["sandbox"], "workspace-write")
+                if drift_workspace:
+                    (self.root / "proof.md").write_text("unowned prior change\n")
+                return self.thread_result
+            if name == "turn/start":
+                self.assertEqual(params["threadId"], self.thread)
+                (self.root / "proof.md").write_text("proved postimage\n")
+                return {"turn": {"id": "turn-1"}}
+            current_turn = self.request.await_args_list
+            if name == "account/read":
+                past_turn = any(row.args[0] == "turn/start" for row in current_turn)
+                return final_user if past_turn and final_user else self.user
+            self.assertEqual(name, "account/rateLimits/read")
+            return self.quota
+
+        self.request = AsyncMock(side_effect=request)
+        terminal = {"method": "turn/completed", "params": {"threadId": self.thread, "turn": {
+            "id": "another-turn" if wrong_terminal else "turn-1", "status": "completed",
+            "error": None, "itemsView": "summary",
+            "items": [{"type": "agentMessage", "phase": "final_answer", "text": "Stock output"}],
+        }}}
+        frames = AsyncMock(side_effect=[terminal, OSError("lost terminal")])
+        return (
+            patch.object(_StockRPC, "request", self.request), patch.object(_StockRPC, "receive", frames),
+        )
+
+    def submitted(self):
+        return [item for item in self.request.await_args_list if item.args[0] == "turn/start"]
+
+    async def test_exact_stock_turn_proves_candidate_with_no_other_paths(self):
+        await self.setup_fixture()
+        sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
+        request, frames = self.protocol()
+        with request, frames:
+            result = await sender.invoke(self.call)
+        self.assertEqual(len(self.submitted()), 1)
+        self.assertEqual(result.stock_author_proof.thread_id, self.thread)
+        self.assertEqual(result.stock_author_proof.turn_id, "turn-1")
+        self.assertEqual(result.author_receipt.changed[0].path, "proof.md")
+
+        self.git("commit", "-qam", "candidate")
+        self.git("branch", "-m", "stokowski/uif-1/fixture")
+        candidate = self.git("rev-parse", "HEAD")
+        stage = replace(self.stage, stage="independent-review", role="review", attempt=0, permission_mode="plan")
+        binding = {"issue": stage.issue_identifier, "issue_id": stage.issue_id, "run": stage.run,
+                   "state": stage.stage, "scope_sha256": stage.scope_sha256, "kind": "git",
+                   "repo": self.route.repository, "base": "develop", "candidate": candidate,
+                   "branch": "stokowski/uif-1/fixture", "integration_baseline": self.base,
+                   "invocation": "7" * 32, "human_context_sha256": "a" * 64}
+        record = {"attempt": 2, "session_id": result.session_id, "result_text": result.text,
+                  "provider_receipt": {"invocation": self.turn.invocation,
+                  "stock_author_proof": asdict(result.stock_author_proof),
+                  "author_workspace_receipt": encode_native_author_receipt(result.author_receipt).decode()}}
+        self.assertTrue(retained_stock_author_proof(record, self.route, stage, binding))
+        self.assertFalse(retained_stock_author_proof({**record, "result_text": "unrelated"},
+                                                    self.route, stage, binding))
+        self.assertFalse(retained_stock_author_proof(record, self.route, stage,
+                                                    {**binding, "candidate": self.base}))
+        (self.root / "extra.md").write_text("unapproved\n")
+        self.git("add", "extra.md")
+        self.git("commit", "-qm", "extra path")
+        self.assertFalse(retained_stock_author_proof(
+            record, self.route, stage, {**binding, "candidate": self.git("rev-parse", "HEAD")},
+        ))
+        record["provider_receipt"].pop("stock_author_proof")
+        self.assertFalse(retained_stock_author_proof(record, self.route, stage, binding))
+
+    async def test_wrong_sandbox_or_initial_account_refuses_before_submit(self):
+        await self.setup_fixture()
+        unqualified = replace(self.port, assert_isolated=AsyncMock(return_value=False))
+        unwritable = await reserve_stock_native_author(self.stage, self.choice, unqualified)
+        request, frames = self.protocol()
+        with request, frames, self.assertRaises(Unavailable):
+            await unwritable.invoke(self.call)
+        self.request.assert_not_awaited()
+        sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
+        self.thread_result["sandbox"]["writableRoots"].append("/tmp")
+        request, frames = self.protocol()
+        with request, frames, self.assertRaises(Unavailable):
+            await sender.invoke(self.call)
+        self.assertEqual(self.submitted(), [])
+        self.thread_result["sandbox"]["writableRoots"].pop()
+        request, frames = self.protocol(drift_workspace=True)
+        with request, frames, self.assertRaises(Unavailable):
+            await sender.invoke(self.call)
+        self.assertEqual(self.submitted(), [])
+        (self.root / "proof.md").write_text("baseline\n")
+        self.quota["accountId"] = "different-subscription"
+        request, frames = self.protocol()
+        with request, frames, self.assertRaises(Unavailable):
+            await sender.invoke(self.call)
+        self.assertEqual(self.submitted(), [])
+
+    async def test_changed_account_and_wrong_terminal_preserve_uncertainty_without_retry(self):
+        for wrong_terminal in (False, True):
+            with self.subTest(wrong_terminal=wrong_terminal):
+                await self.setup_fixture()
+                sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
+                request, frames = self.protocol(
+                    wrong_terminal=wrong_terminal, final_user={**self.user, "userId": "different-user"},
+                )
+                with request, frames, self.assertRaises(UnconfirmedTurn):
+                    await sender.invoke(self.call)
+                self.assertEqual(len(self.submitted()), 1)

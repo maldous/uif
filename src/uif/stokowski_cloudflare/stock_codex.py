@@ -424,7 +424,7 @@ class _StockRPC:
                 'authority_stock_codex_terminal_result')
         return candidate if current_id is None else current
 
-    async def turn(self, thread_id, model, prompt, *, on_started):
+    async def turn(self, thread_id, model, prompt, *, on_started, on_turn_id=None):
         start = await self.request('turn/start', {
             'threadId': thread_id, 'input': [{'type': 'text', 'text': prompt, 'textElements': []}],
             'approvalPolicy': 'never', 'model': model, 'serviceTierForTurn': 'default',
@@ -432,6 +432,8 @@ class _StockRPC:
         turn_id = start['turn']['id']
         require(type(turn_id) is str and bool(turn_id), 'authority_stock_codex_turn_identity')
         on_started()
+        if on_turn_id is not None:
+            on_turn_id(turn_id)
         item_final = None
         while True:
             message = self.early_events.pop(0) if self.early_events else await self.receive()

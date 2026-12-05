@@ -677,6 +677,44 @@ Keep missing or uncertain verdicts on their original operation. Verify both
 accepted and refused outcomes at Core's existing publication boundary before
 selecting the caller on Foo.
 
+The current Native Core composition accepts a `GuardedNativeReviewPort`
+for the enrolled included-Codex reviewer. Its UID 883 worker verifies the
+approved profile and runner provenance. Reserve the exact issue, run and
+attempt in the reviewer's existing private custody before evaluation.
+Correlate the terminal report to that immutable invocation, candidate,
+author settlement and reviewer profile. A pending receipt only allows
+observation. A changed invocation for the same attempt cannot reserve again.
+
+For a stock author, the native runner accepts a separately enrolled
+`StockNativeAuthorPort`. Bind the current stock App Server PID and build,
+protected credential epoch, included subscription route, and Core's authority
+for the exact prepared workspace and paths. The protected owner also verifies
+that the App Server applies the existing author execution boundary, including
+its isolated environment and approved tool configuration. Do not point it at
+a personal or unrestricted App Server. The port verifies the account
+and effective workspace-write sandbox on the same authenticated Unix
+connection that returns the matching thread and turn. It retains the route,
+scope, source, terminal result and workspace postimages in Core's existing
+settlement. The guarded reviewer checks both receipts against its candidate.
+The configured CLI's thread ID cannot supply this App Server proof.
+
+The reviewer maintainer binds `GuardedNativeReviewPort` to the existing
+UID 883 read-only profile and UID 879 guard through the protected owner.
+The actor using UID 1000 supplies the verified current Core assertion for
+the same issue, run, attempt, invocation and candidate. The evaluator owner
+must supply a submit and read-only observer for that same request. Verify
+the returned full report, distinct evaluator session and exact original
+readback in a disposable candidate before activating. The existing
+`review_profile_bootstrap verify` operation verifies the profile only. It
+cannot commission either callback.
+
+For a report-unknown settlement with a retained guarded request, the
+native continuation observes the same attempt. After verifying the current
+issue, candidate and context, it records the report-write intent and calls
+Core's existing report writer once. Core uses its existing exact comment
+readback if that reply is lost. A missing terminal or unresolved report
+write retains the original. Recovery sends no model request.
+
 ### Diagnose before calling the next action
 
 For a replacement ordinary release, report authenticated startup and each

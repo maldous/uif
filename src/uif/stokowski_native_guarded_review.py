@@ -1,0 +1,383 @@
+"""Join Core's sealed Git review to the enrolled independent reviewer."""
+import asyncio
+from dataclasses import asdict, dataclass
+from functools import wraps
+from enum import Enum
+from hashlib import sha256
+import json
+import os
+import re
+from typing import Awaitable, Callable
+
+from .handoff_store import Hold, wire
+from .native_model_adapter import ModelResult, TurnKey, Unavailable, UnconfirmedTurn
+from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability, review_route_is_distinct
+from .stokowski_cloudflare.native_composition import (
+    _handoff_directory, _retain_handoff_original, _retained_handoff_bytes,
+)
+from .stokowski_cloudflare.ordinary_guarded_evaluator import (
+    read_registered_guarded_profile, verify_registered_guarded_runner,
+)
+from .stokowski_cloudflare.ordinary_review_journal import ReviewCustody
+from .stokowski_local_candidate_review import (
+    _full_git_input, _read_binding, _review_prompt, _validate_review_report,
+)
+from .stokowski_native_provider_runner import (
+    ModelCall, NativeReviewReservation, ReservedSender, _canonical_json, _protected_review_records,
+    _validate_review_inputs,
+)
+from .stokowski_native_git_publisher import validated_git_publication_binding
+
+_LIMIT = 65536
+_RECORD_LIMIT = 512 * 1024
+_HEX32 = re.compile(r"[0-9a-f]{32}")
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+
+
+@dataclass(frozen=True)
+class GuardedNativeReviewRequest:
+    turn: TurnKey
+    scope_sha256: str
+    checkpoint_sha256: str
+    author_settlement_sha256: str
+    authority_sha256: str
+    comments_sha256: str
+    candidate: str
+    author_session_id: str
+    reviewer_profile_sha256: str
+    reviewer_account_sha256: str
+    prompt_sha256: str
+
+    def original(self):
+        # A changed invocation, candidate, or profile for the same Core
+        # attempt conflicts with its original instead of getting another send.
+        return sha256(wire({
+            "schema": "uif.native-guarded-review/1",
+            "issue": self.turn.issue_id, "run": self.turn.run, "attempt": self.turn.attempt,
+        })).hexdigest()
+
+
+@dataclass(frozen=True)
+class GuardedNativeReviewResult:
+    request: GuardedNativeReviewRequest
+    evaluator_session_id: str
+    report: str
+
+
+class GuardedNativeReviewState(Enum):
+    PENDING = "pending"
+
+
+@dataclass(frozen=True)
+class GuardedNativeReviewPort:
+    """Callbacks come from the protected current role, never from an issue."""
+
+    route: ProviderRoute
+    profile_sha256: str
+    submit: Callable[[GuardedNativeReviewRequest, str], Awaitable[None]]
+    observe: Callable[[GuardedNativeReviewRequest], Awaitable[GuardedNativeReviewResult | GuardedNativeReviewState | None]]
+
+
+def _bytes_pin(raw):
+    return sha256(raw).hexdigest()
+
+
+def _matches_result(request, result):
+    return (
+        type(result) is GuardedNativeReviewResult and result.request == request
+        and type(result.evaluator_session_id) is str and 0 < len(result.evaluator_session_id) <= 256
+        and result.evaluator_session_id != request.author_session_id
+        and type(result.report) is str and 0 < len(result.report.encode()) <= _LIMIT
+    )
+
+
+def bind_guarded_native_review_worker(custody, profile_sha256, *, reviewer_account_sha256,
+                                      host_runner, assert_current, evaluate, observe_terminal):
+    """Bind the existing guarded submit and same-attempt observer under reviewer UID."""
+    if type(custody) is not ReviewCustody or (custody.reviewer_uid, custody.native_uid) != (883, 1000):
+        raise ValueError("Expected the enrolled Foo reviewer custody")
+    if (type(reviewer_account_sha256) is not str or not _DIGEST.fullmatch(reviewer_account_sha256)
+            or not all(callable(callback) for callback in (assert_current, evaluate, observe_terminal))):
+        raise ValueError("Expected the existing guarded evaluator and terminal reader")
+    profile = read_registered_guarded_profile(custody, profile_sha256)
+    verify_registered_guarded_runner(custody, profile_sha256, host_runner=host_runner)
+
+    def intent(request):
+        if (
+            os.geteuid() != custody.reviewer_uid or type(request) is not GuardedNativeReviewRequest
+            or type(request.turn) is not TurnKey
+            or (request.turn.stage, request.turn.runner, request.turn.model)
+            != ("independent-review", "codex", profile.model)
+            or request.reviewer_profile_sha256 != profile_sha256
+            or request.reviewer_account_sha256 != reviewer_account_sha256
+            or type(request.turn.invocation) is not str
+            or type(request.candidate) is not str or not re.fullmatch(r"[0-9a-f]{40}", request.candidate)
+            or not _HEX32.fullmatch(request.turn.invocation)
+            or type(request.turn.run) is not int or request.turn.run < 1
+            or type(request.turn.attempt) is not int or request.turn.attempt < 0
+            or not all(type(pin) is str and _DIGEST.fullmatch(pin) for pin in (
+                request.scope_sha256, request.checkpoint_sha256, request.author_settlement_sha256,
+                request.authority_sha256, request.comments_sha256,
+                request.reviewer_account_sha256, request.prompt_sha256,
+            ))
+        ):
+            raise Unavailable("Guarded reviewer request differs from its enrollment")
+        return request.original(), wire({"schema": "uif.native-guarded-review-intent/1", "request": asdict(request)})
+
+    def read(name):
+        with _handoff_directory(custody.directory) as fd:
+            try:
+                return _retained_handoff_bytes(fd, name, _RECORD_LIMIT)
+            except FileNotFoundError:
+                return None
+
+    async def submit(request, prompt):
+        name, raw = intent(request)
+        if (type(prompt) is not str or not 0 < len(prompt.encode()) <= _LIMIT
+                or _bytes_pin(prompt.encode()) != request.prompt_sha256):
+            raise Unavailable("Guarded reviewer input differs from the Core reservation")
+        await assert_current(request)
+        try:
+            reservation = _retain_handoff_original(custody.directory, name + ".native-review-intent",
+                                                    raw, _RECORD_LIMIT)
+        except (Hold, OSError):
+            raise UnconfirmedTurn("Guarded reviewer original could not be verified") from None
+        if reservation.created:
+            # The original survives a lost reply even if no terminal exists.
+            await assert_current(request)
+            await evaluate(request, prompt)
+
+    async def observe(request):
+        name, raw = intent(request)
+        original = read(name + ".native-review-intent")
+        if original is None:
+            return None
+        if original != raw:
+            raise UnconfirmedTurn("Guarded reviewer original identity changed")
+        saved = read(name + ".native-review-result")
+        if saved is None:
+            result = await observe_terminal(request)
+            if result is None:
+                return GuardedNativeReviewState.PENDING
+            if not _matches_result(request, result):
+                raise UnconfirmedTurn("Guarded evaluator returned a different terminal review")
+            _retain_handoff_original(custody.directory, name + ".native-review-result",
+                                     wire({"request": asdict(request), "session": result.evaluator_session_id,
+                                           "report": result.report}), _RECORD_LIMIT)
+            return result
+        try:
+            result = json.loads(saved)
+            recovered = GuardedNativeReviewResult(request, result["session"], result["report"])
+            if (result["request"] != asdict(request) or not _matches_result(request, recovered)
+                    or saved != wire({"request": asdict(request), "session": result["session"],
+                                      "report": result["report"]})):
+                raise ValueError()
+        except (KeyError, TypeError, ValueError):
+            raise UnconfirmedTurn("Protected reviewer terminal receipt changed") from None
+        return recovered
+
+    return submit, observe
+
+
+async def reserve_guarded_native_review(publication, stage, choice, review, port):
+    """Reserve the approved read-only reviewer for the exact Core candidate."""
+    if (
+        type(port) is not GuardedNativeReviewPort or type(choice) is not PoolSelection
+        or choice.route != port.route or type(port.route) is not ProviderRoute
+        or (port.route.provider, port.route.client, port.route.roles, port.route.repository)
+        != ("codex", "codex", frozenset({"review"}), "maldous/uif")
+        or type(port.profile_sha256) is not str or not _DIGEST.fullmatch(port.profile_sha256)
+        or not callable(port.submit) or not callable(port.observe)
+        or type(review) is not NativeReviewReservation or review.stage != stage
+        or (stage.stage, stage.role, stage.permission_mode) != ("independent-review", "review", "plan")
+    ):
+        return None
+    observation = choice.observation
+    if (
+        type(observation) is not RouteAvailability or observation.route != port.route
+        or observation.classification != "available" or observation.can_reserve is not True
+        or observation.fallback_disabled is not True or observation.included_only is not True
+        or not review_route_is_distinct(port.route, observation.request)
+    ):
+        return None
+
+    async def invoke(call):
+        if (type(call) is not ModelCall or call.stage != review.stage or not callable(call.assert_current)
+                or not callable(call.retain_review_request) or type(call.turn) is not TurnKey
+                or (call.turn.issue_id, call.turn.stage, call.turn.run, call.turn.attempt,
+                    call.turn.invocation, call.turn.runner, call.turn.model)
+                != (stage.issue_id, stage.stage, stage.run, stage.attempt,
+                    observation.request.operation_id, port.route.client, port.route.model)):
+            raise Unavailable("Guarded review requires the original current Core invocation")
+        try:
+            await call.assert_current()
+            await review.assert_current()
+            binding = json.loads(review.checkpoint_json)
+            settlement = json.loads(review.author_settlement_json)
+            authority = json.loads(review.authority_json)
+            comments = json.loads(review.comments_json)
+            if not all(type(row) is dict for row in (binding, settlement, authority)) or type(comments) is not list:
+                raise ValueError()
+            exact = validated_git_publication_binding(binding)
+            _validate_review_inputs(stage, binding, settlement)
+            author_session = settlement["session_id"]
+            current_source = _bytes_pin(json.dumps(binding, sort_keys=True).encode())
+            if (type(author_session) is not str or not author_session or authority["role"] != "review"
+                    or exact.repo != port.route.repository
+                    or _read_binding(publication, stage.workspace) != binding
+                    or observation.request.source_sha256 != current_source):
+                raise ValueError()
+            contents = await _full_git_input(publication, stage.workspace, authority, binding, _LIMIT)
+            prompt = _review_prompt(binding, review.issue, comments, contents, _LIMIT)
+            request = GuardedNativeReviewRequest(
+                call.turn, stage.scope_sha256, _bytes_pin(review.checkpoint_json),
+                _bytes_pin(review.author_settlement_json),
+                _bytes_pin(_canonical_json(authority, "review authority")),
+                _bytes_pin(_canonical_json(comments, "review comments")), exact.candidate, author_session,
+                port.profile_sha256, port.route.account_sha256, _bytes_pin(prompt.encode()),
+            )
+        except (OSError, KeyError, TypeError, ValueError):
+            raise Unavailable("Guarded review candidate evidence is unavailable") from None
+        await call.assert_current()
+        await review.assert_current()
+        call.retain_review_request(asdict(request))
+        try:
+            result = await port.observe(request)
+            if result is None:
+                await call.assert_current()
+                await review.assert_current()
+                try:
+                    await port.submit(request, prompt)
+                except (OSError, UnconfirmedTurn):
+                    # Submission may have reached the guarded owner. Only
+                    # read this exact original after an ambiguous reply.
+                    pass
+                result = await port.observe(request)
+            await call.assert_current()
+            await review.assert_current()
+            if (not _matches_result(request, result) or _read_binding(publication, stage.workspace) != binding
+                    or await _full_git_input(publication, stage.workspace, authority, binding, _LIMIT) != contents):
+                raise ValueError()
+            report = _validate_review_report(publication, result.report, binding)
+        except (Hold, OSError, KeyError, TypeError, ValueError, Unavailable):
+            raise UnconfirmedTurn("Guarded review is unresolved on its original attempt") from None
+        return _model_result(request, result, report)
+
+    return ReservedSender(stage, port.route.route_id, port.route.client, port.route.model,
+                          observation.request.operation_id, invoke)
+
+
+def _model_result(request, result, report):
+    return ModelResult(request.turn, result.evaluator_session_id,
+                       "```json\n" + json.dumps(report, ensure_ascii=True) + "\n```")
+
+
+def _read_original(record, issue, attempt, port):
+    fields = record["guarded_review_request"]
+    request = GuardedNativeReviewRequest(**{**fields, "turn": TurnKey(**fields["turn"])})
+    turn = request.turn
+    intent = record["provider_intent"]
+    selected = asdict(port.route) | {"roles": sorted(port.route.roles)}
+    if (
+        (record["issue_id"], record["identifier"], record["scope_sha256"], record["state"],
+         record["run"], record.get("attempt") or 0)
+        != (issue.id, issue.identifier, request.scope_sha256, turn.stage, turn.run, turn.attempt)
+        or (turn.issue_id, turn.stage, turn.runner, turn.model)
+        != (issue.id, "independent-review", port.route.client, port.route.model)
+        or (attempt.state_name, attempt.attempt or 0) != (turn.stage, turn.attempt)
+        or (intent["invocation"], intent["route_id"], intent["client"], intent["model"], intent["role"])
+        != (turn.invocation, port.route.route_id, turn.runner, turn.model, "review")
+        or intent.get("selected_route") != selected
+        or request.reviewer_profile_sha256 != port.profile_sha256
+        or request.reviewer_account_sha256 != port.route.account_sha256
+        or asdict(request) != fields
+    ):
+        raise UnconfirmedTurn("Retained review request does not match the native original")
+    return request
+
+
+def install_guarded_review_recovery(orchestrator, publication, port):
+    """Observe a retained review on Core's existing settlement continuation."""
+    native_resume = orchestrator.Orchestrator._resume_settlement
+
+    @wraps(native_resume)
+    async def resume(owner, issue, attempt):
+        record = getattr(attempt, "settlement_record", None)
+        if (
+            type(record) is not dict or "guarded_review_request" not in record
+            or record.get("kind") != "worker" or record.get("phase") != "report-unknown"
+            or record.get("report_posted") is True or "expected_report_body" in record
+            or "guarded_review_report_started" in record
+        ):
+            return await native_resume(owner, issue, attempt)
+        task = asyncio.current_task()
+
+        def owns():
+            return (
+                owner.project_name == "UIF" and owner.running.get(issue.id) is attempt
+                and owner._tasks.get(issue.id) is task and issue.id in owner.claimed
+                and attempt.settlement_record is record and issue.id not in owner._pending_gates
+                and not (owner.pool and owner.pool.is_paused(owner.project_name))
+            )
+
+        try:
+            request = _read_original(record, issue, attempt, port)
+            workspace = owner._settlement_path(issue)
+            if not owns() or attempt.workspace_path not in (None, str(workspace)):
+                return False
+            result = await port.observe(request)
+            if not _matches_result(request, result) or not owns():
+                return False
+            current = await owner._publication_current_issue(issue)
+            config = owner._states_for(current)[request.turn.stage]
+            authority = owner._delivery_authority(config.publication)
+            if (
+                not owns() or (current.id, current.identifier, current.state)
+                != (issue.id, issue.identifier, issue.state)
+                or publication.scope(current) != request.scope_sha256
+                or owner._issue_state_runs.get(issue.id) != request.turn.run
+                or owner._issue_current_state.get(issue.id) != request.turn.stage
+                or authority.get("role") != "review"
+                or _bytes_pin(_canonical_json(authority, "review authority")) != request.authority_sha256
+            ):
+                return False
+            checkpoint, current_record = _protected_review_records(publication, workspace)
+            binding = json.loads(checkpoint)
+            exact = validated_git_publication_binding(binding)
+            if (
+                _bytes_pin(checkpoint) != request.checkpoint_sha256
+                or json.loads(current_record) != record
+                or exact.candidate != request.candidate or exact.repo != port.route.repository
+            ):
+                return False
+            await _full_git_input(publication, workspace, authority, binding, _LIMIT)
+            report = _validate_review_report(publication, result.report, binding)
+            comments = await owner._publication_comments(issue.id)
+            latest_config = owner._states_for(current)[request.turn.stage]
+            latest_authority = owner._delivery_authority(latest_config.publication)
+            latest_checkpoint, latest_record = _protected_review_records(publication, workspace)
+            if (
+                not owns() or latest_checkpoint != checkpoint or latest_record != current_record
+                or exact.human_context_sha256 != publication.human_context(comments)
+                or _bytes_pin(_canonical_json(comments, "review comments")) != request.comments_sha256
+                or _bytes_pin(_canonical_json(latest_authority, "review authority")) != request.authority_sha256
+            ):
+                return False
+            # Persist before the existing report writer. If that writer loses
+            # its reply, Core reads its exact expected body; never invoke it
+            # again on an unresolved recovery.
+            model_result = _model_result(request, result, report)
+            record.update(guarded_review_report_started=True, original_status="succeeded",
+                          provider_receipt={**record["provider_intent"], "session_id": model_result.session_id},
+                          result_text=model_result.text, session_id=model_result.session_id)
+            owner._save_settlement(issue, record)
+            attempt.session_id = model_result.session_id
+            attempt.result_text = model_result.text
+            attempt.error = None
+            attempt.publication_event = None
+            await owner._publish_run_report(issue, attempt, workspace, request.turn.stage)
+        except (Hold, OSError, KeyError, TypeError, ValueError, RuntimeError, Unavailable, UnconfirmedTurn):
+            return False
+        return await native_resume(owner, issue, attempt)
+
+    orchestrator.Orchestrator._resume_settlement = resume
