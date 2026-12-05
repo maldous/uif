@@ -1,21 +1,25 @@
 from dataclasses import asdict, replace
 import asyncio
+from contextlib import nullcontext
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
+import socket
 import subprocess
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, skipUnless
 from unittest.mock import AsyncMock, Mock, patch
 
+from uif import stokowski_native_guarded_review_transport as transport
 from uif.effect_authority import AuthorityIdentity
 from uif.native_model_adapter import TurnKey, Unavailable, UnconfirmedTurn
 from uif.provider_pool import PoolRequest, PoolSelection, ProviderRoute, RouteAvailability
 from uif.quota_handoff import LinearKey
 from uif.stokowski_cloudflare.ordinary_review_journal import ReviewCustody
 from uif.stokowski_native_guarded_review import (
-    GuardedNativeReviewPort, GuardedNativeReviewRequest, GuardedNativeReviewResult,
+    GuardedNativeReviewRequest, GuardedNativeReviewResult,
     GuardedNativeReviewState, bind_guarded_native_review_worker, install_guarded_review_recovery,
     reserve_guarded_native_review,
 )
@@ -134,7 +138,30 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
                                 "unresolved_findings": [], "remaining_human_decision": False}}
         terminal = AsyncMock(return_value=GuardedNativeReviewState.PENDING)
         submit = AsyncMock()
-        port = GuardedNativeReviewPort(route, self.profile, submit, terminal)
+        listener = self.enterContext(socket.socket(socket.AF_UNIX))
+        sock_path = root / ".stokowski/reviewer.sock"
+        listener.bind(str(sock_path))
+        listener.listen()
+        self.enterContext(patch.object(transport, "REVIEW_SOCKET", sock_path))
+        self.enterContext(patch.object(transport, "_current_core_peer", return_value=os.getpid()))
+        self.enterContext(patch.object(transport, "installed_core_main_pid", return_value=os.getpid()))
+        self.enterContext(patch.object(transport, "_peer_equals"))
+        self.enterContext(patch.object(transport, "bind_guarded_native_review_worker",
+                                      return_value=(submit, terminal)))
+        enrolled_listener = self.enterContext(patch.object(
+            transport, "open_enrolled_listener", return_value=nullcontext(listener),
+        ))
+        server = asyncio.create_task(transport.run_native_guarded_review(
+            None, self.profile, reviewer_account_sha256=self.account, host_runner=None,
+            assert_current=current, evaluate=None, observe_terminal=None,
+        ))
+
+        async def stop_listener():
+            server.cancel()
+            await asyncio.gather(server, return_exceptions=True)
+
+        self.addAsyncCleanup(stop_listener)
+        port = transport.bind_native_guarded_review_client(route, self.profile, timeout_seconds=5)
         sender = await reserve_guarded_native_review(publication, stage, choice, review, port)
         retained = Mock()
         call = ModelCall(turn, stage, "unused", None, None, current, retained)
@@ -177,10 +204,15 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
         submit.assert_not_awaited()
         await self.recover_on_new_controller(
             root, issue, stage, review, port, retained.call_args.args[0], current, complete, binding,
+            submit, terminal,
+        )
+        enrolled_listener.assert_called_once_with(
+            endpoint=transport.OwnerEndpoint(sock_path, 883), group_id=883, approved_peer_uid=1000,
         )
 
 
-    async def recover_on_new_controller(self, root, issue, stage, review, port, request, current, complete, binding):
+    async def recover_on_new_controller(self, root, issue, stage, review, port, request, current,
+                                        complete, binding, submit, terminal):
         complete["routing"]["candidate"] = binding["candidate"]
         path = root / ".stokowski/settlement.json"
         receipt = {"issue_id": issue.id, "identifier": issue.identifier, "scope_sha256": stage.scope_sha256,
@@ -262,13 +294,13 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
                 self.finished(issue, attempt)
 
         install_guarded_review_recovery(SimpleNamespace(Orchestrator=CoreOwner), publication, port)
-        port.observe.side_effect = None
-        port.observe.return_value = GuardedNativeReviewState.PENDING
+        terminal.side_effect = None
+        terminal.return_value = GuardedNativeReviewState.PENDING
         first = CoreOwner()
         self.assertFalse(await first._resume_settlement(issue, first.attempt))
         posted.assert_not_called()
 
-        port.observe.side_effect = lambda req: GuardedNativeReviewResult(req, "reviewer-1", json.dumps(complete))
+        terminal.side_effect = lambda req: GuardedNativeReviewResult(req, "reviewer-1", json.dumps(complete))
         changed = CoreOwner()
         changed.authority["finite_source_contributions"] = True
         self.assertFalse(await changed._resume_settlement(issue, changed.attempt))
@@ -282,14 +314,14 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
         self.assertEqual(held["provider_receipt"]["session_id"], "reviewer-1")
         self.assertTrue(held["guarded_review_report_started"])
 
-        port.observe.reset_mock()
+        terminal.reset_mock()
         third = CoreOwner()
         self.assertTrue(await third._resume_settlement(issue, third.attempt))
         third.finished.assert_called_once_with(issue, third.attempt)
         self.assertEqual(json.loads(path.read_text())["phase"], "complete")
         posted.assert_called_once()
-        port.observe.assert_not_awaited()
-        port.submit.assert_not_awaited()
+        terminal.assert_not_awaited()
+        submit.assert_not_awaited()
 
         # A lost report before Core could retain its expected body is held.
         # The safe recovery must not guess that the report writer did nothing.
@@ -298,5 +330,5 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
         fourth = CoreOwner()
         self.assertFalse(await fourth._resume_settlement(issue, fourth.attempt))
         posted.assert_called_once()
-        port.observe.assert_not_awaited()
-        port.submit.assert_not_awaited()
+        terminal.assert_not_awaited()
+        submit.assert_not_awaited()

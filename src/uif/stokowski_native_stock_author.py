@@ -15,9 +15,11 @@ from .native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability
 from .stokowski_cloudflare.stock_codex import StockCodexBinding, _StockRPC
 from .stokowski_native_author_receipt import (
-    capture_author_postimage, prepare_author_workspace, restore_native_author_receipt, verify_author_candidate,
+    AuthorCaptureAuthority, capture_author_postimage, prepare_author_workspace,
+    restore_native_author_receipt, verify_author_candidate,
 )
-from .stokowski_native_provider_runner import ReservedSender
+from .stokowski_native_provider_runner import ModelCall, ReservedSender
+from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
 
 
 @dataclass(frozen=True)
@@ -49,6 +51,53 @@ class StockNativeAuthorProof:
     thread_id: str
     turn_id: str
     result_sha256: str
+
+
+def bind_stock_native_author(owner, publication, *, route, stock, owner_pid, credential_epoch,
+                             assert_isolated, capture_authority, limit_id, max_turn_seconds):
+    """Bind the protected writer to Core's current prepared-source record."""
+    if (
+        type(owner) is not OrdinaryRouteOwner or type(route) is not ProviderRoute
+        or route not in owner.routes or owner.repository != route.repository
+        or (route.provider, route.client, route.repository, route.roles)
+        != ("codex", "codex", "maldous/uif", frozenset({"author"}))
+        or type(stock) is not StockCodexBinding or stock.route.model != route.model
+        or not all(callable(callback) for callback in (
+            owner_pid, credential_epoch, assert_isolated, capture_authority,
+        ))
+    ):
+        raise ValueError("Expected the enrolled stock writer and prepared source owner")
+
+    async def current_capture(call):
+        if type(call) is not ModelCall or not callable(call.assert_current):
+            raise Unavailable("Stock writer lacks its current native attempt")
+        stage, turn = call.stage, call.turn
+        if (
+            (stage.stage, stage.role) != ("investigate", "author")
+            or stage.workspace.parent != owner.workspace_root
+            or stage.workspace.name != stage.issue_identifier
+            or (turn.issue_id, turn.stage, turn.run, turn.attempt, turn.runner, turn.model)
+            != (stage.issue_id, stage.stage, stage.run, stage.attempt, route.client, route.model)
+        ):
+            raise Unavailable("Stock writer lacks its current native attempt")
+        await call.assert_current()
+        authority = await capture_authority(call)
+        record = publication._read_working_source(stage.workspace)
+        if (
+            type(authority) is not AuthorCaptureAuthority or type(record) is not dict
+            or (record.get("phase"), record.get("issue_id"), record.get("scope_sha256"), record.get("run"))
+            != ("prepared", stage.issue_id, stage.scope_sha256, stage.run)
+            or type(record.get("selection")) is not dict
+            or (record["selection"].get("repo"), record["selection"].get("ref"),
+                record["selection"].get("commit"), authority.operation)
+            != (owner.repository, "refs/heads/develop", authority.source_base_commit, turn.invocation)
+        ):
+            raise Unavailable("Protected writer grant differs from Core's prepared source")
+        await call.assert_current()
+        return authority
+
+    return StockNativeAuthorPort(route, stock, owner_pid, credential_epoch, assert_isolated,
+                                 current_capture, limit_id, max_turn_seconds)
 
 
 def _socket_identity(connection, owner_pid):

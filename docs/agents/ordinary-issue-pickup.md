@@ -708,6 +708,19 @@ readback in a disposable candidate before activating. The existing
 `review_profile_bootstrap verify` operation verifies the profile only. It
 cannot commission either callback.
 
+The protected release can use `bind_stock_native_author` to compare the
+writer grant to Core's prepared working-source record before opening the
+App Server connection and again before dispatch. It still needs the
+protected App Server and the owner's existing isolation and path grant.
+The protected reviewer launch calls `run_native_guarded_review` with the
+approved callbacks. It opens a reviewer-owned listener at
+`/run/uif-native-guarded-review/reviewer.sock`. The receiver checks that the
+peer is the current `stokowski-foo.service` process under UID 1000. Core
+checks the reviewer peer is UID 883. The listener carries only review submit
+and observation for the exact existing attempt. A submission receipt
+confirms the original was recorded. Only the separately observed full
+terminal report can advance native review.
+
 For a report-unknown settlement with a retained guarded request, the
 native continuation observes the same attempt. After verifying the current
 issue, candidate and context, it records the report-write intent and calls

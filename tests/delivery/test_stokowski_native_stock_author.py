@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import time
+from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, patch
 
@@ -15,7 +16,11 @@ from uif.quota_handoff import LinearKey
 from uif.stokowski_cloudflare.stock_codex import StockCodexBinding, StockCodexRoute, _StockRPC
 from uif.stokowski_native_author_receipt import AuthorCaptureAuthority, encode_native_author_receipt
 from uif.stokowski_native_provider_runner import ModelCall, NativeStage
-from uif.stokowski_native_stock_author import StockNativeAuthorPort, reserve_stock_native_author, retained_stock_author_proof
+from uif.stokowski_native_stock_author import (
+    StockNativeAuthorPort, bind_stock_native_author, reserve_stock_native_author,
+    retained_stock_author_proof,
+)
+from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
 
 
 class StockNativeAuthorTests(IsolatedAsyncioTestCase):
@@ -26,7 +31,8 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
     issue_id = "00000000-0000-4000-8000-000000000003"
 
     async def setup_fixture(self):
-        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.root = Path(self.enterContext(TemporaryDirectory())) / "UIF-1"
+        self.root.mkdir()
         self.env = {"PATH": "/usr/bin:/bin", "HOME": str(self.root),
                     "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
                     "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid"}
@@ -119,6 +125,37 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
 
     def submitted(self):
         return [item for item in self.request.await_args_list if item.args[0] == "turn/start"]
+
+    def protected_binding(self):
+        self.owner = OrdinaryRouteOwner(self.root.parent, self.workspace_id, self.project_id,
+                                        "maldous/uif", self.base, (self.route,))
+        self.source = {"phase": "prepared", "issue_id": self.stage.issue_id,
+                       "scope_sha256": self.stage.scope_sha256, "run": self.stage.run,
+                       "selection": {"repo": "maldous/uif", "ref": "refs/heads/develop",
+                                     "commit": self.base}}
+        self.port = bind_stock_native_author(
+            self.owner, SimpleNamespace(_read_working_source=lambda _: self.source),
+            route=self.route, stock=self.port.stock, owner_pid=self.port.owner_pid,
+            credential_epoch=self.port.credential_epoch, assert_isolated=self.port.assert_isolated,
+            capture_authority=self.authority, limit_id=self.port.limit_id,
+            max_turn_seconds=self.port.max_turn_seconds,
+        )
+
+    async def test_protected_stock_writer_checks_core_source_before_submission(self):
+        await self.setup_fixture()
+        self.protected_binding()
+        sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
+        request, frames = self.protocol()
+        with request, frames:
+            self.source["selection"]["commit"] = "1" * 40
+            with self.assertRaisesRegex(Unavailable, "differs from Core"):
+                await sender.invoke(self.call)
+            self.request.assert_not_awaited()
+            self.source["selection"]["commit"] = self.base
+            result = await sender.invoke(self.call)
+        self.assertEqual(len(self.submitted()), 1)
+        self.assertEqual(result.author_receipt.base_commit, self.base)
+        self.assertEqual(result.author_receipt.changed[0].path, "proof.md")
 
     async def test_exact_stock_turn_proves_candidate_with_no_other_paths(self):
         await self.setup_fixture()

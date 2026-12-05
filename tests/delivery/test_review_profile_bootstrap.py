@@ -47,3 +47,21 @@ class ReviewerProfileBootstrapTest(unittest.TestCase):
         with self.assertRaisesRegex(Hold, 'profile_changed'):
             self.invoke('register', digest(self.config))
         self.assertFalse(list(self.root.iterdir()))
+
+    def test_verification_cannot_enroll_either_role_callback(self):
+        self.invoke('register')
+        stored, = self.root.iterdir()
+        before = stored.read_bytes()
+        with patch.object(launcher, 'register_guarded_profile') as register:
+            for field in ('stock_author', 'guarded_review', 'evaluate', 'observe_terminal'):
+                with self.subTest(field=field):
+                    self.config[field] = 'fixture-role-entry-point'
+                    with self.assertRaisesRegex(Hold, 'config_changed'):
+                        self.invoke('verify', digest(self.config))
+                    del self.config[field]
+            with self.assertRaisesRegex(Hold, 'bootstrap_mode'):
+                self.invoke('enroll')
+            self.assertEqual(self.invoke('verify')['status'], 'verified_not_evaluated')
+            register.assert_not_called()
+        self.assertEqual(list(self.root.iterdir()), [stored])
+        self.assertEqual(stored.read_bytes(), before)
