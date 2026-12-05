@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, skipUnless
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock, patch
 
 from uif.native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from uif.openrouter_catalogue import OpenRouterCatalogueReader
@@ -434,6 +434,50 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.assertFalse(owner.records)
         self.stock.assert_awaited_once()
         self.assertIsNone(self.stock.await_args.args[1].fallback_model)
+
+    async def test_mixed_catalogue_preserves_separately_enrolled_assessment(self):
+        from uif.stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
+        from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
+
+        workspace, project, issue_id = (
+            f"00000000-0000-0000-0000-{index:012d}" for index in (1, 2, 3)
+        )
+        route = ProviderRoute("existing-assess", "openrouter", "opencode", "fixture/assess:free",
+                              *("a" * 64,) * 4, workspace, project, "owner/repo", frozenset({"assess"}))
+
+        async def read():
+            return True
+
+        def project_row(_, request):
+            return RouteAvailability(route, request, "available", 1, 3, "b" * 64, True, True, True)
+
+        async def hosted(call):
+            return ModelResult(call.turn, "existing-session", "unchanged hosted result")
+
+        async def reserve(stage, choice, review):
+            return ReservedSender(stage, route.route_id, route.client, route.model,
+                                  choice.observation.request.operation_id, hosted)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.path = root / "FIX-1"
+            self.module = self.make_core()
+            self.module.MultiOrchestrator = SimpleNamespace(start=AsyncMock())
+            discovery = NormalProviderDiscovery((Adapter(route, read, project_row),),
+                                                clock=lambda: 2, interval=5, timeout=1)
+            catalogue = OpenRouterCatalogueReader(AsyncMock(), clock=lambda: 2,
+                                                 planner=ProviderCatalogueRefresh("openrouter", 1800))
+            owner = OrdinaryRouteOwner(root, workspace, project, "owner/repo", "a" * 40, (route,))
+            publication = SimpleNamespace(
+                scope=lambda issue: issue.scope, _open_scoped_directory=Mock(side_effect=FileNotFoundError),
+            )
+            with patch.object(NormalProviderDiscovery, "observed", return_value=True):
+                bind_mixed_routing(MixedRoutingRelease(
+                    discovery, owner, ((route, reserve),), openrouter_catalogue=catalogue,
+                ))(self.module, publication)
+                issue, attempt, core = self.case(issue_id, state="assess")
+                await core._run_worker(issue, attempt)
+            self.assertEqual(attempt.session_id, "existing-session")
 
     async def test_roster_install_keeps_stock_stage_live_during_openrouter_cooldown(self):
         read_started = asyncio.Event()

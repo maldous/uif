@@ -199,7 +199,8 @@ def with_ordinary_openrouter_readers(discovery, reader, routes, *, author_port=N
         ):
             continue
         if route.route_id in existing:
-            raise ValueError("Ordinary OpenRouter role cannot reuse a different account reader")
+            # Preserve already registered legacy ports and their evidence.
+            continue
         endpoint = ordinary_endpoint("assess" if scoped_author else next(iter(route.roles)))
 
         async def account(offer, endpoint=endpoint):

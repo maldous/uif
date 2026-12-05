@@ -171,6 +171,8 @@ def bind_mixed_routing(release: MixedRoutingRelease):
             if (
                 release.openrouter_catalogue is not None and route.provider == "openrouter"
                 and stage.role == "assess" and route.roles == frozenset({"assess"})
+                and route in release.observe_owner.routes
+                and type(choice.observation.openrouter_offer) is ExactOpenRouterOffer
             ):
                 return await reserve_ordinary_openrouter_assessment(stage, choice, review)
             if route in ports:
