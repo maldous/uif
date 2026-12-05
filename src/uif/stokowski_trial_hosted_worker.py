@@ -19,6 +19,30 @@ logger = logging.getLogger(__name__)
 _READONLY_UID = 883
 
 
+def _object_schema(properties):
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+def _assessment_format():
+    text = {"type": "string"}
+    claim = _object_schema({"claim": text, "evidence": text, "source": text})
+    source = _object_schema({"repo": text, "ref": text, "commit": text})
+    routing = _object_schema({
+        "issue": text, "state": {"const": "assess"}, "run": {"type": "integer"},
+        **{name: {"type": "boolean"} for name in (
+            "actionable", "ownership_clear", "deferred", "owner_pause", "uncertain_effects",
+        )},
+        "missing_inputs": {"type": "array", "items": text},
+        "continuation": {"enum": ["investigate", "independent-review", None]},
+        "working_source": {"anyOf": [source, {"type": "null"}]},
+    })
+    report = _object_schema({
+        "summary": text, "verdict": {"enum": ["approve", "complete", "blocked", "deferred"]},
+        "claims": {"type": "array", "items": claim}, "routing": routing,
+    })
+    return {"type": "json_schema", "json_schema": {"name": "native_assessment", "strict": True, "schema": report}}
+
+
 def run_readonly(role, prompt, *, retain=None, original_response=None):
     """Perform one hosted request from its credential-mounted process."""
     if os.geteuid() != _READONLY_UID:
@@ -61,7 +85,7 @@ def run_readonly(role, prompt, *, retain=None, original_response=None):
         },
     }
     if role == "assess":
-        payload["response_format"] = {"type": "json_object"}
+        payload["response_format"] = _assessment_format()
     client = HTTPSConnection("openrouter.ai", timeout=90)
     try:
         client.request("POST", "/api/v1/chat/completions", body=json.dumps(payload), headers={
