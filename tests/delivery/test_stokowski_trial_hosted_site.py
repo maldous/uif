@@ -1,0 +1,52 @@
+from dataclasses import dataclass, replace
+from pathlib import Path
+import stat
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from uif.stokowski_native_provider_runner import NativeStage
+from uif.stokowski_trial_hosted_site import MODELS, bind_release_roles, endpoint
+
+
+@dataclass(frozen=True)
+class Review:
+    route: object = None
+    sender: object = None
+
+
+@dataclass(frozen=True)
+class Ports:
+    reviewer: Review = Review()
+
+
+@dataclass(frozen=True)
+class Release:
+    opencode: object
+    ports: Ports = Ports()
+    assessment_source_commit: str | None = None
+    assessment_run: int | None = None
+    assessment_sender: object = None
+    reserve_other_role: object = None
+
+
+class HostedSiteTests(unittest.IsolatedAsyncioTestCase):
+    async def test_assessment_reservation_matches_exact_native_stage(self):
+        workspace = Path("/disposable")
+        assessed = endpoint("assess")
+        assessor = SimpleNamespace(route_id="fixture-ernie", client="opencode", model=MODELS["assess"])
+        reviewer = SimpleNamespace(model=MODELS["review"])
+        release = bind_release_roles(Release(SimpleNamespace(workspace=workspace)),
+                                     assessor, reviewer, source_commit="a" * 40, run=7)
+        stage = NativeStage(assessed.issue_id, "UIF-1374", "assess", "assess", 7, 0,
+                            assessed.scope_sha256, "plan", workspace)
+        with patch.object(Path, "lstat", return_value=SimpleNamespace(st_mode=stat.S_IFSOCK, st_uid=883)):
+            first = await release.reserve_other_role(stage)
+            self.assertEqual(first, await release.reserve_other_role(stage))
+            self.assertIs(first.invoke, release.assessment_sender)
+            self.assertIs(first.selected_route, assessor)
+            for altered in (replace(stage, run=6), replace(stage, attempt=1),
+                            replace(stage, scope_sha256="b" * 64), replace(stage, permission_mode="write")):
+                self.assertIsNone(await release.reserve_other_role(altered))
+        with patch.object(Path, "lstat", return_value=SimpleNamespace(st_mode=stat.S_IFSOCK, st_uid=1000)):
+            self.assertIsNone(await release.reserve_other_role(stage))
