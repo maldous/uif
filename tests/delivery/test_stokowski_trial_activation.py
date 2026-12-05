@@ -106,7 +106,7 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
         hosted = AsyncMock()
         sender = HostedReadOnlySender(route, "assess", hosted)
         stage = replace(self.stage, stage="assess", role="assess", run=7)
-        selection = ReservedSender(stage, route.route_id, route.client, route.model, "9" * 32, sender)
+        selection = ReservedSender(stage, route.route_id, route.client, route.model, "9" * 32, sender, route)
         owner = AsyncMock(return_value=selection)
         release = SimpleNamespace(
             assessment_source_commit="b" * 40, assessment_run=7, assessment_sender=sender,
@@ -118,6 +118,11 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await reserve(replace(stage, attempt=1)))
         self.assertIs(await reserve(replace(stage, issue_id="another")), NativeRunner.CONFIGURED)
         owner.assert_not_awaited()
+        owner.return_value = replace(selection, selected_route=None)
+        self.assertIsNone(await reserve(stage))
+        owner.return_value = replace(selection, selected_route=replace(route, credential_epoch_sha256="c" * 64))
+        self.assertIsNone(await reserve(stage))
+        owner.return_value = selection
         selected = await reserve(stage)
         self.assertEqual((selected.client, selected.model), (route.client, route.model))
 

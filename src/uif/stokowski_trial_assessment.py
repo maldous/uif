@@ -36,6 +36,7 @@ def bind_trial_assessment(release):
             type(selection) is not ReservedSender or selection.stage != stage
             or (selection.route_id, selection.client, selection.model)
             != (sender.route.route_id, sender.route.client, sender.model)
+            or selection.selected_route != sender.route
             or selection.invoke is not sender
         ):
             return None
