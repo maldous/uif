@@ -131,3 +131,27 @@ class HostedCaptureTests(unittest.TestCase):
                 self.assertEqual(working["selection"], source)
                 self.assertEqual(publication.working_source_readback(working, posted), "disposable-comment")
 
+
+                blocked_root = root / "unknown-dependency"
+                blocked_root.mkdir()
+                locator = {"identifier": "FIXTURE-DEPENDENCY", "comment_id": "disposable-source"}
+                unknown = {**locator, "known": False}
+                attempt.report_posted = False
+                attempt.settlement_record = {"phase": "report-unknown"}
+                attempt.assessed_input = {
+                    "dependency_sources": [locator], "dependency_observations": [unknown],
+                }
+                core._dependency_input_snapshot = AsyncMock(return_value=([unknown], []))
+                core._save_settlement = lambda _, row: publication.save(blocked_root, target, row)
+
+                async def post_blocked(_issue_id, body):
+                    self.assertEqual(publication.read(blocked_root, target)["expected_report_body"], body)
+                    self.assertNotIn(publication.WORKING_SOURCE_MARKER, body)
+                    return "disposable-blocked-comment"
+
+                core._ensure_linear_client = lambda: NS(post_comment=post_blocked)
+                asyncio.run(Orchestrator._publish_run_report(core, issue, attempt, blocked_root, "assess"))
+                frozen_blocked = publication.read(blocked_root, target)
+                self.assertEqual(frozen_blocked["post_disposition"]["event"], "report-blocked")
+                self.assertIn("Explicit dependency input unavailable", attempt.error)
+                self.assertFalse((blocked_root / publication.WORKING_SOURCE).exists())
