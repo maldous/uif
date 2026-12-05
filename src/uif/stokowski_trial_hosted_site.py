@@ -18,7 +18,8 @@ from .stokowski_native_provider_runner import ReservedSender
 from .stokowski_trial_author_transport import TrialAuthorEndpoint, _encode
 from .stokowski_trial_hosted_transport import bind_hosted_account_reader, bind_hosted_trial_sender, serve_hosted_trial
 from .stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL, REVIEW_MODEL, eligible, observe
-from .stokowski_trial_unknown_recovery import ISSUE_ID, SCOPE_SHA256
+from .stokowski_trial_recovery_site import ORIGINAL
+from .stokowski_trial_unknown_recovery import ISSUE_ID, OPERATION, SCOPE_SHA256
 
 MODELS = {"assess": EXACT_MODEL, "review": EXACT_REVIEW_MODEL}
 _RUNTIME = Path("/run/uif1374-hosted-readonly")
@@ -29,6 +30,24 @@ def endpoint(role):
     if role not in MODELS:
         raise ValueError("Unknown hosted trial role")
     return TrialAuthorEndpoint(_RUNTIME / role / "worker.sock", 883, 1000, ISSUE_ID, SCOPE_SHA256)
+
+
+def _previous_assessment_was_unsent(stage):
+    """A retry can proceed only while the sealed predecessor remains current."""
+    from stokowski import publication
+
+    if stage.run != 7:
+        return False
+    record = publication.read(stage.workspace, Path(".stokowski/settlement.json"))
+    retained = record.get("unknown_assessment_recovery")
+    return (
+        (record.get("issue_id"), record.get("scope_sha256"), record.get("run"),
+         record.get("kind"), record.get("phase"), record.get("state"), record.get("target"))
+        == (ISSUE_ID, SCOPE_SHA256, 6, "gate-only", "complete", "delivery-exception", "assess")
+        and not record.get("provider_intent")
+        and type(retained) is dict
+        and (retained.get("invocation"), retained.get("settlement_sha256")) == (OPERATION, ORIGINAL)
+    )
 
 
 def bind_release_roles(release, assessor, reviewer, *, source_commit, run):
@@ -46,13 +65,16 @@ def bind_release_roles(release, assessor, reviewer, *, source_commit, run):
         if (
             (stage.issue_id, stage.scope_sha256, stage.workspace) !=
             (assess_endpoint.issue_id, assess_endpoint.scope_sha256, release.opencode.workspace)
-            or (stage.stage, stage.role, stage.permission_mode, stage.run, stage.attempt)
-            != ("assess", "assess", "plan", run, 0)
+            or (stage.stage, stage.role, stage.permission_mode, stage.run)
+            != ("assess", "assess", "plan", run)
+            or type(stage.attempt) is not int or stage.attempt < 0
         ):
             return None
         try:
             socket_info = assess_endpoint.path.lstat()
-        except OSError:
+            if stage.attempt > 0 and not _previous_assessment_was_unsent(stage):
+                return None
+        except (OSError, ValueError, RuntimeError):
             return None
         if not stat.S_ISSOCK(socket_info.st_mode) or socket_info.st_uid != assess_endpoint.owner_uid:
             return None

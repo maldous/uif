@@ -1,4 +1,4 @@
-"""Route the one approved fresh source assessment through the local sender."""
+"""Route the one approved fresh source assessment through the hosted sender."""
 
 from dataclasses import replace
 import json
@@ -25,8 +25,9 @@ def bind_trial_assessment(release):
             return NativeRunner.CONFIGURED
         if (
             commit is None
-            or (stage.stage, stage.role, stage.permission_mode, stage.run, stage.attempt)
-            != ("assess", "assess", "plan", run, 0)
+            or (stage.stage, stage.role, stage.permission_mode, stage.run)
+            != ("assess", "assess", "plan", run)
+            or type(stage.attempt) is not int or stage.attempt < 0
             or stage.scope_sha256 != release.scope_sha256
             or stage.workspace != release.opencode.workspace
         ):

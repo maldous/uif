@@ -116,7 +116,7 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
         )
         reserve = bind_trial_assessment(release)
         self.assertIsNone(await reserve(replace(stage, run=6)))
-        self.assertIsNone(await reserve(replace(stage, attempt=1)))
+        self.assertIsNone(await reserve(replace(stage, attempt=-1)))
         self.assertIs(await reserve(replace(stage, issue_id="another")), NativeRunner.CONFIGURED)
         owner.assert_not_awaited()
         owner.return_value = replace(selection, selected_route=None)

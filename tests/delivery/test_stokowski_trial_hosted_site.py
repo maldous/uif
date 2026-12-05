@@ -10,6 +10,8 @@ from uif.provider_discovery import NormalProviderDiscovery
 from uif.provider_pool import ProviderRoute
 from uif.stokowski_native_provider_runner import NativeStage
 from uif.stokowski_trial_hosted_site import MODELS, bind_release_roles, endpoint
+from uif.stokowski_trial_recovery_site import ORIGINAL
+from uif.stokowski_trial_unknown_recovery import OPERATION
 
 
 @dataclass(frozen=True)
@@ -51,8 +53,28 @@ class HostedSiteTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(first, await release.reserve_other_role(stage))
             self.assertIs(first.invoke, release.assessment_sender)
             self.assertIs(first.selected_route, assessor)
-            for altered in (replace(stage, run=6), replace(stage, attempt=1),
+            for altered in (replace(stage, run=6), replace(stage, attempt=-1),
                             replace(stage, scope_sha256="b" * 64), replace(stage, permission_mode="write")):
                 self.assertIsNone(await release.reserve_other_role(altered))
+        retry = replace(stage, attempt=4)
+        predecessor = {
+            "issue_id": stage.issue_id, "scope_sha256": stage.scope_sha256, "run": 6,
+            "kind": "gate-only", "phase": "complete", "state": "delivery-exception", "target": "assess",
+            "unknown_assessment_recovery": {"invocation": OPERATION, "settlement_sha256": ORIGINAL},
+        }
+        for record, admitted in (
+            (predecessor, True),
+            ({**predecessor, "provider_intent": {"invocation": "d" * 32}}, False),
+            ({**predecessor, "run": 7, "phase": "report-unknown"}, False),
+            ({**predecessor, "unknown_assessment_recovery": None}, False),
+        ):
+            core = SimpleNamespace(publication=SimpleNamespace(read=lambda *_: record))
+            with (patch.dict("sys.modules", {"stokowski": core}),
+                  patch.object(Path, "lstat", return_value=SimpleNamespace(st_mode=stat.S_IFSOCK, st_uid=883))):
+                result = await release.reserve_other_role(retry)
+                self.assertEqual(result is not None, admitted)
+                if admitted:
+                    self.assertEqual(result.stage, retry)
+
         with patch.object(Path, "lstat", return_value=SimpleNamespace(st_mode=stat.S_IFSOCK, st_uid=1000)):
             self.assertIsNone(await release.reserve_other_role(stage))
