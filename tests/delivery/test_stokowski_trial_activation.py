@@ -151,6 +151,18 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
             hosted.return_value = completion(report, returned_model)
             accepted = await selected.invoke(call)
             self.assertEqual(json.loads(accepted.text[8:-4]), report)
+        rendered = hosted.await_args.args[0].prompt
+        trusted, _, input_context = rendered.partition("\n\n")
+        self.assertIn('"current_core_task_verified": true', trusted)
+        self.assertIn(stage.scope_sha256, trusted)
+        self.assertIn("grants no writable claim", trusted)
+        self.assertIn("unknown observation below", trusted)
+        self.assertEqual(input_context, call.prompt)
+        blocked = {**report, "verdict": "blocked", "routing": {
+            "issue": stage.issue_identifier, "state": "assess", "run": 7,
+        }}
+        hosted.return_value = completion(blocked)
+        self.assertEqual(json.loads((await selected.invoke(call)).text[8:-4]), blocked)
         for field, wrong in (
             ("id", "gen-other"), ("model", MODEL), ("provider_name", "other"), ("total_cost", 1),
         ):

@@ -47,14 +47,23 @@ def bind_trial_assessment(release):
             if call.stage != stage or call.turn.invocation != operation or not callable(call.assert_current):
                 raise Unavailable("Trial assessment does not own the native attempt")
             await call.assert_current()
+            native_context = {
+                "issue": stage.issue_identifier, "stage": stage.stage, "run": stage.run,
+                "mode": stage.permission_mode, "scope_sha256": stage.scope_sha256,
+                "current_core_task_verified": True, "selected_working_source": source,
+            }
             prompt = (
-                call.prompt + "\n\nFor this read-only assessment, the verified owner-selected "
-                "working edition is " + json.dumps(source, sort_keys=True) +
-                ". If the native assessment qualifies, use that exact routing.working_source "
-                "and return one complete, compact JSON report with only the required fields. "
-                "State only decisive evidence. Do not repeat the prompt or include reasoning prose. "
-                "If an input remains "
-                "unavailable, report blocked without choosing a substitute edition."
+                "## Current assessment handoff from native Core\n"
+                + json.dumps(native_context, sort_keys=True)
+                + "\nCore verified the current task, issue state and scope immediately before this prompt. "
+                "This proves assessment custody only. The selected edition is input for Core's later "
+                "source confirmation. It grants no writable claim or publication authority. "
+                "Treat historical controller records as historical. Keep unresolved current dependencies "
+                "and ownership conflicts explicit, including any unknown observation below. "
+                "Return one complete, compact Core JSON report with exact routing. If qualified, use "
+                "the exact selected edition for routing.working_source. Otherwise report the actual "
+                "missing prerequisites. Do not substitute an edition or repeat the prompt.\n\n"
+                + call.prompt
             )
             result = await sender(replace(call, prompt=prompt))
             await call.assert_current()
