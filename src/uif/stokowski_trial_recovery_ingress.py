@@ -64,3 +64,34 @@ def bind_trial_live_recovery_ingress(*, owner, publication, owner_uid, release_s
     return bind_trial_recovery_ingress(
         owner_uid=owner_uid, release_sha256=release_sha256, read_identity=read_identity, recover=recover,
     )
+
+
+def install_trial_recovery_owner(orchestrator, publication, *, mount, owner_uid, release_sha256,
+                                 expected_sha256, parse_tracking, authenticate_owner, read_identity):
+    """Mount the fixed action with the enrolled UIF owner's service lifetime."""
+    from functools import wraps
+
+    if not all(callable(callback) for callback in (mount, authenticate_owner, read_identity)):
+        raise ValueError("Trial recovery has no protected owner mount")
+    original_start = orchestrator.Orchestrator.start
+
+    @wraps(original_start)
+    async def start(owner):
+        if owner.project_name != "UIF":
+            return await original_start(owner)
+
+        async def identity():
+            return await read_identity(owner)
+
+        async def authenticate(operation, digest):
+            return await authenticate_owner(owner, operation, digest)
+
+        handler = bind_trial_live_recovery_ingress(
+            owner=owner, publication=publication, owner_uid=owner_uid, release_sha256=release_sha256,
+            expected_sha256=expected_sha256, parse_tracking=parse_tracking,
+            authenticate_owner=authenticate, read_identity=identity,
+        )
+        async with mount(handler):
+            return await original_start(owner)
+
+    orchestrator.Orchestrator.start = start
