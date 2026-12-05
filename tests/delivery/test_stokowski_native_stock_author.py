@@ -159,6 +159,7 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
 
     async def test_exact_stock_turn_proves_candidate_with_no_other_paths(self):
         await self.setup_fixture()
+        self.thread_result["sandbox"]["writableRoots"] = []
         sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
         request, frames = self.protocol()
         with request, frames:
@@ -194,6 +195,19 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
         ))
         record["provider_receipt"].pop("stock_author_proof")
         self.assertFalse(retained_stock_author_proof(record, self.route, stage, binding))
+
+    async def test_refuses_wrong_implicit_root_or_additional_writable_roots(self):
+        await self.setup_fixture()
+        sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
+        for cwd, roots in ((str(self.root.parent), []), (str(self.root), [str(self.root.parent)]),
+                           (str(self.root), None)):
+            with self.subTest(cwd=cwd, roots=roots):
+                self.thread_result["cwd"] = cwd
+                self.thread_result["sandbox"]["writableRoots"] = roots
+                request, frames = self.protocol()
+                with request, frames, self.assertRaisesRegex(Unavailable, "refused before turn"):
+                    await sender.invoke(self.call)
+                self.assertFalse(self.submitted())
 
     async def test_wrong_sandbox_or_initial_account_refuses_before_submit(self):
         await self.setup_fixture()

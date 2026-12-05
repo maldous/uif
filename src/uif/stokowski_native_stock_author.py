@@ -135,6 +135,8 @@ async def _account(rpc, port, *, allowance):
 
 def _thread_matches(thread, workspace, model):
     sandbox = thread.get("sandbox")
+    # Codex includes the thread cwd in workspace-write mode. The reported
+    # writableRoots may omit that implicit root or list it explicitly.
     return (
         thread.get("modelProvider") == "openai" and thread.get("model") == model
         and thread.get("serviceTier") in (None, "default")
@@ -142,7 +144,7 @@ def _thread_matches(thread, workspace, model):
         and thread.get("thread", {}).get("ephemeral") is True
         and thread.get("thread", {}).get("modelProvider") == "openai"
         and type(sandbox) is dict and sandbox.get("type") == "workspaceWrite"
-        and sandbox.get("writableRoots") == [workspace]
+        and sandbox.get("writableRoots") in ([], [workspace])
         and sandbox.get("networkAccess") is False and sandbox.get("excludeSlashTmp") is True
         and sandbox.get("excludeTmpdirEnvVar") is True
     )
