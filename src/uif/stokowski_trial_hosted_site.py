@@ -72,11 +72,11 @@ def bind_release_roles(release, assessor, reviewer, *, source_commit, run):
             return None
         try:
             socket_info = assess_endpoint.path.lstat()
-            if stage.attempt > 0 and not _previous_assessment_was_unsent(stage):
+            if not stat.S_ISSOCK(socket_info.st_mode) or socket_info.st_uid != assess_endpoint.owner_uid:
+                return None
+            if not _previous_assessment_was_unsent(stage):
                 return None
         except (OSError, ValueError, RuntimeError):
-            return None
-        if not stat.S_ISSOCK(socket_info.st_mode) or socket_info.st_uid != assess_endpoint.owner_uid:
             return None
         # Core asserts the current task and Linear issue, then persists this
         # provider intent before calling the sender. This ID grants no custody.

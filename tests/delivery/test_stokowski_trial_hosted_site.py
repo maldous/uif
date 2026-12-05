@@ -48,7 +48,8 @@ class HostedSiteTests(unittest.IsolatedAsyncioTestCase):
                                      assessor, reviewer, source_commit="a" * 40, run=7)
         stage = NativeStage(assessed.issue_id, "UIF-1374", "assess", "assess", 7, 0,
                             assessed.scope_sha256, "plan", workspace)
-        with patch.object(Path, "lstat", return_value=SimpleNamespace(st_mode=stat.S_IFSOCK, st_uid=883)):
+        with (patch.object(Path, "lstat", return_value=SimpleNamespace(st_mode=stat.S_IFSOCK, st_uid=883)),
+              patch("uif.stokowski_trial_hosted_site._previous_assessment_was_unsent", return_value=True)):
             first = await release.reserve_other_role(stage)
             self.assertEqual(first, await release.reserve_other_role(stage))
             self.assertIs(first.invoke, release.assessment_sender)
@@ -75,6 +76,8 @@ class HostedSiteTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result is not None, admitted)
                 if admitted:
                     self.assertEqual(result.stage, retry)
+                else:
+                    self.assertIsNone(await release.reserve_other_role(stage))
 
         with patch.object(Path, "lstat", return_value=SimpleNamespace(st_mode=stat.S_IFSOCK, st_uid=1000)):
             self.assertIsNone(await release.reserve_other_role(stage))
