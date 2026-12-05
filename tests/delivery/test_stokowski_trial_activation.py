@@ -98,11 +98,12 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
     async def test_fresh_assessment_reserves_hosted_sender_for_exact_successor(self):
         import json
         from uif.native_model_adapter import ModelResult, UnconfirmedTurn
-        from uif.stokowski_hosted_readonly import HostedReadOnlySender
+        from uif.stokowski_hosted_readonly import HostedReadOnlySender, VerifiedOpenRouterCompletion
+        from uif.stokowski_trial_openrouter_readback import MODEL, EXACT_MODEL
         from uif.stokowski_native_provider_runner import ReservedSender
         from uif.stokowski_trial_assessment import bind_trial_assessment
 
-        route = replace(self.author, route_id="hosted-assess", roles=frozenset({"assess"}))
+        route = replace(self.author, route_id="hosted-assess", model=MODEL, roles=frozenset({"assess"}))
         hosted = AsyncMock()
         sender = HostedReadOnlySender(route, "assess", hosted)
         stage = replace(self.stage, stage="assess", role="assess", run=7)
@@ -132,14 +133,31 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
                    "working_source": {"repo": "maldous/uif", "ref": "refs/heads/develop",
                                       "commit": "b" * 40}}
         report = {"verdict": "approve", "routing": routing}
-        hosted.return_value = ModelResult(turn, "original-session", json.dumps(report))
+        def completion(value, returned_model=MODEL, **changes):
+            identifier = "gen-exact-original"
+            text = json.dumps(value)
+            return VerifiedOpenRouterCompletion(
+                ModelResult(turn, identifier, text),
+                {"id": identifier, "model": returned_model, "provider": "Baidu", "usage": {"cost": 0},
+                 "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": text}}]},
+                {"id": identifier, "model": EXACT_MODEL, "provider_name": "Baidu", "total_cost": 0, **changes},
+            )
+
+        hosted.return_value = completion(report)
         with self.assertRaises(UnconfirmedTurn):
             await selected.invoke(call)
         report["summary"] = "Read-only source selection checked."
-        hosted.return_value = ModelResult(turn, "original-session", json.dumps(report))
-        accepted = await selected.invoke(call)
-        self.assertEqual(json.loads(accepted.text[8:-4]), report)
+        for returned_model in (MODEL, EXACT_MODEL):
+            hosted.return_value = completion(report, returned_model)
+            accepted = await selected.invoke(call)
+            self.assertEqual(json.loads(accepted.text[8:-4]), report)
+        for field, wrong in (
+            ("id", "gen-other"), ("model", MODEL), ("provider_name", "other"), ("total_cost", 1),
+        ):
+            hosted.return_value = completion(report, **{field: wrong})
+            with self.assertRaises(UnconfirmedTurn):
+                await selected.invoke(call)
         routing["run"] = 6
-        hosted.return_value = ModelResult(turn, "original-session", json.dumps(report))
+        hosted.return_value = completion(report)
         with self.assertRaises(UnconfirmedTurn):
             await selected.invoke(call)

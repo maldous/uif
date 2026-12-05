@@ -67,3 +67,50 @@ def eligible(row, now):
         ))
         and row.get("request_price") in ("zero", "unreported")
     )
+
+
+EXACT_MODEL = "baidu/ernie-5.5-flash-preview-20261110:free"
+
+
+def verified_ernie_generation(response, generation):
+    """Accept the public alias only when the same receipt proves the dated model."""
+    import re
+
+    if type(response) is not dict or type(generation) is not dict:
+        return False
+    identifier = response.get("id")
+    usage = response.get("usage")
+    if not isinstance(identifier, str) or not re.fullmatch(r"gen-[A-Za-z0-9-]{1,140}", identifier):
+        return False
+    if type(usage) is not dict:
+        return False
+    cost, total = usage.get("cost"), generation.get("total_cost")
+    return (
+        response.get("model") in (MODEL, EXACT_MODEL)
+        and response.get("provider") == "Baidu"
+        and generation.get("id") == identifier
+        and generation.get("model") == EXACT_MODEL
+        and generation.get("provider_name") == "Baidu"
+        and type(cost) in (int, float) and cost == 0
+        and type(total) in (int, float) and total == 0
+    )
+
+
+def read_ernie_generation(response, key):
+    """Read only the original generation using the same protected identity."""
+    import re
+    from urllib.parse import quote
+
+    identifier = response.get("id") if type(response) is dict else None
+    if (
+        not isinstance(identifier, str) or not re.fullmatch(r"gen-[A-Za-z0-9-]{1,140}", identifier)
+        or type(key) is not bytes or not 0 < len(key) <= 512 or sha256(key).hexdigest() != KEY_SHA256
+    ):
+        return None
+    try:
+        generation = _get("/api/v1/generation?id=" + quote(identifier, safe=""), key)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not verified_ernie_generation(response, generation):
+        return None
+    return {field: generation[field] for field in ("id", "model", "provider_name", "total_cost")}

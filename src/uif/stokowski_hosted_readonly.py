@@ -4,6 +4,16 @@ from dataclasses import dataclass
 
 from .native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from .provider_pool import ProviderRoute
+from .stokowski_trial_openrouter_readback import EXACT_MODEL, MODEL, verified_ernie_generation
+
+
+@dataclass(frozen=True)
+class VerifiedOpenRouterCompletion:
+    """Protected callback result with the authenticated same-generation readback."""
+
+    result: ModelResult
+    response: dict
+    generation: dict
 
 
 @dataclass(frozen=True)
@@ -23,7 +33,7 @@ class HostedReadOnlySender:
         if (
             expected is None or self.route.provider not in clients
             or self.route.client != clients[self.route.provider]
-            or (self.route.provider == "openrouter" and not self.route.model.endswith(":free"))
+            or (self.route.provider == "openrouter" and self.route.model not in (MODEL, EXACT_MODEL))
             or self.route.roles != frozenset({self.role})
             or (stage.stage, stage.role, stage.permission_mode) != (expected, self.role, "plan")
             or (call.turn.runner, call.turn.model) != (self.route.client, self.route.model)
@@ -32,6 +42,25 @@ class HostedReadOnlySender:
             raise Unavailable("Hosted read-only turn is outside its enrolled route")
         await call.assert_current()
         result = await self.invoke(call)
+        if self.route.provider == "openrouter":
+            if self.route.model not in (MODEL, EXACT_MODEL) or type(result) is not VerifiedOpenRouterCompletion:
+                raise UnconfirmedTurn("Original OpenRouter generation evidence is unavailable")
+            if not verified_ernie_generation(result.response, result.generation):
+                raise UnconfirmedTurn("Original OpenRouter generation identity or cost differs")
+            try:
+                choices = result.response["choices"]
+                message = choices[0]["message"]
+                bound = (
+                    len(choices) == 1 and choices[0]["finish_reason"] == "stop"
+                    and message["role"] == "assistant" and not message.get("tool_calls")
+                    and message["content"] == result.result.text
+                    and result.result.session_id == result.generation["id"]
+                )
+            except (IndexError, KeyError, TypeError, AttributeError):
+                bound = False
+            if not bound:
+                raise UnconfirmedTurn("Original OpenRouter completion differs from the native result")
+            result = result.result
         if type(result) is not ModelResult or result.turn != call.turn or result.author_receipt is not None:
             raise UnconfirmedTurn("Hosted read-only result does not bind the original turn")
         await call.assert_current()
