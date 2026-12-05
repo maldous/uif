@@ -43,14 +43,17 @@ def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, ass
     peer_pid, peer_uid, _ = struct.unpack("iII", connection.getsockopt(
         socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"),
     ))
-    if peer_uid != endpoint.client_uid or peer_pid <= 0:
+    if peer_uid != endpoint.client_uid or peer_pid <= 0 or current_owner_pid() != peer_pid:
         raise PermissionError("Hosted trial caller is not the current Core")
     packet = json.loads(_read_deadline(connection, 4, limit=_LIMIT))
     if packet == {"action": "account-readback"} and read_account is not None:
         if assert_isolated() is not True:
             raise PermissionError("Hosted worker custody changed")
+        account = read_account()
+        if current_owner_pid() != peer_pid:
+            raise PermissionError("Hosted trial caller changed during account readback")
         connection.settimeout(4)
-        connection.sendall(_encode({"account": read_account()}))
+        connection.sendall(_encode({"account": account}))
         return
     _validate(endpoint, role, model, packet)
     if assert_isolated() is not True or current_owner_pid() != peer_pid:

@@ -43,3 +43,29 @@ class HostedTransportTests(unittest.TestCase):
                         self.assertEqual(result["prompt_sha256"], packet["prompt_sha256"])
                         self.assertEqual(result["generation"]["id"], "gen-fixture")
             run.assert_called_once_with("review", prompt)
+
+    def test_account_readback_requires_current_core_before_and_after(self):
+        endpoint = TrialAuthorEndpoint(Path("/unused"), 883, os.getuid(), "fixture", "a" * 64)
+        model = "nvidia/nemotron-3.5-super-vl-20261015:free"
+        pid = os.getpid()
+        for owners, expected_calls, accepted in (
+            ([pid + 1], 0, False), ([pid, pid + 1], 1, False), ([pid, pid], 1, True),
+        ):
+            calls = []
+            observations = iter(owners)
+            client, server = socket.socketpair()
+            with client, server:
+                client.sendall(_encode({"action": "account-readback"}))
+                client.shutdown(socket.SHUT_WR)
+
+                def handle():
+                    serve_hosted_trial(server, endpoint, "review", model, lambda: next(observations),
+                                       lambda: True, lambda: calls.append(True) or {"same_key": True})
+
+                if accepted:
+                    handle()
+                    self.assertEqual(json.loads(client.recv(4096)), {"account": {"same_key": True}})
+                else:
+                    with self.assertRaises(PermissionError):
+                        handle()
+                self.assertEqual(len(calls), expected_calls)
