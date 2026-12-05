@@ -534,7 +534,10 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
 
     @skipUnless(core_publication is not None, "pinned Foo Core is unavailable")
     async def test_hosted_author_distinct_review_and_publish_compose_at_native_seam(self):
-        for result in ("independent-hosted", "stock", "held", "mismatched-lineage"):
+        for result in (
+            "independent-hosted", "stock", "held", "mismatched-lineage",
+            "shared-free", "shared-quota-exhausted", "shared-epoch-drift",
+        ):
             with self.subTest(result=result):
                 self.stock.reset_mock(side_effect=True)
                 await self._mixed_hosted_author_to_publish(result)
@@ -543,17 +546,22 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         """Offline composition evidence; external provider and publisher effects are injected."""
         from uif.stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
         from uif.stokowski_uif1359_composition import ProtectedPublisherPort, UIF1359CompositionPorts
+        from uif.stokowski_trial_openrouter_readback import MODEL, EXACT_REVIEW_MODEL
 
-        workspace_id = "00000000-0000-0000-0000-000000000001"
-        project_id = "00000000-0000-0000-0000-000000000002"
+        shared = mode.startswith("shared-")
+        workspace_id = ("af4f493a-b39f-4eaf-a9b4-ed11debdf98c" if shared
+                        else "00000000-0000-0000-0000-000000000001")
+        project_id = ("ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0" if shared
+                      else "00000000-0000-0000-0000-000000000002")
+        repo = "maldous/uif" if shared else "owner/repo"
         issue_id = "00000000-0000-0000-0000-000000000003"
         pin = "8" * 64
         candidate = "c" * 40
         baseline = "b" * 40
         author = ProviderRoute(
-            "hosted-author", "openrouter", "opencode", "fixture/author:free",
+            "hosted-author", "openrouter", "opencode", MODEL if shared else "fixture/author:free",
             "1" * 64, "2" * 64, "3" * 64, "4" * 64,
-            workspace_id, project_id, "owner/repo", frozenset({"author"}),
+            workspace_id, project_id, repo, frozenset({"author"}),
         )
         stock = replace(
             author, route_id="stock-held", provider="codex", client="codex",
@@ -561,7 +569,8 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         )
         reviewer = replace(
             author, route_id="independent-reviewer", provider="openrouter",
-            client="opencode", model="fixture/reviewer:free", account_sha256="6" * 64,
+            client="opencode", model=EXACT_REVIEW_MODEL if shared else "fixture/reviewer:free",
+            account_sha256=author.account_sha256 if shared else "6" * 64,
             roles=frozenset({"review"}),
         )
         stock_review = replace(stock, route_id="stock-review", roles=frozenset({"review"}))
@@ -620,7 +629,11 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             self.assertEqual(checkpoint["candidate"], candidate)
             self.assertEqual(selected["route_id"], author.route_id)
             self.assertEqual(selected["account_sha256"], author.account_sha256)
-            self.assertNotEqual(selected["account_sha256"], reviewer.account_sha256)
+            if shared:
+                self.assertEqual(selected["account_sha256"], reviewer.account_sha256)
+                self.assertEqual(selected["credential_epoch_sha256"], reviewer.credential_epoch_sha256)
+            else:
+                self.assertNotEqual(selected["account_sha256"], reviewer.account_sha256)
             verdict = {"verdict": "approve", "routing": checkpoint}
             return ModelResult(call.turn, "independent-review-turn", json.dumps(verdict))
 
@@ -629,7 +642,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             destinations.append(request)
             return ProtectedGitPublicationReceipt(
                 request.binding, request.operation, request.binding.candidate,
-                "https://github.com/owner/repo/pull/1",
+                f"https://github.com/{repo}/pull/1",
             )
 
         async def observe(stage):
@@ -646,17 +659,22 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
                 author_account = None
                 operation = "f" * 32
             request = PoolRequest(
-                LinearKey(workspace_id, project_id, stage.issue_id), "owner/repo",
+                LinearKey(workspace_id, project_id, stage.issue_id), repo,
                 pin, stage.scope_sha256, operation, "ordinary-software", stage.role,
                 "new", tuple(route.route_id for route in routes),
                 author_account_sha256=author_account,
                 author_model=author.model if stage.role == "review" else None,
+                openrouter_author_credential_epoch_sha256=(
+                    "e" * 64 if mode == "shared-epoch-drift" else author.credential_epoch_sha256
+                ) if shared and stage.role == "review" else None,
             )
             return OwnerProviderRequest(stage, request, routes, False, False)
 
         async def observe_route(route):
             if route in (stock, stock_review):
                 return "available" if route == stock_review and mode == "stock" else "hard-quota"
+            if route == reviewer and mode == "shared-quota-exhausted":
+                return "hard-quota"
             if route == reviewer and mode in ("stock", "held"):
                 return "throttled"
             return "available"
@@ -728,7 +746,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
                 "issue": issue.identifier, "issue_id": issue.id,
                 "state": "independent-review", "run": 3,
                 "scope_sha256": self.scope, "candidate": candidate,
-                "branch": "stokowski/uif-1/candidate", "repo": "owner/repo",
+                "branch": "stokowski/uif-1/candidate", "repo": repo,
                 "base": "develop", "kind": "git", "invocation": "e" * 32,
                 "integration_baseline": baseline,
                 "human_context_sha256": core_publication.human_context(review_owner.comments),
@@ -759,7 +777,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
 
             self.stock.side_effect = stock_verdict
             await review_owner._run_worker(issue, review_attempt)
-            if mode in ("held", "mismatched-lineage"):
+            if mode in ("held", "mismatched-lineage", "shared-quota-exhausted", "shared-epoch-drift"):
                 self.assertEqual(review_attempt.error, "No current eligible model route")
                 self.assertFalse(destinations)
                 self.assertFalse(review_owner.records)
@@ -781,7 +799,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             }
             publication_fixture.canonical_value = {
                 "binding": checkpoint,
-                "pr": {"url": "https://github.com/owner/repo/pull/1"},
+                "pr": {"url": f"https://github.com/{repo}/pull/1"},
                 "integration_status": "ahead",
             }
             publish_attempt = attempt("publish")

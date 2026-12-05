@@ -90,6 +90,7 @@ class PoolRequest:
     author_account_sha256: str | None = None
     responses: IncludedResponsesRequest | None = None
     author_model: str | None = None
+    openrouter_author_credential_epoch_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -117,9 +118,12 @@ class PoolSelection:
 def responses_request_binding(request: PoolRequest, route: ProviderRoute) -> str:
     """Canonical quote binding for an already admitted Responses request/route."""
     # For continuation/retry the caller also verifies original_route == route.
+    body = asdict(replace(request, original_route=None))
+    if body["openrouter_author_credential_epoch_sha256"] is None:
+        del body["openrouter_author_credential_epoch_sha256"]
     return digest({
         "schema": "uif-included-responses-request/1",
-        "request": asdict(replace(request, original_route=None)),
+        "request": body,
         "route": {**asdict(route), "roles": sorted(route.roles)},
     })
 
@@ -141,13 +145,49 @@ def _valid_request(request):
             request.author_model is not None and not _match(_MODEL, request.author_model)
         ):
             return False
-    elif request.author_account_sha256 is not None or request.author_model is not None:
+        epoch = request.openrouter_author_credential_epoch_sha256
+        if epoch is not None and (not _match(SHA, epoch) or request.author_model is None):
+            return False
+    elif any(value is not None for value in (
+        request.author_account_sha256, request.author_model,
+        request.openrouter_author_credential_epoch_sha256,
+    )):
         return False
     if request.intent == "new":
         return request.original_route is None
     return (type(request.original_route) is ProviderRoute
             and _match(TOKEN, request.original_route.route_id)
             and request.route_ids == (request.original_route.route_id,))
+
+
+def review_route_is_distinct(route: ProviderRoute, request: PoolRequest) -> bool:
+    """Apply model and account separation to the sealed author lineage."""
+    from .stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL, MODEL, REVIEW_MODEL
+
+    aliases = {MODEL: EXACT_MODEL, REVIEW_MODEL: EXACT_REVIEW_MODEL}
+    author_model = aliases.get(request.author_model, request.author_model)
+    review_model = aliases.get(route.model, route.model)
+    if author_model == review_model:
+        return False
+    if route.account_sha256 != request.author_account_sha256:
+        return True
+    if not (
+        request.repository == "maldous/uif"
+        and request.key.workspace_id == "af4f493a-b39f-4eaf-a9b4-ed11debdf98c"
+        and request.key.project_id == "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
+        and (route.provider, route.client, route.roles) == ("openrouter", "opencode", frozenset({"review"}))
+        and (author_model, review_model) == (EXACT_MODEL, EXACT_REVIEW_MODEL)
+    ):
+        return False
+    if request.key.issue_id == "1c3c18ec-c9e6-4797-a9e5-a124f8c32432":
+        # Keep retained trial evidence interpretable under its original policy.
+        return request.scope_sha256 == "6320064e1fffb283ac96080d0445fad46126432becca22bc8dc7338631ab28e3"
+    # Ordinary transport serves only the dated model. Both roles must be
+    # enrolled against the same verified key epoch and shared allowance.
+    return (
+        route.model == EXACT_REVIEW_MODEL
+        and request.openrouter_author_credential_epoch_sha256 == route.credential_epoch_sha256
+    )
 
 
 def _route_hold(route, request, registered_clients):
@@ -181,24 +221,8 @@ def _route_hold(route, request, registered_clients):
         return "route-out-of-scope"
     if request.original_route is not None and route != request.original_route:
         return "original-route-drift"
-    if request.role == "review":
-        if route.model == request.author_model:
-            return "independent-review-required"
-        if route.account_sha256 == request.author_account_sha256:
-            from .stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL, MODEL, REVIEW_MODEL
-
-            if not (
-                request.key.issue_id == "1c3c18ec-c9e6-4797-a9e5-a124f8c32432"
-                and request.repository == "maldous/uif"
-                and request.key.workspace_id == "af4f493a-b39f-4eaf-a9b4-ed11debdf98c"
-                and request.key.project_id == "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
-                and request.scope_sha256 == "6320064e1fffb283ac96080d0445fad46126432becca22bc8dc7338631ab28e3"
-                and route.provider == "openrouter"
-                and route.roles == frozenset({"review"})
-                and request.author_model in {MODEL, EXACT_MODEL}
-                and route.model in {REVIEW_MODEL, EXACT_REVIEW_MODEL}
-            ):
-                return "independent-review-required"
+    if request.role == "review" and not review_route_is_distinct(route, request):
+        return "independent-review-required"
     return None
 
 

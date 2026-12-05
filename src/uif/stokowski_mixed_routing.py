@@ -131,6 +131,12 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 except (ValueError, KeyError, TypeError, Unavailable):
                     return None
                 request = choice.observation.request
+                epoch = request.openrouter_author_credential_epoch_sha256
+                if epoch is not None and (
+                    (author.provider, author.client, author.roles, author.credential_epoch_sha256)
+                    != ("openrouter", "opencode", frozenset({"author"}), epoch)
+                ):
+                    return None
                 if (author.workspace_id, author.project_id, author.repository,
                     author.account_sha256, author.model) != (
                     request.key.workspace_id, request.key.project_id, request.repository,

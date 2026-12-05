@@ -12,7 +12,7 @@ import re
 from typing import Awaitable, Callable
 
 from uif.native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
-from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability
+from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability, review_route_is_distinct
 from uif.stokowski_native_provider_runner import ModelCall
 
 
@@ -123,9 +123,13 @@ def _author_run(call: ModelCall, context: ReviewContext, binding: dict) -> int:
         type(review) is not ProviderRoute or type(request) is not PoolRequest
         or not all(isinstance(pin, str) and re.fullmatch(r"[0-9a-f]{64}", pin)
                    for pin in (author.account_sha256, review.account_sha256, observed.receipt_sha256))
-        or (request.author_model is None and author.account_sha256 == review.account_sha256)
-        or (request.author_model is not None and
-            (request.author_model != author.model or review.model == author.model))
+        or (request.author_model is not None and request.author_model != author.model)
+        or not review_route_is_distinct(review, request)
+        or (request.openrouter_author_credential_epoch_sha256 is not None and (
+            (author.provider, author.client, author.roles)
+            != ("openrouter", "opencode", frozenset({"author"}))
+            or request.openrouter_author_credential_epoch_sha256 != author.credential_epoch_sha256
+        ))
         or author.route_id == review.route_id
         or (author.workspace_id, author.project_id, author.repository)
         != (review.workspace_id, review.project_id, review.repository)
@@ -142,7 +146,7 @@ def _author_run(call: ModelCall, context: ReviewContext, binding: dict) -> int:
         or review.model != call.turn.model
         or call.turn.runner != review.client
     ):
-        raise ValueError("Distinct qualified author and review accounts are required")
+        raise ValueError("Distinct qualified author and reviewer lineage is required")
 
     settlement = context.author_settlement
     if not isinstance(settlement, dict):

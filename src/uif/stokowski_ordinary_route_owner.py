@@ -78,6 +78,7 @@ class OrdinaryRouteOwner:
         operation = uuid4().hex
         source = self.assessment_source
         author = None
+        review_binding = None
         try:
             directory = publication._open_scoped_directory(stage.workspace, (".stokowski",))
         except FileNotFoundError:
@@ -134,6 +135,7 @@ class OrdinaryRouteOwner:
             ):
                 return None
             source = binding["candidate"]
+            review_binding = binding
         elif stage.role == "publish":
             if len(routes) != 1:
                 return None
@@ -143,11 +145,19 @@ class OrdinaryRouteOwner:
             operation, source = registered.operation, registered.binding.candidate
         if not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{40}", source):
             return None
+        epoch = None
+        if author and (author.get("provider"), author.get("client"), author.get("roles")) == (
+            "openrouter", "opencode", ["author"],
+        ):
+            epoch = author["credential_epoch_sha256"]
+        source_bytes = (source.encode("ascii") if review_binding is None
+                        else json.dumps(review_binding, sort_keys=True).encode())
         request = PoolRequest(
             LinearKey(self.workspace_id, self.project_id, stage.issue_id), self.repository,
-            sha256(source.encode("ascii")).hexdigest(), stage.scope_sha256, operation,
+            sha256(source_bytes).hexdigest(), stage.scope_sha256, operation,
             "ordinary-software", stage.role, "new", tuple(route.route_id for route in routes),
             author_account_sha256=author["account_sha256"] if author else None,
             author_model=author["model"] if author else None,
+            openrouter_author_credential_epoch_sha256=epoch,
         )
         return OwnerProviderRequest(stage, request, routes, False, False)

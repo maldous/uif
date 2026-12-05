@@ -313,7 +313,7 @@ class CommonPoolTests(unittest.TestCase):
         self.assertEqual(advise(replace(independent, author_account_sha256=None)).hold,
                          "request-not-admitted")
 
-    def test_same_account_exception_is_limited_to_the_hosted_trial(self):
+    def test_historical_trial_pair_preserves_its_original_scope(self):
         from uif.stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL
 
         request = replace(REQUEST, role="review", author_account_sha256=ROUTE_A.account_sha256,
@@ -337,6 +337,36 @@ class CommonPoolTests(unittest.TestCase):
                 advise(unrelated, routes=(reviewer,), rows=(evidence(reviewer, unrelated),)).rejected,
                 ((reviewer.route_id, "independent-review-required"),),
             )
+
+    def test_authorized_ordinary_pair_shares_identity_and_excludes_alias_self_review(self):
+        from uif.stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL, MODEL, REVIEW_MODEL
+
+        key = LinearKey("af4f493a-b39f-4eaf-a9b4-ed11debdf98c", "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0",
+                        "00000000-0000-0000-0000-000000000007")
+        reviewer = replace(ROUTE_B, provider="openrouter", model=EXACT_REVIEW_MODEL,
+                           repository="maldous/uif", workspace_id=key.workspace_id,
+                           project_id=key.project_id, roles=frozenset({"review"}))
+        request = replace(REQUEST, key=key, repository="maldous/uif", role="review",
+                          route_ids=(reviewer.route_id,), author_account_sha256=reviewer.account_sha256,
+                          author_model=MODEL,
+                          openrouter_author_credential_epoch_sha256=reviewer.credential_epoch_sha256)
+
+        def select(candidate, review_request, **observation):
+            return advise(review_request, routes=(candidate,),
+                          rows=(evidence(candidate, review_request, **observation),))
+
+        self.assertEqual(select(reviewer, request).route, reviewer)
+        self.assertIsNone(select(reviewer, request, classification="hard-quota").route)
+        self.assertIsNone(select(reviewer, request, included_only=False).route)
+        for candidate, review_request in (
+            (replace(reviewer, model=REVIEW_MODEL), request),
+            (replace(reviewer, roles=frozenset({"review", "author"})), request),
+            (reviewer, replace(request, openrouter_author_credential_epoch_sha256=None)),
+            (reviewer, replace(request, openrouter_author_credential_epoch_sha256="f" * 64)),
+            (replace(reviewer, model=EXACT_MODEL, account_sha256="f" * 64), request),
+            (reviewer, replace(request, author_model=REVIEW_MODEL)),
+        ):
+            self.assertIsNone(select(candidate, review_request).route)
 
     def test_missing_ambiguous_or_malformed_rows_hold_only_the_affected_route(self):
         self.assertEqual(advise(rows=()).rejected, ((ROUTE_A.route_id, "evidence-missing"),))
