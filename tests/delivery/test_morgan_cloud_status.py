@@ -59,6 +59,41 @@ class MorganCloudStatusTest(unittest.TestCase):
         with self.assertRaisesRegex(IdentityReadbackUnavailable, "same_runtime_role_identity_unverified"):
             finish()
 
+    def test_replacement_uses_fresh_bound_transport_and_independent_pins(self):
+        from uif.effect_authority import AuthorityIdentity
+        from uif.service_identity_readback import IdentityReadbackExpectation, IdentityReadbackUnavailable
+
+        identity = AuthorityIdentity("realm", "a"*64, "b"*64, "morgan-session")
+        expected = IdentityReadbackExpectation("morgan", identity, 2, "c"*64, False)
+        status = dict(role="morgan", stopped=False, coordinator_epoch=2,
+                      authority_id=identity.authority_id, session_id=identity.session_id,
+                      deployment_sha256=identity.deployment_sha256,
+                      policy_sha256=identity.policy_sha256,
+                      installation_sha256="c"*64, commissioned_sha256="c"*64)
+        verify = MODULE["verify_runtime_identity"]
+        self.response.read.return_value = json.dumps(status).encode()
+        self.env.clear()
+        with self.assertRaisesRegex(IdentityReadbackUnavailable, "^same_runtime_role_read_unavailable$"):
+            verify(expected)
+        self.builder.assert_not_called()
+
+        self.env.update({key: "replacement-" + value for key, value in FIXTURE.items()})
+        self.assertEqual(dict(role="morgan", stopped=False, coordinator_epoch=2), verify(expected))
+        opener = self.builder.return_value.open
+        opener.assert_called_once()
+        req = opener.call_args.args[0]
+        self.assertEqual(("GET", API["URL"]), (req.method, req.full_url))
+        self.assertEqual("replacement-" + FIXTURE[API["SECRET_KEYS"][0]],
+                         req.get_header("Cf-access-client-id"))
+
+        for change in (dict(authority_id="different-authority"), dict(session_id="other-session"),
+                       dict(coordinator_epoch=1), dict(stopped=True)):
+            with self.subTest(change=change):
+                self.response.read.return_value = json.dumps(dict(status, **change)).encode()
+                with self.assertRaisesRegex(IdentityReadbackUnavailable,
+                                            "^same_runtime_role_identity_unverified$"):
+                    verify(expected)
+
     def test_unbound_credentials_or_bypassed_proxy_do_not_open_connection(self):
         del self.env[API["SECRET_KEYS"][0]]
         with self.assertRaisesRegex(RuntimeError, "bindings unavailable"):

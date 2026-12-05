@@ -25,12 +25,7 @@ class IdentityReadbackExpectation:
     stopped: bool
 
 
-def verifies_same_role(expected, *, before, after):
-    """Return the redacted role/epoch only if both readbacks match installed pins.
-
-    This verifies identity continuity, never issuer rotation or secret-store
-    publication. Neither observation may be substituted with an admin read.
-    """
+def _verify_observations(expected, *observations):
     if (type(expected) is not IdentityReadbackExpectation
             or expected.role not in ("morgan", "native")
             or type(expected.identity) is not AuthorityIdentity
@@ -40,7 +35,7 @@ def verifies_same_role(expected, *, before, after):
             or not re.fullmatch(r"[a-f0-9]{64}", expected.installation_sha256)):
         raise IdentityReadbackUnavailable("installed_identity_expectation_unavailable")
     identity, installation = expected.identity, expected.installation_sha256
-    for observation in (before, after):
+    for observation in observations:
         if (type(observation) is not dict
                 or observation.get("role") != expected.role
                 or observation.get("authority_id") != identity.authority_id
@@ -57,6 +52,32 @@ def verifies_same_role(expected, *, before, after):
             "stopped": expected.stopped}
 
 
+def verifies_same_role(expected, *, before, after):
+    """Verify both authenticated observations against the same installed pins."""
+    return _verify_observations(expected, before, after)
+
+
+def _read_bound(expected, *, role, observe):
+    if (type(expected) is not IdentityReadbackExpectation or expected.role != role
+            or role not in ("morgan", "native") or not callable(observe)):
+        raise IdentityReadbackUnavailable("installed_identity_expectation_unavailable")
+    try:
+        result = observe()
+    except (RuntimeError, ValueError, OSError):
+        raise IdentityReadbackUnavailable("same_runtime_role_read_unavailable") from None
+    if type(result) is not dict:
+        raise IdentityReadbackUnavailable("same_runtime_role_identity_unverified")
+    snapshot = dict(result)
+    redacted = _verify_observations(expected, snapshot)
+    return snapshot, redacted
+
+
+def verify_identity_readback(expected, *, role, observe):
+    """Verify one fresh observation against independently retained identity pins."""
+    _, redacted = _read_bound(expected, role=role, observe=observe)
+    return redacted
+
+
 def begin_same_role_readback(expected, *, role, observe):
     """Pair two reads from one trusted, already scoped runtime observer.
 
@@ -64,24 +85,10 @@ def begin_same_role_readback(expected, *, role, observe):
     after independently reconciling the issuer/store original. It neither
     performs nor proves that change, and is not called by normal startup.
     """
-    if (type(expected) is not IdentityReadbackExpectation or expected.role != role
-            or role not in ("morgan", "native") or not callable(observe)):
-        raise IdentityReadbackUnavailable("installed_identity_expectation_unavailable")
-
-    def read_bound():
-        try:
-            result = observe()
-        except (RuntimeError, ValueError, OSError):
-            raise IdentityReadbackUnavailable("same_runtime_role_read_unavailable") from None
-        if type(result) is not dict:
-            raise IdentityReadbackUnavailable("same_runtime_role_identity_unverified")
-        snapshot = dict(result)
-        verifies_same_role(expected, before=snapshot, after=snapshot)
-        return snapshot
-
-    before = read_bound()
+    before, _ = _read_bound(expected, role=role, observe=observe)
 
     def verify_after():
-        return verifies_same_role(expected, before=before, after=read_bound())
+        after, _ = _read_bound(expected, role=role, observe=observe)
+        return verifies_same_role(expected, before=before, after=after)
 
     return verify_after
