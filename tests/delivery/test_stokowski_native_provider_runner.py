@@ -464,6 +464,98 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
                     discovery, replace(owner, routes=(hosted,), native_roles=frozenset({"publish"})),
                 ))
 
+    async def test_ordinary_pooled_stock_assessment_uses_the_enrolled_sender(self):
+        from uif import stokowski_mixed_routing as mixed
+        from uif.stokowski_cloudflare.stock_codex import StockCodexBinding, StockCodexRoute
+        from uif.stokowski_native_stock_assessment import bind_stock_native_assessment
+        from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
+
+        workspace, project, issue_id = (
+            f"00000000-0000-0000-0000-{index:012d}" for index in (1, 2, 3)
+        )
+        stock_route = ProviderRoute("protected-assess", "codex", "codex", "included",
+                                    *("a" * 64,) * 4, workspace, project, "maldous/uif",
+                                    frozenset({"assess"}))
+        hosted_route = replace(stock_route, route_id="hosted-assess", provider="openrouter",
+                               client="opencode", model="fixture/assess:free")
+        classifications = {"protected-assess": "available", "hosted-assess": "throttled"}
+
+        async def invoke(call):
+            return ModelResult(call.turn, "protected-stock-session", "native assessment")
+
+        async def reserve(stage, choice, port):
+            self.assertIs(port, stock_port)
+            return ReservedSender(stage, stock_route.route_id, stock_route.client, stock_route.model,
+                                  choice.observation.request.operation_id, invoke)
+
+        async def hosted_reserve(stage, choice, review):
+            self.assertIsNone(review)
+
+            async def hosted_invoke(call):
+                return ModelResult(call.turn, "hosted-assess-session", "hosted assessment")
+
+            return ReservedSender(stage, hosted_route.route_id, hosted_route.client, hosted_route.model,
+                                  choice.observation.request.operation_id, hosted_invoke)
+
+        def adapter_for(route):
+            def project_row(_, request):
+                available = classifications[route.route_id]
+                return RouteAvailability(route, request, available, 1, 3, "c" * 64, True, True, True)
+
+            return Adapter(route, AsyncMock(return_value=True), project_row)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.path = root / "FIX-1"
+            self.module = self.make_core()
+            self.module.MultiOrchestrator = SimpleNamespace(start=AsyncMock())
+            self.module.Orchestrator._prepare_working_source = AsyncMock()
+            owner = OrdinaryRouteOwner(root, workspace, project, "maldous/uif", "b" * 40,
+                                       (stock_route, hosted_route), frozenset({"author", "publish"}))
+            stock = object.__new__(StockCodexBinding)
+            stock.route = StockCodexRoute(stock_route.model, "fixture-user", "pro")
+            stock_port = bind_stock_native_assessment(
+                owner, route=stock_route, stock=stock, owner_pid=lambda: 3,
+                credential_epoch=lambda: stock_route.credential_epoch_sha256,
+                assert_isolated=AsyncMock(return_value=True), limit_id="fixture-limit",
+                max_turn_seconds=30,
+            )
+            discovery = NormalProviderDiscovery((adapter_for(hosted_route),),
+                                                clock=lambda: 2, interval=5, timeout=1)
+            publication = SimpleNamespace(
+                scope=lambda issue: issue.scope, _open_scoped_directory=Mock(side_effect=FileNotFoundError),
+            )
+            with (
+                patch.object(mixed, "stock_native_assessment_adapter", return_value=adapter_for(stock_route)),
+                patch.object(mixed, "reserve_stock_native_assessment", side_effect=reserve) as reservation,
+                patch.object(NormalProviderDiscovery, "observed", return_value=True),
+            ):
+                release = mixed.MixedRoutingRelease(discovery, owner, ((hosted_route, hosted_reserve),),
+                                                   stock_assessment=stock_port)
+                with self.assertRaisesRegex(ValueError, "enrolled native owner"):
+                    mixed.bind_mixed_routing(replace(
+                        release, observe_owner=replace(owner, assessment_source="d" * 40),
+                    ))
+                mixed.bind_mixed_routing(release)(self.module, publication)
+                issue, attempt, core = self.case(issue_id, state="assess")
+                await core._run_worker(issue, attempt)
+                self.assertEqual(attempt.session_id, "protected-stock-session")
+                self.stock.assert_not_called()
+                reservation.assert_awaited_once()
+                self.assertEqual(attempt.native_provider_receipt["selected_route"]["route_id"],
+                                 stock_route.route_id)
+                classifications.update({"protected-assess": "hard-quota", "hosted-assess": "available"})
+                issue, attempt, core = self.case(issue_id, state="assess")
+                await core._run_worker(issue, attempt)
+                self.assertEqual(attempt.session_id, "hosted-assess-session")
+                self.stock.assert_not_called()
+                reservation.assert_awaited_once()
+                self.path = root.parent / "FIX-1"
+                issue, attempt, core = self.case(issue_id, state="assess")
+                await core._run_worker(issue, attempt)
+                self.assertEqual(attempt.session_id, "stock-session")
+                reservation.assert_awaited_once()
+
     async def test_mixed_catalogue_preserves_separately_enrolled_assessment(self):
         from uif.stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
         from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
