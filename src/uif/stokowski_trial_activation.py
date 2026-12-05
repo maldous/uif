@@ -230,6 +230,7 @@ def bind_trial_activation_release(release):
     from dataclasses import replace
 
     from .stokowski_trial_assessment import bind_trial_assessment
+    from .stokowski_trial_dependency_correction import install_trial_dependency_correction
     from .stokowski_hosted_readonly import HostedReadOnlySender
     from .stokowski_trial_discovery import bind_openrouter_trial_evidence, bind_trial_discovery
     from .stokowski_uif1359_release import UIF1359Release, bind_release
@@ -252,6 +253,7 @@ def bind_trial_activation_release(release):
     discovery = bind_trial_discovery(release, release.credential_available, account_checks_mount=True)
 
     def install(orchestrator, publication):
+        install_trial_dependency_correction(orchestrator, publication, release.assessment_run)
         observe = bind_trial_core_observer(
             binding, release.ports.reviewer.route, release.ports.publisher.route, publication,
         )
