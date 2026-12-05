@@ -8,6 +8,7 @@ from pathlib import Path
 from .native_model_adapter import Unavailable
 
 _FIELD = "uif1359_trial_original"
+ORDINARY_FIELD = "uif1359_ordinary_author_original"
 
 
 def read_settlement(publication, workspace):
@@ -27,8 +28,9 @@ def read_settlement(publication, workspace):
     return record
 
 
-def retain_trial_original(orchestrator, publication, *, issue_id, workspace, scope, route):
+def retain_trial_original(orchestrator, publication, *, issue_id, workspace, scope, route, ordinary=False):
     """Wrap the existing owner save; preserve its checks and atomic writer."""
+    field = ORDINARY_FIELD if ordinary else _FIELD
     native_save = orchestrator.Orchestrator._save_settlement
 
     @wraps(native_save)
@@ -39,11 +41,11 @@ def retain_trial_original(orchestrator, publication, *, issue_id, workspace, sco
             raise Unavailable("Native trial settlement workspace changed")
 
         prior = read_settlement(publication, workspace)
-        original = prior.get(_FIELD)
+        original = prior.get(field)
         if original is not None:
-            if type(original) is not dict or record.get(_FIELD, original) != original:
+            if type(original) is not dict or record.get(field, original) != original:
                 raise Unavailable("Native trial original changed")
-        elif _FIELD in record:
+        elif field in record:
             raise Unavailable("Native trial original lacks its owning preimage")
 
         intent = record.get("provider_intent")
@@ -95,15 +97,15 @@ def retain_trial_original(orchestrator, publication, *, issue_id, workspace, sco
                     raise Unavailable("Completed native trial receipt changed")
                 original = completed
         if original is not None:
-            record[_FIELD] = original
+            record[field] = original
         return native_save(owner, issue, record)
 
     orchestrator.Orchestrator._save_settlement = save
 
 
-def original_for_stage(publication, stage, route):
+def original_for_stage(publication, stage, route, *, ordinary=False):
     settlement = read_settlement(publication, stage.workspace)
-    original = settlement.get(_FIELD)
+    original = settlement.get(ORDINARY_FIELD if ordinary else _FIELD)
     if original is None:
         prior = settlement.get("provider_intent")
         if (settlement.get("state") == "investigate" and type(prior) is dict

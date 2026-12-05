@@ -61,6 +61,71 @@ class CoreTrialBindingTests(unittest.TestCase):
                 read_core_author_reservation(binding, _RecordReader, replace(original, invocation="d" * 32))
 
 
+    def test_ordinary_receiver_uses_core_original_without_trial_authority(self):
+        from dataclasses import asdict
+        from uif.provider_pool import ProviderRoute
+        from uif.stokowski_trial_core_binding import OrdinaryCoreAuthorScope
+        from uif.stokowski_trial_author_transport import OrdinaryAuthorEndpoint
+        from uif.stokowski_trial_foo_site import render_foo_trial_units
+        issue_id = "00000000-0000-0000-0000-000000000001"
+        digest = "a" * 64
+        route = ProviderRoute(
+            "free", "openrouter", "opencode", "baidu/ernie-5.5-flash-preview:free",
+            digest, digest, digest, digest, "workspace", "project", "maldous/uif", frozenset({"author"}),
+        )
+        original = TrialAuthorOriginal(issue_id, digest, 2, 0, "c" * 32)
+        with TemporaryDirectory() as top:
+            root = Path(top)
+            checkout = root / "UIF-777"
+            checkout.mkdir()
+            env = {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent"}
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=checkout, env=env, text=True).strip()
+            git("init", "-q")
+            (checkout / "approved.md").write_text("before")
+            git("add", "approved.md")
+            git("-c", "user.email=fixture@example.invalid", "-c", "user.name=Fixture",
+                "commit", "-qm", "base")
+            commit = git("rev-parse", "HEAD")
+            metadata = checkout / ".stokowski"
+            metadata.mkdir()
+            (metadata / "working-source.json").write_text(json.dumps({
+                "issue_id": issue_id, "scope_sha256": digest, "run": 2, "phase": "prepared",
+                "source_comment_id": "fixture-source",
+                "selection": {"repo": "maldous/uif", "ref": "refs/heads/develop",
+                              "commit": commit, "branch": git("branch", "--show-current")},
+            }))
+            selected = asdict(route) | {"roles": ["author"]}
+            record = {"issue_id": issue_id, "identifier": checkout.name, "scope_sha256": digest,
+                      "run": 2, "attempt": 0, "state": "investigate", "kind": "worker",
+                      "phase": "report-unknown", "provider_intent": {
+                          "role": "author", "route_id": route.route_id, "client": route.client,
+                          "model": route.model, "invocation": original.invocation, "selected_route": selected,
+                      }}
+            record["uif1359_ordinary_author_original"] = {
+                "issue_id": issue_id, "identifier": checkout.name, "workspace": str(checkout),
+                "scope": digest, "run": 2, "attempt": 0, "intent": record["provider_intent"],
+                "disposition": "unresolved",
+            }
+            path = metadata / "settlement.json"
+            path.write_text(json.dumps(record))
+            with patch("uif.stokowski_trial_core_binding._ORDINARY_UIF_ROOT", root):
+                scope = OrdinaryCoreAuthorScope(checkout, issue_id, checkout.name, digest, "free",
+                                               ("approved.md",), 1000, route)
+            if os.getuid() != 1000:
+                self.skipTest("ordinary author Git fixture requires the enrolled UID")
+            source = read_core_author_reservation(scope, _RecordReader, original)
+            self.assertEqual(source.commit, commit)
+            selected["credential_epoch_sha256"] = "b" * 64
+            path.write_text(json.dumps(record))
+            with self.assertRaises(Unavailable):
+                read_core_author_reservation(scope, _RecordReader, original)
+        endpoint = OrdinaryAuthorEndpoint(Path("/run/uif-ordinary-author") / issue_id / "owner.sock",
+                                         0, 1000, issue_id, digest)
+        units = render_foo_trial_units(socket_path=endpoint.path, receiver=Path("/opt/receiver"),
+                                       group="user", ordinary_issue_id=issue_id)
+        self.assertTrue(all(name.startswith("uif-ordinary-author-") for name in units))
+
     def test_adoption_uses_owned_checkout_and_does_not_apply_twice(self):
         with TemporaryDirectory() as directory:
             workspace = Path(directory)

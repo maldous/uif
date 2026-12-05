@@ -1,16 +1,25 @@
 """Bind ordinary pooled routes to the native scheduler and protected senders."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Awaitable, Callable
 
 from .provider_discovery import NormalProviderDiscovery
 from .provider_pool import PoolSelection, ProviderRoute
+from .stokowski_github_publisher_runtime import (
+    GitHubPublisherExecutionBinding, UIFCheckRequirementsSource, build_native_uif_github_publisher,
+)
+from .stokowski_ordinary_hosted_ports import bind_ordinary_author_port, bind_ordinary_reviewer_port
+from .stokowski_trial_activation import TrialPublisherCustody, bind_trial_publisher_custody
+from .stokowski_trial_author_transport import OrdinaryAuthorEndpoint
 from .stokowski_native_provider_runner import (
     NativeReviewReservation, NativeRunner, NativeStage, ReservedSender, install_provider_roster,
 )
 from .stokowski_native_offmenu_author_runner import install_prepared_author
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
 from .stokowski_provider_observer import OwnerProviderRequest, bind_provider_observer
+from .stokowski_trial_core_binding import OrdinaryCoreAuthorScope
+from .stokowski_trial_original import retain_trial_original
 from .stokowski_uif1359_composition import UIF1359CompositionPorts, reserve_uif1359_sender
 
 
@@ -24,6 +33,9 @@ class MixedRoutingRelease:
         Awaitable[ReservedSender | None],
     ]], ...] = ()
     composition: UIF1359CompositionPorts | None = None
+    ordinary_author: OrdinaryCoreAuthorScope | None = None
+    ordinary_publisher: GitHubPublisherExecutionBinding | None = None
+    check_requirements: UIFCheckRequirementsSource | None = None
 
 
 def bind_mixed_routing(release: MixedRoutingRelease):
@@ -44,11 +56,50 @@ def bind_mixed_routing(release: MixedRoutingRelease):
     if release.composition is not None and release.composition.reviewer.route.provider == "local-review":
         raise ValueError("Mixed routing does not enroll local inference")
 
+    scope = release.ordinary_author
+    if scope is not None and (
+        type(scope) is not OrdinaryCoreAuthorScope
+        or type(release.observe_owner) is not OrdinaryRouteOwner
+        or scope.workspace.parent != release.observe_owner.workspace_root
+        or release.composition is None or release.composition.author.route != scope.route
+        or scope.route not in release.observe_owner.routes
+        or type(release.ordinary_publisher) is not GitHubPublisherExecutionBinding
+        or type(release.check_requirements) is not UIFCheckRequirementsSource
+    ):
+        raise ValueError("Ordinary hosted author scope is not enrolled in this release")
+
     def install(orchestrator, publication):
         owner = release.observe_owner
         if type(owner) is OrdinaryRouteOwner:
             owner = owner.bind(publication)
         observe = bind_provider_observer(release.discovery, owner)
+        composition = release.composition
+        if scope is not None:
+            endpoint = OrdinaryAuthorEndpoint(
+                Path("/run/uif-ordinary-author") / scope.issue_id / "owner.sock",
+                0, scope.publisher_uid, scope.issue_id, scope.scope_sha256,
+            )
+            custody = bind_trial_publisher_custody(
+                TrialPublisherCustody(endpoint, scope.workspace, scope.route, release.ordinary_publisher),
+                publication, ordinary=True,
+            )
+            composition = replace(
+                composition,
+                author=bind_ordinary_author_port(composition.author, scope, endpoint, publication),
+                reviewer=bind_ordinary_reviewer_port(
+                    composition.reviewer.route, max_prompt_bytes=composition.reviewer.max_prompt_bytes,
+                ),
+                publisher=replace(
+                    composition.publisher,
+                    publish=build_native_uif_github_publisher(
+                        release.ordinary_publisher, release.check_requirements, custody,
+                    ),
+                ),
+            )
+            retain_trial_original(
+                orchestrator, publication, issue_id=scope.issue_id, workspace=scope.workspace,
+                scope=scope.scope_sha256, route=scope.route, ordinary=True,
+            )
 
         async def configured(stage):
             result = await observe(stage)
@@ -68,9 +119,9 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 if sender is not None and (type(sender) is not ReservedSender or sender.invoke is None):
                     raise ValueError("Protected hosted port must reserve its exact sender")
                 return sender
-            if release.composition is not None:
+            if composition is not None:
                 return await reserve_uif1359_sender(
-                    stage, choice, review, publication=publication, ports=release.composition,
+                    stage, choice, review, publication=publication, ports=composition,
                 )
             return None
 

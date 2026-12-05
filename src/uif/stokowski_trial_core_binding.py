@@ -1,6 +1,6 @@
 """Read the protected author reservation at the installed Core boundary."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
 import os
@@ -10,7 +10,12 @@ import stat
 import subprocess
 
 from .native_model_adapter import Unavailable
+from .provider_pool import ProviderRoute
+from .stokowski_trial_original import ORDINARY_FIELD
 from .stokowski_trial_author_owner import TrialAuthorSource, _source_files
+
+
+_ORDINARY_UIF_ROOT = Path("/var/lib/uif-stokowski/native-core-workspaces/uif")
 
 
 def installed_core_main_pid():
@@ -53,6 +58,25 @@ class CoreAuthorScope:
     publisher_uid: int
 
 
+@dataclass(frozen=True)
+class OrdinaryCoreAuthorScope(CoreAuthorScope):
+    """Release-owned paths and exact route for an admitted ordinary issue."""
+
+    route: ProviderRoute
+
+    def __post_init__(self):
+        if (
+            self.workspace != _ORDINARY_UIF_ROOT / self.identifier
+            or not re.fullmatch(r"UIF-[0-9]+", self.identifier)
+            or self.identifier == "UIF-1374" or self.publisher_uid != 1000
+            or type(self.route) is not ProviderRoute or self.route.route_id != self.route_id
+            or (self.route.repository, self.route.provider, self.route.client, self.route.model)
+            != ("maldous/uif", "openrouter", "opencode", "baidu/ernie-5.5-flash-preview:free")
+            or self.route.roles != frozenset({"author"})
+        ):
+            raise ValueError("Invalid ordinary Core author scope")
+
+
 def _read_prepared_source(publication, workspace):
     directory = publication._open_scoped_directory(workspace, (".stokowski",))
     try:
@@ -70,7 +94,7 @@ def resolve_core_author_workspace(binding, publication, original):
     """Derive preimages from Core's exact Git base, never from dirty work."""
     if type(binding) is CoreAuthorWorkspace:
         return binding
-    if type(binding) is not CoreAuthorScope:
+    if type(binding) not in {CoreAuthorScope, OrdinaryCoreAuthorScope}:
         raise ValueError("Invalid dormant native author scope")
     workspace = binding.workspace
     if (
@@ -111,6 +135,10 @@ def resolve_core_author_workspace(binding, publication, original):
 
     if git("rev-parse", "HEAD^{commit}").decode().strip() != commit:
         raise Unavailable("Native prepared source checkout moved")
+    if type(binding) is OrdinaryCoreAuthorScope:
+        resolved = prepared.get("resolved") or selection
+        if git("branch", "--show-current").decode().strip() != resolved.get("branch"):
+            raise Unavailable("Native prepared source branch moved")
     preimages = []
     for path in binding.approved_paths:
         entries = git("--literal-pathspecs", "ls-tree", "-z", commit, "--", path)
@@ -168,6 +196,7 @@ def read_core_author_reservation(binding, publication, original):
     Call only after verifying the connecting PID belongs to the enrolled native
     service. The receiver still needs its atomic ownership/adoption operation.
     """
+    ordinary_route = binding.route if type(binding) is OrdinaryCoreAuthorScope else None
     binding = resolve_core_author_workspace(binding, publication, original)
     selected = TrialAuthorSource(binding.source_commit, binding.preimages)
     preimages = _source_files(selected)
@@ -198,22 +227,38 @@ def read_core_author_reservation(binding, publication, original):
     branch = source.get("branch") if isinstance(source, dict) else None
     if branch is None and isinstance(resolved, dict):
         branch = resolved.get("branch")
+    if ordinary_route is None:
+        retained_matches = type(retained) is dict and (
+            retained.get("issue_id"), retained.get("identifier"), retained.get("scope"),
+            retained.get("workspace"), retained.get("run"), retained.get("attempt"),
+            retained.get("intent"), retained.get("disposition")
+        ) == (binding.issue_id, binding.identifier, binding.scope_sha256, str(binding.workspace),
+              original.run, original.attempt, intent, "unresolved")
+    else:
+        route = asdict(ordinary_route)
+        route["roles"] = sorted(ordinary_route.roles)
+        ordinary = settlement.get(ORDINARY_FIELD)
+        retained_matches = (
+            retained is None and settlement.get("provider_receipt") is None
+            and type(intent) is dict and intent.get("selected_route") == route
+            and type(ordinary) is dict
+            and (ordinary.get("issue_id"), ordinary.get("identifier"), ordinary.get("scope"),
+                 ordinary.get("workspace"), ordinary.get("run"), ordinary.get("attempt"),
+                 ordinary.get("intent"), ordinary.get("disposition"))
+            == (binding.issue_id, binding.identifier, binding.scope_sha256, str(binding.workspace),
+                original.run, original.attempt, intent, "unresolved")
+        )
     if (
         (settlement.get("issue_id"), settlement.get("identifier"), settlement.get("scope_sha256"),
          settlement.get("run"), settlement.get("attempt") or 0, settlement.get("state"),
          settlement.get("kind"), settlement.get("phase"))
         != (binding.issue_id, binding.identifier, binding.scope_sha256, original.run,
             original.attempt, "investigate", "worker", "report-unknown")
-        or type(intent) is not dict or type(retained) is not dict
+        or type(intent) is not dict or not retained_matches
         or (intent.get("invocation"), intent.get("role"), intent.get("route_id"),
             intent.get("client"), intent.get("model"))
         != (original.invocation, "author", binding.route_id, "opencode",
             "baidu/ernie-5.5-flash-preview:free")
-        or (retained.get("issue_id"), retained.get("identifier"), retained.get("scope"),
-            retained.get("workspace"), retained.get("run"), retained.get("attempt"),
-            retained.get("intent"), retained.get("disposition"))
-        != (binding.issue_id, binding.identifier, binding.scope_sha256, str(binding.workspace),
-            original.run, original.attempt, intent, "unresolved")
         or (prepared.get("issue_id"), prepared.get("scope_sha256"), prepared.get("run"),
             prepared.get("phase")) != (binding.issue_id, binding.scope_sha256, original.run, "prepared")
         or not isinstance(prepared.get("source_comment_id"), str) or not prepared["source_comment_id"]
@@ -232,11 +277,12 @@ def bind_core_trial_receiver(endpoint, binding, publication, owner, *, current_p
     from dataclasses import replace
 
     from .stokowski_trial_author_owner import TrialAuthorOwner, bind_trial_author_owner
-    from .stokowski_trial_author_transport import serve_trial_author
+    from .stokowski_trial_author_transport import OrdinaryAuthorEndpoint, serve_trial_author
 
     if (
-        type(binding) not in {CoreAuthorWorkspace, CoreAuthorScope} or type(owner) is not TrialAuthorOwner
-        or (type(binding) is CoreAuthorScope and binding.publisher_uid != owner.publisher_uid)
+        type(binding) not in {CoreAuthorWorkspace, CoreAuthorScope, OrdinaryCoreAuthorScope} or type(owner) is not TrialAuthorOwner
+        or (type(binding) in {CoreAuthorScope, OrdinaryCoreAuthorScope} and binding.publisher_uid != owner.publisher_uid)
+        or (type(binding) is OrdinaryCoreAuthorScope) != (type(endpoint) is OrdinaryAuthorEndpoint)
         or (endpoint.issue_id, endpoint.scope_sha256, endpoint.client_uid)
         != (binding.issue_id, binding.scope_sha256, owner.publisher_uid)
         or not callable(current_pid)

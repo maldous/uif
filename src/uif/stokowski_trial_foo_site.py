@@ -14,9 +14,9 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from .native_model_adapter import OpenCodeProcess, UnconfirmedTurn
 from .stokowski_trial_author_owner import TrialAuthorOwner
 from .stokowski_trial_author_systemd import TrialAuthorSystemd, bind_trial_account_systemd, bind_trial_author_systemd
-from .stokowski_trial_author_transport import TrialAuthorEndpoint
+from .stokowski_trial_author_transport import OrdinaryAuthorEndpoint, TrialAuthorEndpoint
 from .stokowski_trial_core_binding import (
-    CoreAuthorScope, CoreAuthorWorkspace, _verify_core_preimages, bind_core_trial_receiver,
+    CoreAuthorScope, CoreAuthorWorkspace, OrdinaryCoreAuthorScope, _verify_core_preimages, bind_core_trial_receiver,
     read_core_author_reservation,
 )
 
@@ -45,11 +45,18 @@ def _protected_directory(path, *, private=True):
 
 def bind_foo_trial_site(site, publication):
     """Bind a fixed checked launcher to Core and the protected original receipt."""
+    ordinary = type(site) is FooTrialSite and type(site.workspace) is OrdinaryCoreAuthorScope
     if (
         type(site) is not FooTrialSite or os.geteuid() != 0
-        or type(site.endpoint) is not TrialAuthorEndpoint or site.endpoint.owner_uid != 0
-        or type(site.workspace) not in {CoreAuthorScope, CoreAuthorWorkspace}
-        or (type(site.workspace) is CoreAuthorScope and not isinstance(site.snapshot_directory, Path))
+        or type(site.endpoint) is not (OrdinaryAuthorEndpoint if ordinary else TrialAuthorEndpoint)
+        or site.endpoint.owner_uid != 0
+        or type(site.workspace) not in {CoreAuthorScope, CoreAuthorWorkspace, OrdinaryCoreAuthorScope}
+        or (type(site.workspace) in {CoreAuthorScope, OrdinaryCoreAuthorScope}
+            and not isinstance(site.snapshot_directory, Path))
+        or (ordinary and (
+            site.receipt_directory != Path("/var/lib/uif-ordinary-author") / site.workspace.issue_id / "receipts"
+            or site.snapshot_directory != Path("/opt/uif-stokowski/ordinary-author") / site.workspace.issue_id / "snapshot"
+        ))
         or type(site.systemd) is not TrialAuthorSystemd
         or len(site.systemd.release_artifacts) != 2
     ):
@@ -262,7 +269,7 @@ receive_foo_trial_socket(namespace["site"], publication)
 '''.encode("ascii")
 
 
-def render_foo_trial_units(*, socket_path, receiver, group):
+def render_foo_trial_units(*, socket_path, receiver, group, ordinary_issue_id=None):
     """Return static units with no enablement or startup instruction."""
     if (
         not isinstance(socket_path, Path) or not isinstance(receiver, Path)
@@ -271,14 +278,19 @@ def render_foo_trial_units(*, socket_path, receiver, group):
         or not isinstance(group, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", group)
     ):
         raise ValueError("Invalid fixed Foo receiver socket mapping")
+    if ordinary_issue_id is None:
+        service, label = "uif1374-protected-author", "UIF-1374"
+    else:
+        OrdinaryAuthorEndpoint(socket_path, 0, 1000, ordinary_issue_id, "a" * 64)
+        service, label = f"uif-ordinary-author-{ordinary_issue_id}", "Ordinary UIF"
     return {
-        "uif1374-protected-author.socket": (
-            "[Unit]\nDescription=UIF-1374 protected author ingress\n\n"
+        f"{service}.socket": (
+            f"[Unit]\nDescription={label} protected author ingress\n\n"
             f"[Socket]\nListenStream={socket_path}\nAccept=yes\n"
             f"SocketUser=root\nSocketGroup={group}\nSocketMode=0660\nDirectoryMode=0755\n"
         ),
-        "uif1374-protected-author@.service": (
-            "[Unit]\nDescription=UIF-1374 protected author operation\n\n"
+        f"{service}@.service": (
+            f"[Unit]\nDescription={label} protected author operation\n\n"
             f"[Service]\nType=exec\nUser=root\nExecStart=/usr/bin/python3 -I -B {receiver}\n"
             "NoNewPrivileges=yes\nUMask=0077\n"
         ),

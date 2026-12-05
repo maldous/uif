@@ -15,7 +15,7 @@ from .stokowski_github_publisher_runtime import (
 from .stokowski_native_git_publisher import ProtectedGitPublicationRequest
 from .stokowski_native_provider_runner import NativeStage
 from .stokowski_trial_author_transport import (
-    TrialAuthorEndpoint, TrialAuthorOriginal, bind_trial_author_client,
+    OrdinaryAuthorEndpoint, TrialAuthorEndpoint, TrialAuthorOriginal, bind_trial_author_client,
 )
 from .stokowski_trial_original import original_for_stage
 
@@ -62,11 +62,11 @@ def _ordinary_git_metadata(binding, workspace):
     return metadata
 
 
-def bind_trial_publisher_custody(binding, publication):
+def bind_trial_publisher_custody(binding, publication, *, ordinary=False):
     """Use Core's live publish fence and the protected author's terminal readback."""
     if (
         type(binding) is not TrialPublisherCustody
-        or type(binding.endpoint) is not TrialAuthorEndpoint
+        or type(binding.endpoint) is not (OrdinaryAuthorEndpoint if ordinary else TrialAuthorEndpoint)
         or type(binding.author) is not ProviderRoute
         or type(binding.publisher) is not GitHubPublisherExecutionBinding
         or not binding.workspace.is_absolute()
@@ -85,7 +85,7 @@ def bind_trial_publisher_custody(binding, publication):
         if (stage.issue_id, stage.scope_sha256) != (binding.endpoint.issue_id, binding.endpoint.scope_sha256):
             raise Unavailable("Protected publisher request scope differs from the trial")
         await request.assert_current()
-        author = original_for_stage(publication, stage, binding.author)
+        author = original_for_stage(publication, stage, binding.author, ordinary=ordinary)
         if author is None or author["run"] != stage.run or author["disposition"] != "complete":
             raise Unavailable("Core has no exact completed protected author for this publish")
         original = TrialAuthorOriginal(stage.issue_id, stage.scope_sha256, stage.run,

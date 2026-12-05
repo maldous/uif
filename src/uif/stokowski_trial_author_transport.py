@@ -50,6 +50,21 @@ class TrialAuthorEndpoint:
             raise ValueError("Invalid protected trial author endpoint")
 
 
+@dataclass(frozen=True)
+class OrdinaryAuthorEndpoint(TrialAuthorEndpoint):
+    """Fixed ingress for one protected ordinary issue."""
+
+    def __post_init__(self):
+        super().__post_init__()
+        if (
+            self.owner_uid != 0 or self.client_uid != 1000
+            or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", self.issue_id)
+            or self.issue_id == "1c3c18ec-c9e6-4797-a9e5-a124f8c32432"
+            or self.path != Path("/run/uif-ordinary-author") / self.issue_id / "owner.sock"
+        ):
+            raise ValueError("Invalid protected ordinary author endpoint")
+
+
 def _encode(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
 
@@ -73,6 +88,8 @@ def serve_trial_author(connection, endpoint, resolve_original, *, timeout=5, cur
     custody, reserve atomically before launch and reconcile the same original
     on repeat. None represents an unresolved outcome, never start permission.
     """
+    if type(endpoint) is OrdinaryAuthorEndpoint and not callable(current_owner_pid):
+        raise ValueError("Ordinary author requires its enrolled Core process")
     peer_pid, peer_uid, _ = struct.unpack("iII", connection.getsockopt(
         socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"),
     ))
@@ -116,7 +133,7 @@ def serve_trial_author(connection, endpoint, resolve_original, *, timeout=5, cur
 
 def bind_trial_author_client(endpoint, *, timeout=300):
     """Return the exact-operation receiver client for the native runner."""
-    if type(endpoint) is not TrialAuthorEndpoint or type(timeout) is not int or not 1 <= timeout <= 3600:
+    if type(endpoint) not in {TrialAuthorEndpoint, OrdinaryAuthorEndpoint} or type(timeout) is not int or not 1 <= timeout <= 3600:
         raise ValueError("Invalid protected trial author client")
 
     def exchange(original, prompt):
