@@ -56,6 +56,18 @@ _RUN9_RECEIPT_SHA = "52181468d5abe35048f502616235a4476f1960c23fb0395db2abdbe0b0e
 _RUN9_MANIFEST_SHA = "9f7a8c913512f3e596ec5ec09c1d74c6de168fc0d825a2f5b3da2f75e089b7ad"
 
 
+RUN10 = RecoveryOriginal(
+    10, "e3dd989395617fb87193687f479aaff8", "94fe8203-3c5a-4b27-b818-d74e5525b9ef",
+    (("generation", "gen-1796446985-GzwPRXBeztY1hvwrI3cT"),
+     ("model", "baidu/ernie-5.5-flash-preview-20261110:free"), ("provider", "Baidu"),
+     ("cost", 0), ("finish", "stop"), ("windmill_receipt", "01a24497-bf08-1bac-bbfb-2d7ef5955a16")),
+)
+RUN10_ORIGINAL = "9d8ee88e86881095023d9b90e081c0e2aac87eb035a750822b23105e0407d0a8"
+_RUN10_RECEIPT_DIR = Path("/opt/uif-stokowski/uif1374-run10-openrouter-evidence")
+_RUN10_RECEIPT_SHA = "b8f487392399292a1b06526ac6a3fb17c52a740d9b0fde1a2611abfb43468795"
+_RUN10_MANIFEST_SHA = "c8740e10df4fa8d461d0353950122bfc89c82a8236065959531564cb7e02d039"
+
+
 RUN7_RECEIPT_PATH = Path("/opt/uif-stokowski/uif1374-run7-openrouter-evidence/generation.json")
 RUN7_RECEIPT_SHA256 = "ce392aa5265d652d9bd321f050eab2310376c14c554d3138aaac64345a7f9849"
 
@@ -101,9 +113,36 @@ def _verified_run9_receipt():
     }}
 
 
+def _verified_run10_receipt():
+    raw = _read_receipt(_RUN10_RECEIPT_DIR / "generation.json")
+    manifest = _read_receipt(_RUN10_RECEIPT_DIR / "terminal-recovery-proof.json")
+    if sha256(raw).hexdigest() != _RUN10_RECEIPT_SHA or sha256(manifest).hexdigest() != _RUN10_MANIFEST_SHA:
+        raise ValueError("Run-10 protected evidence digest differs")
+    generation, proved = json.loads(raw), json.loads(manifest)
+    expected = dict(RUN10.receipt)
+    if (
+        (generation.get("generation"), generation.get("finish"), generation.get("total_cost"),
+         generation.get("same_generation_valid"), generation.get("core_parsed"), generation.get("core_event"))
+        != (expected["generation"], "stop", 0, True, False, "report-blocked")
+        or (proved.get("issue"), proved.get("run"), proved.get("operation"), proved.get("generation"))
+        != ("UIF-1374", RUN10.run, RUN10.operation, expected["generation"])
+        or proved["originals"]["settlement"]["sha256"] != RUN10_ORIGINAL
+        or proved["originals"]["generation"]["sha256"] != _RUN10_RECEIPT_SHA
+        or proved["originals"]["completion"]["sha256"] != generation.get("sha256")
+    ):
+        raise ValueError("Run-10 terminal non-report evidence differs")
+    return {"provider_receipt": {
+        "windmill_receipt": expected["windmill_receipt"], "sha256": _RUN10_RECEIPT_SHA,
+        "receipt_base64": base64.b64encode(raw).decode("ascii"),
+        "protected_original_manifest": proved, "manifest_sha256": _RUN10_MANIFEST_SHA,
+    }}
+
+
 def verified_provider_receipt(original_spec):
     if not original_spec.receipt:
         return {}
+    if original_spec == RUN10:
+        return _verified_run10_receipt()
     if original_spec == RUN9:
         return _verified_run9_receipt()
     if original_spec == RUN7:
