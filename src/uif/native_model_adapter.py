@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Awaitable, Callable
 
 if TYPE_CHECKING:
     from .stokowski_native_author_receipt import NativeAuthorReceipt
+    from .stokowski_native_stock_author import StockNativeAuthorProof
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ class ModelResult:
     session_id: str
     text: str
     author_receipt: "NativeAuthorReceipt | None" = None
+    stock_author_proof: "StockNativeAuthorProof | None" = None
 
 
 class Unavailable(Exception):

@@ -1,0 +1,244 @@
+"""Authenticate one prepared writable turn on the enrolled stock App Server."""
+import asyncio
+from dataclasses import dataclass, replace
+from hashlib import file_digest, sha256
+from pathlib import Path
+import re
+import socket
+import struct
+import time
+import uuid
+
+from .codex_quota_observation import parse_account_rate_limits
+from .handoff_store import Hold, digest, wire
+from .native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
+from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability
+from .stokowski_cloudflare.stock_codex import StockCodexBinding, _StockRPC
+from .stokowski_native_author_receipt import (
+    capture_author_postimage, prepare_author_workspace, restore_native_author_receipt, verify_author_candidate,
+)
+from .stokowski_native_provider_runner import ReservedSender
+
+
+@dataclass(frozen=True)
+class StockNativeAuthorPort:
+    route: ProviderRoute
+    stock: StockCodexBinding
+    owner_pid: object
+    credential_epoch: object
+    capture_authority: object
+    limit_id: str
+    max_turn_seconds: int
+
+
+@dataclass(frozen=True)
+class StockNativeAuthorProof:
+    invocation: str
+    issue_id: str
+    scope_sha256: str
+    run: int
+    attempt: int
+    workspace: str
+    source_commit: str
+    route_id: str
+    account_sha256: str
+    credential_epoch_sha256: str
+    client_build_sha256: str
+    model: str
+    thread_id: str
+    turn_id: str
+    result_sha256: str
+
+
+def _socket_identity(connection, owner_pid):
+    sock = connection.transport.get_extra_info("socket")
+    if sock.family != socket.AF_UNIX:
+        raise ValueError("Expected the protected local Codex listener")
+    credentials = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"))
+    pid, uid, _gid = struct.unpack("iII", credentials)
+    if pid <= 0 or uid != 1000 or owner_pid() != pid:
+        raise ValueError("Protected Codex listener owner differs")
+    return pid
+
+
+def _binary_matches(pid, expected):
+    with Path(f"/proc/{pid}/exe").open("rb") as executable:
+        return file_digest(executable, "sha256").hexdigest() == expected
+
+
+async def _account(rpc, port, *, allowance):
+    stock = port.stock
+    stock._verify_account(await rpc.request("account/read", {"refreshToken": False}))
+    limits = await rpc.request("account/rateLimits/read", {})
+    account = limits.get("accountId")
+    if type(account) is not str or not account or digest(account) != port.route.account_sha256:
+        raise ValueError("Stock Codex account differs")
+    if allowance:
+        observed = parse_account_rate_limits(wire(limits), account=account, limit_id=port.limit_id,
+                                             now_epoch_seconds=int(time.time()))
+        if (observed is None or observed.ordinary_usage_allowed is not True
+                or observed.spend_control_reached is not False
+                or not all(window.used_percent < 100 for window in observed.windows)):
+            raise ValueError("Stock Codex included allowance unavailable")
+    stock._verify_account(await rpc.request("account/read", {"refreshToken": False}))
+
+
+def _thread_matches(thread, workspace, model):
+    sandbox = thread.get("sandbox")
+    return (
+        thread.get("modelProvider") == "openai" and thread.get("model") == model
+        and thread.get("serviceTier") in (None, "default")
+        and thread.get("approvalPolicy") == "never" and thread.get("cwd") == workspace
+        and thread.get("thread", {}).get("ephemeral") is True
+        and thread.get("thread", {}).get("modelProvider") == "openai"
+        and type(sandbox) is dict and sandbox.get("type") == "workspaceWrite"
+        and sandbox.get("writableRoots") == [workspace]
+        and sandbox.get("networkAccess") is False and sandbox.get("excludeSlashTmp") is True
+        and sandbox.get("excludeTmpdirEnvVar") is True
+    )
+
+
+async def _author_result(port, call, prepared):
+    stock, route = port.stock, port.route
+    workspace = str(prepared.workspace)
+    entered = False
+    try:
+        async with asyncio.timeout(port.max_turn_seconds):
+            async with stock._connect(stock.socket_path, uri="ws://localhost/rpc", proxy=None,
+                                      max_size=256 * 1024, close_timeout=1) as connection:
+                pid = _socket_identity(connection, port.owner_pid)
+                if (port.credential_epoch() != route.credential_epoch_sha256
+                        or not await asyncio.to_thread(_binary_matches, pid, route.client_build_sha256)):
+                    raise ValueError("Protected Codex executable differs")
+                rpc = _StockRPC(connection, stock.route.plan_type)
+                await rpc.request("initialize", {
+                    "clientInfo": {"name": "uif-native-author", "version": "1"},
+                    "capabilities": {"experimentalApi": False},
+                })
+                await connection.send(wire({"method": "initialized"}).decode())
+                await _account(rpc, port, allowance=True)
+                thread = await rpc.request("thread/start", {
+                    "model": route.model, "modelProvider": "openai", "cwd": workspace,
+                    "approvalPolicy": "never", "sandbox": "workspace-write",
+                    "ephemeral": True, "serviceTier": "default",
+                    "config": {
+                        "sandbox_workspace_write.writable_roots": [workspace],
+                        "sandbox_workspace_write.network_access": False,
+                        "sandbox_workspace_write.exclude_slash_tmp": True,
+                        "sandbox_workspace_write.exclude_tmpdir_env_var": True,
+                        "features.multi_agent": False, "features.multi_agent_v2": False,
+                        "agents.enabled": False,
+                    },
+                })
+                if not _thread_matches(thread, workspace, route.model):
+                    raise ValueError("Effective stock Codex writer profile differs")
+                thread_id = str(uuid.UUID(thread["thread"]["id"]))
+                await _account(rpc, port, allowance=True)
+                await call.assert_current()
+                if (_socket_identity(connection, port.owner_pid) != pid
+                        or port.credential_epoch() != route.credential_epoch_sha256):
+                    raise ValueError("Stock Codex owner changed before send")
+                accepted = []
+                entered = True
+                text, exhausted = await rpc.turn(
+                    thread_id, route.model, call.prompt,
+                    on_started=lambda: None, on_turn_id=accepted.append,
+                )
+                if exhausted or len(accepted) != 1 or not text:
+                    raise ValueError("Stock Codex author terminal is unavailable")
+                await _account(rpc, port, allowance=False)
+                if (_socket_identity(connection, port.owner_pid) != pid
+                        or port.credential_epoch() != route.credential_epoch_sha256
+                        or not await asyncio.to_thread(_binary_matches, pid, route.client_build_sha256)):
+                    raise ValueError("Stock Codex owner changed after send")
+                await call.assert_current()
+        proof = StockNativeAuthorProof(
+            call.turn.invocation, call.stage.issue_id, call.stage.scope_sha256,
+            call.stage.run, call.stage.attempt, workspace, prepared.base_commit,
+            route.route_id, route.account_sha256, route.credential_epoch_sha256,
+            route.client_build_sha256, route.model, thread_id, accepted[0],
+            sha256(text.encode()).hexdigest(),
+        )
+        result = ModelResult(call.turn, thread_id, text, stock_author_proof=proof)
+        receipt = await capture_author_postimage(prepared, result, call.assert_current)
+        return replace(result, author_receipt=receipt)
+    except (Hold, OSError, KeyError, TypeError, ValueError, stock._connection_error, Unavailable):
+        if entered:
+            raise UnconfirmedTurn("Authenticated stock author outcome requires reconciliation") from None
+        raise Unavailable("Authenticated stock author refused before turn submission") from None
+
+
+async def reserve_stock_native_author(stage, choice, port):
+    if (type(port) is not StockNativeAuthorPort or type(choice) is not PoolSelection
+            or type(port.stock) is not StockCodexBinding or type(port.route) is not ProviderRoute
+            or choice.route != port.route or type(choice.observation) is not RouteAvailability
+            or choice.observation.route != port.route
+            or (port.route.provider, port.route.client, port.route.roles, port.route.repository)
+            != ("codex", "codex", frozenset({"author"}), "maldous/uif")
+            or port.stock.route.model != port.route.model or not callable(port.owner_pid)
+            or not callable(port.credential_epoch)
+            or not callable(port.capture_authority) or type(port.max_turn_seconds) is not int
+            or not 1 <= port.max_turn_seconds <= 3600 or not port.limit_id
+            or (stage.stage, stage.role) != ("investigate", "author")
+            or stage.permission_mode not in {"auto", "workspace-write"}
+            or choice.observation.classification != "available" or not (
+                choice.observation.included_only is True and choice.observation.can_reserve is True
+                and choice.observation.fallback_disabled is True)):
+        return None
+
+    async def invoke(call):
+        if call.stage != stage or not callable(call.assert_current):
+            raise Unavailable("Stock author lost the prepared native workspace")
+        await call.assert_current()
+        authority = await port.capture_authority(call)
+        prepared = await prepare_author_workspace(
+            stage.workspace, stage, call.turn, port.route, authority, call.assert_current,
+            max_file_bytes=1024 * 1024,
+        )
+        request = choice.observation.request
+        if (call.turn.invocation != request.operation_id or request.key.issue_id != stage.issue_id
+                or request.scope_sha256 != stage.scope_sha256 or request.role != "author"
+                or request.source_sha256 != sha256(prepared.base_commit.encode("ascii")).hexdigest()):
+            raise Unavailable("Stock author source differs from the reserved route")
+        return await _author_result(port, call, prepared)
+
+    return ReservedSender(stage, port.route.route_id, port.route.client, port.route.model,
+                          choice.observation.request.operation_id, invoke)
+
+
+def stock_author_proof_matches(proof, route, stage, invocation, session_id):
+    """Validate the retained same-turn route proof before independent review."""
+    return (
+        type(proof) is StockNativeAuthorProof and type(route) is ProviderRoute
+        and (route.provider, route.client, route.roles) == ("codex", "codex", frozenset({"author"}))
+        and (proof.issue_id, proof.scope_sha256, proof.run, proof.workspace, proof.invocation)
+        == (stage.issue_id, stage.scope_sha256, stage.run, str(stage.workspace), invocation)
+        and proof.thread_id == session_id and type(proof.turn_id) is str and bool(proof.turn_id)
+        and type(proof.attempt) is int and proof.attempt >= 0
+        and type(proof.source_commit) is str and re.fullmatch(r"[0-9a-f]{40}", proof.source_commit)
+        and type(proof.result_sha256) is str and re.fullmatch(r"[0-9a-f]{64}", proof.result_sha256)
+        and (proof.route_id, proof.account_sha256, proof.credential_epoch_sha256,
+             proof.client_build_sha256, proof.model)
+        == (route.route_id, route.account_sha256, route.credential_epoch_sha256,
+            route.client_build_sha256, route.model)
+    )
+
+
+def retained_stock_author_proof(record, route, stage, checkpoint):
+    """Join authentic stock terminal to Core's own retained route and workspace receipts."""
+    try:
+        receipt = record["provider_receipt"]
+        proof = StockNativeAuthorProof(**receipt["stock_author_proof"])
+        writer = restore_native_author_receipt(receipt["author_workspace_receipt"].encode("ascii"),
+                                               route=route, operation=proof.invocation, session_id=proof.thread_id)
+        if not (
+            stock_author_proof_matches(proof, route, stage, receipt["invocation"], record["session_id"])
+            and (record.get("attempt") or 0) == proof.attempt == writer.attempt
+            and proof.source_commit == writer.base_commit
+            and proof.result_sha256 == sha256(record["result_text"].encode()).hexdigest()
+        ):
+            return False
+        verify_author_candidate(stage.workspace, stage, route, writer, checkpoint)
+        return True
+    except (KeyError, TypeError, ValueError, AttributeError, OSError, Unavailable):
+        return False

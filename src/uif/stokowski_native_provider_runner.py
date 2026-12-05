@@ -543,6 +543,7 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                     extra={"linked_to": issue.identifier})
 
         author_workspace_receipt = None
+        stock_author_proof = None
         try:
             if sender.invoke is None:
                 cfg = replace(claude_cfg, model=sender.model, fallback_model=None)
@@ -591,6 +592,19 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                         author_workspace_receipt = encode_native_author_receipt(receipt).decode("ascii")
                     except (TypeError, ValueError, Unavailable) as exc:
                         raise UnconfirmedTurn("Native author workspace receipt could not be retained") from exc
+                if result.stock_author_proof is not None:
+                    from .stokowski_native_stock_author import stock_author_proof_matches
+                    from hashlib import sha256
+
+                    proof = result.stock_author_proof
+                    if (role != "author" or author_workspace_receipt is None
+                            or not stock_author_proof_matches(
+                                proof, sender.selected_route, stage, sender.invocation, result.session_id,
+                            )
+                            or proof.attempt != stage.attempt or proof.source_commit != receipt.base_commit
+                            or proof.result_sha256 != sha256(result.text.encode()).hexdigest()):
+                        raise UnconfirmedTurn("Stock author proof does not bind the native workspace result")
+                    stock_author_proof = asdict(proof)
                 attempt.session_id = result.session_id
                 attempt.result_text = result.text
                 attempt.last_message = result.text[:200]
@@ -615,6 +629,8 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
         attempt.native_provider_receipt = {**binding, "session_id": attempt.session_id}
         if author_workspace_receipt is not None:
             attempt.native_provider_receipt["author_workspace_receipt"] = author_workspace_receipt
+        if stock_author_proof is not None:
+            attempt.native_provider_receipt["stock_author_proof"] = stock_author_proof
         # Core updates this original in place on worker exit. A new settlement
         # is not guaranteed to be created after a provider has started.
         intent["provider_receipt"] = attempt.native_provider_receipt
@@ -636,7 +652,7 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
             if "selected_route" in receipt:
                 record["provider_intent"] = {
                     key: value for key, value in receipt.items()
-                    if key not in {"session_id", "author_workspace_receipt"}
+                    if key not in {"session_id", "author_workspace_receipt", "stock_author_proof"}
                 }
             owner._save_settlement(issue, record)
         return record

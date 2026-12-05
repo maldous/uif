@@ -1,5 +1,6 @@
 """Bind ordinary pooled routes to the native scheduler and protected senders."""
 
+import asyncio
 from dataclasses import dataclass, replace
 import json
 from pathlib import Path
@@ -26,6 +27,9 @@ from .stokowski_native_guarded_review import (
     GuardedNativeReviewPort, install_guarded_review_recovery, reserve_guarded_native_review,
 )
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
+from .stokowski_native_stock_author import (
+    StockNativeAuthorPort, reserve_stock_native_author, retained_stock_author_proof,
+)
 from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from .stokowski_provider_observer import OwnerProviderRequest, bind_provider_observer
 from .stokowski_trial_core_binding import OrdinaryCoreAuthorScope
@@ -50,6 +54,7 @@ class MixedRoutingRelease:
     check_requirements: UIFCheckRequirementsSource | None = None
     openrouter_catalogue: OpenRouterCatalogueReader | None = None
     guarded_review: GuardedNativeReviewPort | None = None
+    stock_author: StockNativeAuthorPort | None = None
 
 
 def bind_mixed_routing(release: MixedRoutingRelease):
@@ -73,6 +78,15 @@ def bind_mixed_routing(release: MixedRoutingRelease):
         for route, reserve in ports.items()
     ):
         raise ValueError("Hosted route requires an enrolled protected reservation port")
+    stock_author = release.stock_author
+    if stock_author is not None and (
+        type(stock_author) is not StockNativeAuthorPort or stock_author.route not in observed
+        or stock_author.route in ports or type(release.observe_owner) is not OrdinaryRouteOwner
+        or stock_author.route not in release.observe_owner.routes
+        or (stock_author.route.provider, stock_author.route.client, stock_author.route.roles)
+        != ("codex", "codex", frozenset({"author"}))
+    ):
+        raise ValueError("Stock author requires an enrolled prepared writer route")
     guarded = release.guarded_review
     if guarded is not None and (
         type(guarded) is not GuardedNativeReviewPort or guarded.route not in observed
@@ -183,7 +197,13 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 ):
                     return None
             if stage.role == "review" and guarded is not None and route == guarded.route:
+                if author.provider == "codex" and not await asyncio.to_thread(
+                    retained_stock_author_proof, retained, author, stage, json.loads(review.checkpoint_json),
+                ):
+                    return None
                 return await reserve_guarded_native_review(publication, stage, choice, review, guarded)
+            if stage.role == "author" and stock_author is not None and route == stock_author.route:
+                return await reserve_stock_native_author(stage, choice, stock_author)
             if (route.provider, route.client) == ("codex", "codex") and stage.role != "publish":
                 return ReservedSender(
                     stage, route.route_id, route.client, route.model,
