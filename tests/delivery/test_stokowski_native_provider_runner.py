@@ -357,6 +357,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             self.assertEqual((await scoped_owner(stage)).request.role, "assess")
             self.assertIs(await scoped_owner(replace(stage, issue_id="other")), NativeRunner.CONFIGURED)
             self.assertIsNone(await scoped_owner(replace(stage, scope_sha256="d" * 64)))
+            self.assertIsNone(await scoped_owner(replace(stage, workspace=root.parent / "FIX-1")))
             author = replace(stage, stage="investigate", role="author", permission_mode="workspace-write")
             self.assertIsNone(await owner(author))
             self.assertIs(await owner(replace(stage, workspace=root.parent / "OFF-1")), NativeRunner.CONFIGURED)

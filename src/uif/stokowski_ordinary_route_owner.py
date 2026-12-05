@@ -52,14 +52,14 @@ class OrdinaryRouteOwner:
         async def observe(stage):
             if type(stage) is not NativeStage:
                 return None
+            key = (stage.issue_id, stage.scope_sha256, stage.workspace)
+            if issue_scope is not None and stage.issue_id == issue_scope[0] and key != issue_scope:
+                return None
             if stage.workspace.parent != self.workspace_root:
                 return NativeRunner.CONFIGURED
             if stage.workspace.name != stage.issue_identifier or not re.fullmatch(
                 r"[A-Za-z][A-Za-z0-9_-]*-[0-9]+", stage.issue_identifier,
             ):
-                return None
-            key = (stage.issue_id, stage.scope_sha256, stage.workspace)
-            if issue_scope is not None and stage.issue_id == issue_scope[0] and key != issue_scope:
                 return None
             routes = tuple(
                 route for route in self.routes
