@@ -320,9 +320,19 @@ class CommonPoolTests(unittest.TestCase):
                           author_model=EXACT_MODEL, route_ids=(ROUTE_B.route_id,), repository="maldous/uif")
         reviewer = replace(ROUTE_B, provider="openrouter", account_sha256=ROUTE_A.account_sha256,
                            model=EXACT_REVIEW_MODEL, repository="maldous/uif", roles=frozenset({"review"}))
-        trial = replace(request, key=replace(request.key, issue_id="1c3c18ec-c9e6-4797-a9e5-a124f8c32432"))
+        trial = replace(
+            request,
+            key=LinearKey("af4f493a-b39f-4eaf-a9b4-ed11debdf98c", "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0",
+                          "1c3c18ec-c9e6-4797-a9e5-a124f8c32432"),
+            scope_sha256="6320064e1fffb283ac96080d0445fad46126432becca22bc8dc7338631ab28e3",
+        )
+        reviewer = replace(reviewer, workspace_id=trial.key.workspace_id, project_id=trial.key.project_id)
         self.assertEqual(advise(trial, routes=(reviewer,), rows=(evidence(reviewer, trial),)).route, reviewer)
-        for unrelated in (request, replace(trial, author_model=EXACT_REVIEW_MODEL)):
+        for unrelated in (
+            replace(trial, key=replace(trial.key, issue_id=request.key.issue_id)),
+            replace(trial, scope_sha256=request.scope_sha256),
+            replace(trial, author_model=EXACT_REVIEW_MODEL),
+        ):
             self.assertEqual(
                 advise(unrelated, routes=(reviewer,), rows=(evidence(reviewer, unrelated),)).rejected,
                 ((reviewer.route_id, "independent-review-required"),),

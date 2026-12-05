@@ -16,7 +16,9 @@ from .stokowski_trial_openrouter_readback import (
 
 def run_readonly(role, prompt):
     """Perform one hosted request from its credential-mounted process."""
-    if role == "review" and os.geteuid() == 883:
+    if os.geteuid() != 883:
+        raise Unavailable("Hosted worker has no enrolled read-only identity")
+    if role == "review":
         model, exact, upstream = REVIEW_MODEL, EXACT_REVIEW_MODEL, "Nvidia"
         read_generation = read_reviewer_generation
     elif role == "assess":

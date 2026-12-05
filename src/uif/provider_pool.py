@@ -190,6 +190,9 @@ def _route_hold(route, request, registered_clients):
             if not (
                 request.key.issue_id == "1c3c18ec-c9e6-4797-a9e5-a124f8c32432"
                 and request.repository == "maldous/uif"
+                and request.key.workspace_id == "af4f493a-b39f-4eaf-a9b4-ed11debdf98c"
+                and request.key.project_id == "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
+                and request.scope_sha256 == "6320064e1fffb283ac96080d0445fad46126432becca22bc8dc7338631ab28e3"
                 and route.provider == "openrouter"
                 and route.roles == frozenset({"review"})
                 and request.author_model in {MODEL, EXACT_MODEL}
