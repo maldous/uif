@@ -49,15 +49,20 @@ def bind_trial_assessment(release, reviewer_ready):
                 text = text[8:-4]
             try:
                 report = json.loads(text)
-                if type(report) is not dict:
-                    raise ValueError()
+                if type(report) is not dict or not (
+                    isinstance(report.get("summary"), str) and report["summary"].strip()
+                    or isinstance(report.get("claims"), list) and report["claims"]
+                ):
+                    raise ValueError("Trial assessment report has no Core-readable evidence")
                 routing = report.get("routing")
-                if type(routing) is not dict:
-                    raise ValueError()
+                if type(routing) is not dict or (
+                    routing.get("issue"), routing.get("state"), routing.get("run")
+                ) != (stage.issue_identifier, stage.stage, stage.run):
+                    raise ValueError("Trial assessment report differs from the native attempt")
                 if report.get("verdict") in ("approve", "complete") and routing.get("working_source") != source:
                     raise ValueError()
             except (ValueError, TypeError):
-                raise UnconfirmedTurn("Trial assessment did not preserve the exact source edition") from None
+                raise UnconfirmedTurn("Trial assessment report is not bound to the exact native attempt and source") from None
             return replace(result, text="```json\n" + json.dumps(report) + "\n```")
 
         return ReservedSender(stage, "uif1374-qwen-assess", "llama.cpp", sender.model, operation, invoke)

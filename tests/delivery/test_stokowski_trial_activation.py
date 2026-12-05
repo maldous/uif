@@ -117,3 +117,26 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((selected.client, selected.model), ("llama.cpp", "qwen3:8b"))
         ready.return_value = False
         self.assertIsNone(await reserve(stage))
+        import json
+        from uif.native_model_adapter import ModelResult, UnconfirmedTurn
+
+        turn = SimpleNamespace(invocation=selected.invocation)
+        fence = AsyncMock()
+        call = ModelCall(turn, stage, "read-only intake", None, None, fence)
+        routing = {"issue": stage.issue_identifier, "state": "assess", "run": 6,
+                   "working_source": {"repo": "maldous/uif", "ref": "refs/heads/develop",
+                                      "commit": "b" * 40}}
+        report = {"verdict": "approve", "routing": routing}
+        with patch.object(LlamaCppSender, "__call__", new_callable=AsyncMock) as local:
+            local.return_value = ModelResult(turn, "original-session", json.dumps(report))
+            with self.assertRaises(UnconfirmedTurn):
+                await selected.invoke(call)
+            report["summary"] = "Read-only source selection checked."
+            local.return_value = ModelResult(turn, "original-session", json.dumps(report))
+            accepted = await selected.invoke(call)
+            self.assertEqual(json.loads(accepted.text[8:-4]), report)
+            self.assertEqual(fence.await_count, 4)
+            routing["run"] = 5
+            local.return_value = ModelResult(turn, "original-session", json.dumps(report))
+            with self.assertRaises(UnconfirmedTurn):
+                await selected.invoke(call)
