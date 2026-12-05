@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import asyncio
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -174,9 +175,12 @@ def bind_trial_core_observer(binding, review, publish, publication):
             return None
         request = PoolRequest(
             LinearKey(route.workspace_id, route.project_id, stage.issue_id), route.repository,
-            sha256(base.encode("ascii")).hexdigest(), stage.scope_sha256, operation,
+            sha256(json.dumps(checkpoint, sort_keys=True).encode()).hexdigest()
+            if stage.role == "review" else sha256(base.encode("ascii")).hexdigest(),
+            stage.scope_sha256, operation,
             "ordinary-software", stage.role, "new", (route.route_id,),
             author_account_sha256=(binding.author.account_sha256 if stage.role == "review" else None),
+            author_model=(binding.author.model if stage.role == "review" else None),
         )
         return OwnerProviderRequest(stage, request, (route,), False, False)
 
@@ -237,7 +241,6 @@ def bind_trial_activation_release(release):
     assessor = release.assessment_sender
     if (
         type(review) is not HostedReadOnlySender or type(assessor) is not HostedReadOnlySender
-        or review.route.account_sha256 == author_route.account_sha256
         or review.model == author_route.model
     ):
         raise ValueError("Trial requires hosted assessment and an independent hosted reviewer")

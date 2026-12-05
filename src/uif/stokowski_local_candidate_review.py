@@ -123,7 +123,9 @@ def _author_run(call: ModelCall, context: ReviewContext, binding: dict) -> int:
         type(review) is not ProviderRoute or type(request) is not PoolRequest
         or not all(isinstance(pin, str) and re.fullmatch(r"[0-9a-f]{64}", pin)
                    for pin in (author.account_sha256, review.account_sha256, observed.receipt_sha256))
-        or author.account_sha256 == review.account_sha256
+        or (request.author_model is None and author.account_sha256 == review.account_sha256)
+        or (request.author_model is not None and
+            (request.author_model != author.model or review.model == author.model))
         or author.route_id == review.route_id
         or (author.workspace_id, author.project_id, author.repository)
         != (review.workspace_id, review.project_id, review.repository)
@@ -304,7 +306,11 @@ class LocalCandidateReview:
             )
             if fresh != context or json.dumps(after_binding, sort_keys=True) != frozen_binding or after_contents != contents:
                 raise ValueError("Candidate or review custody changed during invocation")
-            if result.turn != call.turn or not result.session_id or len(result.text.encode()) > 65536:
+            if (
+                result.turn != call.turn or not result.session_id
+                or result.session_id == context.author_settlement.get("session_id")
+                or len(result.text.encode()) > 65536
+            ):
                 raise ValueError("Local review result lacks a bounded correlated receipt")
             report = json.loads(result.text)
             if (

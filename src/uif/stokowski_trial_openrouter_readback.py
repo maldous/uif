@@ -70,10 +70,20 @@ def eligible(row, now):
 
 
 EXACT_MODEL = "baidu/ernie-5.5-flash-preview-20261110:free"
+REVIEW_MODEL = "nvidia/nemotron-3.5-super-vl:free"
+EXACT_REVIEW_MODEL = "nvidia/nemotron-3.5-super-vl-20261015:free"
 
 
 def verified_ernie_generation(response, generation):
     """Accept the public alias only when the same receipt proves the dated model."""
+    return _verified_generation(response, generation, MODEL, EXACT_MODEL, "Baidu")
+
+
+def verified_reviewer_generation(response, generation):
+    return _verified_generation(response, generation, REVIEW_MODEL, EXACT_REVIEW_MODEL, "Nvidia")
+
+
+def _verified_generation(response, generation, alias, exact, provider):
     import re
 
     if type(response) is not dict or type(generation) is not dict:
@@ -86,11 +96,11 @@ def verified_ernie_generation(response, generation):
         return False
     cost, total = usage.get("cost"), generation.get("total_cost")
     return (
-        response.get("model") in (MODEL, EXACT_MODEL)
-        and response.get("provider") == "Baidu"
+        response.get("model") in (alias, exact)
+        and response.get("provider") == provider
         and generation.get("id") == identifier
-        and generation.get("model") == EXACT_MODEL
-        and generation.get("provider_name") == "Baidu"
+        and generation.get("model") == exact
+        and generation.get("provider_name") == provider
         and type(cost) in (int, float) and cost == 0
         and type(total) in (int, float) and total == 0
     )

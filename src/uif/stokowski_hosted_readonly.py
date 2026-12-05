@@ -5,7 +5,10 @@ import time
 
 from .native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from .provider_pool import ProviderRoute
-from .stokowski_trial_openrouter_readback import EXACT_MODEL, MODEL, verified_ernie_generation
+from .stokowski_trial_openrouter_readback import (
+    EXACT_MODEL, EXACT_REVIEW_MODEL, MODEL, REVIEW_MODEL,
+    verified_ernie_generation, verified_reviewer_generation,
+)
 
 
 @dataclass(frozen=True)
@@ -15,6 +18,10 @@ class VerifiedOpenRouterCompletion:
     result: ModelResult
     response: dict
     generation: dict
+    reviewer_uid: int | None = None
+    repository_inaccessible: bool = False
+    account_sha256: str | None = None
+    credential_epoch_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -47,10 +54,11 @@ class HostedReadOnlySender:
         stage = call.stage
         clients = {"openrouter": "opencode", "groq": "opencode", "cloudflare": "workers-ai",
                    "antigravity": "agy"}
+        allowed_openrouter = (REVIEW_MODEL, EXACT_REVIEW_MODEL) if self.role == "review" else (MODEL, EXACT_MODEL)
         if (
             expected is None or self.route.provider not in clients
             or self.route.client != clients[self.route.provider]
-            or (self.route.provider == "openrouter" and self.route.model not in (MODEL, EXACT_MODEL))
+            or (self.route.provider == "openrouter" and self.route.model not in allowed_openrouter)
             or (self.route.provider == "antigravity"
                 and (self.role, self.route.model) != ("review", "gemini-4-hydrogen-low"))
             or self.route.roles != frozenset({self.role})
@@ -62,9 +70,19 @@ class HostedReadOnlySender:
         await call.assert_current()
         result = await self.invoke(call)
         if self.route.provider == "openrouter":
-            if self.route.model not in (MODEL, EXACT_MODEL) or type(result) is not VerifiedOpenRouterCompletion:
+            if self.route.model not in allowed_openrouter or type(result) is not VerifiedOpenRouterCompletion:
                 raise UnconfirmedTurn("Original OpenRouter generation evidence is unavailable")
-            if not verified_ernie_generation(result.response, result.generation):
+            verifier = verified_ernie_generation
+            if self.role == "review":
+                if (
+                    type(result.reviewer_uid) is not int or result.reviewer_uid != 883
+                    or result.repository_inaccessible is not True
+                    or (result.account_sha256, result.credential_epoch_sha256)
+                    != (self.route.account_sha256, self.route.credential_epoch_sha256)
+                ):
+                    raise UnconfirmedTurn("OpenRouter reviewer execution custody is unverified")
+                verifier = verified_reviewer_generation
+            if not verifier(result.response, result.generation):
                 raise UnconfirmedTurn("Original OpenRouter generation identity or cost differs")
             try:
                 choices = result.response["choices"]

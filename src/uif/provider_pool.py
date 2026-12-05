@@ -89,6 +89,7 @@ class PoolRequest:
     original_route: ProviderRoute | None = None
     author_account_sha256: str | None = None
     responses: IncludedResponsesRequest | None = None
+    author_model: str | None = None
 
 
 @dataclass(frozen=True)
@@ -136,9 +137,11 @@ def _valid_request(request):
             or len(request.route_ids) != len(set(request.route_ids))):
         return False
     if request.role == "review":
-        if not _match(SHA, request.author_account_sha256):
+        if not _match(SHA, request.author_account_sha256) or (
+            request.author_model is not None and not _match(_MODEL, request.author_model)
+        ):
             return False
-    elif request.author_account_sha256 is not None:
+    elif request.author_account_sha256 is not None or request.author_model is not None:
         return False
     if request.intent == "new":
         return request.original_route is None
@@ -178,8 +181,12 @@ def _route_hold(route, request, registered_clients):
         return "route-out-of-scope"
     if request.original_route is not None and route != request.original_route:
         return "original-route-drift"
-    if request.role == "review" and route.account_sha256 == request.author_account_sha256:
-        return "independent-review-required"
+    if request.role == "review":
+        if request.author_model is not None:
+            if route.model == request.author_model:
+                return "independent-review-required"
+        elif route.account_sha256 == request.author_account_sha256:
+            return "independent-review-required"
     return None
 
 
