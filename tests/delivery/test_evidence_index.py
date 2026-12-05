@@ -1,0 +1,228 @@
+import fcntl
+import os
+from pathlib import Path
+import sqlite3
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from uif.evidence_index import Entry, EvidenceIndex, EvidenceIndexError, Manifest, Scope
+
+
+class EvidenceIndexTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.scope = Scope("core", "maldous/uif", ("docs/operations", "receipts/core"),
+                           ("https://linear.app/maldous/issue",))
+        self.index = EvidenceIndex(self.directory, (self.scope,))
+        self.original = self.entry("docs/operations/a.md", "f", "https://linear.app/maldous/issue/UIF-1362")
+        self.receipt = self.entry("receipts/core/original.json", "e", "receipts/core/receipt.json")
+
+    @staticmethod
+    def entry(path, character, locator=None):
+        return Entry(path, "UIF-1362", "608b2ff3-52d8-4605-b125-7c5b39116293", character * 64, locator)
+
+    @staticmethod
+    def at(second):
+        return f"2026-12-03T22:14:{second:02}Z"
+
+    def apply(self, second, *, base=None, upserts=(), deletions=(), complete=False, revision="a"):
+        return self.index.apply(Manifest(
+            "core", revision * 40, self.at(second), "native-manifest", complete, base, upserts, deletions,
+        ))
+
+    def baseline(self):
+        return self.apply(1, upserts=(self.original, self.receipt), complete=True)
+
+    def test_explicit_delta_and_restart(self):
+        self.assertIsNone(self.index.status("core"))
+        first = self.baseline()
+        self.assertEqual((first.added, first.changed, first.deleted), (2, 0, 0))
+        updated = self.entry(self.original.path, "b", self.original.original_locator)
+        new = self.entry("docs/operations/c.md", "c")
+        second = self.apply(2, base=first.snapshot, revision="b", upserts=(updated, new))
+        self.assertEqual((second.added, second.changed, second.deleted), (1, 1, 0))
+        third = self.apply(3, base=second.snapshot, revision="c", deletions=(new.path,))
+        self.index = EvidenceIndex(self.directory, (self.scope,))
+        self.assertEqual(self.index.status("core").snapshot, third.snapshot)
+        hits = self.index.lookup("core", issue="UIF-1362")
+        self.assertEqual([hit.source_revision for hit in hits], ["b" * 40, "a" * 40])
+        self.assertEqual(hits[0].original_locator, self.original.original_locator)
+        self.assertEqual(hits[1].original_locator, self.receipt.original_locator)
+        self.assertEqual(hits[1].observed_at, "2026-12-03T22:14:01.000000Z")
+        self.assertEqual(self.index.lookup("core", issue_uuid=hits[1].issue_uuid, sha256="e" * 64), (hits[1],))
+        self.assertEqual(self.index.lookup("core", sha256="c" * 64), ())
+
+    def test_complete_manifest_only_reconciles_named_scope(self):
+        second_scope = Scope("subsystem", "maldous/uif", ("receipts/core",))
+        self.index = EvidenceIndex(self.directory, (self.scope, second_scope))
+        self.index.apply(Manifest("subsystem", "d" * 40, self.at(1), "other-manifest", True,
+                                  upserts=(self.receipt,)))
+        first = self.baseline()
+        result = self.apply(2, base=first.snapshot, upserts=(self.original,), revision="b", complete=True)
+        self.assertEqual((result.deleted, result.reused), (1, 1))
+        self.assertEqual(self.index.lookup("core", sha256=self.receipt.sha256), ())
+        self.assertEqual(len(self.index.lookup("subsystem", sha256=self.receipt.sha256)), 1)
+
+    def test_exact_repeat_keeps_identity_without_opening_locators(self):
+        first = self.baseline()
+        result = self.apply(1, upserts=(self.receipt, self.original), complete=True)
+        self.assertEqual((result.snapshot, result.added, result.changed, result.reused),
+                         (first.snapshot, 0, 0, 2))
+        self.assertFalse((self.directory / "receipts").exists())
+
+    def test_transaction_rollback_and_stale_base(self):
+        first = self.baseline()
+        with self.assertRaisesRegex(EvidenceIndexError, "names no current evidence"):
+            self.apply(2, base=first.snapshot, revision="b",
+                       deletions=(self.original.path, "docs/operations/z-missing.md"))
+        self.assertEqual(self.index.status("core").snapshot, first.snapshot)
+        self.assertEqual(len(self.index.lookup("core", issue="UIF-1362")), 2)
+        with sqlite3.connect(self.directory / "evidence.sqlite3") as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM snapshots").fetchone()[0], 1)
+        with self.assertRaisesRegex(EvidenceIndexError, "current approved base"):
+            self.apply(2, base="d" * 64, upserts=(self.receipt,))
+
+    def test_partial_missing_and_stale_keep_last_good(self):
+        first = self.baseline()
+        for second, state in enumerate(("partial", "missing", "stale"), 2):
+            result = self.index.note_unavailable("core", state=state, observed_at=self.at(second),
+                                                 provenance="source-readback")
+            self.assertEqual(result.snapshot, first.snapshot)
+            self.assertEqual(self.index.lookup("core", sha256=self.receipt.sha256), ())
+            hit, = self.index.lookup("core", sha256=self.receipt.sha256, forensic=True)
+            self.assertEqual((hit.freshness, hit.provenance), (state, "native-manifest"))
+        with self.assertRaisesRegex(EvidenceIndexError, "older"):
+            self.apply(2, base=first.snapshot)
+        self.assertEqual(self.apply(5, base=first.snapshot).state, "observed")
+
+    def test_bad_first_manifest_does_not_poison_empty_index(self):
+        with self.assertRaisesRegex(EvidenceIndexError, "current approved base"):
+            self.apply(1, base="d" * 64, upserts=(self.receipt,))
+        self.assertIsNone(self.index.status("core"))
+        self.assertEqual(self.baseline().added, 2)
+
+    def test_missing_first_observation_never_creates_evidence(self):
+        state = self.index.note_unavailable("core", state="missing", observed_at=self.at(1),
+                                            provenance="source-readback")
+        self.assertIsNone(state.snapshot)
+        self.assertEqual(self.index.lookup("core", sha256=self.receipt.sha256), ())
+        self.assertEqual(self.apply(2, complete=True, upserts=(self.receipt,)).added, 1)
+
+    def test_rejects_out_of_scope_paths_and_unsafe_locators(self):
+        for path, locator in (
+            ("docs/operations/../private.md", None),
+            ("docs/operations-other/private.md", None),
+            ("/docs/operations/absolute.md", None),
+            ("docs/operations/a.md", "https://linear.app/maldous/issue/UIF-1362?signature=example"),
+            ("docs/operations/a.md", "https://linear.app/not-maldous/issue/UIF-1362"),
+            ("docs/operations/a.md", "https://someone@linear.app/maldous/issue/UIF-1362"),
+            ("docs/operations/a.md", "https://linear.app/maldous/issue/../unsafe"),
+            ("docs/operations/a.md", "receipts/another-project/unsafe.json"),
+        ):
+            with self.subTest(path=path, locator=locator):
+                with self.assertRaises(EvidenceIndexError):
+                    self.apply(1, upserts=(self.entry(path, "a", locator),), complete=True)
+        self.assertIsNone(self.index.status("core"))
+        self.baseline()
+        with self.assertRaisesRegex(EvidenceIndexError, "stored binding"):
+            EvidenceIndex(self.directory, (Scope("core", "maldous/uif", ("docs",)),)).lookup(
+                "core", issue="UIF-1362",
+            )
+
+    def test_private_index_lock_and_symlink_refusal(self):
+        first = self.baseline()
+        fd = os.open(self.directory / "writer.lock", os.O_RDWR)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertEqual(self.index.status("core").snapshot, first.snapshot)
+            with self.assertRaisesRegex(EvidenceIndexError, "already has a writer"):
+                self.apply(2, base=first.snapshot)
+        finally:
+            os.close(fd)
+        alias = self.directory / "alias"
+        alias.symlink_to(self.directory)
+        with self.assertRaisesRegex(EvidenceIndexError, "symlinks"):
+            EvidenceIndex(alias, (self.scope,))
+        db = self.directory / "evidence.sqlite3"
+        moved = self.directory / "original.sqlite3"
+        db.rename(moved)
+        db.symlink_to(moved)
+        with self.assertRaises(EvidenceIndexError):
+            self.index.lookup("core", issue="UIF-1362")
+
+    def test_point_in_time_versions_and_deleted_paths_survive_restart(self):
+        first = self.baseline()
+        changed = self.entry(self.original.path, "b", self.original.original_locator)
+        second = self.apply(2, base=first.snapshot, revision="b", upserts=(changed,))
+        third = self.apply(3, base=second.snapshot, revision="c", deletions=(self.original.path,))
+        fourth = self.apply(4, base=third.snapshot, revision="d", upserts=(self.original,))
+        self.index = EvidenceIndex(self.directory, (self.scope,))
+
+        with self.assertRaisesRegex(EvidenceIndexError, "forensic"):
+            self.index.lookup("core", issue="UIF-1362", snapshot=first.snapshot)
+        self.assertEqual(self.index.lookup("core", sha256=self.original.sha256, forensic=True,
+                                           snapshot=third.snapshot), ())
+        for point, sha, source in ((first, "f", "a"), (second, "b", "b"), (fourth, "f", "d")):
+            with self.subTest(point=point.snapshot):
+                hit, = self.index.lookup("core", sha256=sha * 64, forensic=True, snapshot=point.snapshot)
+                self.assertEqual((hit.snapshot, hit.snapshot_revision), (point.snapshot, point.revision))
+                self.assertEqual((hit.source_revision, hit.freshness), (source * 40, "historical"))
+        current, = self.index.lookup("core", sha256=self.receipt.sha256)
+        self.assertEqual((current.snapshot, current.snapshot_revision), (fourth.snapshot, fourth.revision))
+        self.assertEqual(current.source_revision, first.revision)
+        with self.assertRaisesRegex(EvidenceIndexError, "Unknown exact evidence snapshot"):
+            self.index.lookup("core", issue="UIF-1362", snapshot="9" * 64, forensic=True)
+        with sqlite3.connect(self.directory / "evidence.sqlite3") as db:
+            # Two initial entries and three path changes. Unchanged entries are not copied.
+            self.assertEqual(db.execute("SELECT count(*) FROM entry_versions").fetchone()[0], 5)
+
+    def test_killed_writer_hot_journal_permission_and_recovery(self):
+        entries = tuple(self.entry(f"receipts/core/{n:03}.json", "e") for n in range(128))
+        initial = self.apply(1, upserts=entries, complete=True)
+        program = """
+import os
+import sys
+from uif.evidence_index import EvidenceIndex, Scope
+scope = Scope("core", "maldous/uif", ("docs/operations", "receipts/core"),
+              ("https://linear.app/maldous/issue",))
+index = EvidenceIndex(sys.argv[1], (scope,))
+with index._connect(write=True) as db:
+    db.execute("PRAGMA cache_size=5")
+    db.execute("PRAGMA cache_spill=ON")
+    db.execute("UPDATE entries SET sha256=?,locator=?", ("b" * 64, "x" * 1000))
+    os._exit(37)
+"""
+        child = subprocess.run([sys.executable, "-c", program, str(self.directory)],
+                               check=False, capture_output=True, timeout=8)
+        self.assertEqual(child.returncode, 37, child.stderr.decode())
+        journal = self.directory / "evidence.sqlite3-journal"
+        self.assertTrue(journal.is_file())
+        self.assertEqual(stat.S_IMODE(journal.stat().st_mode), 0o600)
+        with journal.open("rb") as handle:
+            self.assertEqual(handle.read(8), bytes.fromhex("d9d505f920a163d7"))
+
+        with self.assertRaisesRegex(EvidenceIndexError, "SQLite evidence index unavailable"):
+            self.index.lookup("core", sha256="e" * 64)
+        journal.chmod(0o644)
+        with self.assertRaisesRegex(EvidenceIndexError, "sidecar"):
+            self.apply(2, base=initial.snapshot)
+        journal.chmod(0o600)
+
+        accepted = self.apply(2, base=initial.snapshot)
+        self.assertFalse(journal.exists())
+        self.assertEqual(self.index.status("core").snapshot, accepted.snapshot)
+        self.assertEqual(self.index.lookup("core", sha256="b" * 64), ())
+        self.assertEqual(len(self.index.lookup("core", sha256="e" * 64, limit=100)), 100)
+
+    def test_refuses_broad_directory_and_hardlinked_database(self):
+        self.directory.chmod(0o755)
+        with self.assertRaisesRegex(EvidenceIndexError, "0700"):
+            EvidenceIndex(self.directory, (self.scope,))
+        self.directory.chmod(0o700)
+        self.baseline()
+        (self.directory / "db-copy").hardlink_to(self.directory / "evidence.sqlite3")
+        with self.assertRaisesRegex(EvidenceIndexError, "singly linked"):
+            self.index.lookup("core", issue="UIF-1362")
