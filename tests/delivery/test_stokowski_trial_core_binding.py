@@ -126,6 +126,26 @@ class CoreTrialBindingTests(unittest.TestCase):
                                        group="user", ordinary_issue_id=issue_id)
         self.assertTrue(all(name.startswith("uif-ordinary-author-") for name in units))
 
+    def test_ordinary_reviewer_requires_dated_model_and_same_key_identity(self):
+        from uif.provider_pool import ProviderRoute
+        from uif.stokowski_ordinary_hosted_ports import bind_ordinary_reviewer_port
+        from uif.stokowski_trial_openrouter_readback import EXACT_REVIEW_MODEL, REVIEW_MODEL
+        author = ProviderRoute(
+            "free-author", "openrouter", "opencode", "baidu/ernie-5.5-flash-preview:free",
+            *("a" * 64,) * 4, "workspace", "project", "maldous/uif", frozenset({"author"}),
+        )
+        review = replace(author, route_id="hosted-review", model=EXACT_REVIEW_MODEL,
+                         roles=frozenset({"review"}))
+        port = bind_ordinary_reviewer_port(review, shared_key_author=author, max_prompt_bytes=4096)
+        self.assertEqual(port.sender.route, review)
+        for wrong in (
+            replace(review, model=REVIEW_MODEL),
+            replace(review, account_sha256="b" * 64),
+            replace(review, credential_epoch_sha256="b" * 64),
+        ):
+            with self.assertRaises(ValueError):
+                bind_ordinary_reviewer_port(wrong, shared_key_author=author, max_prompt_bytes=4096)
+
     def test_adoption_uses_owned_checkout_and_does_not_apply_twice(self):
         with TemporaryDirectory() as directory:
             workspace = Path(directory)

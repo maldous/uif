@@ -12,7 +12,7 @@ from .stokowski_trial_author_transport import (
 from .stokowski_trial_core_binding import OrdinaryCoreAuthorScope
 from .stokowski_trial_hosted_site import ordinary_endpoint
 from .stokowski_trial_hosted_transport import bind_hosted_trial_sender
-from .stokowski_trial_openrouter_readback import EXACT_REVIEW_MODEL, REVIEW_MODEL
+from .stokowski_trial_openrouter_readback import EXACT_REVIEW_MODEL
 from .stokowski_uif1359_composition import LocalReviewerPort, OpenRouterAuthorPort
 
 
@@ -75,7 +75,7 @@ def bind_ordinary_reviewer_port(route, *, shared_key_author, max_prompt_bytes):
         type(route) is not ProviderRoute
         or (route.repository, route.provider, route.client, route.roles)
         != ("maldous/uif", "openrouter", "opencode", frozenset({"review"}))
-        or route.model not in {REVIEW_MODEL, EXACT_REVIEW_MODEL}
+        or route.model != EXACT_REVIEW_MODEL
         # This socket uses the same pinned key as the ordinary author worker.
         # Configuration cannot turn that into a distinct billing principal.
         or type(shared_key_author) is not ProviderRoute
