@@ -34,3 +34,26 @@ and a different invocation, and the retained bytes must survive both paths.
 
 No such quarantine-to-successor operation was found in the installed Core.
 This recovery design performs no transition and supplies no receipt for run 6.
+
+## Protected readback preparation
+
+The fixed ingress accepts only the sealed operation, the candidate release digest,
+and a status or recovery action from the commissioned kernel peer UID. Mount
+the status callback first. Keep the recovery callback unmounted for readback
+qualification. A successful status read confirms the current owner readback
+only. It does not release the original or admit a successor.
+
+The previously enrolled independent reviewer is `uif-review` (UID 883).
+The reviewer maintainer supplies the independently pinned, root-protected profile
+and verifies the hosted account principal, credential epoch, no-write runtime,
+and included-only entitlement under that actual role. Use the existing enrolled
+Python environment and protected profile configuration for:
+
+```text
+python -I -B -m uif.stokowski_cloudflare.review_profile_bootstrap register --config <protected-profile-json> --config-sha256 <independent-canonical-digest>
+python -I -B -m uif.stokowski_cloudflare.review_profile_bootstrap verify --config <protected-profile-json> --config-sha256 <independent-canonical-digest>
+```
+
+The existing maintainer owns the exact protection and account authentication
+handoff. A personal CLI session under UID 1000, a quota read alone, or the
+historical reviewer's current profile cannot supply the new hosted observer.

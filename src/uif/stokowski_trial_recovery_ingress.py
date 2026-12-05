@@ -1,0 +1,53 @@
+"""Fixed native owner ingress for the sealed UIF-1374 recovery original."""
+
+import asyncio
+import json
+import re
+
+from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals, _read_deadline
+from .stokowski_trial_unknown_recovery import OPERATION
+
+
+def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, recover=None):
+    """Bind a protected peer to status or the single configured owner action.
+
+    The existing owner transport provides the connected socket and the
+    commissioned peer UID. This module does not open a listener or grant an
+    operator role. Omit the recovery callback for a readback-only installation.
+    """
+    if (
+        type(owner_uid) is not int or owner_uid < 0
+        or not isinstance(release_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", release_sha256)
+        or not callable(read_identity) or (recover is not None and not callable(recover))
+    ):
+        raise ValueError("Recovery ingress lacks its commissioned owner binding")
+
+    def receive(connection):
+        _peer_equals(connection, owner_uid)
+        raw = _read_deadline(connection, 4, limit=1024)
+        request = json.loads(raw)
+        if (
+            type(request) is not dict or request.keys() != {"operation", "release_sha256", "action"}
+            or request["operation"] != OPERATION or request["release_sha256"] != release_sha256
+            or request["action"] not in ("status", "recover")
+        ):
+            raise ValueError("Recovery ingress request does not match the sealed owner operation")
+        return request["action"]
+
+    async def handle(connection):
+        action = await asyncio.to_thread(receive, connection)
+        if action == "status":
+            # The native owner reads its current task and exact held original.
+            response = {
+                "operation": OPERATION, "release_sha256": release_sha256,
+                "identity_matches": await read_identity() is True,
+                "recovery_mounted": recover is not None,
+            }
+        elif recover is None:
+            response = {"operation": OPERATION, "accepted": False}
+        else:
+            response = {"operation": OPERATION, "accepted": await recover(OPERATION) is True}
+        connection.settimeout(4)
+        await asyncio.to_thread(connection.sendall, json.dumps(response, sort_keys=True).encode("ascii"))
+
+    return handle
