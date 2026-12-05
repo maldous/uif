@@ -698,6 +698,16 @@ scope, source, terminal result and workspace postimages in Core's existing
 settlement. The guarded reviewer checks both receipts against its candidate.
 The configured CLI's thread ID cannot supply this App Server proof.
 
+Commission the private writer App Server beside the current stock service.
+Use `render_stock_writer_launch_dropin` for the private unit's working
+directory and `verify_stock_writer_launch_directory` to check the protected
+release layout. The launch directory and its four empty metadata mount
+targets must be root-owned and read-only. Verify permitted workspace writes,
+refused sibling and launch-directory writes, and read-only assessment through
+the actual candidate listener without sending a model turn. Obtain the
+protected credential and tool-policy bindings and the exact claim and path
+grant through their existing owners before selecting writable work.
+
 The reviewer maintainer binds `GuardedNativeReviewPort` to the existing
 UID 883 read-only profile and UID 879 guard through the protected owner.
 The actor using UID 1000 supplies the verified current Core assertion for
