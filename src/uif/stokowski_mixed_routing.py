@@ -75,6 +75,11 @@ def bind_mixed_routing(release: MixedRoutingRelease):
         raise ValueError("Mixed routing does not enroll local inference")
 
     scope = release.ordinary_author
+    if type(release.observe_owner) is OrdinaryRouteOwner and scope is None and any(
+        route.provider == "openrouter" and "author" in route.roles
+        for route in release.observe_owner.routes
+    ):
+        raise ValueError("Ordinary OpenRouter author transport is not enrolled")
     if scope is not None and (
         type(scope) is not OrdinaryCoreAuthorScope
         or type(release.observe_owner) is not OrdinaryRouteOwner

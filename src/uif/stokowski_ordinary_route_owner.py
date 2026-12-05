@@ -25,13 +25,15 @@ class OrdinaryRouteOwner:
     repository: str
     assessment_source: str
     routes: tuple[ProviderRoute, ...]
+    native_roles: frozenset[str] | None = None
 
     def admits_prepared_source(self, path, issue, record):
         """Match the exact selected UIF source before using its prepared workspace."""
         selection = record.get("selection")
         return (
             self.repository == "maldous/uif"
-            and any("author" in route.roles for route in self.routes)
+            and ("author" in (self.native_roles or ())
+                 or any("author" in route.roles for route in self.routes))
             and path.parent == self.workspace_root and path.name == issue.identifier
             and type(selection) is dict
             and (selection.get("repo"), selection.get("ref")) == (self.repository, "refs/heads/develop")
@@ -47,6 +49,11 @@ class OrdinaryRouteOwner:
                    or (route.workspace_id, route.project_id, route.repository)
                    != (self.workspace_id, self.project_id, self.repository) for route in self.routes)
             or len({route.route_id for route in self.routes}) != len(self.routes)
+            or (self.native_roles is not None and (
+                type(self.native_roles) is not frozenset
+                or not self.native_roles <= {"assess", "author", "review", "publish"}
+                or any(route.roles & self.native_roles for route in self.routes)
+            ))
         ):
             raise ValueError("Ordinary route enrollment does not match the native project")
 
@@ -67,7 +74,9 @@ class OrdinaryRouteOwner:
                 if stage.role in route.roles and (route not in scoped_routes or key == issue_scope)
             )
             if not routes:
-                return NativeRunner.CONFIGURED
+                if self.native_roles is None or stage.role in self.native_roles:
+                    return NativeRunner.CONFIGURED
+                return None
             try:
                 return self._request(publication, stage, routes)
             except (OSError, ValueError, TypeError, KeyError, AttributeError, Unavailable):

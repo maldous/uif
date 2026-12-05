@@ -435,6 +435,35 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.stock.assert_awaited_once()
         self.assertIsNone(self.stock.await_args.args[1].fallback_model)
 
+    async def test_ordinary_restoration_uses_only_explicit_native_roles(self):
+        from uif.stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
+        from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkout = root / "UIF-1"
+            stage = NativeStage("issue", checkout.name, "investigate", "author", 1, 0,
+                                "b" * 64, "plan", checkout)
+            owner = OrdinaryRouteOwner(root, "workspace", "project", "maldous/uif", "a" * 40,
+                                       (), frozenset({"author", "publish"}))
+            observe = owner.bind(None)
+            self.assertIs(await observe(stage), NativeRunner.CONFIGURED)
+            self.assertIsNone(await observe(replace(stage, stage="assess", role="assess")))
+            self.assertTrue(owner.admits_prepared_source(
+                checkout, SimpleNamespace(identifier="UIF-1"),
+                {"selection": {"repo": "maldous/uif", "ref": "refs/heads/develop", "commit": "a" * 40}},
+            ))
+            hosted = ProviderRoute("unbound-writer", "openrouter", "opencode", "fixture/author:free",
+                                   *("a" * 64,) * 4, "workspace", "project", "maldous/uif",
+                                   frozenset({"author"}))
+            with self.assertRaises(ValueError):
+                replace(owner, routes=(hosted,)).bind(None)
+            discovery = NormalProviderDiscovery((), clock=lambda: 2, interval=10, timeout=5)
+            with self.assertRaisesRegex(ValueError, "author transport is not enrolled"):
+                bind_mixed_routing(MixedRoutingRelease(
+                    discovery, replace(owner, routes=(hosted,), native_roles=frozenset({"publish"})),
+                ))
+
     async def test_mixed_catalogue_preserves_separately_enrolled_assessment(self):
         from uif.stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
         from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
