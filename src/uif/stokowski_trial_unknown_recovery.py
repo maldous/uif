@@ -117,3 +117,64 @@ async def reconcile_unknown_trial_assessment(owner, issue, publication, expected
     attempt.settlement_record = replacement
     owner._save_settlement(issue, replacement)
     return await owner._resume_settlement(issue, attempt)
+
+
+RUN_STATE_COMMENT = "36f59426-c28e-4766-b581-da91899bcf29"
+
+
+async def issue_trial_recovery_fence(owner, issue, publication, expected_sha256, parse_tracking):
+    """Transfer the exact completed native task to a scoped recovery task.
+
+    Entry is for the admitted Core owner operation only. Read the original
+    issue and complete Linear thread through Core's authenticated client before
+    shifting task custody. Do not call this from a tracker edit or a timer.
+    """
+    old = owner._tasks.get(issue.id)
+    attempt = owner.running.get(issue.id)
+    if (
+        owner.project_name != "UIF" or issue.id != ISSUE_ID or attempt is None
+        or old is None or not old.done() or issue.id not in owner.claimed
+        or publication.scope(issue) != SCOPE_SHA256
+    ):
+        return False
+    record = attempt.settlement_record
+    if (
+        record.get("phase") != "report-unknown" or record.get("run") != 6
+        or record.get("provider_intent", {}).get("invocation") != OPERATION
+    ):
+        return False
+    current = await owner._ensure_linear_client().fetch_issue(issue.id, owner.cfg.tracker.project_slug)
+    comments = await owner._publication_comments(issue.id)
+    tracking = parse_tracking(comments)
+    if (
+        current is None or current.id != ISSUE_ID or publication.scope(current) != SCOPE_SHA256
+        or current.state != issue.state
+        or not isinstance(tracking, dict)
+        or (tracking.get("type"), tracking.get("state"), tracking.get("run")) != ("state", "assess", 6)
+    ):
+        return False
+    markers = [index for index, comment in enumerate(comments) if comment.get("id") == RUN_STATE_COMMENT]
+    if len(markers) != 1 or parse_tracking([comments[markers[0]]]) != tracking or any(
+        comment.get("body", "").lstrip().startswith("<!-- stokowski:report")
+        for comment in comments[markers[0] + 1:]
+    ):
+        return False
+    if (
+        owner._tasks.get(issue.id) is not old or owner.running.get(issue.id) is not attempt
+        or attempt.settlement_record is not record or not old.done() or issue.id not in owner.claimed
+        or owner._issue_state_runs.get(issue.id) != 6
+    ):
+        return False
+
+    async def recover():
+        async def assert_fenced():
+            if not old.done() or owner._tasks.get(issue.id) is not asyncio.current_task():
+                raise RuntimeError("Original Core task fence changed")
+        return await reconcile_unknown_trial_assessment(
+            owner, current, publication, expected_sha256, assert_fenced,
+        )
+
+    # Install the successor task in the native registry before yielding.
+    recovery = asyncio.create_task(recover())
+    owner._tasks[issue.id] = recovery
+    return await recovery

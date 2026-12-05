@@ -51,7 +51,7 @@ class TrialUnknownRecoveryTests(unittest.IsolatedAsyncioTestCase):
         import asyncio
         from uif.stokowski_trial_unknown_recovery import reconcile_unknown_trial_assessment
 
-        issue = SimpleNamespace(id=ISSUE_ID, identifier="UIF-1374")
+        issue = SimpleNamespace(id=ISSUE_ID, identifier="UIF-1374", state="Todo")
         row = {"issue_id": ISSUE_ID, "scope_sha256": SCOPE_SHA256, "run": 6, "state": "assess",
                "phase": "report-unknown", "report_posted": False,
                "provider_intent": {"invocation": OPERATION}}
@@ -102,3 +102,43 @@ class TrialUnknownRecoveryTests(unittest.IsolatedAsyncioTestCase):
             owner.running.clear()
             owner.claimed.clear()
             self.assertFalse(await reconcile_unknown_trial_assessment(owner, issue, publication, pin, fence))
+
+    async def test_fence_issuer_replaces_only_a_completed_original_task(self):
+        import asyncio
+        from unittest.mock import patch
+        from uif.stokowski_trial_unknown_recovery import issue_trial_recovery_fence, RUN_STATE_COMMENT
+
+        issue = SimpleNamespace(id=ISSUE_ID, identifier="UIF-1374", state="Todo")
+        attempt = SimpleNamespace(settlement_record={
+            "phase": "report-unknown", "run": 6, "provider_intent": {"invocation": OPERATION},
+        })
+        comments = [{"id": RUN_STATE_COMMENT, "body": "<!-- stokowski:state -->"}]
+        client = SimpleNamespace(fetch_issue=AsyncMock(return_value=issue))
+        owner = SimpleNamespace(
+            project_name="UIF", running={ISSUE_ID: attempt}, claimed={ISSUE_ID},
+            _tasks={}, _issue_state_runs={ISSUE_ID: 6}, _ensure_linear_client=lambda: client,
+            cfg=SimpleNamespace(tracker=SimpleNamespace(project_slug="uif")),
+            _publication_comments=AsyncMock(return_value=comments),
+        )
+        publication = SimpleNamespace(scope=lambda _: SCOPE_SHA256)
+        tracking = lambda _: {"type": "state", "state": "assess", "run": 6}
+        old = asyncio.get_running_loop().create_future()
+        owner._tasks[ISSUE_ID] = old
+        args = (owner, issue, publication, "a" * 64, tracking)
+        self.assertFalse(await issue_trial_recovery_fence(*args))
+        client.fetch_issue.assert_not_awaited()
+        old.set_result(None)
+
+        async def reconcile(_owner, _issue, _publication, _pin, fence):
+            self.assertIsNot(owner._tasks[ISSUE_ID], old)
+            await fence()
+            return True
+
+        with patch("uif.stokowski_trial_unknown_recovery.reconcile_unknown_trial_assessment",
+                   new=AsyncMock(side_effect=reconcile)) as settle:
+            comments.append({"id": "later", "body": "<!-- stokowski:report -->"})
+            self.assertFalse(await issue_trial_recovery_fence(*args))
+            self.assertIs(owner._tasks[ISSUE_ID], old)
+            comments.pop()
+            self.assertTrue(await issue_trial_recovery_fence(*args))
+            settle.assert_awaited_once()
