@@ -656,6 +656,27 @@ otherwise record the exact missing authority or interface. Do not treat
 historical-only custody, an account name or a role alias as acceptance.
 See [the reviewer commissioning steps](../windmill/protected-project-polling.md#commission-the-existing-independent-reviewer).
 
+### Bind protected review to current Foo Native Core
+
+The enrolled guarded review profile can be verified independently of a live
+caller. Its paired-Control exact-result reader expects an ordinary completion
+signal with that authority's claim, grant and retained attempt. The current
+Foo Native Core path captures a native review reservation with the authoritative
+candidate checkpoint, author settlement, issue scope and current owner. Check
+the applicable authority before selecting a caller. Starting the paired
+reviewer alone cannot supply those inputs for current Core work.
+
+Reuse the commissioned reviewer identity, read-only evaluation profile, exact
+submit and same-original observer, and protected verdict custody. The standing
+caller must carry the exact Core candidate and review invocation through that
+boundary and return a correlated, independently authored full-scope review
+report to Core. Core accepts its normal review report with the matching
+candidate binding and required scope qualifiers. A retained accepted flag
+from paired Control's no-write completion verdict does not supply that report.
+Keep missing or uncertain verdicts on their original operation. Verify both
+accepted and refused outcomes at Core's existing publication boundary before
+selecting the caller on Foo.
+
 ### Diagnose before calling the next action
 
 For a replacement ordinary release, report authenticated startup and each
