@@ -51,7 +51,9 @@ def bind_trial_assessment(release):
                 call.prompt + "\n\nFor this read-only assessment, the verified owner-selected "
                 "working edition is " + json.dumps(source, sort_keys=True) +
                 ". If the native assessment qualifies, use that exact routing.working_source "
-                "and return the full Core report as one JSON object. If an input remains "
+                "and return one complete, compact JSON report with only the required fields. "
+                "State only decisive evidence. Do not repeat the prompt or include reasoning prose. "
+                "If an input remains "
                 "unavailable, report blocked without choosing a substitute edition."
             )
             result = await sender(replace(call, prompt=prompt))

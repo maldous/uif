@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 import os
@@ -13,7 +14,27 @@ SCOPE_SHA256 = "6320064e1fffb283ac96080d0445fad46126432becca22bc8dc7338631ab28e3
 OPERATION = "80974647567642778e4dfa6ff4739b53"
 
 
-async def retain_unknown_trial_assessment(publication, workspace, expected_sha256, assert_owner):
+RUN_STATE_COMMENT = "36f59426-c28e-4766-b581-da91899bcf29"
+
+
+@dataclass(frozen=True)
+class RecoveryOriginal:
+    run: int
+    operation: str
+    marker: str
+    receipt: tuple[tuple[str, str | int], ...] = ()
+
+
+RUN6 = RecoveryOriginal(6, OPERATION, RUN_STATE_COMMENT)
+RUN7 = RecoveryOriginal(
+    7, "727620e3870599561fd09b4e0c26c0e7", "a76fb229-c0bb-4e47-95c1-43f402825190",
+    (("generation", "gen-1796442361-JMp6mRRXY5T7WNhrmDrD"),
+     ("model", "baidu/ernie-5.5-flash-preview-20261110:free"), ("provider", "Baidu"),
+     ("cost", 0), ("finish", "length"), ("windmill_receipt", "01a24456-684a-eef5-ea3f-657654b0b001")),
+)
+
+
+async def retain_unknown_trial_assessment(publication, workspace, expected_sha256, assert_owner, *, original_spec=RUN6):
     """Archive immutable evidence only; the caller retains the native claim.
 
     Core must supply its current same-attempt owner assertion. The existing
@@ -37,21 +58,27 @@ async def retain_unknown_trial_assessment(publication, workspace, expected_sha25
     if type(original) is not dict or (
         original.get("issue_id"), original.get("scope_sha256"), original.get("run"),
         original.get("state"), original.get("phase"),
-    ) != (ISSUE_ID, SCOPE_SHA256, 6, "assess", "report-unknown"):
+    ) != (ISSUE_ID, SCOPE_SHA256, original_spec.run, "assess", "report-unknown"):
         raise ValueError("Settlement is outside the held assessment")
     intent = original.get("provider_intent")
     if (
-        type(intent) is not dict or intent.get("invocation") != OPERATION
+        type(intent) is not dict or intent.get("invocation") != original_spec.operation
         or original.get("report_posted") is not False
         or any(original.get(field) for field in (
             "report", "result_text", "expected_report_body", "post_disposition", "session_id",
         ))
     ):
         raise ValueError("Original outcome now requires normal receipt reconciliation")
+    if original_spec.receipt and (
+        original.get("kind") != "worker" or intent.get("role") != "assess"
+        or intent.get("model") != dict(original_spec.receipt)["model"]
+    ):
+        raise ValueError("Original hosted assessment does not bind the verified generation")
     await assert_owner()
     retained = publication.retain_stage_evidence(
-        workspace, None, "", [], state="assess", run=6,
-        context={"disposition": "report-unknown", "invocation": OPERATION,
+        workspace, None, "", [], state="assess", run=original_spec.run,
+        context={**({"provider_receipt": dict(original_spec.receipt)} if original_spec.receipt else {}),
+                 "disposition": "report-unknown", "invocation": original_spec.operation,
                  "settlement_sha256": expected_sha256,
                  "settlement_base64": base64.b64encode(raw).decode("ascii")},
     )
@@ -60,7 +87,7 @@ async def retain_unknown_trial_assessment(publication, workspace, expected_sha25
 
 
 async def reconcile_unknown_trial_assessment(owner, issue, publication, expected_sha256,
-                                              assert_original_fenced):
+                                              assert_original_fenced, *, original_spec=RUN6):
     """Prepare Core's existing gate-only settlement under its one issue task.
 
     The caller must supply authenticated evidence that the old assessment can
@@ -80,7 +107,7 @@ async def reconcile_unknown_trial_assessment(owner, issue, publication, expected
             or publication.scope(issue) != SCOPE_SHA256
             or owner.running.get(issue.id) is not attempt
             or owner._tasks.get(issue.id) is not task or issue.id not in owner.claimed
-            or owner._issue_state_runs.get(issue.id) != 6
+            or owner._issue_state_runs.get(issue.id) != original_spec.run
             or owner._issue_current_state.get(issue.id) not in {"assess", "delivery-exception"}
         ):
             raise RuntimeError("Original UIF-1374 Core owner changed")
@@ -91,25 +118,25 @@ async def reconcile_unknown_trial_assessment(owner, issue, publication, expected
     if recovery is not None:
         if (
             record.get("kind") != "gate-only" or record.get("state") != "delivery-exception"
-            or record.get("run") != 6 or recovery.get("invocation") != OPERATION
+            or record.get("run") != original_spec.run or recovery.get("invocation") != original_spec.operation
             or recovery.get("settlement_sha256") != expected_sha256
         ):
             raise RuntimeError("Existing UIF-1374 recovery differs from the original")
         return await owner._resume_settlement(issue, attempt)
 
     workspace = owner._settlement_path(issue)
-    retained = await retain_unknown_trial_assessment(publication, workspace, expected_sha256, bound_owner)
+    retained = await retain_unknown_trial_assessment(publication, workspace, expected_sha256, bound_owner, original_spec=original_spec)
     await bound_owner()
     if attempt.settlement_record is not record:
         raise RuntimeError("Original UIF-1374 settlement changed")
     replacement = {
         "kind": "gate-only", "phase": "transition", "issue_id": ISSUE_ID,
-        "identifier": issue.identifier, "scope_sha256": SCOPE_SHA256, "run": 6,
+        "identifier": issue.identifier, "scope_sha256": SCOPE_SHA256, "run": original_spec.run,
         "state": "delivery-exception", "target": "assess",
         "original_status": "controller-settled", "report_posted": False,
         "assessed_input": record.get("assessed_input"), "metrics": {},
         "unknown_assessment_recovery": {
-            "invocation": OPERATION, "disposition": "report-unknown",
+            "invocation": original_spec.operation, "disposition": "report-unknown",
             "settlement_sha256": expected_sha256, "retained_evidence": retained,
         },
     }
@@ -119,10 +146,7 @@ async def reconcile_unknown_trial_assessment(owner, issue, publication, expected
     return await owner._resume_settlement(issue, attempt)
 
 
-RUN_STATE_COMMENT = "36f59426-c28e-4766-b581-da91899bcf29"
-
-
-async def _read_recovery_tracking(owner, issue, publication, parse_tracking):
+async def _read_recovery_tracking(owner, issue, publication, parse_tracking, *, original_spec=RUN6):
     current = await owner._ensure_linear_client().fetch_issue(issue.id, owner.cfg.tracker.project_slug)
     if current is None or current.id != ISSUE_ID or publication.scope(current) != SCOPE_SHA256:
         return None, "linear-scope-changed"
@@ -132,11 +156,11 @@ async def _read_recovery_tracking(owner, issue, publication, parse_tracking):
     tracking = parse_tracking(comments)
     if (
         not isinstance(tracking, dict)
-        or (tracking.get("type"), tracking.get("state"), tracking.get("run")) != ("state", "assess", 6)
+        or (tracking.get("type"), tracking.get("state"), tracking.get("run")) != ("state", "assess", original_spec.run)
     ):
         return None, "linear-tracking-changed"
     markers = [index for index, comment in enumerate(comments)
-               if comment.get("id") == RUN_STATE_COMMENT]
+               if comment.get("id") == original_spec.marker]
     if len(markers) != 1 or parse_tracking([comments[markers[0]]]) != tracking:
         return None, "linear-marker-mismatch"
     if any(comment.get("body", "").lstrip().startswith("<!-- stokowski:report")
@@ -145,7 +169,7 @@ async def _read_recovery_tracking(owner, issue, publication, parse_tracking):
     return current, None
 
 
-async def inspect_trial_recovery(owner, issue, publication, parse_tracking):
+async def inspect_trial_recovery(owner, issue, publication, parse_tracking, *, original_spec=RUN6):
     """Read the exact pre-fence checks without changing native custody."""
     old = owner._tasks.get(issue.id)
     attempt = owner.running.get(issue.id)
@@ -157,37 +181,37 @@ async def inspect_trial_recovery(owner, issue, publication, parse_tracking):
         return None, "original-task-still-running"
     record = attempt.settlement_record
     if (
-        record.get("phase") != "report-unknown" or record.get("run") != 6
-        or record.get("provider_intent", {}).get("invocation") != OPERATION
+        record.get("phase") != "report-unknown" or record.get("run") != original_spec.run
+        or record.get("provider_intent", {}).get("invocation") != original_spec.operation
     ):
         return None, "in-memory-original-mismatch"
-    current, reason = await _read_recovery_tracking(owner, issue, publication, parse_tracking)
+    current, reason = await _read_recovery_tracking(owner, issue, publication, parse_tracking, original_spec=original_spec)
     if reason is not None:
         return None, reason
     if (
         owner._tasks.get(issue.id) is not old or owner.running.get(issue.id) is not attempt
         or attempt.settlement_record is not record or not old.done() or issue.id not in owner.claimed
-        or owner._issue_state_runs.get(issue.id) != 6
+        or owner._issue_state_runs.get(issue.id) != original_spec.run
     ):
         return None, "owner-changed-during-read"
     return (current, old), None
 
 
-async def issue_trial_recovery_fence(owner, issue, publication, expected_sha256, parse_tracking):
+async def issue_trial_recovery_fence(owner, issue, publication, expected_sha256, parse_tracking, *, original_spec=RUN6):
     """Transfer the exact completed native task to a scoped recovery task."""
-    context, reason = await inspect_trial_recovery(owner, issue, publication, parse_tracking)
+    context, reason = await inspect_trial_recovery(owner, issue, publication, parse_tracking, original_spec=original_spec)
     if reason is not None:
         return False
     current, old = context
 
     async def recover():
         async def assert_fenced():
-            if (await _read_recovery_tracking(owner, issue, publication, parse_tracking))[1] is not None:
+            if (await _read_recovery_tracking(owner, issue, publication, parse_tracking, original_spec=original_spec))[1] is not None:
                 raise RuntimeError("Original UIF-1374 Linear state or report changed")
             if not old.done() or owner._tasks.get(issue.id) is not asyncio.current_task():
                 raise RuntimeError("Original Core task fence changed")
         return await reconcile_unknown_trial_assessment(
-            owner, current, publication, expected_sha256, assert_fenced,
+            owner, current, publication, expected_sha256, assert_fenced, original_spec=original_spec,
         )
 
     # Install the successor task in the native registry before yielding.
@@ -197,7 +221,7 @@ async def issue_trial_recovery_fence(owner, issue, publication, expected_sha256,
 
 
 def bind_trial_unknown_owner_action(owner, publication, expected_sha256, parse_tracking,
-                                    authenticate_owner):
+                                    authenticate_owner, *, original_spec=RUN6):
     """Bind the fixed operation to the existing protected owner's ingress.
 
     The transport supplies its enrolled caller check. The action accepts no
@@ -211,11 +235,11 @@ def bind_trial_unknown_owner_action(owner, publication, expected_sha256, parse_t
         raise ValueError("Trial recovery action lacks its exact owner binding")
 
     async def recover(operation):
-        if operation != OPERATION or await authenticate_owner(operation, expected_sha256) is not True:
+        if operation != original_spec.operation or await authenticate_owner(operation, expected_sha256) is not True:
             return False
         issue = await owner._ensure_linear_client().fetch_issue(ISSUE_ID, owner.cfg.tracker.project_slug)
         if issue is None or issue.id != ISSUE_ID or publication.scope(issue) != SCOPE_SHA256:
             return False
-        return await issue_trial_recovery_fence(owner, issue, publication, expected_sha256, parse_tracking)
+        return await issue_trial_recovery_fence(owner, issue, publication, expected_sha256, parse_tracking, original_spec=original_spec)
 
     return recover

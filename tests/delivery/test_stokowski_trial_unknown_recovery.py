@@ -131,7 +131,7 @@ class TrialUnknownRecoveryTests(unittest.IsolatedAsyncioTestCase):
                          (None, "original-task-still-running"))
         old.set_result(None)
 
-        async def reconcile(_owner, _issue, _publication, _pin, fence):
+        async def reconcile(_owner, _issue, _publication, _pin, fence, **_):
             self.assertIsNot(owner._tasks[ISSUE_ID], old)
             await fence()
             client.fetch_issue.return_value = SimpleNamespace(id=ISSUE_ID, state="In Progress")
@@ -174,4 +174,36 @@ class TrialUnknownRecoveryTests(unittest.IsolatedAsyncioTestCase):
                    new=AsyncMock(return_value=True)) as issue_fence:
             self.assertTrue(await bound(OPERATION))
             client.fetch_issue.assert_awaited_once_with(ISSUE_ID, "uif")
-            issue_fence.assert_awaited_once_with(owner, issue, publication, "a" * 64, parse_tracking)
+            from uif.stokowski_trial_unknown_recovery import RUN6
+        issue_fence.assert_awaited_once_with(owner, issue, publication, "a" * 64, parse_tracking, original_spec=RUN6)
+
+    async def test_run7_archive_records_exact_truncated_generation_without_creating_report(self):
+        from uif.stokowski_trial_unknown_recovery import RUN7
+
+        row = {"issue_id": ISSUE_ID, "scope_sha256": SCOPE_SHA256, "run": 7, "state": "assess",
+               "kind": "worker", "phase": "report-unknown", "report_posted": False,
+               "provider_intent": {"invocation": RUN7.operation, "role": "assess",
+                                   "model": dict(RUN7.receipt)["model"]}}
+        raw = json.dumps(row).encode()
+        with TemporaryDirectory() as temporary:
+            workspace = Path(temporary)
+            retain = unittest.mock.Mock(return_value="archive")
+            publication = SimpleNamespace(
+                _open_scoped_directory=lambda *_: os.open(workspace, os.O_RDONLY),
+                _read_regular_bytes=lambda *_a, **_kw: raw, retain_stage_evidence=retain,
+            )
+            pin = sha256(raw).hexdigest()
+            with self.assertRaises(ValueError):
+                await retain_unknown_trial_assessment(publication, workspace, pin, AsyncMock())
+            await retain_unknown_trial_assessment(publication, workspace, pin, AsyncMock(), original_spec=RUN7)
+            args, kwargs = retain.call_args
+            self.assertEqual(args[1], None)
+            self.assertEqual(kwargs["run"], 7)
+            self.assertEqual(kwargs["context"]["provider_receipt"], dict(RUN7.receipt))
+            self.assertEqual(base64.b64decode(kwargs["context"]["settlement_base64"]), raw)
+            raw = json.dumps({**row, "expected_report_body": "a later report"}).encode()
+            with self.assertRaisesRegex(ValueError, "receipt reconciliation"):
+                await retain_unknown_trial_assessment(
+                    publication, workspace, sha256(raw).hexdigest(), AsyncMock(), original_spec=RUN7,
+                )
+            retain.assert_called_once()

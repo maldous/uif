@@ -18,8 +18,8 @@ from .stokowski_native_provider_runner import ReservedSender
 from .stokowski_trial_author_transport import TrialAuthorEndpoint, _encode
 from .stokowski_trial_hosted_transport import bind_hosted_account_reader, bind_hosted_trial_sender, serve_hosted_trial
 from .stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL, REVIEW_MODEL, eligible, observe
-from .stokowski_trial_recovery_site import ORIGINAL
-from .stokowski_trial_unknown_recovery import ISSUE_ID, OPERATION, SCOPE_SHA256
+from .stokowski_trial_recovery_site import ORIGINAL, RUN7_ORIGINAL
+from .stokowski_trial_unknown_recovery import ISSUE_ID, RUN6, RUN7, SCOPE_SHA256
 
 MODELS = {"assess": EXACT_MODEL, "review": EXACT_REVIEW_MODEL}
 _RUNTIME = Path("/run/uif1374-hosted-readonly")
@@ -36,17 +36,21 @@ def _previous_assessment_was_unsent(stage):
     """A retry can proceed only while the sealed predecessor remains current."""
     from stokowski import publication
 
-    if stage.run != 7:
+    if stage.run == 7:
+        prior, expected = RUN6, ORIGINAL
+    elif stage.run == 8:
+        prior, expected = RUN7, RUN7_ORIGINAL
+    else:
         return False
     record = publication.read(stage.workspace, Path(".stokowski/settlement.json"))
     retained = record.get("unknown_assessment_recovery")
     return (
         (record.get("issue_id"), record.get("scope_sha256"), record.get("run"),
          record.get("kind"), record.get("phase"), record.get("state"), record.get("target"))
-        == (ISSUE_ID, SCOPE_SHA256, 6, "gate-only", "complete", "delivery-exception", "assess")
+        == (ISSUE_ID, SCOPE_SHA256, prior.run, "gate-only", "complete", "delivery-exception", "assess")
         and not record.get("provider_intent")
         and type(retained) is dict
-        and (retained.get("invocation"), retained.get("settlement_sha256")) == (OPERATION, ORIGINAL)
+        and (retained.get("invocation"), retained.get("settlement_sha256")) == (prior.operation, expected)
     )
 
 

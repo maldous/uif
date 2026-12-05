@@ -5,7 +5,7 @@ import json
 import re
 
 from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals, _read_deadline
-from .stokowski_trial_unknown_recovery import OPERATION
+from .stokowski_trial_unknown_recovery import OPERATION, RUN6
 
 _DIAGNOSTICS = frozenset({
     "linear-issue-missing", "linear-scope-changed", "linear-state-changed",
@@ -15,7 +15,7 @@ _DIAGNOSTICS = frozenset({
 })
 
 
-def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, recover=None, diagnose=None):
+def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, recover=None, diagnose=None, operation_id=OPERATION):
     """Bind a protected peer to status or the single configured owner action.
 
     The existing owner transport provides the connected socket and the
@@ -36,7 +36,7 @@ def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, rec
         request = json.loads(raw)
         if (
             type(request) is not dict or request.keys() != {"operation", "release_sha256", "action"}
-            or request["operation"] != OPERATION or request["release_sha256"] != release_sha256
+            or request["operation"] != operation_id or request["release_sha256"] != release_sha256
             or request["action"] not in ("status", "recover")
         ):
             raise ValueError("Recovery ingress request does not match the sealed owner operation")
@@ -53,7 +53,7 @@ def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, rec
                     raise
                 identity = False
             response = {
-                "operation": OPERATION, "release_sha256": release_sha256,
+                "operation": operation_id, "release_sha256": release_sha256,
                 "identity_matches": identity, "recovery_mounted": recover is not None,
             }
             if diagnose is not None:
@@ -67,9 +67,9 @@ def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, rec
                     reason = "retained-identity-mismatch"
                 response["diagnostic"] = reason
         elif recover is None:
-            response = {"operation": OPERATION, "accepted": False}
+            response = {"operation": operation_id, "accepted": False}
         else:
-            response = {"operation": OPERATION, "accepted": await recover(OPERATION) is True}
+            response = {"operation": operation_id, "accepted": await recover(operation_id) is True}
         connection.settimeout(4)
         await asyncio.to_thread(connection.sendall, json.dumps(response, sort_keys=True).encode("ascii"))
 
@@ -77,20 +77,21 @@ def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, rec
 
 
 def bind_trial_live_recovery_ingress(*, owner, publication, owner_uid, release_sha256,
-                                     expected_sha256, parse_tracking, authenticate_owner, read_identity, diagnose=None):
+                                     expected_sha256, parse_tracking, authenticate_owner, read_identity, diagnose=None, original_spec=RUN6):
     """Compose the existing Core action into the owner-only transport."""
     from .stokowski_trial_unknown_recovery import bind_trial_unknown_owner_action
 
     recover = bind_trial_unknown_owner_action(
-        owner, publication, expected_sha256, parse_tracking, authenticate_owner,
+        owner, publication, expected_sha256, parse_tracking, authenticate_owner, original_spec=original_spec,
     )
     return bind_trial_recovery_ingress(
         owner_uid=owner_uid, release_sha256=release_sha256, read_identity=read_identity, recover=recover, diagnose=diagnose,
+        operation_id=original_spec.operation,
     )
 
 
 def install_trial_recovery_owner(orchestrator, publication, *, mount, owner_uid, release_sha256,
-                                 expected_sha256, parse_tracking, authenticate_owner, read_identity, diagnose=None):
+                                 expected_sha256, parse_tracking, authenticate_owner, read_identity, diagnose=None, original_spec=RUN6):
     """Mount the fixed action with the enrolled UIF owner's service lifetime."""
     from functools import wraps
 
@@ -118,7 +119,7 @@ def install_trial_recovery_owner(orchestrator, publication, *, mount, owner_uid,
             owner=owner, publication=publication, owner_uid=owner_uid, release_sha256=release_sha256,
             expected_sha256=expected_sha256, parse_tracking=parse_tracking,
             authenticate_owner=authenticate, read_identity=identity,
-            diagnose=diagnose_owner if diagnose is not None else None,
+            diagnose=diagnose_owner if diagnose is not None else None, original_spec=original_spec,
         )
         async with mount(handler):
             return await original_start(owner)
