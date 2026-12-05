@@ -27,7 +27,7 @@ def _get(path, key):
         client.close()
 
 
-def observe():
+def observe(*, model=MODEL, provider="Baidu"):
     """Run only in the credential-mounted, isolated worker."""
     observed = int(time.time())
     try:
@@ -37,14 +37,16 @@ def observe():
         if not 0 < len(key) <= 512 or sha256(key).hexdigest() != KEY_SHA256:
             return None
         account = _get("/api/v1/key", key)
-        offer = _get("/api/v1/models/baidu/ernie-5.5-flash-preview%3Afree/endpoints", key)
-        endpoints = [row for row in offer["endpoints"] if row.get("provider_name") == "Baidu"]
-        if len(endpoints) != 1 or offer.get("id") != MODEL:
+        from urllib.parse import quote
+
+        offer = _get("/api/v1/models/" + quote(model, safe="/") + "/endpoints", key)
+        endpoints = [row for row in offer["endpoints"] if row.get("provider_name") == provider]
+        if len(endpoints) != 1 or offer.get("id") != model:
             return None
         prices = endpoints[0]["pricing"]
         remaining = account["free_model_daily_requests"]["remaining"]
         return {
-            "model": MODEL, "observed_at": observed,
+            "model": model, "observed_at": observed,
             "same_key": True,
             "zero_cap": type(account.get("limit")) in (int, float) and account["limit"] == 0,
             "byok_in_cap": account.get("include_byok_in_limit") is True,
@@ -58,9 +60,9 @@ def observe():
         return None
 
 
-def eligible(row, now):
+def eligible(row, now, *, model=MODEL):
     return (
-        type(row) is dict and row.get("model") == MODEL
+        type(row) is dict and row.get("model") == model
         and type(row.get("observed_at")) is int and 0 <= now - row["observed_at"] < 90
         and all(row.get(field) is True for field in (
             "same_key", "zero_cap", "byok_in_cap", "headroom", "prompt_zero", "completion_zero",
@@ -108,6 +110,14 @@ def _verified_generation(response, generation, alias, exact, provider):
 
 def read_ernie_generation(response, key):
     """Read only the original generation using the same protected identity."""
+    return _read_generation(response, key, verified_ernie_generation)
+
+
+def read_reviewer_generation(response, key):
+    return _read_generation(response, key, verified_reviewer_generation)
+
+
+def _read_generation(response, key, verify):
     import re
     from urllib.parse import quote
 
@@ -121,6 +131,6 @@ def read_ernie_generation(response, key):
         generation = _get("/api/v1/generation?id=" + quote(identifier, safe=""), key)
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    if not verified_ernie_generation(response, generation):
+    if not verify(response, generation):
         return None
     return {field: generation[field] for field in ("id", "model", "provider_name", "total_cost")}
