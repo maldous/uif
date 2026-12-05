@@ -1,8 +1,11 @@
 """Pin the launch directory of the separately enrolled Foo writer App Server."""
 
+import os
 from pathlib import Path
 import re
 import stat
+
+from .stokowski_native_author_receipt import PreparedAuthorWorkspace
 
 
 _RELEASE_ROOT = Path("/opt/uif-stokowski")
@@ -51,3 +54,58 @@ def render_stock_writer_launch_dropin(release):
     This rendering neither defines nor starts a service.
     """
     return f"[Service]\nWorkingDirectory={stock_writer_launch_directory(release)}\n".encode("ascii")
+
+
+def _directory_identity(path, *, dir_fd=None, follow_symlinks=False):
+    flags = os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC
+    if not follow_symlinks:
+        flags |= os.O_NOFOLLOW
+    fd = os.open(path, flags, dir_fd=dir_fd)
+    try:
+        info = os.fstat(fd)
+        if info.st_nlink == 0:
+            raise ValueError("Stock writer directory was removed")
+        return info.st_dev, info.st_ino
+    finally:
+        os.close(fd)
+
+
+def bind_stock_writer_isolation(release, *, owner_pid, verify_enrolled_policy):
+    """Corroborate the stock author's authenticated peer with current host evidence.
+
+    The stock sender supplies its Unix peer PID. The protected owner supplies
+    the live MainPID reader and an async tool, credential, and workspace
+    confinement check for the exact prepared author operation.
+    """
+    launch_directory = stock_writer_launch_directory(release)
+    if not callable(owner_pid) or not callable(verify_enrolled_policy):
+        raise ValueError("Expected the enrolled stock writer's owner and policy readers")
+
+    def matches(prepared, pid, proc_fd):
+        return (
+            owner_pid() == pid
+            and verify_stock_writer_launch_directory(release) == launch_directory
+            and _directory_identity(prepared.workspace) == prepared.directory
+            and _directory_identity("cwd", dir_fd=proc_fd, follow_symlinks=True)
+            == _directory_identity(launch_directory)
+        )
+
+    async def assert_isolated(prepared, peer_pid):
+        if type(prepared) is not PreparedAuthorWorkspace or type(peer_pid) is not int or peer_pid <= 0:
+            return False
+        try:
+            # Keep this proc directory open across policy observation so a new
+            # process reusing the PID cannot satisfy the second cwd check.
+            proc_fd = os.open(f"/proc/{peer_pid}", os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            try:
+                return (
+                    matches(prepared, peer_pid, proc_fd)
+                    and await verify_enrolled_policy(prepared, peer_pid) is True
+                    and matches(prepared, peer_pid, proc_fd)
+                )
+            finally:
+                os.close(proc_fd)
+        except (OSError, ValueError):
+            return False
+
+    return assert_isolated

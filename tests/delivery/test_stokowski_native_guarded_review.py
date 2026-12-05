@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, skipUnless
 from unittest.mock import AsyncMock, Mock, patch
 
+from uif import stokowski_native_guarded_review as guarded
 from uif import stokowski_native_guarded_review_transport as transport
 from uif.effect_authority import AuthorityIdentity
 from uif.native_model_adapter import TurnKey, Unavailable, UnconfirmedTurn
@@ -19,8 +20,9 @@ from uif.provider_pool import PoolRequest, PoolSelection, ProviderRoute, RouteAv
 from uif.quota_handoff import LinearKey
 from uif.stokowski_cloudflare.ordinary_review_journal import ReviewCustody
 from uif.stokowski_native_guarded_review import (
-    GuardedNativeReviewRequest, GuardedNativeReviewResult,
+    GuardedNativeReviewPort, GuardedNativeReviewRequest, GuardedNativeReviewResult,
     GuardedNativeReviewState, bind_guarded_native_review_worker, install_guarded_review_recovery,
+    bind_current_guarded_review_assertion, bind_guarded_native_review_site_port,
     reserve_guarded_native_review,
 )
 from uif.stokowski_native_git_publisher import register_native_git_publication
@@ -54,6 +56,46 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
             assert_current=AsyncMock(), evaluate=evaluate, observe_terminal=terminal,
         )
 
+    async def test_current_assertion_is_exact_and_does_not_need_ordinary_claims(self):
+        workspace = Path(self.enterContext(TemporaryDirectory()))
+        stage = NativeStage(self.issue_id, "UIF-1", "independent-review", "review",
+                            8, 1, "a" * 64, "plan", workspace)
+        turn = TurnKey(self.issue_id, stage.stage, stage.run, stage.attempt,
+                       "4" * 32, "codex", self.model)
+        prompt = "review this fixture"
+        checkpoint = json.dumps({"issue": stage.issue_identifier, "issue_id": stage.issue_id,
+                                 "run": stage.run, "state": stage.stage,
+                                 "scope_sha256": stage.scope_sha256, "candidate": "f" * 40}).encode()
+        settlement = json.dumps({"issue_id": stage.issue_id, "identifier": stage.issue_identifier,
+                                 "run": stage.run, "scope_sha256": stage.scope_sha256,
+                                 "state": "investigate", "kind": "worker", "phase": "complete",
+                                 "target": stage.stage, "report_posted": True, "session_id": "author",
+                                 "report": {"routing": {"issue": stage.issue_identifier,
+                                                         "state": "investigate", "run": stage.run}}}).encode()
+        authority, comments = b'{"role":"review"}', b'[]'
+        request = GuardedNativeReviewRequest(
+            turn, stage.scope_sha256, *(sha256(raw).hexdigest() for raw in
+                                         (checkpoint, settlement, authority, comments)),
+            "f" * 40, "author", self.profile, self.account,
+            sha256(prompt.encode()).hexdigest(),
+        )
+        call_current, reservation_current = AsyncMock(), AsyncMock()
+        call = ModelCall(turn, stage, "", None, None, call_current)
+        reservation = NativeReviewReservation(stage, None, checkpoint, comments, authority, settlement,
+                                              "0" * 64, reservation_current)
+        assert_current = bind_current_guarded_review_assertion(call, reservation, request)
+        await assert_current(request)
+        call_current.assert_awaited_once()
+        reservation_current.assert_awaited_once()
+        changed = replace(request, candidate="0" * 40)
+        with self.assertRaises(Unavailable):
+            await assert_current(changed)
+        self.assertEqual(call_current.await_count, 1)
+        self.assertEqual(reservation_current.await_count, 1)
+        for field in ("checkpoint_sha256", "author_settlement_sha256", "authority_sha256", "comments_sha256"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                bind_current_guarded_review_assertion(call, reservation, replace(request, **{field: "0" * 64}))
+
     async def test_unacknowledged_attempt_is_observed_after_reopening_without_a_second_send(self):
         directory = Path(self.enterContext(TemporaryDirectory()))
         prompt = "fixture only"
@@ -79,6 +121,96 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
         terminal.reset_mock()
         self.assertEqual(await observe(request), terminal.return_value)
         terminal.assert_not_awaited()
+
+    def test_site_factory_keeps_recovery_client_plain_and_binds_active_client(self):
+        route = ProviderRoute("guarded", "codex", "codex", self.model, "a" * 64, self.account,
+                              "c" * 64, "d" * 64, "00000000-0000-4000-8000-000000000001",
+                              "00000000-0000-4000-8000-000000000002", "maldous/uif", frozenset({"review"}))
+        calls = []
+        def factory(*args, **kwargs):
+            calls.append((args, kwargs))
+            return GuardedNativeReviewPort(route, self.profile, AsyncMock(), AsyncMock())
+        port = bind_guarded_native_review_site_port(
+            route, self.profile, timeout_seconds=5, client_factory=factory,
+        )
+        self.assertEqual(calls, [((route, self.profile), {"timeout_seconds": 5})])
+        request = GuardedNativeReviewRequest(
+            TurnKey(self.issue_id, "independent-review", 8, 1, "4" * 32, "codex", self.model),
+            "a" * 64, "b" * 64, "c" * 64, "d" * 64, "e" * 64, "f" * 40,
+            "author", self.profile, self.account, "0" * 64,
+        )
+        assertion = AsyncMock()
+        active = port.bind_current(request, assertion)
+        self.assertIsNot(active, port)
+        self.assertEqual(calls[1], ((route, self.profile), {
+            "timeout_seconds": 5, "assert_current": assertion,
+        }))
+        base = GuardedNativeReviewPort(route, self.profile, AsyncMock(), AsyncMock())
+        with patch.object(transport, "bind_native_guarded_review_client", return_value=base) as default:
+            default_port = bind_guarded_native_review_site_port(
+                route, self.profile, timeout_seconds=5,
+            )
+        self.assertIsNotNone(default_port.bind_current)
+        default.assert_called_once_with(route, self.profile, timeout_seconds=5)
+
+    async def test_reservation_binds_the_active_port_factory_before_submit(self):
+        workspace = Path(self.enterContext(TemporaryDirectory()))
+        stage = NativeStage(self.issue_id, "UIF-1", "independent-review", "review",
+                            8, 1, "a" * 64, "plan", workspace)
+        turn = TurnKey(self.issue_id, stage.stage, stage.run, stage.attempt,
+                       "4" * 32, "codex", self.model)
+        checkpoint = {"issue": stage.issue_identifier, "issue_id": stage.issue_id,
+                      "run": stage.run, "state": stage.stage, "scope_sha256": stage.scope_sha256,
+                      "candidate": "f" * 40}
+        settlement = {"issue_id": stage.issue_id, "identifier": stage.issue_identifier,
+                      "run": stage.run, "scope_sha256": stage.scope_sha256,
+                      "state": "investigate", "kind": "worker", "phase": "complete",
+                      "target": stage.stage, "report_posted": True, "session_id": "author",
+                      "report": {"routing": {"issue": stage.issue_identifier,
+                                              "state": "investigate", "run": stage.run}}}
+        authority, comments = {"role": "review"}, []
+        checkpoint_raw, settlement_raw = json.dumps(checkpoint).encode(), json.dumps(settlement).encode()
+        authority_raw = json.dumps(authority, separators=(",", ":")).encode()
+        comments_raw = json.dumps(comments, separators=(",", ":")).encode()
+        reservation_current, call_current = AsyncMock(), AsyncMock()
+        reservation = NativeReviewReservation(stage, None, checkpoint_raw, comments_raw, authority_raw,
+                                              settlement_raw, "0" * 64, reservation_current)
+        route = ProviderRoute("guarded", "codex", "codex", self.model, "a" * 64, self.account,
+                              "c" * 64, "d" * 64, "00000000-0000-4000-8000-000000000001",
+                              "00000000-0000-4000-8000-000000000002", "maldous/uif", frozenset({"review"}))
+        source = sha256(json.dumps(checkpoint, sort_keys=True).encode()).hexdigest()
+        pool = PoolRequest(LinearKey(route.workspace_id, route.project_id, self.issue_id), "maldous/uif",
+                           source, stage.scope_sha256, turn.invocation, "fixture", "review", "new",
+                           (route.route_id,), author_account_sha256="e" * 64)
+        choice = PoolSelection(route, RouteAvailability(route, pool, "available", 1, 1, "a" * 64,
+                                                         True, True, True), None)
+        prompt = "sealed prompt"
+        request = GuardedNativeReviewRequest(
+            turn, stage.scope_sha256, *(sha256(raw).hexdigest() for raw in
+                                         (checkpoint_raw, settlement_raw, authority_raw, comments_raw)),
+            checkpoint["candidate"], settlement["session_id"], self.profile, self.account,
+            sha256(prompt.encode()).hexdigest())
+        submit, factory = AsyncMock(), Mock()
+        derived = GuardedNativeReviewPort(route, self.profile, submit,
+            AsyncMock(return_value=GuardedNativeReviewResult(request, "reviewer", "{}")))
+        factory.return_value = derived
+        port = GuardedNativeReviewPort(route, self.profile, AsyncMock(), AsyncMock(), factory)
+        call = ModelCall(turn, stage, "", None, None, call_current, Mock())
+        with patch.object(guarded, "review_route_is_distinct", return_value=True), \
+             patch.object(guarded, "validated_git_publication_binding",
+                          return_value=SimpleNamespace(candidate=checkpoint["candidate"], repo="maldous/uif")), \
+             patch.object(guarded, "_read_binding", return_value=checkpoint), \
+             patch.object(guarded, "_full_git_input", new=AsyncMock(return_value=b"")), \
+             patch.object(guarded, "_review_prompt", return_value=prompt), \
+             patch.object(guarded, "_validate_review_report", return_value={"verdict": "approve"}):
+            sender = await reserve_guarded_native_review(object(), stage, choice, reservation, port)
+            result = await sender.invoke(call)
+        self.assertEqual(result.session_id, "reviewer")
+        factory.assert_called_once()
+        bound_request, assertion = factory.call_args.args
+        self.assertEqual(bound_request, request)
+        await assertion(request)
+        submit.assert_not_awaited()
 
     @skipUnless(publication, "requires pinned installed Native Core")
     async def test_full_report_crosses_the_real_git_publication_boundary(self):

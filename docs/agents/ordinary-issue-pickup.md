@@ -708,6 +708,21 @@ the actual candidate listener without sending a model turn. Obtain the
 protected credential and tool-policy bindings and the exact claim and path
 grant through their existing owners before selecting writable work.
 
+For the Foo assessment pool, the protected mixed configuration can call
+`commission_foo_assessment` with the enabled base release, its enrolled
+stock subscription and route, the approved hosted assessment descriptors,
+and the existing catalogue reader. It binds Codex to the peer of the stock
+systemd service and queries each hosted route through the ordinary assessment
+socket. Core continues to select using current allowance and exact endpoint
+evidence. The returned release retains the other configured stages.
+
+For a separately commissioned writer, the pinned site file can export the
+callback returned by `bind_foo_writer_site` as `install_model_runner`.
+Its installer receives the running Core publication interface. The protected
+owner supplies the private socket, account epoch, tool-policy readback and
+per-attempt capture authority. Verify the socket peer and daemon working
+directory on that private unit before selecting it.
+
 The reviewer maintainer binds `GuardedNativeReviewPort` to the existing
 UID 883 read-only profile and UID 879 guard through the protected owner.
 The actor using UID 1000 supplies the verified current Core assertion for
@@ -730,6 +745,15 @@ checks the reviewer peer is UID 883. The listener carries only review submit
 and observation for the exact existing attempt. A submission receipt
 confirms the original was recorded. Only the separately observed full
 terminal report can advance native review.
+
+The native site can select `bind_guarded_native_review_site_port` for the
+registered reviewer and enable `core_challenge` on its receiver. For active
+observations and submissions, the reviewer asks the connected Core task to
+verify the exact request against its sealed candidate, current ownership and
+reservation. The reviewer also checks its local guard authority. Both checks
+run within the configured review timeout. After restart, Core can observe its
+retained original using the protected recovery reader. The evaluator and its
+full-report reader still require the guard owner's registered helper and slot.
 
 The protected Pool owner can prepare the full report with
 `bind_native_report_launch` when it holds the current Core model call,
