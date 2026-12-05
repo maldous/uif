@@ -86,6 +86,7 @@ def run_readonly(role, prompt, *, retain=None, original_response=None):
     }
     if role == "assess":
         payload["response_format"] = _assessment_format()
+        payload["reasoning"] = {"enabled": False}
     client = HTTPSConnection("openrouter.ai", timeout=90)
     try:
         client.request("POST", "/api/v1/chat/completions", body=json.dumps(payload), headers={

@@ -49,6 +49,7 @@ class HostedWorkerTests(unittest.TestCase):
                     client.request.assert_called_once()
                     assessment = json.loads(client.request.call_args.kwargs["body"])
                     self.assertEqual(assessment["max_tokens"], 8192)
+                    self.assertEqual(assessment["reasoning"], {"enabled": False})
                     fmt = assessment["response_format"]
                     schema = fmt["json_schema"]["schema"]["properties"]
                     self.assertEqual(fmt["type"], "json_schema")
