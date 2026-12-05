@@ -68,6 +68,19 @@ _RUN10_RECEIPT_SHA = "b8f487392399292a1b06526ac6a3fb17c52a740d9b0fde1a2611abfb43
 _RUN10_MANIFEST_SHA = "c8740e10df4fa8d461d0353950122bfc89c82a8236065959531564cb7e02d039"
 
 
+RUN11 = RecoveryOriginal(
+    11, "0ed5d0c636c96372bc9594983771ef73", "212b7307-6d6e-4e1e-b7f2-b032e738e1a4",
+    (("generation", "gen-1796448923-cJVsSp4Hnd8QlXRXGd7N"),
+     ("model", "baidu/ernie-5.5-flash-preview-20261110:free"), ("provider", "Baidu"),
+     ("cost", 0), ("finish", "length"), ("windmill_receipt", "01a244ba-74f8-7ad0-c93e-2dfa73fbeba0")),
+)
+RUN11_ORIGINAL = "e60b86fde89973f5db14b53259e5408a0967c237c63dcf411f0c8973bade8434"
+_RUN11_RECEIPT_DIR = Path("/opt/uif-stokowski/uif1374-run11-openrouter-evidence")
+_RUN11_RECEIPT_SHA = "8c5b550f996f212607f887ab374dfa156f2fc3dd232ed7b16cfedcb4b3efbdde"
+_RUN11_MANIFEST_SHA = "7c2d1da2ccd988d265232bca2852e789302dc92df48a62dd3d9899be454f1c11"
+_RUN11_CAPTURE_SHA = "51cf542f29870bc5c97dc200ac854ec3483aebec6163060a4dee2329678fd2c4"
+
+
 RUN7_RECEIPT_PATH = Path("/opt/uif-stokowski/uif1374-run7-openrouter-evidence/generation.json")
 RUN7_RECEIPT_SHA256 = "ce392aa5265d652d9bd321f050eab2310376c14c554d3138aaac64345a7f9849"
 
@@ -138,9 +151,37 @@ def _verified_run10_receipt():
     }}
 
 
+def _verified_run11_receipt():
+    raw = _read_receipt(_RUN11_RECEIPT_DIR / "generation.json")
+    manifest = _read_receipt(_RUN11_RECEIPT_DIR / "terminal-recovery-proof.json")
+    if sha256(raw).hexdigest() != _RUN11_RECEIPT_SHA or sha256(manifest).hexdigest() != _RUN11_MANIFEST_SHA:
+        raise ValueError("Run-11 protected evidence digest differs")
+    generation, proved = json.loads(raw), json.loads(manifest)
+    expected = dict(RUN11.receipt)
+    if (
+        (generation.get("generation"), generation.get("finish"), generation.get("total_cost"),
+         generation.get("same_generation_valid"), generation.get("provider"))
+        != (expected["generation"], "length", 0, True, expected["provider"])
+        or (proved.get("issue"), proved.get("run"), proved.get("operation"),
+            proved.get("generation"), proved.get("core_event"))
+        != ("UIF-1374", RUN11.run, RUN11.operation, expected["generation"], "report-blocked")
+        or proved["originals"]["settlement"]["sha256"] != RUN11_ORIGINAL
+        or proved["originals"]["generation"]["sha256"] != _RUN11_RECEIPT_SHA
+        or proved["originals"]["completion"]["sha256"] != _RUN11_CAPTURE_SHA
+    ):
+        raise ValueError("Run-11 terminal assessment evidence differs")
+    return {"provider_receipt": {
+        "windmill_receipt": expected["windmill_receipt"], "sha256": _RUN11_RECEIPT_SHA,
+        "receipt_base64": base64.b64encode(raw).decode("ascii"),
+        "protected_original_manifest": proved, "manifest_sha256": _RUN11_MANIFEST_SHA,
+    }}
+
+
 def verified_provider_receipt(original_spec):
     if not original_spec.receipt:
         return {}
+    if original_spec == RUN11:
+        return _verified_run11_receipt()
     if original_spec == RUN10:
         return _verified_run10_receipt()
     if original_spec == RUN9:
