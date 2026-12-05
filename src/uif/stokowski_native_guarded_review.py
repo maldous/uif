@@ -23,7 +23,8 @@ from .stokowski_local_candidate_review import (
     _full_git_input, _read_binding, _review_prompt, _validate_review_report,
 )
 from .stokowski_native_provider_runner import (
-    ModelCall, NativeReviewReservation, ReservedSender, _protected_review_records, _validate_review_inputs,
+    ModelCall, NativeReviewReservation, ReservedSender, _canonical_json, _protected_review_records,
+    _validate_review_inputs,
 )
 from .stokowski_native_git_publisher import validated_git_publication_binding
 
@@ -39,6 +40,8 @@ class GuardedNativeReviewRequest:
     scope_sha256: str
     checkpoint_sha256: str
     author_settlement_sha256: str
+    authority_sha256: str
+    comments_sha256: str
     candidate: str
     author_session_id: str
     reviewer_profile_sha256: str
@@ -114,6 +117,7 @@ def bind_guarded_native_review_worker(custody, profile_sha256, *, reviewer_accou
             or type(request.turn.attempt) is not int or request.turn.attempt < 0
             or not all(type(pin) is str and _DIGEST.fullmatch(pin) for pin in (
                 request.scope_sha256, request.checkpoint_sha256, request.author_settlement_sha256,
+                request.authority_sha256, request.comments_sha256,
                 request.reviewer_account_sha256, request.prompt_sha256,
             ))
         ):
@@ -227,7 +231,9 @@ async def reserve_guarded_native_review(publication, stage, choice, review, port
             prompt = _review_prompt(binding, review.issue, comments, contents, _LIMIT)
             request = GuardedNativeReviewRequest(
                 call.turn, stage.scope_sha256, _bytes_pin(review.checkpoint_json),
-                _bytes_pin(review.author_settlement_json), exact.candidate, author_session,
+                _bytes_pin(review.author_settlement_json),
+                _bytes_pin(_canonical_json(authority, "review authority")),
+                _bytes_pin(_canonical_json(comments, "review comments")), exact.candidate, author_session,
                 port.profile_sha256, port.route.account_sha256, _bytes_pin(prompt.encode()),
             )
         except (OSError, KeyError, TypeError, ValueError):
@@ -323,7 +329,6 @@ def install_guarded_review_recovery(orchestrator, publication, port):
             if not _matches_result(request, result) or not owns():
                 return False
             current = await owner._publication_current_issue(issue)
-            comments = await owner._publication_comments(issue.id)
             config = owner._states_for(current)[request.turn.stage]
             authority = owner._delivery_authority(config.publication)
             if (
@@ -333,6 +338,7 @@ def install_guarded_review_recovery(orchestrator, publication, port):
                 or owner._issue_state_runs.get(issue.id) != request.turn.run
                 or owner._issue_current_state.get(issue.id) != request.turn.stage
                 or authority.get("role") != "review"
+                or _bytes_pin(_canonical_json(authority, "review authority")) != request.authority_sha256
             ):
                 return False
             checkpoint, current_record = _protected_review_records(publication, workspace)
@@ -342,13 +348,20 @@ def install_guarded_review_recovery(orchestrator, publication, port):
                 _bytes_pin(checkpoint) != request.checkpoint_sha256
                 or json.loads(current_record) != record
                 or exact.candidate != request.candidate or exact.repo != port.route.repository
-                or exact.human_context_sha256 != publication.human_context(comments)
             ):
                 return False
             await _full_git_input(publication, workspace, authority, binding, _LIMIT)
             report = _validate_review_report(publication, result.report, binding)
+            comments = await owner._publication_comments(issue.id)
+            latest_config = owner._states_for(current)[request.turn.stage]
+            latest_authority = owner._delivery_authority(latest_config.publication)
             latest_checkpoint, latest_record = _protected_review_records(publication, workspace)
-            if not owns() or latest_checkpoint != checkpoint or latest_record != current_record:
+            if (
+                not owns() or latest_checkpoint != checkpoint or latest_record != current_record
+                or exact.human_context_sha256 != publication.human_context(comments)
+                or _bytes_pin(_canonical_json(comments, "review comments")) != request.comments_sha256
+                or _bytes_pin(_canonical_json(latest_authority, "review authority")) != request.authority_sha256
+            ):
                 return False
             # Persist before the existing report writer. If that writer loses
             # its reply, Core reads its exact expected body; never invoke it

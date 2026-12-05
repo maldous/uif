@@ -24,6 +24,7 @@ from uif.stokowski_native_provider_runner import ModelCall, NativeIssueObservati
 
 try:
     from stokowski import publication, report as core_report
+    from stokowski.orchestrator import Orchestrator as InstalledCore
 except ModuleNotFoundError as error:
     if error.name != "stokowski":
         raise
@@ -53,7 +54,7 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
         directory = Path(self.enterContext(TemporaryDirectory()))
         prompt = "fixture only"
         turn = TurnKey(self.issue_id, "independent-review", 8, 1, "4" * 32, "codex", self.model)
-        request = GuardedNativeReviewRequest(turn, "a" * 64, "b" * 64, "c" * 64, "d" * 40,
+        request = GuardedNativeReviewRequest(turn, "a" * 64, "b" * 64, "c" * 64, "e" * 64, "f" * 64, "d" * 40,
                                              "author-1", self.profile, self.account,
                                              sha256(prompt.encode()).hexdigest())
         terminal = AsyncMock(return_value=None)
@@ -194,6 +195,7 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
         report_bodies = []
 
         class CoreOwner:
+            _resume_settlement = InstalledCore._resume_settlement
             project_name = "UIF"
             pool = None
             _pending_gates = {}
@@ -208,6 +210,9 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
                 self._tasks = {issue.id: asyncio.current_task()}
                 self._issue_state_runs = {issue.id: stage.run}
                 self._issue_current_state = {issue.id: stage.stage}
+                self.authority = json.loads(review.authority_json)
+                self._publication_receipts = {}
+                self.finished = Mock()
 
             def _settlement_path(self, _issue):
                 return root
@@ -221,7 +226,9 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
                     raise AssertionError("wrong attempt")
 
             def _states_for(self, _issue):
-                return {stage.stage: SimpleNamespace(publication=json.loads(review.authority_json))}
+                return {stage.stage: SimpleNamespace(publication=self.authority,
+                                                        transitions={"full-accept": "publish"}),
+                        "publish": SimpleNamespace(type="agent")}
 
             def _delivery_authority(self, authority):
                 return authority
@@ -231,20 +238,28 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
                 return issue
 
             async def _publication_comments(self, _issue):
-                return []
+                return [{"body": body} for body in report_bodies]
 
             async def _publish_run_report(self, _issue, attempt, workspace, state):
                 assert state == stage.stage and workspace == root
                 report = core_report.load(root, attempt.result_text)
                 assert publication.full_accept(report, binding)
                 posted()
-                attempt.settlement_record["expected_report_body"] = attempt.result_text
+                attempt.settlement_record.update(
+                    expected_report_body=attempt.result_text,
+                    post_disposition={"report": report, "publication_event": "full-accept",
+                                      "error": None, "event": "full-accept", "target": "publish"},
+                )
                 self._save_settlement(issue, attempt.settlement_record)
                 report_bodies.append(attempt.result_text)
                 raise OSError("lost Core report acknowledgment")
 
-            async def _resume_settlement(self, _issue, attempt):
-                return attempt.settlement_record.get("expected_report_body") in report_bodies
+            async def _transition(self, _issue, event, *, assessed_input, settlement):
+                assert event == "full-accept" and settlement is self.attempt.settlement_record
+                return True
+
+            def _finish_worker_bookkeeping(self, issue, attempt):
+                self.finished(issue, attempt)
 
         install_guarded_review_recovery(SimpleNamespace(Orchestrator=CoreOwner), publication, port)
         port.observe.side_effect = None
@@ -254,6 +269,11 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
         posted.assert_not_called()
 
         port.observe.side_effect = lambda req: GuardedNativeReviewResult(req, "reviewer-1", json.dumps(complete))
+        changed = CoreOwner()
+        changed.authority["finite_source_contributions"] = True
+        self.assertFalse(await changed._resume_settlement(issue, changed.attempt))
+        posted.assert_not_called()
+
         second = CoreOwner()
         self.assertFalse(await second._resume_settlement(issue, second.attempt))
         posted.assert_called_once()
@@ -265,6 +285,8 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
         port.observe.reset_mock()
         third = CoreOwner()
         self.assertTrue(await third._resume_settlement(issue, third.attempt))
+        third.finished.assert_called_once_with(issue, third.attempt)
+        self.assertEqual(json.loads(path.read_text())["phase"], "complete")
         posted.assert_called_once()
         port.observe.assert_not_awaited()
         port.submit.assert_not_awaited()
