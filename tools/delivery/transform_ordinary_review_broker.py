@@ -12,9 +12,15 @@ _WORK = '''    if (set(work) != {"prompt", "timeout_seconds"} or not isinstance(
 _ORDINARY_WORK = '''    work_fields = {"prompt", "timeout_seconds"}
     if "ordinary_review" in work:
         binding = work["ordinary_review"]
+        fields = {"profile_sha256", "evaluation_sha256"}
+        if isinstance(key, OrdinaryReviewLaunchKey) and isinstance(binding, dict) and "native_review" in binding:
+            from uif.ordinary_guarded_stock_child import check_native_review_binding
+
+            check_native_review_binding(binding["native_review"])
+            fields.add("native_review")
         if (key.role != "review" or type(binding) is not dict
-                or set(binding) != {"profile_sha256", "evaluation_sha256"}
-                or not all(_sha(pin) for pin in binding.values())
+                or set(binding) != fields
+                or not all(_sha(binding[pin]) for pin in ("profile_sha256", "evaluation_sha256"))
                 or not isinstance(cfg.get("ordinary_review"), dict)
                 or cfg["ordinary_review"].get("profile_sha256") != binding["profile_sha256"]):
             raise LaunchHold("ordinary_review_profile_binding")
@@ -62,7 +68,11 @@ _ORDINARY_CHILD = '''                if "ordinary_review" not in work:
                                                       witness, request, start_by, check_fence, startup=startup)
                     _monitor(child, cg, (out, err), work)
                 else:
-                    from uif.ordinary_guarded_stock_child import run_stream
+                    from uif.ordinary_guarded_stock_child import NATIVE_REVIEW_EVENT, NATIVE_REVIEW_TURN, run_stream
+
+                    native_review = work["ordinary_review"].get("native_review")
+                    turn_schema = NATIVE_REVIEW_TURN if native_review is not None else "uif.ordinary-guarded-stock-turn/2"
+                    event_schema = NATIVE_REVIEW_EVENT if native_review is not None else "uif.ordinary-guarded-stock-decision/2"
 
                     read_fd, write_fd = os.pipe2(os.O_CLOEXEC)
                     with os.fdopen(read_fd, "rb", buffering=0) as reader, \\
@@ -85,11 +95,12 @@ _ORDINARY_CHILD = '''                if "ordinary_review" not in work:
                             return True
 
                         event = run_stream(reader=reader, writer=child.stdin, raw=_wire({
-                            "schema": "uif.ordinary-guarded-stock-turn/2",
+                            "schema": turn_schema,
                             "request_sha256": request.digest, "prompt": work["prompt"],
                             "evaluation_sha256": work["ordinary_review"]["evaluation_sha256"],
                             "workspace": str(workspace), "codex_home": str(home),
                             "callback_path": str(path), "timeout_seconds": work["timeout_seconds"],
+                            **({"native_review": native_review} if native_review is not None else {}),
                             **{key: review[key] for key in ("model", "effort", "expected_user_id", "expected_plan_type")},
                         }), callback_root=witness, check_live=check_review_liveness)
                         if child.wait(timeout=4) != 0 or os.fstat(err.fileno()).st_size > LOG_LIMIT:
@@ -98,7 +109,7 @@ _ORDINARY_CHILD = '''                if "ordinary_review" not in work:
                         if (witness / "cancel.json").exists():
                             raise LaunchHold("ordinary_review_cancelled_before_settlement")
                         ordinary = (_record(path, 0), request.projection_sha256)
-                        if ordinary[0] != {"schema": "uif.ordinary-guarded-stock-decision/2",
+                        if ordinary[0] != {"schema": event_schema,
                                            "request_sha256": request.digest,
                                            "evaluation_sha256": work["ordinary_review"]["evaluation_sha256"], **event}:
                             raise LaunchHold("ordinary_review_decision_event")
@@ -118,9 +129,13 @@ _ORDINARY_OBSERVE = '''    if (action == "observe" and request.key.role == "revi
         if decision_pin is not None:
             event = _record(directory / ".role-helper" / "decision-event.json", 0, decision_pin)
             work = _record(directory / "request.json", owner, request.request_sha256)
+            from uif.ordinary_guarded_stock_child import NATIVE_REVIEW_EVENT
+
+            native_review = work.get("ordinary_review", {}).get("native_review")
+            event_schema = NATIVE_REVIEW_EVENT if native_review is not None else "uif.ordinary-guarded-stock-decision/2"
             if (manifest.get("workspace_sha256") != request.projection_sha256
                     or event.get("request_sha256") != request.digest
-                    or event.get("schema") != "uif.ordinary-guarded-stock-decision/2"
+                    or event.get("schema") != event_schema or event.get("native_review") != native_review
                     or event.get("evaluation_sha256") != work.get("ordinary_review", {}).get("evaluation_sha256")):
                 raise LaunchHold("ordinary_review_observation_binding")
             return {**asdict(result), "ordinary_proof": {
@@ -235,10 +250,16 @@ _ORDINARY_VALIDATION = '''def _check_ordinary_original(cfg, directory, request):
     intent = _record(directory / "intent.json", uid, key.intent_sha256)
     work = _record(directory / "request.json", uid, request.request_sha256)
     ordinary = work.get("ordinary_review")
+    review_fields = {"profile_sha256", "evaluation_sha256"}
+    if type(ordinary) is dict and "native_review" in ordinary:
+        from uif.ordinary_guarded_stock_child import check_native_review_binding
+
+        check_native_review_binding(ordinary["native_review"])
+        review_fields.add("native_review")
     if (set(work) != {"prompt", "timeout_seconds", "ordinary_review"}
             or not isinstance(work["prompt"], str) or not work["prompt"].strip()
             or type(work["timeout_seconds"]) is not int or not 1 <= work["timeout_seconds"] <= 600
-            or type(ordinary) is not dict or set(ordinary) != {"profile_sha256", "evaluation_sha256"}
+            or type(ordinary) is not dict or set(ordinary) != review_fields
             or ordinary["profile_sha256"] != typed["profile_sha256"]
             or not _sha(ordinary["evaluation_sha256"])):
         raise LaunchHold("ordinary_review_work")

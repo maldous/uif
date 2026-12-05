@@ -9,6 +9,7 @@ into a verdict.
 import argparse
 import os
 from pathlib import Path
+import re
 import select
 import stat
 import subprocess
@@ -20,12 +21,38 @@ from ..handoff_store import Hold, decode, require, wire
 
 _SCHEMA = 'uif.ordinary-guarded-stock-turn/1'
 _BOUND_SCHEMA = 'uif.ordinary-guarded-stock-turn/2'
+NATIVE_REVIEW_TURN = 'uif.ordinary-guarded-stock-turn/3'
 _CALLBACK_SCHEMA = 'uif.ordinary-guarded-stock-decision/1'
 _BOUND_CALLBACK_SCHEMA = 'uif.ordinary-guarded-stock-decision/2'
+NATIVE_REVIEW_EVENT = 'uif.ordinary-guarded-stock-report/1'
 _OUTPUT_SCHEMA = {'type':'object', 'additionalProperties':False,
                   'required':['accepted'], 'properties':{'accepted':{'type':'boolean'}}}
 _LIMIT = 64 * 1024
 _DECISION_LIMIT = 4096
+NATIVE_REPORT_LIMIT = 12 * 1024
+
+
+def check_native_review_binding(binding):
+    require(type(binding) is dict and binding.keys() == {'request_sha256', 'candidate'}
+            and type(binding['request_sha256']) is str
+            and re.fullmatch(r'[0-9a-f]{64}', binding['request_sha256'])
+            and type(binding['candidate']) is str
+            and re.fullmatch(r'[0-9a-f]{40}', binding['candidate']),
+            'ordinary_guarded_stock_child_native_binding')
+
+
+def check_native_report(report, candidate):
+    require(type(report) is dict and len(wire(report)) <= NATIVE_REPORT_LIMIT
+            and report.get('verdict') in ('approve', 'blocked')
+            and type(report.get('summary')) is str and bool(report['summary'].strip())
+            and type(report.get('routing')) is dict and report['routing'].get('candidate') == candidate,
+            'ordinary_guarded_stock_child_native_report')
+    if report['verdict'] == 'approve':
+        claims = report.get('claims')
+        require(type(claims) is list and bool(claims)
+                and all(type(claim) is dict and all(type(claim.get(key)) is str and claim[key].strip()
+                        for key in ('claim', 'evidence', 'source')) for claim in claims),
+                'ordinary_guarded_stock_child_native_report_claims')
 
 
 def _path(value):
@@ -40,12 +67,17 @@ def _request(raw, *, callback_root=None):
         'schema', 'request_sha256', 'prompt', 'model', 'effort', 'workspace', 'codex_home',
         'callback_path', 'timeout_seconds', 'expected_user_id', 'expected_plan_type'}
     schema = value.get('schema')
-    if schema == _BOUND_SCHEMA:
+    if schema in (_BOUND_SCHEMA, NATIVE_REVIEW_TURN):
         fields.add('evaluation_sha256')
-    require(set(value) == fields and raw == wire(value) and schema in (_SCHEMA, _BOUND_SCHEMA),
+    if schema == NATIVE_REVIEW_TURN:
+        fields.add('native_review')
+    require(set(value) == fields and raw == wire(value)
+            and schema in (_SCHEMA, _BOUND_SCHEMA, NATIVE_REVIEW_TURN),
             'ordinary_guarded_stock_child_request')
+    if schema == NATIVE_REVIEW_TURN:
+        check_native_review_binding(value['native_review'])
     pins = [value['request_sha256']]
-    if schema == _BOUND_SCHEMA:
+    if schema in (_BOUND_SCHEMA, NATIVE_REVIEW_TURN):
         pins.append(value['evaluation_sha256'])
     require(all(type(pin) is str and len(pin) == 64 and all(c in '0123456789abcdef' for c in pin)
                 for pin in pins) and type(value['prompt']) is str
@@ -223,10 +255,12 @@ class _RPC:
                     'ordinary_guarded_stock_child_rpc')
             return event['result']
 
-    def turn(self, thread_id, model, prompt, *, effort=None):
+    def turn(self, thread_id, model, prompt, *, effort=None, native_review=None):
         params = {'threadId':thread_id,
             'input':[{'type':'text','text':prompt,'textElements':[]}], 'approvalPolicy':'never',
-            'model':model, 'serviceTierForTurn':'default', 'outputSchema':_OUTPUT_SCHEMA}
+            'model':model, 'serviceTierForTurn':'default'}
+        if native_review is None:
+            params['outputSchema'] = _OUTPUT_SCHEMA
         if effort is not None:
             params['effort'] = effort
         start = self.request('turn/start', params)
@@ -242,14 +276,18 @@ class _RPC:
             turn = params.get('turn')
             if type(turn) is not dict or turn.get('id') != turn_id:
                 continue
+            limit = _DECISION_LIMIT if native_review is None else NATIVE_REPORT_LIMIT
             require(turn.get('status') == 'completed' and turn.get('error') is None
                     and turn.get('itemsView') == 'summary' and type(turn.get('items')) is list
                     and len(turn['items']) == 1 and type(turn['items'][0]) is dict
                     and turn['items'][0].get('type') == 'agentMessage'
                     and type(turn['items'][0].get('text')) is str
-                    and len(turn['items'][0]['text'].encode()) <= _DECISION_LIMIT,
+                    and len(turn['items'][0]['text'].encode()) <= limit,
                     'ordinary_guarded_stock_child_turn')
-            decision = decode(turn['items'][0]['text'].encode(), limit=_DECISION_LIMIT)
+            decision = decode(turn['items'][0]['text'].encode(), limit=limit)
+            if native_review is not None:
+                check_native_report(decision, native_review['candidate'])
+                return decision, turn_id
             require(set(decision) == {'accepted'} and type(decision['accepted']) is bool,
                     'ordinary_guarded_stock_child_decision')
             return decision['accepted'], turn_id
@@ -311,15 +349,24 @@ def run_stream(*, reader, writer, raw, clock=time.monotonic, close_input=True,
             'ordinary_guarded_stock_child_profile')
     thread_id = str(uuid.UUID(thread['thread']['id']))
     _verify_account(rpc.request('account/read', {'refreshToken':False}), request)
-    accepted, turn_id = rpc.turn(thread_id, request['model'], request['prompt'], effort=request['effort'])
-    decision_fields = {'thread_id':thread_id, 'turn_id':turn_id, 'accepted':accepted}
+    native_review = request.get('native_review')
+    result, turn_id = rpc.turn(thread_id, request['model'], request['prompt'],
+                               effort=request['effort'], native_review=native_review)
+    decision_fields = {'thread_id':thread_id, 'turn_id':turn_id}
+    if native_review is None:
+        decision_fields['accepted'] = result
+    else:
+        _verify_account(rpc.request('account/read', {'refreshToken':False}), request)
+        decision_fields.update(native_review=native_review, report=result)
     callback = {'schema':_CALLBACK_SCHEMA, 'request_sha256':request['request_sha256'], **decision_fields}
     if request['schema'] == _BOUND_SCHEMA:
         callback.update(schema=_BOUND_CALLBACK_SCHEMA, evaluation_sha256=request['evaluation_sha256'])
+    elif native_review is not None:
+        callback.update(schema=NATIVE_REVIEW_EVENT, evaluation_sha256=request['evaluation_sha256'])
     _callback(request['callback_path'], callback)
     if close_input:
         writer.close()
-    return {'accepted':accepted, 'thread_id':thread_id, 'turn_id':turn_id}
+    return decision_fields
 
 
 def run(*, codex, raw):

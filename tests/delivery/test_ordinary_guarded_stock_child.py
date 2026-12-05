@@ -40,6 +40,9 @@ class GuardedStockChildTest(unittest.TestCase):
             rpc.turn('thread-1', 'approved-model', 'review')
 
     def test_stream_adapter_emits_only_current_structured_decision(self):
+        self._stream()
+
+    def _stream(self, *, native=False, report_candidate='c' * 40):
         thread = '00000000-0000-4000-8000-000000000004'
         responses = [
             {'id':1, 'result':{}},
@@ -56,6 +59,12 @@ class GuardedStockChildTest(unittest.TestCase):
              'id':'turn-1', 'status':'completed', 'error':None, 'itemsView':'summary',
              'items':[{'type':'agentMessage', 'text':'{"accepted":true}'}]}}},
         ]
+        report = {'summary': 'Checked the sealed candidate', 'verdict': 'approve',
+                  'claims': [{'claim': 'Exact change', 'evidence': 'Exact diff', 'source': 'fixture.md'}],
+                  'routing': {'candidate': report_candidate}}
+        if native:
+            responses[-1]['params']['turn']['items'][0]['text'] = wire(report).decode()
+            responses.append({'id': 6, 'result': responses[1]['result']})
         class Writer(io.BytesIO):
             closed_by_adapter = False
             def close(self): self.closed_by_adapter = True
@@ -66,19 +75,33 @@ class GuardedStockChildTest(unittest.TestCase):
             raw = self._request(workspace=str(workspace), codex_home=str(home),
                                 callback_path=str(callback), schema='uif.ordinary-guarded-stock-turn/2',
                                 evaluation_sha256='b' * 64)
+            if native:
+                binding = {'request_sha256':'d' * 64, 'candidate':'c' * 40}
+                raw = wire(child.decode(raw) | {'schema':child.NATIVE_REVIEW_TURN, 'native_review':binding})
             responses[2]['result']['cwd'] = str(workspace)
             reader = io.BytesIO(b''.join(wire(row) + b'\n' for row in responses))
             writer = Writer()
             polls = []
+            if native and report_candidate != 'c' * 40:
+                with self.assertRaisesRegex(Hold, 'native_report'):
+                    child.run_stream(reader=reader, writer=writer, raw=raw)
+                self.assertFalse(callback.exists())
+                return
             result = child.run_stream(reader=reader, writer=writer, raw=raw,
                                       check_live=lambda: polls.append(True) or True)
-            self.assertEqual(result, {'accepted':True, 'thread_id':thread, 'turn_id':'turn-1'})
+            expected = {'report':report, 'native_review':binding} if native else {'accepted':True}
+            self.assertEqual(result, {'thread_id':thread, 'turn_id':'turn-1', **expected})
             self.assertTrue(writer.closed_by_adapter)
             self.assertGreater(len(polls), 1)
             self.assertEqual(child.decode(callback.read_bytes()), {
-                'schema':'uif.ordinary-guarded-stock-decision/2', 'request_sha256':'a'*64,
-                'evaluation_sha256':'b' * 64,
-                'thread_id':thread, 'turn_id':'turn-1', 'accepted':True})
+                'schema':child.NATIVE_REVIEW_EVENT if native else 'uif.ordinary-guarded-stock-decision/2',
+                'request_sha256':'a'*64, 'evaluation_sha256':'b' * 64, **result})
+
+    def test_stream_preserves_substantiated_native_report(self):
+        self._stream(native=True)
+
+    def test_stream_cannot_emit_a_report_for_another_candidate(self):
+        self._stream(native=True, report_candidate='f' * 40)
 
     def test_refuses_free_entitlement_before_opening_stream(self):
         with self.assertRaisesRegex(Hold, 'paid_entitlement'):

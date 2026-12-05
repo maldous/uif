@@ -1,11 +1,16 @@
+from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import os
 import unittest
 
-from uif.handoff_store import digest, wire
-from uif.stokowski_cloudflare.ordinary_foo_review_guard import FixedReviewGuard, TypedRoleHelper
+from uif.handoff_store import Hold, digest, wire
+from uif.native_model_adapter import TurnKey
+from uif.stokowski_cloudflare.ordinary_foo_review_guard import (
+    FixedReviewGuard, TypedRoleHelper, observe_typed_native_review, observe_typed_review,
+)
 from uif.stokowski_cloudflare.ordinary_review_worker import ReviewEvaluationRequest
+from uif.stokowski_native_guarded_review import GuardedNativeReviewRequest
 import test_ordinary_review_evidence as fixtures
 
 
@@ -50,3 +55,41 @@ class FixedReviewGuardTest(unittest.TestCase):
         helper = TypedRoleHelper(Path('/usr/local/libexec/uif-typed-role-helper'), 'a'*64, os.geteuid()+1)
         with self.assertRaisesRegex(Exception, 'helper_principal'):
             helper.call('observe', '0'*64)
+
+    def test_native_report_proof_is_bound_to_one_attempt_and_separate_from_verdict(self):
+        issue = self.case.signal.fence.scope.key.issue_id
+        request = GuardedNativeReviewRequest(
+            TurnKey(issue, 'independent-review', self.case.signal.run, 1, '1'*32, 'codex', 'model'),
+            self.case.signal.scope_sha256, '3'*64, '4'*64, '5'*64, '6'*64, '7'*40, 'author-session',
+            self.request.evaluator_profile_sha256, '9'*64, 'a'*64,
+        )
+        slot = digest({'schema':'uif-role-slot/2', 'lease_id':'lease1'})
+        launch = dict(self.launch, schema='uif-role-launch/3', role='review', slot=slot,
+                      key={'original_id':self.request.original_id, 'issue_id':issue,
+                           'intent_sha256':'b'*64, 'lease_id':'lease1'})
+        event = {'schema':'uif.ordinary-guarded-stock-report/1', 'request_sha256':digest(launch),
+                 'evaluation_sha256':digest(asdict(self.request)), 'thread_id':'reviewer-session',
+                 'turn_id':'turn-1', 'native_review':{'request_sha256':digest(asdict(request)),
+                                                     'candidate':request.candidate},
+                 'report':{'verdict':'blocked', 'summary':'One unresolved finding',
+                           'routing':{'candidate':request.candidate}}}
+        manifest = dict(self.manifest, artifacts={**self.manifest['artifacts'],
+                                                 'decision-event.json':digest(event)})
+        terminal = dict(self.terminal, request=digest(launch), output_sha256=digest(manifest), exit_code=0)
+        reply = {'request_sha256':digest(launch), 'state':'exited-clean', 'exit_code':0,
+                 'receipt_sha256':digest(terminal), 'output_sha256':digest(manifest),
+                 'ordinary_proof':{'launch':launch, 'terminal':terminal, 'manifest':manifest, 'event':event}}
+        helper = TypedRoleHelper(Path('/usr/local/libexec/uif-typed-role-helper'), 'a'*64, os.geteuid()+1)
+        original = dict(evaluation=self.request, slot=slot, launch_sha256=digest(launch),
+                        lease_id='lease1', role_policy_sha256='a'*64, reply=reply)
+        result = observe_typed_native_review(helper, native_request=request, **original)
+        self.assertEqual(result.report, wire(event['report']).decode())
+        self.assertEqual(result.evaluator_session_id, 'reviewer-session')
+        with self.assertRaisesRegex(Hold, 'native_event'):
+            observe_typed_native_review(helper, native_request=replace(
+                request, turn=replace(request.turn, attempt=2)), **original)
+        with self.assertRaisesRegex(Hold, 'decision_event'):
+            observe_typed_review(helper, **original)
+        event['report']['summary'] = 'Changed'
+        with self.assertRaisesRegex(Hold, 'guard_proof'):
+            observe_typed_native_review(helper, native_request=request, **original)
