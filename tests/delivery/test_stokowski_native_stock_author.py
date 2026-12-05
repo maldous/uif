@@ -86,12 +86,14 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
     def git(self, *args):
         return subprocess.check_output(("/usr/bin/git", *args), cwd=self.root, env=self.env, text=True).strip()
 
-    def protocol(self, *, final_user=None, wrong_terminal=False):
+    def protocol(self, *, final_user=None, wrong_terminal=False, drift_workspace=False):
         async def request(name, params):
             if name == "initialize":
                 return {}
             if name == "thread/start":
                 self.assertEqual(params["sandbox"], "workspace-write")
+                if drift_workspace:
+                    (self.root / "proof.md").write_text("unowned prior change\n")
                 return self.thread_result
             if name == "turn/start":
                 self.assertEqual(params["threadId"], self.thread)
@@ -171,6 +173,11 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
             await sender.invoke(self.call)
         self.assertEqual(self.submitted(), [])
         self.thread_result["sandbox"]["writableRoots"].pop()
+        request, frames = self.protocol(drift_workspace=True)
+        with request, frames, self.assertRaises(Unavailable):
+            await sender.invoke(self.call)
+        self.assertEqual(self.submitted(), [])
+        (self.root / "proof.md").write_text("baseline\n")
         self.quota["accountId"] = "different-subscription"
         request, frames = self.protocol()
         with request, frames, self.assertRaises(Unavailable):

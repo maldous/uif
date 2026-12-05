@@ -141,6 +141,13 @@ async def _author_result(port, call, prepared):
                         or port.credential_epoch() != route.credential_epoch_sha256
                         or await port.assert_isolated(prepared, pid) is not True):
                     raise ValueError("Stock Codex owner changed before send")
+                fresh_authority = await port.capture_authority(call)
+                fresh_workspace = await prepare_author_workspace(
+                    prepared.workspace, call.stage, call.turn, route, fresh_authority,
+                    call.assert_current, max_file_bytes=prepared.max_file_bytes,
+                )
+                if fresh_workspace != prepared:
+                    raise ValueError("Prepared stock author workspace changed before send")
                 await call.assert_current()
                 accepted = []
                 entered = True
