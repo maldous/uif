@@ -8,6 +8,7 @@ from .provider_pool import PoolSelection, ProviderRoute
 from .stokowski_native_provider_runner import (
     NativeReviewReservation, NativeRunner, NativeStage, ReservedSender, install_provider_roster,
 )
+from .stokowski_native_offmenu_author_runner import install_prepared_author
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
 from .stokowski_provider_observer import OwnerProviderRequest, bind_provider_observer
 from .stokowski_uif1359_composition import UIF1359CompositionPorts, reserve_uif1359_sender
@@ -77,5 +78,10 @@ def bind_mixed_routing(release: MixedRoutingRelease):
             orchestrator, publication, release.discovery, observe, reserve, configured,
             pooled_lifecycle_roles=("assess", "publish"),
         )
+        if type(release.observe_owner) is OrdinaryRouteOwner and release.observe_owner.repository == "maldous/uif":
+            install_prepared_author(
+                orchestrator, publication, project="UIF",
+                admits_source=release.observe_owner.admits_prepared_source,
+            )
 
     return install

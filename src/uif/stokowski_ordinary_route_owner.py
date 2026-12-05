@@ -25,6 +25,19 @@ class OrdinaryRouteOwner:
     assessment_source: str
     routes: tuple[ProviderRoute, ...]
 
+    def admits_prepared_source(self, path, issue, record):
+        """Match the exact selected UIF source before using its prepared workspace."""
+        selection = record.get("selection")
+        return (
+            self.repository == "maldous/uif"
+            and any("author" in route.roles for route in self.routes)
+            and path.parent == self.workspace_root and path.name == issue.identifier
+            and type(selection) is dict
+            and (selection.get("repo"), selection.get("ref")) == (self.repository, "refs/heads/develop")
+            and isinstance(selection.get("commit"), str)
+            and re.fullmatch(r"[0-9a-f]{40}", selection["commit"]) is not None
+        )
+
     def bind(self, publication):
         if (
             not self.workspace_root.is_absolute()
