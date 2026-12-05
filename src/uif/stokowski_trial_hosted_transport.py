@@ -1,0 +1,117 @@
+"""Authenticated Unix transport for the one approved hosted read-only trial."""
+
+import asyncio
+from dataclasses import asdict
+from hashlib import sha256
+import json
+import re
+import socket
+import struct
+
+from .native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
+from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals, _read_deadline
+from .stokowski_hosted_readonly import HostedReadOnlySender, VerifiedOpenRouterCompletion
+from .stokowski_trial_author_transport import TrialAuthorEndpoint, _encode
+from .stokowski_trial_hosted_worker import run_readonly
+
+_LIMIT = 1024 * 1024
+_STAGES = {"assess": "assess", "review": "independent-review"}
+
+
+def _validate(endpoint, role, model, packet):
+    if type(packet) is not dict or set(packet) != {"turn", "scope", "prompt", "prompt_sha256"}:
+        raise ValueError("Invalid hosted trial packet")
+    turn, prompt = packet["turn"], packet["prompt"]
+    if (
+        type(turn) is not dict or set(turn) != {
+            "issue_id", "stage", "run", "attempt", "invocation", "runner", "model",
+        }
+        or (turn["issue_id"], turn["stage"], turn["runner"], turn["model"])
+        != (endpoint.issue_id, _STAGES[role], "opencode", model)
+        or type(turn["run"]) is not int or turn["run"] <= 6
+        or type(turn["attempt"]) is not int or turn["attempt"] < 0
+        or not isinstance(turn["invocation"], str) or not re.fullmatch(r"[0-9a-f]{32}", turn["invocation"])
+        or packet["scope"] != endpoint.scope_sha256
+        or type(prompt) is not str or not prompt.strip()
+        or packet["prompt_sha256"] != sha256(prompt.encode()).hexdigest()
+    ):
+        raise ValueError("Hosted trial packet differs from its enrolled route")
+
+
+def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, assert_isolated):
+    """Serve one turn from the enrolled Core PID in the confined worker."""
+    peer_pid, peer_uid, _ = struct.unpack("iII", connection.getsockopt(
+        socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"),
+    ))
+    if peer_uid != endpoint.client_uid or peer_pid <= 0 or current_owner_pid() != peer_pid:
+        raise PermissionError("Hosted trial caller is not the current Core")
+    packet = json.loads(_read_deadline(connection, 4, limit=_LIMIT))
+    _validate(endpoint, role, model, packet)
+    if assert_isolated() is not True or current_owner_pid() != peer_pid:
+        raise PermissionError("Hosted trial custody changed")
+    response, generation = run_readonly(role, packet["prompt"])
+    if current_owner_pid() != peer_pid:
+        raise PermissionError("Hosted trial owner changed after submission")
+    payload = _encode({
+        "turn": packet["turn"], "prompt_sha256": packet["prompt_sha256"],
+        "response": response, "generation": generation,
+    })
+    if len(payload) > _LIMIT:
+        raise ValueError("Hosted worker response exceeds bound")
+    connection.settimeout(4)
+    connection.sendall(payload)
+
+
+def bind_hosted_trial_sender(endpoint, route, role):
+    """Bind the enrolled Core caller to its separately confined exact role."""
+    if type(endpoint) is not TrialAuthorEndpoint or endpoint.owner_uid != 883 or role not in _STAGES:
+        raise ValueError("Invalid hosted trial endpoint")
+
+    def exchange(packet):
+        body = _encode(packet)
+        if len(body) > _LIMIT:
+            raise Unavailable("Hosted request exceeds bound")
+        sent = False
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                connection.settimeout(115)
+                connection.connect(str(endpoint.path))
+                _peer_equals(connection, endpoint.owner_uid)
+                sent = True
+                connection.sendall(body)
+                connection.shutdown(socket.SHUT_WR)
+                reply = json.loads(_read_deadline(connection, 115, limit=_LIMIT))
+            if (
+                type(reply) is not dict or set(reply) != {"turn", "prompt_sha256", "response", "generation"}
+                or reply["turn"] != packet["turn"] or reply["prompt_sha256"] != packet["prompt_sha256"]
+            ):
+                raise ValueError("Hosted result does not match its original")
+            return reply
+        except Exception:
+            if sent:
+                raise UnconfirmedTurn("Hosted trial original requires reconciliation") from None
+            raise Unavailable("Hosted trial worker could not be authenticated") from None
+
+    async def invoke(call):
+        if call.assert_current is None or call.stage.scope_sha256 != endpoint.scope_sha256:
+            raise Unavailable("Hosted trial requires its current native fence")
+        await call.assert_current()
+        packet = {
+            "turn": asdict(call.turn), "scope": call.stage.scope_sha256, "prompt": call.prompt,
+            "prompt_sha256": sha256(call.prompt.encode()).hexdigest(),
+        }
+        _validate(endpoint, role, route.model, packet)
+        reply = await asyncio.to_thread(exchange, packet)
+        await call.assert_current()
+        try:
+            response, generation = reply["response"], reply["generation"]
+            result = ModelResult(call.turn, generation["id"], response["choices"][0]["message"]["content"])
+        except (IndexError, KeyError, TypeError):
+            raise UnconfirmedTurn("Hosted worker result has no original generation") from None
+        return VerifiedOpenRouterCompletion(
+            result, response, generation, reviewer_uid=endpoint.owner_uid,
+            repository_inaccessible=True, account_sha256=route.account_sha256,
+            credential_epoch_sha256=route.credential_epoch_sha256,
+        )
+
+    return HostedReadOnlySender(route, role, invoke)

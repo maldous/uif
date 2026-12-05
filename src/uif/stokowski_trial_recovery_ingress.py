@@ -51,3 +51,16 @@ def bind_trial_recovery_ingress(*, owner_uid, release_sha256, read_identity, rec
         await asyncio.to_thread(connection.sendall, json.dumps(response, sort_keys=True).encode("ascii"))
 
     return handle
+
+
+def bind_trial_live_recovery_ingress(*, owner, publication, owner_uid, release_sha256,
+                                     expected_sha256, parse_tracking, authenticate_owner, read_identity):
+    """Compose the existing Core action into the owner-only transport."""
+    from .stokowski_trial_unknown_recovery import bind_trial_unknown_owner_action
+
+    recover = bind_trial_unknown_owner_action(
+        owner, publication, expected_sha256, parse_tracking, authenticate_owner,
+    )
+    return bind_trial_recovery_ingress(
+        owner_uid=owner_uid, release_sha256=release_sha256, read_identity=read_identity, recover=recover,
+    )
