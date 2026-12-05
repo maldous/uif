@@ -19,10 +19,7 @@ from uif.stokowski_provider_observer import OwnerProviderRequest, bind_provider_
 from uif.stokowski_native_author_receipt import (
     AuthorFileState, NativeAuthorReceipt, restore_native_author_receipt,
 )
-from uif.stokowski_native_git_publisher import (
-    NativeGitPublisherSender, ProtectedGitPublicationReceipt,
-    register_native_git_publication,
-)
+from uif.stokowski_native_git_publisher import ProtectedGitPublicationReceipt
 from uif.stokowski_native_provider_runner import (
     NativeIssueObservation, NativeReviewReservation, NativeRunner, NativeStage,
     ProviderSnapshot, ReservedSender, install_provider_roster, install_provider_runner,
@@ -495,6 +492,9 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
     @skipUnless(core_publication is not None, "pinned Foo Core is unavailable")
     async def test_hosted_author_distinct_review_and_publish_compose_at_native_seam(self):
         """Offline composition evidence only; all three external ports are injected."""
+        from uif.stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
+        from uif.stokowski_uif1359_composition import ProtectedPublisherPort, UIF1359CompositionPorts
+
         workspace_id = "00000000-0000-0000-0000-000000000001"
         project_id = "00000000-0000-0000-0000-000000000002"
         issue_id = "00000000-0000-0000-0000-000000000003"
@@ -502,7 +502,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         candidate = "c" * 40
         baseline = "b" * 40
         author = ProviderRoute(
-            "hosted-author", "hosted-included", "hosted", "included-author",
+            "hosted-author", "openrouter", "opencode", "fixture/author:free",
             "1" * 64, "2" * 64, "3" * 64, "4" * 64,
             workspace_id, project_id, "owner/repo", frozenset({"author"}),
         )
@@ -511,8 +511,8 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             model="included", account_sha256="5" * 64,
         )
         reviewer = replace(
-            author, route_id="independent-reviewer", provider="local-review",
-            client="llama.cpp", model="qwen-review", account_sha256="6" * 64,
+            author, route_id="independent-reviewer", provider="openrouter",
+            client="opencode", model="fixture/reviewer:free", account_sha256="6" * 64,
             roles=frozenset({"review"}),
         )
         publisher_route = replace(
@@ -528,6 +528,9 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
                 self.record = None
                 self.observations = ["absent", "merged"]
                 self.canonical_value = None
+
+            def __getattr__(self, name):
+                return getattr(core_publication, name)
 
             def read(self, _workspace, _relative):
                 return deepcopy(self.record)
@@ -591,25 +594,24 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             else:
                 routes = (publisher_route,)
                 author_account = None
-                operation = "publish-reservation"
+                operation = "f" * 32
             request = PoolRequest(
                 LinearKey(workspace_id, project_id, stage.issue_id), "owner/repo",
                 pin, stage.scope_sha256, operation, "ordinary-software", stage.role,
                 "new", tuple(route.route_id for route in routes),
                 author_account_sha256=author_account,
             )
-            rows = tuple(
-                RouteAvailability(
-                    route, request,
-                    "hard-quota" if route is stock else "available",
-                    1, 3, pin, True, True, route is not stock,
+            return OwnerProviderRequest(stage, request, routes, False, False)
+
+        async def observe_route(route):
+            return "hard-quota" if route == stock else "available"
+
+        def adapter(route):
+            def project(classification, request):
+                return RouteAvailability(
+                    route, request, classification, 1, 3, pin, True, True, route != stock,
                 )
-                for route in routes
-            )
-            return ProviderSnapshot(
-                request, routes, rows, {route.provider: route.client for route in routes},
-                2, False, False,
-            )
+            return Adapter(route, lambda: observe_route(route), project)
 
         async def reserve_route(stage, choice, review=None):
             route = choice.route
@@ -621,12 +623,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
                 captured_reviews.append(review)
                 invoke, operation = independent_review, "d" * 32
             else:
-                registered = register_native_git_publication(
-                    stage, runner=route.client, model=route.model,
-                    publication=publication_fixture,
-                )
-                invoke = NativeGitPublisherSender(registered, publication_fixture, publish)
-                operation = registered.operation
+                self.fail("External reservation cannot publish")
             return ReservedSender(
                 stage, route.route_id, route.client, route.model, operation, invoke,
             )
@@ -640,12 +637,20 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             )
             self.scope = core_publication.scope(issue)
             self.module = self.make_core()
-            reserve = provider_pool_reserver(
-                observe, reserve_route, AsyncMock(), pooled_lifecycle_roles=("publish",),
+            self.module.MultiOrchestrator = SimpleNamespace(start=AsyncMock())
+            discovery = NormalProviderDiscovery(
+                tuple(map(adapter, (stock, author, reviewer, publisher_route))),
+                clock=lambda: 2, interval=10, timeout=5,
             )
-            install_provider_runner(
-                self.module, core_publication, reserve, capture_review_reservation=True,
+            discovery._running = True
+            for reader in discovery.adapters:
+                discovery._evidence[reader.route.route_id] = await reader.read()
+            ports = UIF1359CompositionPorts(
+                None, SimpleNamespace(route=reviewer), ProtectedPublisherPort(publisher_route, publish),
             )
+            bind_mixed_routing(MixedRoutingRelease(
+                discovery, observe, ((author, reserve_route), (reviewer, reserve_route)), ports,
+            ))(self.module, publication_fixture)
 
             def attempt(state):
                 return SimpleNamespace(
