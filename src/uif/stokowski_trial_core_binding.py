@@ -281,7 +281,8 @@ def read_core_author_reservation(binding, publication, original):
     return selected
 
 
-def bind_core_trial_receiver(endpoint, binding, publication, owner, *, current_pid=installed_core_main_pid, read_account=None):
+def bind_core_trial_receiver(endpoint, binding, publication, owner, *, current_pid=installed_core_main_pid,
+                             read_account=None, verify_before_adopt=None):
     """Use the current Core original on both sides of the protected author."""
     from dataclasses import replace
 
@@ -295,6 +296,7 @@ def bind_core_trial_receiver(endpoint, binding, publication, owner, *, current_p
         or (endpoint.issue_id, endpoint.scope_sha256, endpoint.client_uid)
         != (binding.issue_id, binding.scope_sha256, owner.publisher_uid)
         or not callable(current_pid)
+        or (type(binding) is OrdinaryCoreAuthorScope and not callable(verify_before_adopt))
     ):
         raise ValueError("Protected author receiver does not match the enrolled Core workspace")
 
@@ -309,6 +311,8 @@ def bind_core_trial_receiver(endpoint, binding, publication, owner, *, current_p
         if read_core_author_reservation(binding, publication, original) != source:
             raise Unavailable("Protected author adoption no longer matches native custody")
         exact = resolve_core_author_workspace(binding, publication, original)
+        if verify_before_adopt is not None:
+            verify_before_adopt(original)
         adopt_core_trial_postimages(exact, source, files, owner.publisher_uid)
         # The enrolled owner now records the completed adoption on this original.
         owner.adopt(original, source, invocation, files, process)

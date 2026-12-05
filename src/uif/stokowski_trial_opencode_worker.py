@@ -11,12 +11,10 @@ import re
 from .native_model_adapter import OpenCodeCommand, OpenCodeProcess, OpenCodeTransport, opencode_agent
 from .stokowski_opencode_systemd_credential import (
     SystemdOpenCodeBinding, SystemdOpenCodeCredentialUnavailable, bind_systemd_opencode_executor,
-    _credential, _configuration,
 )
 from .stokowski_trial_author_owner import TrialAuthorSource, _source_files
 from .stokowski_trial_author_transport import OrdinaryAuthorEndpoint, TrialAuthorEndpoint, _original
-from .stokowski_ordinary_openrouter import ExactOpenRouterOffer, exact_free_model
-from .stokowski_ordinary_openrouter_worker import ordinary_account
+from .stokowski_ordinary_openrouter import exact_free_model
 
 _MAX_FILE = 1024 * 1024
 _MODEL = "baidu/ernie-5.5-flash-preview:free"
@@ -104,6 +102,14 @@ async def run_trial_opencode_worker(config, packet):
     ):
         raise ValueError("Protected OpenCode worker binding differs from the original")
 
+    envelope = {"unit": unit, "original": asdict(original), "unit_invocation": invocation,
+                "author_uid": uid, "source_commit": source.commit}
+    if ordinary:
+        # This executor gives the child the key and retains host networking.
+        # It cannot account for the child's complete set of upstream POSTs.
+        refusal = OpenCodeProcess(False, None, "", "protected ordinary author relay is not enrolled")
+        return {**envelope, "process": asdict(refusal), "postimages": []}
+
     workspace, home = runtime / "workspace", runtime / "home"
     workspace.mkdir(mode=0o700)
     for name in (".git", ".stokowski"):
@@ -111,29 +117,10 @@ async def run_trial_opencode_worker(config, packet):
     for name in (".config", ".local/share", ".local/state", ".cache"):
         (home / name).mkdir(mode=0o700, parents=True, exist_ok=True)
     _snapshot(config, files, workspace)
-    envelope = {"unit": unit, "original": asdict(original), "unit_invocation": invocation,
-                "author_uid": uid, "source_commit": source.commit}
     try:
         binding = replace(cred, unit=unit + ".service", uid=uid, gid=gid, workspace=workspace, isolated_home=home)
-        if ordinary:
-            offer = ExactOpenRouterOffer(**packet["offer"])
-            if (offer.model, offer.role) != (transport.model, "author"):
-                raise SystemdOpenCodeCredentialUnavailable("Ordinary author endpoint changed")
-            account = ordinary_account(offer, key=_credential(binding).encode("ascii"))
-            cfg = json.loads(_configuration(binding))
-            definition = cfg["provider"][transport.provider_id]
-            expected = {"only": [offer.provider_slug], "allow_fallbacks": False, "require_parameters": True,
-                        "max_price": {"prompt": 0, "completion": 0, "request": 0}}
-            if (
-                not account or account["remaining"] <= 0
-                or set(cfg["provider"]) != {transport.provider_id}
-                or cfg.get("model") != f"{transport.provider_id}/{offer.model}"
-                or set(definition["models"]) != {offer.model}
-                or definition["models"][offer.model]["options"]["provider"] != expected
-            ):
-                raise SystemdOpenCodeCredentialUnavailable("Ordinary author endpoint not qualified")
         execute = bind_systemd_opencode_executor(binding)
-    except (SystemdOpenCodeCredentialUnavailable, ValueError, KeyError, TypeError):
+    except (SystemdOpenCodeCredentialUnavailable, ValueError):
         refusal = OpenCodeProcess(False, None, "", "protected OpenCode binding refused before start")
         return {**envelope, "process": asdict(refusal), "postimages": []}
     permission = "workspace-write"

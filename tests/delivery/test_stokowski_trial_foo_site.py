@@ -29,7 +29,7 @@ class FooTrialSiteTests(unittest.TestCase):
             launch = Mock(return_value=refusal)
             publication = object()
 
-            def bind_receiver(_endpoint, _workspace, _publication, owner, *, read_account=None):
+            def bind_receiver(_endpoint, _workspace, _publication, owner, *, read_account=None, verify_before_adopt=None):
                 resolve = bind_trial_author_owner(owner)
                 return lambda packet: resolve(*packet)
 

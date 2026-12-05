@@ -9,7 +9,7 @@ from uif.native_model_adapter import OpenCodeProcess, OpenCodeTransport
 from uif.stokowski_opencode_systemd_credential import (
     SystemdOpenCodeBinding, SystemdOpenCodeCredentialUnavailable,
 )
-from uif.stokowski_trial_author_transport import TrialAuthorEndpoint, TrialAuthorOriginal
+from uif.stokowski_trial_author_transport import OrdinaryAuthorEndpoint, TrialAuthorEndpoint, TrialAuthorOriginal
 from uif.stokowski_trial_opencode_worker import TrialOpenCodeWorker, run_trial_opencode_worker
 
 
@@ -80,3 +80,39 @@ class ProtectedOpenCodeWorkerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(refused["process"]["started"])
                 self.assertEqual(refused["original"], asdict(original))
                 self.assertEqual(refused["postimages"], [])
+
+    async def test_ordinary_author_refuses_the_direct_credential_executor(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            issue = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+            endpoint = OrdinaryAuthorEndpoint(Path("/run/uif-ordinary-author") / issue / "owner.sock",
+                                              0, 1000, issue, "a" * 64)
+            original = TrialAuthorOriginal(issue, "a" * 64, 3, 0, "b" * 32)
+            transport = OpenCodeTransport(
+                "/opt/pinned/opencode", "d" * 64, "e" * 64, "openrouter",
+                "fixture/writer-20261205:free", "https://openrouter.ai/api/v1/chat/completions",
+                20, "openrouter", "fixture-key", 128,
+            )
+            credential = SystemdOpenCodeBinding(
+                "fixture.service", "openrouter-api-key", "a" * 64, 1000, 1000, root, root,
+                root / "config", "e" * 64, Path(transport.executable), "d" * 64,
+                "/usr/bin:/bin", 4096, 4096, 1, "f" * 64,
+            )
+            config = TrialOpenCodeWorker(endpoint, credential, transport, root, None)
+            packet = {"original": asdict(original), "source": {
+                "commit": "c" * 40, "preimages": [["approved.md", None]],
+            }, "prompt": "synthetic", "offer": {}}
+            runtime = "/run/uif1374-author-" + original.invocation
+            prefix = "uif.stokowski_trial_opencode_worker"
+            with (
+                patch(prefix + ".os.getuid", return_value=60001),
+                patch.dict("os.environ", {"RUNTIME_DIRECTORY": runtime, "INVOCATION_ID": "d" * 32}),
+                patch(prefix + "._snapshot") as snapshot,
+                patch(prefix + ".bind_systemd_opencode_executor") as bind,
+            ):
+                result = await run_trial_opencode_worker(config, packet)
+            self.assertFalse(result["process"]["started"])
+            self.assertEqual(result["original"], asdict(original))
+            self.assertEqual(result["postimages"], [])
+            snapshot.assert_not_called()
+            bind.assert_not_called()

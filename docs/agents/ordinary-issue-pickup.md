@@ -319,6 +319,26 @@ granted GitHub publication path, and a one-shot conversational continuation
 does not exercise the enrolled recurring Morgan wake. Keep those gaps
 explicit rather than inheriting proof from a different workflow.
 
+### Ordinary OpenRouter author receipts
+
+OpenCode step events report token usage and cost without an upstream generation
+identifier. Author adoption requires the protected relay's record for every
+submission, including auxiliary requests. Bind the journal to Core's exact
+issue, run, attempt, invocation, serving model, upstream and credential epoch.
+Reserve before the upstream POST. Verify every returned generation with the
+same protected credential before adopting changes into Core's checkout.
+
+Keep a late receipt on the same original and reconcile it through OpenRouter's
+generation readback. An unresolved POST remains held. A duplicate request
+body, a missing generation or a nonzero cost cannot authorize adoption.
+
+The direct credentialed OpenCode executor refuses ordinary author starts.
+To enroll that role, the protected Foo owner needs the exact OpenCode binary
+in network confinement with a single authenticated relay, no provider key in
+the author process, and bounded handling of the CLI's streaming tool requests.
+Verify the joined path with the actual CLI and a stub provider first. Source
+tests of the journal alone do not prove an enrolled worker.
+
 ### Current UIF-1348 evidence checkpoint
 
 The current Foo selection is

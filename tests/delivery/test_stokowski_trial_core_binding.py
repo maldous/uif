@@ -6,15 +6,15 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from uif.native_model_adapter import Unavailable, UnconfirmedTurn
+from uif.native_model_adapter import OpenCodeProcess, Unavailable, UnconfirmedTurn
 from uif.stokowski_trial_author_transport import TrialAuthorOriginal
 from uif.stokowski_trial_core_binding import (
     CoreAuthorScope, CoreAuthorWorkspace, _verify_core_preimages, adopt_core_trial_postimages,
-    read_core_author_reservation, resolve_core_author_workspace,
+    bind_core_trial_receiver, read_core_author_reservation, resolve_core_author_workspace,
 )
-from uif.stokowski_trial_author_owner import TrialAuthorPostimage, TrialAuthorSource
+from uif.stokowski_trial_author_owner import TrialAuthorExit, TrialAuthorOwner, TrialAuthorPostimage, TrialAuthorSource
 
 
 class _RecordReader:
@@ -75,6 +75,8 @@ class CoreTrialBindingTests(unittest.TestCase):
             digest, digest, digest, digest, "workspace", "project", "maldous/uif", frozenset({"author"}),
         )
         original = TrialAuthorOriginal(issue_id, digest, 2, 0, "c" * 32)
+        endpoint = OrdinaryAuthorEndpoint(Path("/run/uif-ordinary-author") / issue_id / "owner.sock",
+                                         0, 1000, issue_id, digest)
         with TemporaryDirectory() as top:
             root = Path(top)
             checkout = root / "UIF-777"
@@ -124,12 +126,33 @@ class CoreTrialBindingTests(unittest.TestCase):
                 self.skipTest("ordinary author Git fixture requires the enrolled UID")
             source = read_core_author_reservation(scope, _RecordReader, original)
             self.assertEqual(source.commit, commit)
+            change = TrialAuthorPostimage("approved.md", sha256(b"before").hexdigest(), b"after")
+            process = OpenCodeProcess(True, 0, "synthetic", "")
+            launch = Mock(return_value=TrialAuthorExit(
+                process=process, unit_invocation="d" * 32, author_uid=60001,
+                child_tree_gone=True, source_commit=source.commit, postimages=(change,),
+            ))
+            owner = TrialAuthorOwner(1000, lambda attempt: source, launch, Mock(), Mock(), Mock())
+            verify = Mock(side_effect=UnconfirmedTurn("No verified generation"))
+            def handle(_connection, _endpoint, resolve, **_options):
+                return resolve("run", original, "synthetic")
+            with (
+                patch("uif.stokowski_trial_author_transport.serve_trial_author", side_effect=handle),
+                patch("uif.stokowski_trial_core_binding.adopt_core_trial_postimages") as adopt,
+            ):
+                receive = bind_core_trial_receiver(endpoint, scope, _RecordReader, owner,
+                                                   verify_before_adopt=verify)
+                with self.assertRaisesRegex(UnconfirmedTurn, "No verified generation"):
+                    receive(object())
+                verify.assert_called_once_with(original)
+                launch.assert_called_once()
+                adopt.assert_not_called()
+                owner.adopt.assert_not_called()
+                self.assertEqual((checkout / "approved.md").read_text(), "before")
             selected["credential_epoch_sha256"] = "b" * 64
             path.write_text(json.dumps(record))
             with self.assertRaises(Unavailable):
                 read_core_author_reservation(scope, _RecordReader, original)
-        endpoint = OrdinaryAuthorEndpoint(Path("/run/uif-ordinary-author") / issue_id / "owner.sock",
-                                         0, 1000, issue_id, digest)
         units = render_foo_trial_units(socket_path=endpoint.path, receiver=Path("/opt/receiver"),
                                        group="user", ordinary_issue_id=issue_id)
         self.assertTrue(all(name.startswith("uif-ordinary-author-") for name in units))

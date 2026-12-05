@@ -12,6 +12,9 @@ import stat
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from .native_model_adapter import OpenCodeProcess, UnconfirmedTurn
+from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
+from .stokowski_openrouter_author_receipts import AuthorGenerationJournal, ORDINARY_AUTHOR_MAX_REQUESTS
+from .stokowski_trial_openrouter_readback import KEY_SHA256
 from .stokowski_trial_original import read_settlement
 from .stokowski_trial_author_owner import TrialAuthorOwner
 from .stokowski_trial_author_systemd import TrialAuthorSystemd, bind_trial_account_systemd, bind_trial_author_systemd
@@ -177,8 +180,19 @@ def bind_foo_trial_site(site, publication):
             raise UnconfirmedTurn("Foo trial original is no longer reserved")
         save(original, {"state": state, "source": receipt["source"], "result": asdict(result), **extra})
 
+    def verify_generations(original):
+        intent = read_settlement(publication, site.workspace.workspace)["provider_intent"]
+        if intent["invocation"] != original.invocation:
+            raise UnconfirmedTurn("Ordinary author original changed")
+        journal = AuthorGenerationJournal(
+            site.receipt_directory, original, ExactOpenRouterOffer(**intent["openrouter_offer"]),
+            credential_epoch_sha256=KEY_SHA256, max_requests=ORDINARY_AUTHOR_MAX_REQUESTS,
+        )
+        return journal.verified_receipt()
+
     def adopt(original, source, invocation, files, process):
-        finish(original, "adopted", process, unit_invocation=invocation,
+        evidence = {"generation_evidence": verify_generations(original)} if ordinary else {}
+        finish(original, "adopted", process, unit_invocation=invocation, **evidence,
                changed_paths=[{"path": postimage.path, "preimage_sha256": postimage.before_sha256,
                                "postimage_sha256": sha256(postimage.content).hexdigest()}
                               for postimage in files])
@@ -190,6 +204,7 @@ def bind_foo_trial_site(site, publication):
     receive = bind_core_trial_receiver(
         site.endpoint, site.workspace, publication, owner,
         read_account=bind_trial_account_systemd(site.systemd),
+        verify_before_adopt=verify_generations if ordinary else None,
     )
 
     def handle(connection):
