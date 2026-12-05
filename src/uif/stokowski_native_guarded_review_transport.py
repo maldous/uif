@@ -8,9 +8,10 @@ import struct
 
 from .effect_authority import pinned_sha
 from .handoff_store import Hold, decode, require, wire
-from .native_model_adapter import TurnKey, UnconfirmedTurn
+from .native_model_adapter import TurnKey, Unavailable, UnconfirmedTurn
 from .provider_pool import ProviderRoute
-from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals, _read_deadline
+from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _peer_equals, _read_deadline
+from .stokowski_cloudflare.ordinary_role_listener import open_enrolled_listener
 from .stokowski_native_guarded_review import (
     GuardedNativeReviewPort, GuardedNativeReviewRequest, GuardedNativeReviewResult,
     GuardedNativeReviewState, _matches_result, bind_guarded_native_review_worker,
@@ -98,6 +99,29 @@ def bind_native_guarded_review_receiver(custody, profile_sha256, *, reviewer_acc
         await asyncio.to_thread(connection.sendall, payload)
 
     return serve
+
+
+async def run_native_guarded_review(custody, profile_sha256, *, reviewer_account_sha256,
+                                    host_runner, assert_current, evaluate, observe_terminal):
+    """Serve the current-native callbacks from the existing protected reviewer role."""
+    serve = bind_native_guarded_review_receiver(
+        custody, profile_sha256, reviewer_account_sha256=reviewer_account_sha256,
+        host_runner=host_runner, assert_current=assert_current, evaluate=evaluate,
+        observe_terminal=observe_terminal,
+    )
+    with open_enrolled_listener(endpoint=OwnerEndpoint(REVIEW_SOCKET, 883),
+                                group_id=883, approved_peer_uid=1000) as listener:
+        listener.setblocking(False)
+        loop = asyncio.get_running_loop()
+        while True:
+            connection, _ = await loop.sock_accept(listener)
+            with connection:
+                try:
+                    await serve(connection)
+                except (OSError, Hold, Unavailable, UnconfirmedTurn):
+                    # Keep the wire closed on a refusal or uncertain result.
+                    # The owner can only reconcile the same retained request.
+                    continue
 
 
 def bind_native_guarded_review_client(route, profile_sha256, *, timeout_seconds):

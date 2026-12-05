@@ -712,7 +712,8 @@ The protected release can use `bind_stock_native_author` to compare the
 writer grant to Core's prepared working-source record before opening the
 App Server connection and again before dispatch. It still needs the
 protected App Server and the owner's existing isolation and path grant.
-The native reviewer transport uses a reviewer-owned listener at
+The protected reviewer launch calls `run_native_guarded_review` with the
+approved callbacks. It opens a reviewer-owned listener at
 `/run/uif-native-guarded-review/reviewer.sock`. The receiver checks that the
 peer is the current `stokowski-foo.service` process under UID 1000. Core
 checks the reviewer peer is UID 883. The listener carries only review submit

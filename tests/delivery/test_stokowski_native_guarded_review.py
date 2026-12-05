@@ -1,5 +1,6 @@
 from dataclasses import asdict, replace
 import asyncio
+from contextlib import nullcontext
 from hashlib import sha256
 import json
 import os
@@ -141,28 +142,19 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
         sock_path = root / ".stokowski/reviewer.sock"
         listener.bind(str(sock_path))
         listener.listen()
-        listener.setblocking(False)
         self.enterContext(patch.object(transport, "REVIEW_SOCKET", sock_path))
         self.enterContext(patch.object(transport, "_current_core_peer", return_value=os.getpid()))
         self.enterContext(patch.object(transport, "installed_core_main_pid", return_value=os.getpid()))
         self.enterContext(patch.object(transport, "_peer_equals"))
-        with patch.object(transport, "bind_guarded_native_review_worker", return_value=(submit, terminal)):
-            receiver = transport.bind_native_guarded_review_receiver(
-                None, self.profile, reviewer_account_sha256=self.account, host_runner=None,
-                assert_current=current, evaluate=None, observe_terminal=None,
-            )
-
-        async def serve_connections():
-            loop = asyncio.get_running_loop()
-            while True:
-                connection, _ = await loop.sock_accept(listener)
-                with connection:
-                    try:
-                        await receiver(connection)
-                    except OSError:
-                        pass  # The test deliberately loses the submission reply.
-
-        server = asyncio.create_task(serve_connections())
+        self.enterContext(patch.object(transport, "bind_guarded_native_review_worker",
+                                      return_value=(submit, terminal)))
+        enrolled_listener = self.enterContext(patch.object(
+            transport, "open_enrolled_listener", return_value=nullcontext(listener),
+        ))
+        server = asyncio.create_task(transport.run_native_guarded_review(
+            None, self.profile, reviewer_account_sha256=self.account, host_runner=None,
+            assert_current=current, evaluate=None, observe_terminal=None,
+        ))
 
         async def stop_listener():
             server.cancel()
@@ -213,6 +205,9 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
         await self.recover_on_new_controller(
             root, issue, stage, review, port, retained.call_args.args[0], current, complete, binding,
             submit, terminal,
+        )
+        enrolled_listener.assert_called_once_with(
+            endpoint=transport.OwnerEndpoint(sock_path, 883), group_id=883, approved_peer_uid=1000,
         )
 
 
