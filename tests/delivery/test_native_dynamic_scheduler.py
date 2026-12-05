@@ -13,6 +13,7 @@ import test_detached_normal_launch_worker as native
 import test_native_dynamic_project_worker_wire as wire_fixture
 import test_native_remote_authority as repo_fixture
 from uif.effect_authority import Completion
+from uif.provider_discovery import MetadataAdapter, NormalProviderDiscovery, ProviderReadCooldown
 from uif.stokowski_cloudflare import launcher
 from uif.stokowski_cloudflare.native_composition import NativeComposition, workspace_recovery_digest
 from uif.stokowski_cloudflare.remote_authority import RemoteAuthority
@@ -182,6 +183,40 @@ class DynamicSchedulerAcceptance(unittest.IsolatedAsyncioTestCase):
             self.enterContext(patch.object(pinned.orchestrator.Orchestrator, '_run_worker', worker_observation))
             config = {'provider_mode': 'codex', 'projects': list(projects), 'admissions': admissions,
                 'accounts': dict(zip(('OffMenu', 'UIF', 'ANQR', 'CIX', 'CQ'), (x * 32 for x in 'abcde')))}
+
+            throttled = asyncio.Event()
+            independent_read = asyncio.Event()
+            stop_discovery = asyncio.Event()
+
+            async def limited_catalogue():
+                throttled.set()
+                raise ProviderReadCooldown(300)
+
+            async def other_catalogue():
+                independent_read.set()
+                return 'observed'
+
+            def describe(evidence, *, now):
+                return {'observation': evidence}
+
+            discovery = NormalProviderDiscovery(
+                (), clock=lambda: 10_000, interval=10, timeout=5,
+                diagnostics=(MetadataAdapter('limited-catalogue', limited_catalogue, describe),
+                             MetadataAdapter('independent-catalogue', other_catalogue, describe)),
+            )
+            discovery_task = asyncio.create_task(discovery.run(stop_discovery.wait))
+
+            async def finish_discovery():
+                stop_discovery.set()
+                await discovery_task
+
+            self.addAsyncCleanup(finish_discovery)
+            async with asyncio.timeout(3):
+                await throttled.wait()
+                await independent_read.wait()
+                while discovery.observed('independent-catalogue') != 'observed':
+                    await asyncio.sleep(0)
+
             with patch.object(launcher, '_protected_json', return_value=config):
                 launcher.configure(pinned.runner, pinned.orchestrator, pinned.publication,
                     policy=Path('/unused'), database=pinned.case.path.parent / 'scheduler-budget.sqlite',
@@ -230,3 +265,8 @@ class DynamicSchedulerAcceptance(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len({entry[1] for entry in winners}), 4)
                 self.assertEqual(sum(path == '/v1/claim' for path, _, _ in bridge.worker.calls), 4)
                 self.assertEqual(bridge.exchange('@inspect'), {'out': [], 'effects': 0})
+                self.assertEqual(
+                    {row['route_id']: row['reader_status']
+                     for row in discovery.roster()['metadata_candidates']},
+                    {'limited-catalogue': 'reader-throttled', 'independent-catalogue': 'observed'},
+                )

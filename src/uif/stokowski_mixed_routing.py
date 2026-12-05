@@ -1,0 +1,210 @@
+"""Bind ordinary pooled routes to the native scheduler and protected senders."""
+
+from dataclasses import dataclass, replace
+import json
+from pathlib import Path
+from typing import Awaitable, Callable
+
+from .native_model_adapter import Unavailable
+from .provider_discovery import NormalProviderDiscovery
+from .openrouter_catalogue import OpenRouterCatalogueReader
+from .provider_pool import PoolSelection, ProviderRoute
+from .stokowski_github_publisher_runtime import (
+    GitHubPublisherExecutionBinding, UIFCheckRequirementsSource, build_native_uif_github_publisher,
+)
+from .stokowski_ordinary_hosted_ports import (
+    bind_ordinary_author_port, bind_ordinary_reviewer_port,
+    reserve_ordinary_openrouter_assessment, with_ordinary_openrouter_readers,
+)
+from .stokowski_trial_activation import TrialPublisherCustody, bind_trial_publisher_custody
+from .stokowski_trial_author_transport import OrdinaryAuthorEndpoint
+from .stokowski_native_provider_runner import (
+    NativeReviewReservation, NativeRunner, NativeStage, ReservedSender, install_provider_roster,
+)
+from .stokowski_native_offmenu_author_runner import install_prepared_author
+from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
+from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
+from .stokowski_provider_observer import OwnerProviderRequest, bind_provider_observer
+from .stokowski_trial_core_binding import OrdinaryCoreAuthorScope
+from .stokowski_trial_original import retain_trial_original
+from .stokowski_uif1359_composition import (
+    UIF1359CompositionPorts, _recorded_author_route, reserve_uif1359_sender,
+)
+
+
+@dataclass(frozen=True)
+class MixedRoutingRelease:
+    discovery: NormalProviderDiscovery
+    observe_owner: OrdinaryRouteOwner | Callable[[NativeStage], Awaitable[OwnerProviderRequest | NativeRunner | None]]
+    # Each entry is the exact route and its existing protected reservation port.
+    hosted: tuple[tuple[ProviderRoute, Callable[
+        [NativeStage, PoolSelection, NativeReviewReservation | None],
+        Awaitable[ReservedSender | None],
+    ]], ...] = ()
+    composition: UIF1359CompositionPorts | None = None
+    ordinary_author: OrdinaryCoreAuthorScope | None = None
+    ordinary_publisher: GitHubPublisherExecutionBinding | None = None
+    check_requirements: UIFCheckRequirementsSource | None = None
+    openrouter_catalogue: OpenRouterCatalogueReader | None = None
+
+
+def bind_mixed_routing(release: MixedRoutingRelease):
+    """Build the normal launcher callback from enrolled, exact routes."""
+    if type(release) is not MixedRoutingRelease:
+        raise ValueError("Expected enrolled mixed routing configuration")
+    discovery = release.discovery
+    if release.openrouter_catalogue is not None:
+        if type(release.observe_owner) is not OrdinaryRouteOwner:
+            raise ValueError("Ordinary catalogue has no enrolled Core owner")
+        discovery = with_ordinary_openrouter_readers(
+            discovery, release.openrouter_catalogue, release.observe_owner.routes,
+            author_port=release.composition.author if release.ordinary_author is not None and release.composition else None,
+        )
+    ports = dict(release.hosted)
+    observed = tuple(adapter.route for adapter in discovery.adapters)
+    if len(ports) != len(release.hosted) or any(
+        type(route) is not ProviderRoute or route not in observed
+        or route.provider not in {"openrouter", "groq", "cloudflare", "openai-responses"}
+        or not route.roles <= {"assess", "author", "review"} or not callable(reserve)
+        for route, reserve in ports.items()
+    ):
+        raise ValueError("Hosted route requires an enrolled protected reservation port")
+    if release.composition is not None and type(release.composition) is not UIF1359CompositionPorts:
+        raise ValueError("Expected existing protected publication composition")
+    if release.composition is not None and release.composition.reviewer.route.provider == "local-review":
+        raise ValueError("Mixed routing does not enroll local inference")
+
+    scope = release.ordinary_author
+    if type(release.observe_owner) is OrdinaryRouteOwner and scope is None and any(
+        route.provider == "openrouter" and "author" in route.roles
+        for route in release.observe_owner.routes
+    ):
+        raise ValueError("Ordinary OpenRouter author transport is not enrolled")
+    if scope is not None and (
+        type(scope) is not OrdinaryCoreAuthorScope
+        or type(release.observe_owner) is not OrdinaryRouteOwner
+        or scope.workspace.parent != release.observe_owner.workspace_root
+        or release.composition is None or release.composition.author.route != scope.route
+        or scope.route not in release.observe_owner.routes
+        or type(release.ordinary_publisher) is not GitHubPublisherExecutionBinding
+        or type(release.check_requirements) is not UIFCheckRequirementsSource
+    ):
+        raise ValueError("Ordinary hosted author scope is not enrolled in this release")
+
+    def install(orchestrator, publication):
+        owner = release.observe_owner
+        if type(owner) is OrdinaryRouteOwner:
+            if scope is None:
+                owner = owner.bind(publication)
+            else:
+                scoped = release.composition
+                owner = owner.bind(
+                    publication,
+                    scoped_routes=(scoped.author.route, scoped.reviewer.route, scoped.publisher.route,
+                                   scoped.source_free_publisher),
+                    issue_scope=(scope.issue_id, scope.scope_sha256, scope.workspace),
+                )
+        observe = bind_provider_observer(discovery, owner)
+        composition = release.composition
+        if scope is not None:
+            endpoint = OrdinaryAuthorEndpoint(
+                Path("/run/uif-ordinary-author") / scope.issue_id / "owner.sock",
+                0, scope.publisher_uid, scope.issue_id, scope.scope_sha256,
+            )
+            custody = bind_trial_publisher_custody(
+                TrialPublisherCustody(endpoint, scope.workspace, scope.route, release.ordinary_publisher),
+                publication, ordinary=True,
+            )
+            composition = replace(
+                composition,
+                author=bind_ordinary_author_port(composition.author, scope, endpoint, publication),
+                reviewer=bind_ordinary_reviewer_port(
+                    composition.reviewer.route, shared_key_author=scope.route,
+                    max_prompt_bytes=composition.reviewer.max_prompt_bytes,
+                ),
+                publisher=replace(
+                    composition.publisher,
+                    publish=build_native_uif_github_publisher(
+                        release.ordinary_publisher, release.check_requirements, custody,
+                    ),
+                ),
+            )
+            retain_trial_original(
+                orchestrator, publication, issue_id=scope.issue_id, workspace=scope.workspace,
+                scope=scope.scope_sha256, route=scope.route, ordinary=True,
+            )
+
+        async def configured(stage):
+            result = await observe(stage)
+            return NativeRunner.CONFIGURED if result is NativeRunner.CONFIGURED else None
+
+        async def reserve(stage, choice, review=None):
+            route = choice.route
+            if stage.role == "review":
+                if (stage.permission_mode != "plan" or type(review) is not NativeReviewReservation
+                        or review.stage != stage):
+                    return None
+                try:
+                    retained = json.loads(review.author_settlement_json)
+                    author = _recorded_author_route(retained["provider_receipt"])
+                except (ValueError, KeyError, TypeError, Unavailable):
+                    return None
+                request = choice.observation.request
+                epoch = request.openrouter_author_credential_epoch_sha256
+                if epoch is not None:
+                    try:
+                        author_offer = ExactOpenRouterOffer(**retained["provider_receipt"]["openrouter_offer"])
+                    except (ValueError, KeyError, TypeError):
+                        return None
+                    if (
+                        (author.provider, author.client, author.roles, author.credential_epoch_sha256)
+                        != ("openrouter", "opencode", frozenset({"author"}), epoch)
+                        or (author_offer.model, author_offer.role) != (author.model, "author")
+                    ):
+                        return None
+                if (author.workspace_id, author.project_id, author.repository,
+                    author.account_sha256, author.model) != (
+                    request.key.workspace_id, request.key.project_id, request.repository,
+                    request.author_account_sha256, request.author_model,
+                ):
+                    return None
+            if (route.provider, route.client) == ("codex", "codex") and stage.role != "publish":
+                return ReservedSender(
+                    stage, route.route_id, route.client, route.model,
+                    choice.observation.request.operation_id, None,
+                )
+            if (
+                release.openrouter_catalogue is not None and route.provider == "openrouter"
+                and stage.role == "assess" and route.roles == frozenset({"assess"})
+                and route in release.observe_owner.routes
+                and type(choice.observation.openrouter_offer) is ExactOpenRouterOffer
+            ):
+                return await reserve_ordinary_openrouter_assessment(stage, choice, review)
+            if route in ports:
+                sender = await ports[route](stage, choice, review)
+                if sender is not None and (type(sender) is not ReservedSender or sender.invoke is None):
+                    raise ValueError("Protected hosted port must reserve its exact sender")
+                return sender
+            if composition is not None:
+                if scope is not None and route == scope.route:
+                    offer = choice.observation.openrouter_offer
+                    if type(offer) is not ExactOpenRouterOffer or (
+                        offer.model, offer.role, offer.provider_slug,
+                    ) != (route.model, "author", composition.author.admission_route.upstream):
+                        return None
+                return await reserve_uif1359_sender(
+                    stage, choice, review, publication=publication, ports=composition,
+                )
+            return None
+
+        install_provider_roster(
+            orchestrator, publication, discovery, observe, reserve, configured,
+            pooled_lifecycle_roles=("assess", "publish"),
+        )
+        if type(release.observe_owner) is OrdinaryRouteOwner and release.observe_owner.repository == "maldous/uif":
+            install_prepared_author(
+                orchestrator, publication, project="UIF",
+                admits_source=release.observe_owner.admits_prepared_source,
+            )
+
+    return install

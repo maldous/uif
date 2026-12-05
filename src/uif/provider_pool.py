@@ -12,6 +12,7 @@ import re
 
 from .handoff_store import digest
 from .quota_handoff import FRESH_SECONDS, SHA, TOKEN, LinearKey
+from .stokowski_ordinary_openrouter import ExactOpenRouterOffer, exact_free_model
 
 # Deliberately no OpenAI metered API, other OpenCode backends, or experimental
 # routes. Adding a route type needs independent review; adding a descriptor or
@@ -23,7 +24,7 @@ _CLIENT = {
     "openrouter": "opencode",
     "openai-responses": "responses",
 }
-_ROLES = frozenset({"author", "review"})
+_ROLES = frozenset({"assess", "author", "review", "publish"})
 _INTENTS = frozenset({"new", "continuation", "retry"})
 _HELD = frozenset({"throttled", "hard-quota", "soft-quota", "auth-failure", "transient", "unknown"})
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -89,6 +90,8 @@ class PoolRequest:
     original_route: ProviderRoute | None = None
     author_account_sha256: str | None = None
     responses: IncludedResponsesRequest | None = None
+    author_model: str | None = None
+    openrouter_author_credential_epoch_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +106,7 @@ class RouteAvailability:
     fallback_disabled: bool
     can_reserve: bool
     responses_grant: IncludedResponsesGrant | None = None
+    openrouter_offer: ExactOpenRouterOffer | None = None
 
 
 @dataclass(frozen=True)
@@ -116,9 +120,12 @@ class PoolSelection:
 def responses_request_binding(request: PoolRequest, route: ProviderRoute) -> str:
     """Canonical quote binding for an already admitted Responses request/route."""
     # For continuation/retry the caller also verifies original_route == route.
+    body = asdict(replace(request, original_route=None))
+    if body["openrouter_author_credential_epoch_sha256"] is None:
+        del body["openrouter_author_credential_epoch_sha256"]
     return digest({
         "schema": "uif-included-responses-request/1",
-        "request": asdict(replace(request, original_route=None)),
+        "request": body,
         "route": {**asdict(route), "roles": sorted(route.roles)},
     })
 
@@ -136,9 +143,17 @@ def _valid_request(request):
             or len(request.route_ids) != len(set(request.route_ids))):
         return False
     if request.role == "review":
-        if not _match(SHA, request.author_account_sha256):
+        if not _match(SHA, request.author_account_sha256) or (
+            request.author_model is not None and not _match(_MODEL, request.author_model)
+        ):
             return False
-    elif request.author_account_sha256 is not None:
+        epoch = request.openrouter_author_credential_epoch_sha256
+        if epoch is not None and (not _match(SHA, epoch) or request.author_model is None):
+            return False
+    elif any(value is not None for value in (
+        request.author_account_sha256, request.author_model,
+        request.openrouter_author_credential_epoch_sha256,
+    )):
         return False
     if request.intent == "new":
         return request.original_route is None
@@ -147,10 +162,41 @@ def _valid_request(request):
             and request.route_ids == (request.original_route.route_id,))
 
 
-def _route_hold(route, request):
-    if (type(route.provider) is not str or route.provider not in _CLIENT
-            or type(route.client) is not str or route.client != _CLIENT[route.provider]):
-        return "provider-not-allowlisted"
+def review_route_is_distinct(route: ProviderRoute, request: PoolRequest) -> bool:
+    """Apply model and account separation to the sealed author lineage."""
+    from .stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL, MODEL, REVIEW_MODEL
+
+    aliases = {MODEL: EXACT_MODEL, REVIEW_MODEL: EXACT_REVIEW_MODEL}
+    author_model = aliases.get(request.author_model, request.author_model)
+    review_model = aliases.get(route.model, route.model)
+    if author_model == review_model:
+        return False
+    if route.account_sha256 != request.author_account_sha256:
+        return True
+    if not (
+        request.repository == "maldous/uif"
+        and request.key.workspace_id == "af4f493a-b39f-4eaf-a9b4-ed11debdf98c"
+        and request.key.project_id == "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
+        and (route.provider, route.client, route.roles) == ("openrouter", "opencode", frozenset({"review"}))
+    ):
+        return False
+    if request.key.issue_id == "1c3c18ec-c9e6-4797-a9e5-a124f8c32432":
+        # Keep retained trial evidence interpretable under its original policy.
+        return (
+            request.scope_sha256 == "6320064e1fffb283ac96080d0445fad46126432becca22bc8dc7338631ab28e3"
+            and (author_model, review_model) == (EXACT_MODEL, EXACT_REVIEW_MODEL)
+        )
+    return (
+        exact_free_model(request.author_model) and exact_free_model(route.model)
+        and request.openrouter_author_credential_epoch_sha256 == route.credential_epoch_sha256
+    )
+
+
+def _route_hold(route, request, registered_clients):
+    clients = _CLIENT if registered_clients is None else registered_clients
+    if (type(route.provider) is not str or route.provider not in clients
+            or type(route.client) is not str or route.client != clients[route.provider]):
+        return "provider-not-allowlisted" if registered_clients is None else "sender-unregistered"
     if (not _match(_MODEL, route.model)
             or route.model.lower().rsplit("/", 1)[-1].split(":", 1)[0] in {"auto", "default", "latest"}
             or not all(_match(SHA, value) for value in (
@@ -177,7 +223,7 @@ def _route_hold(route, request):
         return "route-out-of-scope"
     if request.original_route is not None and route != request.original_route:
         return "original-route-drift"
-    if request.role == "review" and route.account_sha256 == request.author_account_sha256:
+    if request.role == "review" and not review_route_is_distinct(route, request):
         return "independent-review-required"
     return None
 
@@ -231,7 +277,7 @@ def _responses_grant_hold(observation, route, request, now):
     return None
 
 
-def _availability_hold(observation, route, request, now):
+def _availability_hold(observation, route, request, now, *, registered=False):
     if observation.route != route or observation.request != request:
         return "evidence-binding-mismatch"
     if (not _time(observation.observed_at) or not _time(observation.expires_at)
@@ -248,10 +294,21 @@ def _availability_hold(observation, route, request, now):
     # for signed-in Codex and Groq. Keep the existing Cloudflare ceiling and
     # the separately scoped OpenRouter free-key and Responses API policies.
     if observation.fallback_disabled is not True or (
-        route.provider in {"cloudflare", "openrouter", "openai-responses"}
+        (registered or route.provider in {"cloudflare", "openrouter", "openai-responses"})
         and observation.included_only is not True
     ):
         return "included-only-routing-unproved"
+    offer = observation.openrouter_offer
+    ordinary_shared = (
+        request.role == "review" and route.provider == "openrouter"
+        and request.key.issue_id != "1c3c18ec-c9e6-4797-a9e5-a124f8c32432"
+        and route.account_sha256 == request.author_account_sha256
+    )
+    if (offer is not None or ordinary_shared) and (
+        type(offer) is not ExactOpenRouterOffer or route.provider != "openrouter"
+        or (offer.model, offer.role) != (route.model, request.role) or not offer.current(now)
+    ):
+        return "exact-openrouter-offer-unproved"
     if observation.can_reserve is not True:
         return "capacity-unproved"
     if route.provider == "openai-responses":
@@ -260,14 +317,16 @@ def _availability_hold(observation, route, request, now):
 
 
 def select_route(request, *, routes, observations, now, owner_paused, pending_original,
-                 route_order=None):
+                 route_order=None, allocation_position=None, registered_clients=None):
     """Choose only from this request's routes.
 
     Every configured route is one project/role binding, and each observation is
     exact to the contemplated operation. An optional evaluation order must be
-    a permutation of the admitted route IDs. It does not change the request.
-    The caller must separately enforce custody, atomic reservation and the
-    original-operation fence before dispatch.
+    a permutation of the admitted route IDs. A native scheduler may instead
+    pass its already-reserved, shared allocation position for a fresh operation;
+    this rotates only the exact request roster. It does not retain state,
+    reserve capacity, or change the request. The caller must separately enforce
+    custody, atomic reservation and the original-operation fence before dispatch.
     """
     if owner_paused is not False:
         return PoolSelection(None, None, "owner-paused-or-unknown")
@@ -277,8 +336,24 @@ def select_route(request, *, routes, observations, now, owner_paused, pending_or
         return PoolSelection(None, None, "pool-input-unavailable")
     if not _valid_request(request):
         return PoolSelection(None, None, "request-not-admitted")
+    if registered_clients is not None and (
+        type(registered_clients) is not dict or any(
+            not _match(TOKEN, provider) or not _match(TOKEN, client)
+            for provider, client in registered_clients.items()
+        )
+    ):
+        return PoolSelection(None, None, "sender-registry-invalid")
     if route_order is None:
-        route_order = request.route_ids
+        if allocation_position is None:
+            route_order = request.route_ids
+        elif (request.intent != "new" or type(allocation_position) is not int
+              or allocation_position < 0):
+            return PoolSelection(None, None, "allocation-position-invalid")
+        else:
+            offset = allocation_position % len(request.route_ids)
+            route_order = request.route_ids[offset:] + request.route_ids[:offset]
+    elif allocation_position is not None:
+        return PoolSelection(None, None, "allocation-position-conflicts-with-route-order")
     elif (type(route_order) is not tuple or len(route_order) != len(request.route_ids)
             or any(type(route_id) is not str for route_id in route_order)
             or set(route_order) != set(request.route_ids)):
@@ -293,7 +368,7 @@ def select_route(request, *, routes, observations, now, owner_paused, pending_or
             rejected.append((route_id, "route-unregistered" if not matching else "route-ambiguous"))
             continue
         route = matching[0]
-        hold = _route_hold(route, request)
+        hold = _route_hold(route, request, registered_clients)
         if hold is not None:
             rejected.append((route_id, hold))
             continue
@@ -307,7 +382,8 @@ def select_route(request, *, routes, observations, now, owner_paused, pending_or
             rejected.append((route_id, reason))
             continue
         observation = applicable[0]
-        hold = _availability_hold(observation, route, request, now)
+        hold = _availability_hold(observation, route, request, now,
+                                  registered=registered_clients is not None)
         if hold is None:
             return PoolSelection(route, observation, None, tuple(rejected))
         rejected.append((route_id, hold))

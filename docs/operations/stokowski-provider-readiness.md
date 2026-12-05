@@ -1,8 +1,97 @@
 # Stokowski provider readiness
 
-Evidence snapshot: 24 November 2026 UTC. Scope and acceptance: [UIF-1313](https://linear.app/maldous/issue/UIF-1313). A documented client, installed executable, account login, or passing fixture is not live spend or dispatch approval. Keep every unqualified route disabled and preserve the current stop/hold state.
+Evidence snapshot for 4 December 2026 AEDT. Review the scope and acceptance criteria in [UIF-1313](https://linear.app/maldous/issue/UIF-1313).
 
-## Current status: 26 November 2026 AEDT
+## Evidence update for 4 December 2026 AEDT
+
+Foo still runs the included Codex workflow for UIF and OffMenu. The native
+runner draft rotates eligible routes for fresh allocations, including when
+Codex is available. The focused suite on Foo also exercised quota exhaustion
+scoped to the affected account and preserved the original route when the
+result of a send was uncertain. Live author and reviewer sender registration,
+protected publication, Linear closure, slot release and refill remain to be
+demonstrated with hosted alternatives. [UIF-1359](https://linear.app/maldous/issue/UIF-1359) ·
+[Mixed-provider draft](https://github.com/maldous/uif/pull/301)
+
+- **OpenCode Console Free.** The stock v2.3.2 client listed the signed-out
+  `opencode/deepseek-v4.1-flash-free` route with zero input, output and cache
+  prices. A retained signed-out synthetic turn completed with reported cost
+  zero. In a network-isolated loopback fixture, the supported retry hook
+  limited the stock client to one HTTP Chat Completions request in each of ten
+  cases across author and review prompts. HTTP 429, HTTP 503 and interrupted
+  streams invoked the retry veto. A context-limit error terminated with
+  compaction disabled. The receipt SHA-256 is
+  `4b11245c93e2d34d8a3fe46fc12adaa14a21773fded387fbc494a58b2930740b`.
+  The loopback cases do not establish hosted account capacity, saved candidate
+  custody or reviewer independence. [Console models](https://opencode.ai/docs/console/models/) ·
+  [Stock client hook](https://opencode.ai/docs/build/plugins/server/#retries)
+- **DeepSeek continuity milestone.** At 08:11 AEDT the signed-out stock
+  client sent one synthetic request to the exact DeepSeek Free route and
+  received HTTP 429. The provider reported its free usage limit was reached.
+  The retry hook vetoed the next request. The client reached its outer timeout
+  without yielding a terminal result or saved artifact. Session
+  `ses_dc240c218ffezLzSptuMJAy8NO` has receipt SHA-256
+  `7d7f78e12da8bf543d16823d92d58ae1d205d7b4010b81bf90c51d7a685ae4cc`.
+  The receipt has no verified reset time. Keep this proof on the exact route
+  when it becomes available. Native UIF-1359 remains in delivery-exception
+  run 12 while the historical claim disposition is unresolved.
+- **OpenRouter through OpenCode.** At 08:17 AEDT the configured Foo key
+  matched the existing OpenRouter workspace key by fingerprint. Its verified
+  limit was $0 including BYOK, with 1,000 free requests remaining. BYOK-only
+  routing was off, and the workspace had no Baidu provider key. The exact
+  Baidu ERNIE offer reported zero input and completion prices and omitted its
+  request price. OpenRouter documents provider-side zero price caps, including
+  a request cap for per-request pricing. The catalogue's missing field stays
+  unknown. [Authenticated readback](https://windmill.aldous.info/run/01a23dc5-54c1-0409-6404-84050b334550?workspace=foo) ·
+  [OpenRouter routing](https://openrouter.ai/docs/guides/routing/provider-selection)
+- **Hosted structured output and billing.** One bounded synthetic request
+  used the exact `baidu/ernie-5.5-flash-preview:free` ID, Baidu only, no
+  fallback and zero prompt, completion and request caps. It returned the
+  intended structured artifact. The original generation readback confirmed
+  `baidu/ernie-5.5-flash-preview-20261110:free`, `total_cost: 0` and
+  `is_byok: false`. The completion used the public OpenRouter API from Foo
+  Windmill. A separate request on the same exact route returned a typed
+  tool call with the expected path and content. Its original billing record
+  also confirmed the exact version, cost zero and no BYOK. Repository tool
+  execution, independent review and the native lifecycle remain unverified.
+  [Structured result](https://windmill.aldous.info/run/01a23dc9-77fd-9750-28e9-a08b90cc4d4f?workspace=foo) ·
+  [Structured result billing](https://windmill.aldous.info/run/01a23dca-02ec-90e5-6a50-e8e8f7838938?workspace=foo) ·
+  [Tool call result](https://windmill.aldous.info/run/01a23dcf-4642-bb77-0860-6b15900a33c2?workspace=foo) ·
+  [Tool call billing](https://windmill.aldous.info/run/01a23dcf-7224-d4be-bc51-c4c69ecc6155?workspace=foo)
+- **OpenRouter inventory.** The captured Models and per-model Endpoints
+  snapshot contains 13 free-designated IDs, with 12 `:free` IDs and one
+  free router. Eleven exact provider offers reported zero prompt and
+  completion prices. All eleven omitted the per-request price. Two aliases
+  returned empty endpoint lists, and ScaleDown returned raw endpoint status
+  `-2`. The inventory records capability hints and these exclusions without
+  granting stage eligibility. The all-modality read found 27 free-designated
+  IDs in total. Its 14 additional entries produce transcription, speech,
+  embeddings, reranking or decision outputs. They remain visible outside the
+  current text runner, including `perplexity/pplx-decider-v1.3:free` on the
+  Decisions API. The standard snapshot SHA-256 is
+  `72c3378d1ce603a7817ec95a60974f65f3a9bef3f4235fc53c70d7fbba4f2f12`.
+  The all-modality addendum SHA-256 is
+  `eff4fc618e2743bab800043c54bee7e2aac971b5dc3cc2f9e8f9782c7de851ed`.
+  [Official model catalogue](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties)
+- **Google Antigravity CLI.** The signed-in Foo account showed Antigravity
+  Starter quota. Two no-inference reads pinned CLI v1.5.23 and listed
+  `gemini-4-hydrogen-low`, `gemini-4-hydrogen-medium`,
+  `gemini-4-hydrogen-high` and `gemini-4-hydrogen-xhigh`. These are effort
+  levels in one Gemini weekly pool. `agy usage --json` reported 100% remaining
+  and reset `2026-12-10T21:51:00Z` with zero turns and zero tokens. The CLI
+  metadata receipt SHA-256 is
+  `c568561cbe28d8a6538c628b727684c3f84166c45467182ea6993d9c2393d617`.
+  With `useG1Credits: false`, a bounded public Hydrogen Low request returned
+  the exact structured response. The client reported two turns and warned
+  that `--mode plan` had no effect with slash-command expansion disabled.
+  The run therefore supplies structured-output evidence only. Usable author
+  or review scope, bounded helper and retry behavior, and native enrollment
+  remain to be verified. The synthetic receipt SHA-256 is
+  `2b8ee80cbfc084256c00a4e07434a1c94d7f75dae450312f1c823c3444b046c0`.
+  [Plans](https://antigravity.google/docs/plans) · [CLI reference](https://antigravity.google/docs/cli-reference) ·
+  [Credit settings](https://antigravity.google/docs/settings)
+
+## Historical status: 26 November 2026 AEDT
 
 The reviewed guarded-idle deployment ([UIF #130](https://github.com/maldous/uif/pull/130))
 was observed running with `free_route_unavailable` and zero restarts. That is
@@ -13,8 +102,9 @@ zero-added-cost routes and select the first that qualifies under the existing
 admission controls. The advisory pool selector is not installed dynamic
 dispatch. No live inference route was qualified in this snapshot.
 
-- Cloudflare Workers AI: Free plan verified; safe route and quota enforcement
-  are not yet qualified for inference.
+- Cloudflare Workers AI: the historical candidate record did not qualify safe
+  inference or quota enforcement. The December update below supersedes its
+  account-access assumption.
 - Existing OpenRouter and Groq access paths each returned HTTP 401. This is
   not a general finding about either provider or its free tier.
 - Native Antigravity is present but unqualified. Other free routes assessed
@@ -24,11 +114,55 @@ dispatch. No live inference route was qualified in this snapshot.
 Provider tiers, access and runtime health can change. Catalogue availability,
 third-party funding or possible future credits are not current authority to run.
 
+## Evidence update for 3 December 2026 AEDT
+
+Foo currently dispatches model turns through included Codex. The
+[mixed-provider draft](https://github.com/maldous/uif/pull/301) tracks sender,
+role selection, and protected publisher qualification. The historical
+[UIF-1359 claim](https://linear.app/maldous/issue/UIF-1359#comment-083dc322-f093-49b5-91af-2ee997b4ca88)
+still needs reconciliation under its existing owner.
+
+- **OpenRouter through OpenCode.** The configured key had 1,000 free requests
+  remaining, with 12 free models in the catalogue. The key has a zero cap that
+  includes bring-your-own-key charges. The exact Baidu ERNIE 5.5 offer reported
+  zero prompt and completion prices and omitted the per-request price. Live
+  use still depends on complete price evidence, exact route selection, bounded
+  internal retries, and the required tool protocol.
+  [Authenticated readback](https://windmill.aldous.info/run/01a23b3c-b253-e686-e363-b4ad89c69ffa?workspace=foo) ·
+  [Provider limits](https://openrouter.ai/docs/api_reference/limits)
+- **Groq through OpenCode.** The configured Groq credential returned HTTP 401.
+  An authorized credential readback is the next prerequisite for this backend.
+  [Foo receipt](https://windmill.aldous.info/run/01a23b37-d5be-ee48-e31d-11da604b91d7?workspace=foo)
+- **Gemini.** The existing Foo credential returned HTTP 403 on a
+  metadata-only read for `gemma-4-31b-it`. The credential custodian owns
+  current Google AI Studio access and quota readback.
+  [Foo receipt](https://windmill.aldous.info/run/01a23b41-3228-bc0f-54f5-b2368e9496be?workspace=foo) ·
+  [Google rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)
+- **Cloudflare Workers AI.** The configured connector returned HTTP 403 for
+  the OffMenu Free account. The exact GLM reservation is 862.208 neurons
+  against UIF's 7,500-neuron application budget. The existing Free-account
+  custodian owns the current account, usage, liability, and direct sender
+  readback.
+  [UIF-1325](https://linear.app/maldous/issue/UIF-1325#comment-b17703a6-e2a7-4bf0-88d7-42a3047c3b4e) ·
+  [Free-plan limits](https://developers.cloudflare.com/workers-ai/platform/pricing/)
+- **OpenAI Responses.** The linked ChatGPT Pro grant has USD 175 available
+  through 19 December. Unattended operation still needs a current account
+  observation and a machine-enforced bound that excludes paid overage.
+  [Grant program](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) ·
+  [Billing cutoff behavior](https://help.openai.com/en/articles/8264644-setting-up-and-managing-prepaid-api-billing)
+- **Local Qwen.** In a no-egress run of pinned Core, a real Qwen3 author
+  saved a sealed artifact and a separate Qwen3 reviewer approved its exact
+  digest. Core closed the simulated issue and refilled the same one-slot
+  pool with zero Codex calls. The fixture supplied the author tool harness
+  and simulated the GitHub and Linear effects. Production still needs a
+  mounted tool-capable sender and destination readback. The fixture receipt
+  SHA-256 is `d8ab8184f5ef07aede322e53cbbeaa14a09c5e3031b4cbdc635c85af41050036`.
+
 ## Requested routes
 
 | Route | Verified or supported | What must pass before any live use |
 | --- | --- | --- |
-| **Cloudflare Workers AI, OffMenu Free** | Optional zero-added-cost candidate; the observed guarded-idle service does not qualify live inference. The bound model is `@cf/zai-org/glm-4.7-flash`; previous readback on the named Gateway was Standard, not Unified Billing. [Free allocation](https://developers.cloudflare.com/workers-ai/platform/pricing/) is 10,000 neurons per UTC day; UIF's stricter limit is **projected below 7,500**, not a provider setting. [Adaptive GraphQL](https://developers.cloudflare.com/analytics/graphql-api/sampling/) is not an account-wide hard bound. | Read the approved account, exact gateway/model/no-fallback, cutoff window and receipt completeness without inference. Establish authenticated unsampled account-wide upper bound, or exclusively fenced and reconciled all-producer accounting. Include gaps, unresolved reservations and worst-case physical call. No personal Paid substitution or unapproved activation. |
+| **Cloudflare Workers AI, OffMenu Free** | Optional zero-added-cost candidate; the observed guarded-idle service does not qualify live inference. The bound model is `@cf/zai-org/glm-4.7-flash`; previous readback on the named Gateway was Standard, not Unified Billing. The current connector cannot read the expected Free account (HTTP 403). [Free allocation](https://developers.cloudflare.com/workers-ai/platform/pricing/) is 10,000 neurons per UTC day; UIF's stricter limit is **projected below 7,500**, not a provider setting. [Adaptive GraphQL](https://developers.cloudflare.com/analytics/graphql-api/sampling/) is not an account-wide hard bound. | Read the approved account, exact gateway/model/no-fallback, cutoff window and receipt completeness without inference. Establish authenticated unsampled account-wide upper bound, or exclusively fenced and reconciled all-producer accounting. Include gaps, unresolved reservations and worst-case physical call. No personal Paid substitution or unapproved activation. |
 | **Codex, included signed-in plan** | UIF-1321 allows one stock ChatGPT subscription account for ordinary turns. An explicit subscription exhaustion closes this route temporarily. | Verify the protected App Server uses the configured ChatGPT account and excludes API-key and paid-credit fallback. |
 | **OpenAI Responses, existing promotional account** | Approved separate qualification path, not Codex API-key mode. Existing no-inference model-list readback and offline wire checks do not prove Responses grant eligibility or billable-path exclusion. [OpenAI spend limits](https://developers.openai.com/api/docs/guides/spend-limits) are a backstop, not an exact grant meter. | Read actual grant balance and expiry from the approved account, prove model/project eligibility and no purchased credits or auto-recharge fallback. Apply the 15%/10% grant rules on trusted fresh balances and bounded next attempts. |
 | **OpenCode → Groq Free** | Separate client/provider binding. OpenCode v2.3.2 was seen on Foo, not proof of active auth, included quota, configured model or safe dispatch. [Groq limits](https://console.groq.com/docs/rate-limits), [OpenCode CLI](https://opencode.ai/docs/cli/commands). | Confirm Free org/project and exact installed client/provider/model supports the required tool protocol. Prove org-level counters/reset, no paid route, no unmetered subagents and no internal retry outside the sender fence. |
@@ -585,3 +719,24 @@ message from the exact consumed invocation. If the start is interrupted,
 reconcile its original intent, consumption receipt, marker and unit state.
 Consumption cannot be repeated even when no launch or success receipt can
 be established.
+
+### Mixed native routing candidate
+
+The protected launcher can render the ordinary mixed composition with
+`mixed_routing=True`. Its pinned configuration supplies a
+`MixedRoutingRelease` with the existing discovery, native owner observer and
+exact protected reservation ports. It uses the stock signed-in Codex launcher
+for a Codex route explicitly selected by the pool. A pooled stage with no
+eligible route remains unavailable. The owner can explicitly retain its
+configured native lane for unenrolled stages.
+
+OpenRouter, Groq, Workers AI and included OpenAI Responses can enter this
+composition through existing protected ports with current role and spend
+evidence. OpenCode is an execution client and its eligibility depends on
+the exact upstream model. Antigravity needs a protected native reservation
+port and an authenticated included-only binding. Catalogue presence alone
+provides neither. Publication still uses the configured native lane or the
+existing protected publisher composition.
+
+This source candidate does not enroll any routes on Foo. The active unit
+and selector continue to use the separately maintained trial release.

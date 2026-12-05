@@ -1,5 +1,94 @@
 # Ordinary issue pickup and refill
 
+## Select the effective operating edition
+
+On the native-only Foo release, fresh work enters through the installed
+Stokowski workflow. Resolve the immutable Linear issue, repository, scope,
+selected workflow and current stage. Native Core registers the attempt and
+reserves its slot. Verify the prepared source and the effective writer
+permission for that exact attempt. An assessment claim only covers assessment.
+
+UIF-1361 run 1 entered the UIF-only `docs-candidate` workflow through
+`uif-1360-docs-proof`. Its investigation used `auto` and produced the
+one-file candidate before independent review and publication recovery.
+The separate prepared-author shim applies to OffMenu and checks the registered
+task and prepared source before selecting workspace-write. UIF-1374 uses the
+default workflow. Its exception gate returns changed input to `assess`, and
+the default `investigate` runs in `plan`. The installed workflow has no verified
+writable selection for UIF-1374. Reconcile that exact selection and the enrolled
+runner with the native owner before dispatch. The old proof label does not
+authorize a different issue. [UIF-1361 entry](https://linear.app/maldous/issue/UIF-1361#comment-fef5a762-774e-4373-90a1-3b0c34c8a945) · [UIF-1374 assessment](https://linear.app/maldous/issue/UIF-1374#comment-5bba6b8a-80e0-4616-b331-4ffbac24afe4)
+
+### Recover native writer inputs from their owners
+
+Read the installed orchestrator at `_native_stage_binding`,
+`_publish_run_report` and `_prepare_working_source`. A qualifying assessment
+can retain a controller-authored working-source selection and post a matching
+`stokowski:working-source` marker. At investigation entry,
+`publication.prepare_working_source` checks the current issue, scope, human
+context, original comment and trusted repository before preparing the checkout.
+A blocked assessment does not produce that source disposition. Compare the
+issue's settlement and `.stokowski/working-source.json` before requesting
+another assessment. An owner approval comment by itself supplies neither
+artifact.
+
+The runner's current-stage callback joins the exact Core task, claim, run and
+workspace to authenticated Linear readback. The author port still needs the
+prepared base, approved paths and observed writer isolation for that same
+operation. A client permission flag alone does not demonstrate process
+containment. The release binder supplies the approved SHA-256 of the installed
+root-owned /usr/bin/bwrap. The binder checks that pin before reading the
+credential, and the writable executor checks it again before spawning.
+Bind the service credential independently through systemd and
+verify its identity with a redacted readback. A key in a shell belongs to that
+shell's environment and is not inherited by an already running system unit.
+
+For the scoped UIF-1359 trial, the release custodian supplies a digest-pinned
+configuration exporting a `UIF1359Release` as `release`. Select the reviewed
+UIF package from the protected release archive on the launcher import path.
+Use `render_installer` from that package to produce the launcher file and pin
+its bytes with the existing `--model-runner` argument. The release configuration
+binds the approved issue, scope, workspace and prepared source authority, the
+root-owned OpenCode executable and systemd mount, the protected hosted assessment
+and review callbacks when enrolled, and the existing protected GitHub publisher configuration
+and repository custody callback. The callback receives the exact accepted
+publication request and returns the native owner's observed transfer for its
+workspace. The publisher rechecks the current request on both sides of that
+readback and compares the receipt with current disk metadata before each
+command. Verify the endpoint and receipt from the
+reviewer owner before enrollment. The binder verifies executable and key pins. At first matching native author
+dispatch it binds the registered run and attempt from the current owner
+observation, and rejects competing stages and routes. Core's existing
+settlement carries the same original into successor stages. An unresolved
+original refuses a new author reservation. A completed original restores
+only the same run for review or publication.
+For the hosted OpenRouter trial, assessment and authoring use the pinned
+ERNIE generation. Independent review uses the pinned NVIDIA generation under
+the enrolled read-only reviewer identity, with a separate execution session
+and the original candidate digest. The two roles can share the existing
+zero-cap OpenRouter account. The protected callbacks must verify the exact
+generation, upstream provider, and zero cost. A successful provider request with synthetic input proves behavior and cost
+for that request. The hosted callbacks are still unmounted. Native readiness
+requires binding them under the actual service identities and verifying the
+matched generation, entitlement and cost through protected readback.
+For a separated author, the protected release can supply the fixed Unix
+`author_endpoint`. The client sends only the scoped native original and
+bounded prompt. The receiver authenticates the kernel peer and checks the
+original against its enrolled issue and scope. The existing owner must
+supply the resolver that checks current custody, reserves the original
+before launching the protected author, and returns its terminal readback.
+The receiver takes no executable, directory, UID or environment from the
+caller. A lost response is an uncertain original, requiring readback.
+The checked-in builder and isolated fixture are source evidence. Effective
+service selection and the exact native stage still require live readback.
+
+The paired Control transitions below apply only to the paired edition. On the
+native-only release, use the original paired authority only to reconcile retained
+paired operations. Preserve unknown outcomes and continue unrelated eligible
+native work. For reviewed source-free results, reconcile the accepted intent and
+receiving authority for the same operation. The UIF-1361 Git recovery does not
+provide that continuation. [UIF-1366 receiving gap](https://linear.app/maldous/issue/UIF-1366#comment-4f7d2690-6fb7-4ae1-a57e-c4d9ff084125)
+
 ## Native Foo recovery and delivery proof
 
 Read the effective systemd launcher, workflow and ledger for the running
@@ -229,6 +318,26 @@ investigation does not exercise ordinary code-authoring or the independently
 granted GitHub publication path, and a one-shot conversational continuation
 does not exercise the enrolled recurring Morgan wake. Keep those gaps
 explicit rather than inheriting proof from a different workflow.
+
+### Ordinary OpenRouter author receipts
+
+OpenCode step events report token usage and cost without an upstream generation
+identifier. Author adoption requires the protected relay's record for every
+submission, including auxiliary requests. Bind the journal to Core's exact
+issue, run, attempt, invocation, serving model, upstream and credential epoch.
+Reserve before the upstream POST. Verify every returned generation with the
+same protected credential before adopting changes into Core's checkout.
+
+Keep a late receipt on the same original and reconcile it through OpenRouter's
+generation readback. An unresolved POST remains held. A duplicate request
+body, a missing generation or a nonzero cost cannot authorize adoption.
+
+The direct credentialed OpenCode executor refuses ordinary author starts.
+To enroll that role, the protected Foo owner needs the exact OpenCode binary
+in network confinement with a single authenticated relay, no provider key in
+the author process, and bounded handling of the CLI's streaming tool requests.
+Verify the joined path with the actual CLI and a stub provider first. Source
+tests of the journal alone do not prove an enrolled worker.
 
 ### Current UIF-1348 evidence checkpoint
 

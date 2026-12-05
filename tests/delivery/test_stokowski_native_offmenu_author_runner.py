@@ -21,7 +21,7 @@ except ImportError:
 class PreparedOffMenuAuthorRunnerTests(unittest.IsolatedAsyncioTestCase):
     """Only an unchanged prepared investigate turn may become workspace-write."""
 
-    def setUp(self):
+    def setUp(self, project="OffMenu"):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.workspace = Path(temporary.name)
@@ -42,7 +42,7 @@ class PreparedOffMenuAuthorRunnerTests(unittest.IsolatedAsyncioTestCase):
                 return owner.prepared_record
 
         self.owner = FixtureOrchestrator()
-        self.owner.project_name = "OffMenu"
+        self.owner.project_name = project
         self.owner.prepared_record = self.record
         self.owner.running = {self.issue.id: self.attempt}
         self.owner._tasks = {}
@@ -71,7 +71,21 @@ class PreparedOffMenuAuthorRunnerTests(unittest.IsolatedAsyncioTestCase):
             human_context=Mock(return_value="fixture-human-context"),
             working_source_readback=Mock(return_value="source-comment"),
         )
-        author_runner.install_prepared_offmenu_author(self.orchestrator, self.publication)
+        if project == "OffMenu":
+            author_runner.install_prepared_offmenu_author(self.orchestrator, self.publication)
+        else:
+            from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
+            route = SimpleNamespace(roles=frozenset({"author"}))
+            owner = OrdinaryRouteOwner(self.workspace, "workspace", "project",
+                                       "maldous/uif", "a" * 40, (route,))
+            self.workspace = self.workspace / self.issue.identifier
+            self.workspace.mkdir()
+            self.attempt.workspace_path = str(self.workspace)
+            self.record["selection"].update(repo="maldous/uif", ref="refs/heads/develop", commit="a" * 40)
+            author_runner.install_prepared_author(
+                self.orchestrator, self.publication, project=project,
+                admits_source=owner.admits_prepared_source,
+            )
         self.claude = config.ClaudeConfig(permission_mode="plan")
         self.hooks = config.HooksConfig()
 
@@ -80,7 +94,7 @@ class PreparedOffMenuAuthorRunnerTests(unittest.IsolatedAsyncioTestCase):
         if args == ("branch", "--show-current"):
             return "fixture-branch"
         if args == ("rev-parse", "HEAD^{commit}"):
-            return "0123456789abcdef"
+            return self.record["selection"]["commit"]
         self.fail(f"unexpected git invocation: {args}")
 
     async def prepare(self):
@@ -127,6 +141,26 @@ class PreparedOffMenuAuthorRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(call.args[4:7], (self.workspace, self.issue, self.attempt))
         self.assertEqual(call.kwargs, {"on_event": "event", "on_pid": "pid", "env": {"FIXTURE": "1"}})
 
+        await self.invoke_runner()
+        self.assertEqual(self.native_run.await_args.args[1].permission_mode, "plan")
+
+    async def test_ordinary_uif_mode_is_granted_once_for_exact_prepared_source(self):
+        self.setUp(project="UIF")
+        await self.prepare()
+        await self.invoke_runner()
+        self.assertEqual(self.native_run.await_args.args[1].permission_mode, "auto")
+        await self.invoke_runner()
+        self.assertEqual(self.native_run.await_args.args[1].permission_mode, "plan")
+
+    async def test_ordinary_uif_refuses_foreign_source_and_changed_owner(self):
+        self.setUp(project="UIF")
+        self.record["selection"]["repo"] = "maldous/offmenu"
+        await self.prepare()
+        await self.invoke_runner()
+        self.assertEqual(self.native_run.await_args.args[1].permission_mode, "plan")
+        self.record["selection"]["repo"] = "maldous/uif"
+        await self.prepare()
+        self.owner.claimed.clear()
         await self.invoke_runner()
         self.assertEqual(self.native_run.await_args.args[1].permission_mode, "plan")
 

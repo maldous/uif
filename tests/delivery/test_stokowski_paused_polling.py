@@ -58,3 +58,46 @@ class NativePausedPollingTests(unittest.IsolatedAsyncioTestCase):
         await self.owner._tick()
         self.original_cleanup.assert_awaited_once_with(self.owner)
         self.original_tick.assert_awaited_once_with(self.owner)
+
+
+class NativeLauncherEntrypointTests(unittest.TestCase):
+    def test_cli_keeps_stock_default_and_passes_the_exact_enrolled_installer(self):
+        from hashlib import sha256
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from tools.delivery import launch_native_publication_recovery as launcher
+
+        with TemporaryDirectory() as directory, patch.object(launcher, "main") as main:
+            release = Path(directory) / "runner.py"
+            raw = b"def install_model_runner(orchestrator, publication):\n    return orchestrator, publication\n"
+            release.write_bytes(raw)
+            launcher.cli([])
+            main.assert_called_once_with(install_model_runner=None)
+            main.reset_mock()
+            launcher.cli(["--model-runner", str(release), sha256(raw).hexdigest()])
+            installer = main.call_args.kwargs["install_model_runner"]
+            self.assertEqual(installer("native", "publisher"), ("native", "publisher"))
+            main.reset_mock()
+            release.write_bytes(b"raise AssertionError('must not execute')")
+            with self.assertRaises(SystemExit):
+                launcher.cli(["--model-runner", str(release), sha256(raw).hexdigest()])
+            main.assert_not_called()
+
+    def test_cli_preflight_and_native_workflow_argument(self):
+        from hashlib import sha256
+        from pathlib import Path
+        import sys
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from tools.delivery import launch_native_publication_recovery as launcher
+
+        with TemporaryDirectory() as directory, patch.object(launcher, "main") as main:
+            release = Path(directory) / "runner.py"
+            raw = b"def install_model_runner(orchestrator, publication): pass\n"
+            release.write_bytes(raw)
+            options = ["--model-runner", str(release), sha256(raw).hexdigest()]
+            launcher.cli([*options, "--model-runner-preflight"])
+            self.assertTrue(main.call_args.kwargs["preflight"])
+            main.side_effect = lambda **_: self.assertEqual(sys.argv[1:], ["/workflow.yaml"])
+            launcher.cli([*options, "/workflow.yaml"])

@@ -2,7 +2,10 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 import unittest
 
-from uif.opencode_admission import FreeEvidence, Refused, Route, SingleChatAttempt, admissible, request_matches
+from uif.opencode_admission import (
+    FreeEvidence, Refused, Route, SingleChatAttempt, StockConsoleEvidence,
+    StockConsoleProfile, admissible, request_matches,
+)
 
 
 class OpenCodeAdmission(unittest.TestCase):
@@ -10,6 +13,16 @@ class OpenCodeAdmission(unittest.TestCase):
         self.now = datetime(2026, 11, 23, tzinfo=UTC)
         self.router = Route("openrouter", "fixture/ordinary:free", "a" * 64, "fixture", "fixture/fp8/us")
         self.groq = Route("groq", "fixture/ordinary", "a" * 64, "fixture-org")
+        self.console = Route("opencode", "dynamic-console-free-2026", "a" * 64,
+                             "signed-out-console")
+        self.console_profile = StockConsoleProfile(
+            self.console.account, self.console.binary_sha256, "b" * 64, "c" * 64,
+            "signed-out", "stock-opencode-console",
+        )
+        self.console_evidence = StockConsoleEvidence(
+            self.console, self.console_profile, self.now, self.now + timedelta(minutes=2),
+            "opencode", self.console.model, "active", "zero", "available", "free-only", "disabled",
+        )
 
     def test_exact_credential_and_binary_and_current_free_only_evidence(self):
         for route in (self.router, self.groq):
@@ -38,6 +51,56 @@ class OpenCodeAdmission(unittest.TestCase):
             route = replace(self.router, model=model)
             evidence = FreeEvidence(route, self.now, self.now + timedelta(minutes=1), True, True)
             self.assertFalse(admissible(route, evidence, now=self.now, observed_binary_sha256="a" * 64))
+        self.assertTrue(admissible(self.console, self.console_evidence, now=self.now,
+                                   observed_binary_sha256="a" * 64,
+                                   observed_configuration_sha256="b" * 64))
+        self.assertFalse(admissible(self.console, FreeEvidence(self.console, self.now,
+                         self.now + timedelta(minutes=1), True, True), now=self.now,
+                         observed_binary_sha256="a" * 64, observed_configuration_sha256="b" * 64))
+        for changed in (
+            {"account": "console-paid-workspace"}, {"catalogue_cost_state": "metered"},
+            {"capacity_state": "exhausted"}, {"billing_mode": "unknown"},
+            {"fallback_mode": "enabled"}, {"catalogue_model_id": "other"},
+        ):
+            with self.subTest(changed=changed):
+                profile = self.console_profile
+                if "account" in changed:
+                    profile = replace(profile, account=changed["account"])
+                    changed = {key: value for key, value in changed.items() if key != "account"}
+                evidence = replace(self.console_evidence, profile=profile, **changed)
+                self.assertFalse(admissible(self.console, evidence, now=self.now,
+                                            observed_binary_sha256="a" * 64,
+                                            observed_configuration_sha256="b" * 64))
+        self.assertFalse(admissible(self.console, self.console_evidence, now=self.now,
+                                    observed_binary_sha256="a" * 64,
+                                    observed_configuration_sha256="d" * 64))
+        blank = replace(self.console, account=" ")
+        blank_profile = replace(self.console_profile, account=" ")
+        self.assertFalse(admissible(blank, replace(self.console_evidence, route=blank,
+                         profile=blank_profile), now=self.now, observed_binary_sha256="a" * 64,
+                                    observed_configuration_sha256="b" * 64))
+        for model in ("auto", "latest", "fixture/model", "fixture model", "fixture?paid"):
+            route = replace(self.console, model=model)
+            evidence = FreeEvidence(route, self.now, self.now + timedelta(minutes=1), True, True)
+            self.assertFalse(admissible(route, evidence, now=self.now, observed_binary_sha256="a" * 64))
+
+    def test_console_wire_is_dynamic_but_exact_and_has_no_upstream_substitution(self):
+        url = "https://opencode.ai/inference/openai/v1/chat/completions"
+        body = {"model": self.console.model}
+        self.assertTrue(request_matches(self.console, method="POST", url=url, body=body))
+        self.assertFalse(request_matches(self.console, method="POST", url=url + "?paid", body=body))
+        self.assertFalse(request_matches(self.console, method="POST", url=url,
+                                         body=body | {"model": "another-console-free"}))
+        self.assertFalse(request_matches(self.console, method="POST", url=url,
+                                         body=body | {"tools": []}))
+        self.assertFalse(request_matches(replace(self.console, upstream="another"),
+                                         method="POST", url=url, body=body))
+        uppercase = replace(self.console, model="ConsoleFree.V2")
+        uppercase_evidence = replace(self.console_evidence, route=uppercase,
+                                     catalogue_model_id=uppercase.model)
+        self.assertTrue(admissible(uppercase, uppercase_evidence, now=self.now,
+                                   observed_binary_sha256="a" * 64,
+                                   observed_configuration_sha256="b" * 64))
 
     def test_openrouter_wire_blocks_paid_and_implicit_fallback(self):
         url = "https://openrouter.ai/api/v1/chat/completions"

@@ -1,5 +1,6 @@
 """Launch the pinned native service with the approved publication continuation."""
 
+import argparse
 from hashlib import sha256
 from pathlib import Path
 import runpy
@@ -40,7 +41,10 @@ def install_pause_polling(orchestrator_type) -> None:
     orchestrator_type._startup_cleanup = startup_cleanup
 
 
-def main() -> None:
+def main(*, install_model_runner=None, preflight=False) -> None:
+    """Start the pinned service with the caller's enrolled runner, if supplied."""
+    if preflight and install_model_runner is None:
+        raise ValueError("Runner preflight requires a pinned installer")
     for path, digest in PINNED.items():
         if sha256(path.read_bytes()).hexdigest() != digest:
             raise RuntimeError(f"Native release pin changed: {path}")
@@ -64,8 +68,53 @@ def main() -> None:
     install_uif93_run16_retry(orchestrator, publication, parse_latest_tracking)
     install_uif1315_workspace_hold(orchestrator)
     install_pause_polling(Orchestrator)
+    if install_model_runner is not None:
+        install_model_runner(orchestrator, publication)
+    if preflight:
+        print("native_runner_installer_bound=true")
+        return
     runpy.run_path(str(PREDECESSOR / "native-entry.py"), run_name="__main__")
 
 
+def cli(argv=None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--model-runner", nargs=2, metavar=("RELEASE_FILE", "SHA256"),
+        help="load the enrolled installer from an exact reviewed release file",
+    )
+    parser.add_argument(
+        "--model-runner-preflight", action="store_true",
+        help="bind the pinned installer to Core in this process without starting intake",
+    )
+    args, native_argv = parser.parse_known_args(argv)
+    if args.model_runner_preflight and not args.model_runner:
+        parser.error("--model-runner-preflight requires --model-runner")
+    installer = None
+    if args.model_runner:
+        filename, expected = args.model_runner
+        path = Path(filename)
+        if not path.is_absolute():
+            parser.error("model runner release file must have an absolute path")
+        raw = path.read_bytes()
+        if sha256(raw).hexdigest() != expected:
+            parser.error("model runner release file digest differs")
+        # Execute the bytes verified above, without reopening the release file.
+        namespace = {"__file__": str(path), "__name__": "_enrolled_model_runner"}
+        exec(compile(raw, str(path), "exec"), namespace)
+        installer = namespace.get("install_model_runner")
+        if not callable(installer):
+            parser.error("model runner release file must export install_model_runner")
+    if args.model_runner_preflight:
+        main(install_model_runner=installer, preflight=True)
+        return
+    original_argv = sys.argv
+    try:
+        # Native Core owns the workflow argument. Keep release options out of it.
+        sys.argv = [original_argv[0], *native_argv]
+        main(install_model_runner=installer)
+    finally:
+        sys.argv = original_argv
+
+
 if __name__ == "__main__":
-    main()
+    cli()

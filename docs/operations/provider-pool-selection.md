@@ -41,6 +41,50 @@ the affected route after verified reset. Keep an unknown outcome bound to
 its original session. A definitive failure before any effect leaves other
 routes eligible for fresh work through the existing selector.
 
+### Native OpenCode execution
+
+The launcher can attach an enrolled model runner before entering the existing
+native service loop. The runner keeps the configured native path for an
+explicit owner decision outside the alternate roster. Missing observations
+or unresolved originals leave enrolled work pending reconciliation.
+
+Use the service's existing systemd credential mechanism for an approved
+OpenRouter key. Keep the same key, the nonsecret fingerprint, the selected
+OpenCode binary and configuration, and the current workspace bound to the
+same author operation. Read the actual service mount after activation. A key
+available in a terminal or user service manager does not establish that binding.
+
+An enrolled OpenRouter port can select workspace-write for one exact native
+investigation stage. Match the issue, scope, run, attempt and workspace, then
+verify the existing source authority before starting the child. This selection
+leaves the default workflow and stock runner permissions intact.
+
+An OpenCode tool step can precede the terminal response. Preserve its original
+invocation after a partial result. On the free route, retain the correlated
+terminal and zero step costs. For a Git result, also verify that the sealed
+candidate matches the recorded writer's workspace changes. Core's checkpoint
+identifies the commit to review and the review invocation. The protected Git
+publisher uses the existing repository credentials and required checks. Its
+runner reads the publisher's current custody record for the exact workspace
+and verifies the bound Git configuration before running the existing command.
+
+### Recurring catalogue qualification
+
+The OpenRouter reader fits the existing provider discovery lifecycle. It
+refreshes the all-modality catalogue and reads exact endpoint metadata on
+addition, change or expiry. It retains known entries through a malformed or
+partial response and observes the affected reader's `Retry-After` window.
+Alias retargeting and changes to the serving model, price or capabilities
+produce new qualification candidates. Unchanged rows retain their last
+compatible qualification time. [Models API](https://openrouter.ai/docs/api/api-reference/models/list-all-models-and-their-properties)
+
+Keep catalogue and role qualification distinct from the live quota read. An
+exact receipt for the current fingerprint clears its pending qualification.
+Native allocation still uses the existing enrolled sender and associated
+role, account, availability and reservation. The draft reader observes and
+plans requalification. The running Foo launcher has yet to mount hosted
+author and review senders. [Latest Foo evidence](stokowski-provider-readiness.md#evidence-update-for-4-december-2026-aedt)
+
 **Steady-state intent (confirmed 3 December 2026).** Distribute independent
 new work concurrently across Codex and other verified suitable no-cost or
 included routes while they are available. Match each task and role to an

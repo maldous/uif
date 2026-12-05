@@ -1,0 +1,158 @@
+"""Carry the one authorised author's identity inside Core's owning settlement."""
+
+from functools import wraps
+import json
+import os
+from pathlib import Path
+
+from .native_model_adapter import Unavailable
+
+_FIELD = "uif1359_trial_original"
+ORDINARY_FIELD = "uif1359_ordinary_author_original"
+
+
+def read_settlement(publication, workspace):
+    try:
+        directory = publication._open_scoped_directory(workspace, (".stokowski",))
+        try:
+            raw = publication._read_regular_bytes(
+                "settlement.json", max_bytes=1024 * 1024, dir_fd=directory,
+            )
+        finally:
+            os.close(directory)
+    except FileNotFoundError:
+        return {}
+    record = json.loads(raw)
+    if type(record) is not dict:
+        raise ValueError("Native trial settlement is invalid")
+    return record
+
+
+def retain_trial_original(orchestrator, publication, *, issue_id, workspace, scope, route, ordinary=False):
+    """Wrap the existing owner save; preserve its checks and atomic writer."""
+    field = ORDINARY_FIELD if ordinary else _FIELD
+    native_save = orchestrator.Orchestrator._save_settlement
+
+    @wraps(native_save)
+    def save(owner, issue, record):
+        if issue.id != issue_id:
+            return native_save(owner, issue, record)
+        if owner._settlement_path(issue) != workspace:
+            raise Unavailable("Native trial settlement workspace changed")
+
+        prior = read_settlement(publication, workspace)
+        original = prior.get(field)
+        if original is not None:
+            if type(original) is not dict or record.get(field, original) != original:
+                raise Unavailable("Native trial original changed")
+        elif field in record:
+            raise Unavailable("Native trial original lacks its owning preimage")
+
+        intent = record.get("provider_intent")
+        if (
+            record.get("state") == "investigate"
+            and record.get("issue_id") == issue_id
+            and record.get("scope_sha256") == scope
+            and type(intent) is dict
+            and (intent.get("route_id"), intent.get("client"), intent.get("model"), intent.get("role"))
+            == (route.route_id, route.client, route.model, "author")
+        ):
+            identity = {
+                "issue_id": issue_id, "identifier": record["identifier"],
+                "workspace": str(workspace), "scope": scope, "run": record["run"],
+                "attempt": record.get("attempt") or 0, "intent": intent,
+            }
+            if original is None:
+                original = {**identity, "disposition": "unresolved"}
+            elif any(original.get(key) != value for key, value in identity.items()):
+                if (
+                    any(original.get(key) != identity[key] for key in
+                        ("issue_id", "identifier", "workspace", "scope"))
+                    or not permits_author_retry(original, identity["run"], identity["attempt"],
+                                                intent.get("invocation"))
+                ):
+                    raise Unavailable("Native trial author original differs")
+                prior_attempts = original.get("not_invoked", [])
+                previous = {key: value for key, value in original.items() if key != "not_invoked"}
+                original = {**identity, "disposition": "unresolved",
+                            "not_invoked": [*prior_attempts, previous]}
+            receipt = record.get("provider_receipt")
+            if (record.get("phase") == "complete" and record.get("provider_outcome") == "not-invoked"
+                    and receipt is None and original["disposition"] == "unresolved"):
+                original = {**original, "disposition": "not-invoked"}
+            if (
+                record.get("phase") == "complete"
+                and record.get("target") == "independent-review"
+                and record.get("report_posted") is True
+                and type(receipt) is dict
+                and all(receipt.get(key) == value for key, value in intent.items())
+                and type(receipt.get("author_workspace_receipt")) is str
+                and receipt.get("session_id")
+                and receipt["session_id"] == record.get("session_id")
+            ):
+                completed = {**original, "disposition": "complete", "receipt": receipt}
+                if original["disposition"] == "not-invoked" or (
+                    original["disposition"] == "complete" and original != completed
+                ):
+                    raise Unavailable("Completed native trial receipt changed")
+                original = completed
+        if original is not None:
+            record[field] = original
+        return native_save(owner, issue, record)
+
+    orchestrator.Orchestrator._save_settlement = save
+
+
+def original_for_stage(publication, stage, route, *, ordinary=False):
+    settlement = read_settlement(publication, stage.workspace)
+    original = settlement.get(ORDINARY_FIELD if ordinary else _FIELD)
+    if original is None:
+        prior = settlement.get("provider_intent")
+        if (settlement.get("state") == "investigate" and type(prior) is dict
+                and prior.get("route_id") == route.route_id):
+            raise Unavailable("Retained author intent lacks trial reconciliation")
+        return None
+    if (
+        type(original) is not dict
+        or (original.get("issue_id"), original.get("identifier"), original.get("workspace"),
+            original.get("scope"))
+        != (stage.issue_id, stage.issue_identifier, str(stage.workspace), stage.scope_sha256)
+        or type(original.get("run")) is not int
+        or type(original.get("attempt")) is not int
+        or original.get("disposition") not in {"unresolved", "complete", "not-invoked"}
+    ):
+        raise Unavailable("Retained native trial original does not match this workspace and scope")
+    intent = original.get("intent")
+    if type(intent) is not dict or (intent.get("route_id"), intent.get("client"), intent.get("model")) != (
+        route.route_id, route.client, route.model,
+    ):
+        raise Unavailable("Retained native trial route differs")
+    if original["disposition"] == "complete":
+        from .stokowski_native_author_receipt import restore_native_author_receipt
+
+        receipt = original.get("receipt")
+        if (type(receipt) is not dict
+                or any(receipt.get(key) != value for key, value in intent.items())
+                or type(receipt.get("author_workspace_receipt")) is not str):
+            raise Unavailable("Retained native trial completion is invalid")
+        writer = restore_native_author_receipt(
+            receipt["author_workspace_receipt"].encode("ascii"), route=route,
+            operation=intent.get("invocation"), session_id=receipt.get("session_id"),
+        )
+        if (writer.issue_id, writer.identifier, writer.scope_sha256, writer.run, writer.attempt) != (
+            stage.issue_id, stage.issue_identifier, stage.scope_sha256,
+            original["run"], original["attempt"],
+        ):
+            raise Unavailable("Retained native author receipt differs from the original")
+    return original
+
+
+def permits_author_retry(original, run, attempt, invocation):
+    """Only a positively unstarted send can admit a later Core attempt."""
+    return (
+        original["disposition"] == "not-invoked"
+        and run == original["run"]
+        and type(attempt) is int and attempt > original["attempt"]
+        and isinstance(invocation, str) and bool(invocation)
+        and invocation != original["intent"].get("invocation")
+    )

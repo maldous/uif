@@ -26,9 +26,9 @@ class PreparedTurn:
     directory: tuple[int, int]
 
 
-def _owns_investigation(owner, issue_id, attempt, task) -> bool:
+def _owns_investigation(owner, issue_id, attempt, task, *, project="OffMenu") -> bool:
     return (
-        owner.project_name == "OffMenu"
+        owner.project_name == project
         and task is not None
         and owner._tasks.get(issue_id) is task
         and owner.running.get(issue_id) is attempt
@@ -73,10 +73,17 @@ def _effective_launch_declaration(issue, attempt, record: dict) -> str:
 
 
 def install_prepared_offmenu_author(orchestrator: ModuleType, publication: ModuleType) -> None:
+    """Retain the established OffMenu prepared-author behavior."""
+    install_prepared_author(orchestrator, publication, project="OffMenu")
+
+
+def install_prepared_author(orchestrator, publication, *, project, admits_source=None):
     """Carry successful Core preparation into its existing runner call once."""
+    if project != "OffMenu" and not callable(admits_source):
+        raise ValueError("Prepared author requires an enrolled project source scope")
     native_prepare = orchestrator.Orchestrator._prepare_working_source
     native_run = orchestrator.run_turn
-    prepared: ContextVar[PreparedTurn | None] = ContextVar("prepared_offmenu_author", default=None)
+    prepared: ContextVar[PreparedTurn | None] = ContextVar("prepared_native_author", default=None)
 
     @wraps(native_prepare)
     async def prepare(owner, path, issue, comments):
@@ -85,12 +92,13 @@ def install_prepared_offmenu_author(orchestrator: ModuleType, publication: Modul
         task = asyncio.current_task()
         attempt = owner.running.get(issue.id)
         if (
-            _owns_investigation(owner, issue.id, attempt, task)
+            _owns_investigation(owner, issue.id, attempt, task, project=project)
             and isinstance(record, dict)
             and record.get("phase") == "prepared"
             and record.get("issue_id") == issue.id
             and record.get("run") == owner._issue_state_runs.get(issue.id)
             and record.get("scope_sha256") == publication.scope(issue)
+            and (admits_source is None or admits_source(path, issue, record))
         ):
             try:
                 directory = _directory_identity(path)
@@ -116,7 +124,7 @@ def install_prepared_offmenu_author(orchestrator: ModuleType, publication: Modul
             # Stock Codex can await a before_run hook before spawning. The
             # commissioned author flow has no hook at that boundary.
             and not hooks_cfg.before_run
-            and _owns_investigation(proof.owner, issue.id, attempt, proof.task)
+            and _owns_investigation(proof.owner, issue.id, attempt, proof.task, project=project)
             and proof.record["run"] == proof.owner._issue_state_runs.get(issue.id)
             and proof.record["scope_sha256"] == publication.scope(issue)
         ):
@@ -129,12 +137,17 @@ def install_prepared_offmenu_author(orchestrator: ModuleType, publication: Modul
                 active_state = orchestrator.state_key(owner.cfg.linear_states.active)
                 terminal_states = {orchestrator.state_key(s) for s in owner.cfg.terminal_linear_states()}
                 verified = (
-                    orchestrator.state_key(current.state) == active_state
+                    (admits_source is None or (
+                        current.id == issue.id and current.identifier == issue.identifier
+                        and publication.scope(current) == proof.record["scope_sha256"]
+                        and admits_source(workspace_path, current, proof.record)
+                    ))
+                    and orchestrator.state_key(current.state) == active_state
                     and all(b.state and orchestrator.state_key(b.state) in terminal_states
                             for b in current.blocked_by)
                     and publication.human_context(comments) == proof.record["human_context_sha256"]
                     and publication.working_source_readback(proof.record, comments) == proof.record["source_comment_id"]
-                    and _owns_investigation(owner, issue.id, attempt, proof.task)
+                    and _owns_investigation(owner, issue.id, attempt, proof.task, project=project)
                     and proof.record["run"] == owner._issue_state_runs.get(issue.id)
                     and _directory_identity(workspace_path) == proof.directory
                     and publication._read_working_source(workspace_path) == proof.record
@@ -152,8 +165,8 @@ def install_prepared_offmenu_author(orchestrator: ModuleType, publication: Modul
                 # context does not revoke this already verified writable turn.
                 if len(declaration) + len(prompt) <= orchestrator.CODEX_MAX_PROMPT_CHARS:
                     prompt = declaration + prompt
-                logger.info("Prepared OffMenu author using workspace-write issue=%s run=%s",
-                            issue.identifier, proof.record["run"], extra={"linked_to": issue.identifier})
+                logger.info("Prepared %s author using workspace-write issue=%s run=%s",
+                            project, issue.identifier, proof.record["run"], extra={"linked_to": issue.identifier})
 
         return await native_run(runner_type, claude_cfg, hooks_cfg, prompt, workspace_path,
                                 issue, attempt, on_event=on_event, on_pid=on_pid, env=env)
