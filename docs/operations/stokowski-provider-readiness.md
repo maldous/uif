@@ -719,3 +719,24 @@ message from the exact consumed invocation. If the start is interrupted,
 reconcile its original intent, consumption receipt, marker and unit state.
 Consumption cannot be repeated even when no launch or success receipt can
 be established.
+
+### Mixed native routing candidate
+
+The protected launcher can render the ordinary mixed composition with
+`mixed_routing=True`. Its pinned configuration supplies a
+`MixedRoutingRelease` with the existing discovery, native owner observer and
+exact protected reservation ports. It uses the stock signed-in Codex launcher
+for a Codex route explicitly selected by the pool. A pooled stage with no
+eligible route remains unavailable. The owner can explicitly retain its
+configured native lane for unenrolled stages.
+
+OpenRouter, Groq, Workers AI and included OpenAI Responses can enter this
+composition through existing protected ports with current role and spend
+evidence. OpenCode is an execution client and its eligibility depends on
+the exact upstream model. Antigravity needs a protected native reservation
+port and an authenticated included-only binding. Catalogue presence alone
+provides neither. Publication still uses the configured native lane or the
+existing protected publisher composition.
+
+This source candidate does not enroll any routes on Foo. The active unit
+and selector continue to use the separately maintained trial release.

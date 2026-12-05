@@ -203,7 +203,7 @@ def bind_release(release: UIF1359Release):
 
 
 def render_installer(
-    configuration: Path, configuration_sha256: str, *, native_trial: bool = False,
+    configuration: Path, configuration_sha256: str, *, native_trial: bool = False, mixed_routing: bool = False,
 ) -> bytes:
     """Render launcher bytes pinned to the trusted owner's configuration file."""
     if not configuration.is_absolute() or not re.fullmatch(r"[0-9a-f]{64}", configuration_sha256):
@@ -212,6 +212,10 @@ def render_installer(
         "from uif.stokowski_trial_activation import bind_trial_activation_release as bind_release"
         if native_trial else "from uif.stokowski_uif1359_release import bind_release"
     )
+    if mixed_routing:
+        if native_trial:
+            raise ValueError("Select one native launcher mode")
+        binding_import = "from uif.stokowski_mixed_routing import bind_mixed_routing as bind_release"
     return f'''from hashlib import sha256
 from pathlib import Path
 

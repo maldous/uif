@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock
 from uif.native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from uif.openrouter_catalogue import OpenRouterCatalogueReader
 from uif.provider_catalogue_refresh import ProviderCatalogueRefresh
-from uif.provider_discovery import NormalProviderDiscovery, ProviderReadCooldown
+from uif.provider_discovery import Adapter, NormalProviderDiscovery, ProviderReadCooldown
 from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability
 from uif.quota_handoff import LinearKey
 from uif.stokowski_provider_observer import OwnerProviderRequest, bind_provider_observer
@@ -335,6 +335,65 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.assertIs(await runner._run_worker(issue, attempt), attempt)
         self.reserve.assert_awaited_once()
         self.assertEqual(len(self.reserve.await_args.args), 1)
+
+    async def test_mixed_launcher_reserves_stock_or_hosted_using_current_evidence(self):
+        from uif.stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
+
+        workspace = "00000000-0000-0000-0000-000000000001"
+        project = "00000000-0000-0000-0000-000000000002"
+        issue_id = "00000000-0000-0000-0000-000000000003"
+        stock = ProviderRoute("stock", "codex", "codex", "included", *("a" * 64,) * 4,
+                              workspace, project, "owner/repo", frozenset({"assess"}))
+        hosted = replace(stock, route_id="hosted", provider="openrouter",
+                         client="opencode", model="test/model:free")
+        classifications = {"stock": "available", "hosted": "throttled"}
+
+        def adapter(route):
+            async def read():
+                return classifications[route.route_id]
+
+            def project(evidence, request):
+                return RouteAvailability(route, request, evidence, 1, 5, "a" * 64, True, True, True)
+
+            return Adapter(route, read, project)
+
+        discovery = NormalProviderDiscovery(tuple(map(adapter, (stock, hosted))), clock=lambda: 2,
+                                            interval=10, timeout=5)
+        async def observe(stage):
+            request = PoolRequest(LinearKey(workspace, project, issue_id), "owner/repo",
+                                  self.scope, self.scope, "mixed-assess", "ordinary-software",
+                                  "assess", "new", ("stock", "hosted"))
+            return OwnerProviderRequest(stage, request, (stock, hosted), False, False)
+
+        async def invoke(call):
+            return ModelResult(call.turn, "hosted-session", "qualified hosted result")
+
+        async def reserve(stage, choice, review):
+            self.assertIsNone(review)
+            return ReservedSender(stage, hosted.route_id, hosted.client, hosted.model,
+                                  choice.observation.request.operation_id, invoke)
+
+        self.module = self.make_core()
+        self.module.MultiOrchestrator = SimpleNamespace(start=AsyncMock())
+        bind_mixed_routing(MixedRoutingRelease(discovery, observe, ((hosted, reserve),)))(
+            self.module, SimpleNamespace(scope=lambda issue: issue.scope),
+        )
+        discovery._running = True
+        for classification, expected in (("available", "stock-session"), ("hard-quota", "hosted-session")):
+            classifications.update(stock=classification,
+                                   hosted="throttled" if classification == "available" else "available")
+            for reader in discovery.adapters:
+                discovery._evidence[reader.route.route_id] = await reader.read()
+            issue, attempt, owner = self.case(issue_id, state="assess")
+            await owner._run_worker(issue, attempt)
+            self.assertEqual(attempt.session_id, expected)
+        discovery._evidence.update(stock="hard-quota", hosted="throttled")
+        issue, attempt, owner = self.case(issue_id, state="assess")
+        await owner._run_worker(issue, attempt)
+        self.assertEqual(attempt.error, "No current eligible model route")
+        self.assertFalse(owner.records)
+        self.stock.assert_awaited_once()
+        self.assertIsNone(self.stock.await_args.args[1].fallback_model)
 
     async def test_roster_install_keeps_stock_stage_live_during_openrouter_cooldown(self):
         read_started = asyncio.Event()
