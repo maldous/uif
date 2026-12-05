@@ -37,6 +37,13 @@ class HostedWorkerTests(unittest.TestCase):
                 client.request.assert_called_once()
                 payload = json.loads(client.request.call_args.kwargs["body"])
                 self.assertEqual(payload["model"], worker.EXACT_REVIEW_MODEL)
+                self.assertEqual(payload["max_tokens"], 4096)
                 self.assertFalse(payload["provider"]["allow_fallbacks"])
                 self.assertEqual(payload["provider"]["max_price"], {"prompt": 0, "completion": 0, "request": 0})
                 read.assert_called_once_with({"id": "gen-fixture"}, key)
+                client.reset_mock()
+                with patch.object(worker, "read_ernie_generation", return_value=None):
+                    with self.assertRaises(UnconfirmedTurn):
+                        worker.run_readonly("assess", "fixture")
+                    client.request.assert_called_once()
+                    self.assertEqual(json.loads(client.request.call_args.kwargs["body"])["max_tokens"], 8192)

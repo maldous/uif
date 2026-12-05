@@ -3,6 +3,7 @@
 from hashlib import sha256
 from http.client import HTTPSConnection
 import json
+import logging
 import os
 from pathlib import Path
 import time
@@ -12,6 +13,9 @@ from .stokowski_trial_openrouter_readback import (
     EXACT_MODEL, EXACT_REVIEW_MODEL, KEY_SHA256, MODEL, REVIEW_MODEL,
     eligible, observe, read_ernie_generation, read_reviewer_generation,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 def run_readonly(role, prompt):
@@ -41,7 +45,7 @@ def run_readonly(role, prompt):
     payload = {
         "model": exact,
         "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": 4096,
+        "max_tokens": 8192 if role == "assess" else 4096,
         "provider": {
             "only": [upstream.lower()],
             "allow_fallbacks": False,
@@ -67,4 +71,10 @@ def run_readonly(role, prompt):
     generation = read_generation(response, key)
     if generation is None:
         raise UnconfirmedTurn("Hosted worker generation was not confirmed")
+    choices = response.get("choices")
+    finish = choices[0].get("finish_reason") if (
+        type(choices) is list and len(choices) == 1 and type(choices[0]) is dict
+    ) else None
+    logger.info("Hosted trial generation role=%s generation=%s finish=%s cost=0",
+                role, generation["id"], finish if finish in ("length", "stop") else "other")
     return response, generation

@@ -4,6 +4,7 @@ import asyncio
 from dataclasses import asdict
 from hashlib import sha256
 import json
+import logging
 import re
 import socket
 import struct
@@ -16,6 +17,7 @@ from .stokowski_trial_hosted_worker import run_readonly
 
 _LIMIT = 1024 * 1024
 _STAGES = {"assess": "assess", "review": "independent-review"}
+logger = logging.getLogger(__name__)
 
 
 def _validate(endpoint, role, model, packet):
@@ -58,6 +60,7 @@ def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, ass
     _validate(endpoint, role, model, packet)
     if assert_isolated() is not True or current_owner_pid() != peer_pid:
         raise PermissionError("Hosted trial custody changed")
+    logger.info("Hosted trial worker invocation=%s role=%s", packet["turn"]["invocation"], role)
     response, generation = run_readonly(role, packet["prompt"])
     if current_owner_pid() != peer_pid:
         raise PermissionError("Hosted trial owner changed after submission")
