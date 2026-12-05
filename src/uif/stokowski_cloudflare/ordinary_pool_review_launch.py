@@ -7,7 +7,7 @@ used to select source bytes.
 """
 
 from dataclasses import asdict
-from hashlib import sha256
+from hashlib import sha1, sha256
 from pathlib import Path
 import os
 import shutil
@@ -125,9 +125,32 @@ def _copy_source(source, target):
         raise
 
 
-def _projection_digest(root):
+def _candidate_blobs(source, candidate):
+    """Read the sealed candidate tree without applying checkout filters."""
+    try:
+        rows = subprocess.run([
+            '/usr/bin/git', '--no-replace-objects', '--no-optional-locks', '-C', str(source),
+            'ls-tree', '-r', '-z', '--full-tree', candidate,
+        ], check=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            env=_GIT_ENV).stdout.split(b'\0')
+        blobs = {}
+        for row in rows:
+            if not row:
+                continue
+            header, name = row.split(b'\t', 1)
+            mode, kind, object_id = header.split()
+            require(kind == b'blob' and mode in (b'100644', b'100755'),
+                    'ordinary_pool_review_launch_candidate_tree')
+            blobs[name.decode('utf-8')] = (mode == b'100755', object_id.decode('ascii'))
+        return blobs
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise Hold('ordinary_pool_review_launch_candidate_tree') from None
+
+
+def _projection_digest(root, expected_blobs=None):
     """Match the role broker projection: sorted relative path/type/hash rows."""
     rows = []
+    observed_blobs = {}
     for current, dirs, files in os.walk(root, followlinks=False):
         base = Path(current)
         for name in sorted(dirs):
@@ -139,9 +162,19 @@ def _projection_digest(root):
             info = item.lstat()
             require(stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode),
                     'ordinary_pool_review_launch_projection')
-            rows.append([item.relative_to(root).as_posix(),
-                         'exec' if info.st_mode & 0o100 else 'file',
-                         sha256(item.read_bytes()).hexdigest()])
+            path = item.relative_to(root).as_posix()
+            executable = bool(info.st_mode & 0o100)
+            raw = item.read_bytes()
+            rows.append([path, 'exec' if executable else 'file', sha256(raw).hexdigest()])
+            if expected_blobs is not None:
+                blob_header = f'blob {len(raw)}\0'.encode('ascii')
+                observed_blobs[path] = (executable, sha1(blob_header + raw, usedforsecurity=False).hexdigest())
+    if expected_blobs is not None:
+        expected_dirs = {parent.as_posix() for name in expected_blobs for parent in Path(name).parents
+                         if parent != Path('.')}
+        present_dirs = {row[0] for row in rows if row[1] == 'dir'}
+        require(observed_blobs == expected_blobs and present_dirs == expected_dirs,
+                'ordinary_pool_review_launch_candidate_projection')
     return digest(sorted(rows))
 
 
@@ -165,7 +198,32 @@ def _prompt(preparation):
     return text
 
 
-def bind_pool_review_launch(*, profile, allow_review, timeout_seconds=600, root=_ROOT):
+def _bind_native_report_input(preparation, profile, native_review, review):
+    """Seal a current Core review reservation supplied by the in-process owner."""
+    from ..native_model_adapter import TurnKey
+    from ..stokowski_native_guarded_review import GuardedNativeReviewRequest
+    from .ordinary_guarded_stock_child import check_native_review_binding
+
+    require(type(native_review) is tuple and len(native_review) == 2,
+            'ordinary_pool_review_launch_native')
+    request, prompt = native_review
+    signal = preparation.signal
+    require(type(request) is GuardedNativeReviewRequest and type(request.turn) is TurnKey
+            and (request.turn.issue_id, request.turn.run, request.turn.stage,
+                 request.turn.runner, request.turn.model)
+            == (signal.fence.scope.key.issue_id, signal.run, 'independent-review', 'codex', profile.model)
+            and request.scope_sha256 == signal.scope_sha256
+            and request.reviewer_profile_sha256 == profile.fingerprint()
+            and type(prompt) is str and bool(prompt.strip())
+            and sha256(prompt.encode()).hexdigest() == request.prompt_sha256,
+            'ordinary_pool_review_launch_native')
+    native_binding = {'request_sha256':digest(asdict(request)), 'candidate':request.candidate}
+    check_native_review_binding(native_binding)
+    review['native_review'] = native_binding
+    return prompt
+
+
+def _bind_pool_review_launch(*, profile, allow_review, timeout_seconds, root):
     """Return the fixed Native Pool-owner callback used by the live registry.
 
     ``allow_review`` is an explicit policy boolean supplied from protected
@@ -178,7 +236,7 @@ def bind_pool_review_launch(*, profile, allow_review, timeout_seconds=600, root=
     root = _path(root, 'ordinary_pool_review_launch_root')
     role_root = Path('/var/lib/uif-role-attempts/review')
 
-    def prepare(preparation, pool_lease_id, binding):
+    def prepare(preparation, pool_lease_id, binding, *, native_review=None):
         require(type(preparation) is NativeReviewPreparation and allow_review is True
                 and type(binding) is dict,
                 'ordinary_pool_review_launch_policy')
@@ -203,17 +261,23 @@ def bind_pool_review_launch(*, profile, allow_review, timeout_seconds=600, root=
                'intent_sha256': digest(intent), 'lease_id': lease_id}
         runner_request = {'slot':slot, 'launch_sha256':None, 'lease_id':lease_id,
                           'role_policy_sha256':profile.role_policy_sha256, 'workspace_key':workspace_key}
-        request_record = {'prompt':_prompt(preparation), 'timeout_seconds':timeout_seconds,
-                          'ordinary_review':{'profile_sha256':profile.fingerprint(),
-                                             'evaluation_sha256':digest(asdict(request))}}
+        review = {'profile_sha256':profile.fingerprint(), 'evaluation_sha256':digest(asdict(request))}
+        prompt = _prompt(preparation) if native_review is None else _bind_native_report_input(
+            preparation, profile, native_review, review,
+        )
+        request_record = {'prompt':prompt, 'timeout_seconds':timeout_seconds, 'ordinary_review':review}
         root.mkdir(mode=0o700, exist_ok=True)
         with TemporaryDirectory(prefix='.review-slot-', dir=root) as staging:
             write_root = slot_root if slot_root.exists() else Path(staging)
             projection = write_root / 'projection'
             _copy_source(preparation.workspace, projection)
+            candidate = review.get('native_review')
+            expected_blobs = None if candidate is None else _candidate_blobs(
+                preparation.workspace, candidate['candidate'],
+            )
             launch = {'schema': _SCHEMA, 'role': 'review', 'key': key, 'slot': slot,
                       'admission_sha256': digest(admission), 'request_sha256': digest(request_record),
-                      'projection_sha256': _projection_digest(projection),
+                      'projection_sha256': _projection_digest(projection, expected_blobs),
                       'policy_sha256': profile.role_policy_sha256}
             fence = {'schema': 'uif-role-launch/1', 'request_sha256': digest(launch),
                      'lease': lease_id, 'binding_sha256': binding_sha256}
@@ -235,3 +299,58 @@ def bind_pool_review_launch(*, profile, allow_review, timeout_seconds=600, root=
             str(role_root / slot / 'attempts' / f'review-{workspace_key}-{slot[:16]}'),
             runner_request, digest(runner_request))
     return prepare
+
+
+def bind_pool_review_launch(*, profile, allow_review, timeout_seconds=600, root=_ROOT):
+    """Prepare the existing Boolean review from its authorized Pool record."""
+    prepare = _bind_pool_review_launch(profile=profile, allow_review=allow_review,
+                                       timeout_seconds=timeout_seconds, root=root)
+
+    def legacy(preparation, pool_lease_id, binding):
+        return prepare(preparation, pool_lease_id, binding)
+
+    return legacy
+
+
+def bind_native_report_launch(*, profile, allow_review, timeout_seconds=600, root=_ROOT):
+    """Prepare a full report only from the current Core reservation and its sealed candidate."""
+    import json
+
+    from ..stokowski_native_guarded_review import GuardedNativeReviewRequest
+    from ..stokowski_native_provider_runner import ModelCall, NativeReviewReservation, _validate_review_inputs
+
+    prepare = _bind_pool_review_launch(profile=profile, allow_review=allow_review,
+                                       timeout_seconds=timeout_seconds, root=root)
+
+    async def native(preparation, pool_lease_id, binding, *, call, reservation, request, prompt):
+        require(type(call) is ModelCall and type(reservation) is NativeReviewReservation
+                and type(request) is GuardedNativeReviewRequest and call.turn == request.turn
+                and type(preparation) is NativeReviewPreparation
+                and call.stage == reservation.stage and preparation.workspace == call.stage.workspace
+                and (call.stage.issue_id, call.stage.run, call.stage.attempt, call.stage.scope_sha256,
+                     call.stage.stage, call.stage.permission_mode)
+                == (request.turn.issue_id, request.turn.run, request.turn.attempt, request.scope_sha256,
+                    'independent-review', 'plan')
+                and callable(call.assert_current) and callable(reservation.assert_current),
+                'ordinary_pool_review_launch_native_current')
+        await call.assert_current()
+        await reservation.assert_current()
+        checkpoint = json.loads(reservation.checkpoint_json)
+        author = json.loads(reservation.author_settlement_json)
+        require(type(checkpoint) is dict and type(author) is dict
+                and (sha256(reservation.checkpoint_json).hexdigest(),
+                     sha256(reservation.author_settlement_json).hexdigest(),
+                     sha256(reservation.authority_json).hexdigest(),
+                     sha256(reservation.comments_json).hexdigest(),
+                     checkpoint.get('candidate'), author.get('session_id'))
+                == (request.checkpoint_sha256, request.author_settlement_sha256,
+                    request.authority_sha256, request.comments_sha256, request.candidate,
+                    request.author_session_id),
+                'ordinary_pool_review_launch_native_candidate')
+        _validate_review_inputs(call.stage, checkpoint, author)
+        prepared = prepare(preparation, pool_lease_id, binding, native_review=(request, prompt))
+        await call.assert_current()
+        await reservation.assert_current()
+        return prepared
+
+    return native

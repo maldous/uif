@@ -721,6 +721,15 @@ and observation for the exact existing attempt. A submission receipt
 confirms the original was recorded. Only the separately observed full
 terminal report can advance native review.
 
+The protected Pool owner can prepare the full report with
+`bind_native_report_launch` when it holds the current Core model call,
+review reservation, and existing guarded lease for the same scope. It checks
+the sealed checkpoint, author settlement, authority, comments, and prompt
+before preparing the slot. The typed broker binds the full report to the
+native request and the existing guarded exit and manifest. Use
+`observe_typed_native_review` for this report. Boolean verdict callers
+continue to use `observe_typed_review`.
+
 For a report-unknown settlement with a retained guarded request, the
 native continuation observes the same attempt. After verifying the current
 issue, candidate and context, it records the report-write intent and calls

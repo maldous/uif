@@ -1,4 +1,5 @@
-from dataclasses import asdict
+import asyncio
+from dataclasses import asdict, replace
 from hashlib import sha256
 import importlib.util
 import os
@@ -10,16 +11,19 @@ import subprocess
 import sys
 import unittest
 import fcntl
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from uif.effect_authority import Lease
-from uif.handoff_store import Hold, decode, digest
+from uif.handoff_store import Hold, decode, digest, wire
+from uif.native_model_adapter import TurnKey
 from uif.stokowski_cloudflare.ordinary_guarded_evaluator import GuardedEvaluatorProfile
 from uif.stokowski_cloudflare.ordinary_native_source import NativeReviewPreparation
 from uif.stokowski_cloudflare import ordinary_pool_review_launch as pool_launch
-from uif.stokowski_cloudflare.ordinary_pool_review_launch import bind_pool_review_launch
+from uif.stokowski_cloudflare.ordinary_pool_review_launch import bind_native_report_launch, bind_pool_review_launch
 from uif.stokowski_cloudflare.ordinary_review_worker import ReviewEvaluationRequest
 from uif.stokowski_cloudflare.shared_admission import NativeClaim
+from uif.stokowski_native_guarded_review import GuardedNativeReviewRequest
+from uif.stokowski_native_provider_runner import ModelCall, NativeReviewReservation, NativeStage
 import test_ordinary_review_evidence as fixtures
 
 
@@ -81,6 +85,66 @@ class PoolReviewLaunchTest(unittest.TestCase):
         self.assertEqual(kwargs['env']['GIT_CONFIG_NOSYSTEM'], '1')
         self.assertNotIn('timeout', kwargs)
         self.assertEqual(kwargs['stdin'], subprocess.DEVNULL)
+
+    def test_native_report_seals_exact_prompt_candidate_and_request(self):
+        root = Path(self.tmp.name) / 'native-roles'
+        binding = {'mode':'native-review-read-only','write_roots':[],'read_roots':['/review'],
+                   'source_sha256':self.preparation.source_sha256}
+        signal = self.preparation.signal
+        prompt = 'Review this sealed fixture, and return the full report.'
+        subprocess.run(['git', '-C', str(self.source), '-c', 'user.name=Fixture',
+                        '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'candidate'], check=True)
+        candidate = subprocess.check_output(['git', '-C', str(self.source), 'rev-parse', 'HEAD'], text=True).strip()
+        issue = signal.fence.scope.key.issue_id
+        stage = NativeStage(issue, 'UIF-1', 'independent-review', 'review',
+                            signal.run, 0, signal.scope_sha256, 'plan', self.source)
+        checkpoint = wire({'issue':stage.issue_identifier, 'issue_id':issue, 'run':signal.run,
+                           'state':stage.stage, 'scope_sha256':stage.scope_sha256, 'candidate':candidate})
+        author = wire({'issue_id':issue, 'identifier':stage.issue_identifier, 'run':signal.run,
+                       'scope_sha256':stage.scope_sha256, 'state':'investigate', 'kind':'worker',
+                       'phase':'complete', 'target':stage.stage, 'report_posted':True, 'session_id':'author',
+                       'report':{'routing':{'issue':stage.issue_identifier, 'state':'investigate', 'run':signal.run}}})
+        authority, comments = b'{"role":"review"}', b'[]'
+        request = GuardedNativeReviewRequest(
+            TurnKey(issue, stage.stage, signal.run, 0, '1'*32, 'codex', self.profile.model),
+            stage.scope_sha256, *(sha256(raw).hexdigest() for raw in (checkpoint, author, authority, comments)),
+            candidate, 'author',
+            self.profile.fingerprint(), '8'*64, sha256(prompt.encode()).hexdigest(),
+        )
+        call = ModelCall(request.turn, stage, '', None, None, AsyncMock())
+        reservation = NativeReviewReservation(stage, None, checkpoint, comments, authority, author,
+                                              '9'*64, AsyncMock())
+        prepare = bind_native_report_launch(profile=self.profile, allow_review=True, root=root)
+        def launch_native(candidate_request, candidate_prompt):
+            return asyncio.run(prepare(self.preparation, 'lease', binding, call=call,
+                                       reservation=reservation, request=candidate_request, prompt=candidate_prompt))
+
+        with self.assertRaisesRegex(Hold, 'launch_native'):
+            launch_native(request, 'Changed prompt')
+        for changed in (replace(request, scope_sha256='f'*64), replace(request, candidate='f'*40),
+                        replace(request, turn=replace(request.turn, attempt=2))):
+            with self.subTest(changed=changed), self.assertRaisesRegex(Hold, 'launch_native'):
+                launch_native(changed, prompt)
+        self.assertFalse(root.exists())
+        approved = self.source / 'approved.py'
+        before = approved.read_bytes()
+        approved.write_bytes(b'changed after seal\n')
+        with self.assertRaisesRegex(Hold, 'candidate_projection'):
+            launch_native(request, prompt)
+        self.assertFalse(list(root.iterdir()))
+        approved.write_bytes(before)
+        prepared = launch_native(request, prompt)
+        directory = root / prepared.runner_request['slot']
+        work = decode((directory / 'request.json').read_bytes())
+        launch = decode((directory / 'launch.json').read_bytes())
+        self.assertEqual(work['prompt'], prompt)
+        self.assertEqual(work['ordinary_review']['native_review'],
+                         {'request_sha256':digest(asdict(request)), 'candidate':request.candidate})
+        self.assertEqual(launch['request_sha256'], digest(work))
+        with self.assertRaisesRegex(Hold, 'launch_changed'):
+            bind_pool_review_launch(profile=self.profile, allow_review=True, root=root)(
+                self.preparation, 'lease', binding,
+            )
 
     def test_nested_projection_directories_remain_private_under_production_umask(self):
         nested = self.source / 'nested' / 'source'

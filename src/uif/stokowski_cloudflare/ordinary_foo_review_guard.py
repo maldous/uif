@@ -17,6 +17,7 @@ from ..effect_authority import pinned_sha
 from ..handoff_store import Hold, decode, digest, require, wire
 from ..quota_handoff import token
 from .ordinary_evaluator_finalizer import GuardedNoWriteExit, GuardedNoWriteLaunch
+from .ordinary_guarded_stock_child import NATIVE_REVIEW_EVENT, check_native_report
 from .ordinary_reviewer_decision import GuardedProjectionObservation, read_guarded_review_decision
 from .ordinary_review_worker import ReviewEvaluationRequest
 
@@ -149,7 +150,7 @@ class TypedRoleHelper:
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             close_fds=True, timeout=12, check=True,
             env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'})
-        reply = decode(completed.stdout, limit=16_384)
+        reply = decode(completed.stdout, limit=32 * 1024 if action == 'observe' else 16_384)
         require(reply.get('schema') == _HELPER_SCHEMA and reply.get('request_sha256')
                 and reply.get('state') in {'absent', 'prepared', 'running', 'exited-clean',
                                            'refused-before-fork', 'uncertain'},
@@ -158,8 +159,8 @@ class TypedRoleHelper:
         return reply
 
 
-def observe_typed_review(helper, *, evaluation, slot, launch_sha256, lease_id, role_policy_sha256, reply=None):
-    """Join the helper's authenticated clean observation and typed decision bytes."""
+def _observe_typed_review(helper, *, evaluation, slot, launch_sha256, lease_id, role_policy_sha256, reply=None):
+    """Join helper custody, its terminal record and the exact returned artifact."""
     require(type(helper) is TypedRoleHelper and type(evaluation) is ReviewEvaluationRequest,
             'ordinary_foo_review_guard_observer')
     launch = GuardedNoWriteLaunch(evaluation, launch_sha256, lease_id, role_policy_sha256)
@@ -190,5 +191,48 @@ def observe_typed_review(helper, *, evaluation, slot, launch_sha256, lease_id, r
         'read-only', 'exited-clean', True, True, token(event['thread_id']), digest(terminal), digest(manifest), True)
     observation = GuardedProjectionObservation(launch, stopped, projection, projection, wire(manifest),
                                               wire(registered), wire(terminal), wire(event))
-    read_guarded_review_decision(observation)
     return observation
+
+
+def observe_typed_review(helper, **original):
+    """Keep the legacy authenticated Boolean decision interface."""
+    observation = _observe_typed_review(helper, **original)
+    if observation is not None:
+        read_guarded_review_decision(observation)
+    return observation
+
+
+def observe_typed_native_review(helper, *, native_request, **original):
+    """Read a full report from the exact protected native attempt's launch."""
+    from ..stokowski_native_guarded_review import GuardedNativeReviewRequest, GuardedNativeReviewResult
+    from .ordinary_reviewer_decision import check_guarded_review_launch
+
+    evaluation = original.get('evaluation')
+    require(type(native_request) is GuardedNativeReviewRequest
+            and type(evaluation) is ReviewEvaluationRequest
+            and (native_request.turn.issue_id, native_request.turn.run, native_request.scope_sha256,
+                 native_request.reviewer_profile_sha256)
+            == (evaluation.signal.fence.scope.key.issue_id, evaluation.signal.run,
+                evaluation.signal.scope_sha256, evaluation.evaluator_profile_sha256),
+            'ordinary_foo_review_guard_native_request')
+    proof = _observe_typed_review(helper, **original)
+    if proof is None:
+        return None
+    launch = decode(proof.launch_record, limit=_LIMIT)
+    require(launch.get('schema') == 'uif-role-launch/3' and check_guarded_review_launch(launch, proof.launch),
+            'ordinary_foo_review_guard_native_launch')
+    event = decode(proof.decision_event, limit=16 * 1024)
+    require(event.keys() == {
+        'schema', 'request_sha256', 'evaluation_sha256', 'thread_id', 'turn_id', 'native_review', 'report',
+    } and event['schema'] == NATIVE_REVIEW_EVENT
+        and event['request_sha256'] == proof.launch.launch_sha256
+        and event['evaluation_sha256'] == digest(asdict(proof.launch.request))
+        and event['native_review'] == {
+            'request_sha256': digest(asdict(native_request)), 'candidate': native_request.candidate,
+        }
+        and token(event['thread_id']) == proof.stopped.evaluator_session
+        and event['thread_id'] != native_request.author_session_id,
+        'ordinary_foo_review_guard_native_event')
+    token(event['turn_id'])
+    check_native_report(event['report'], native_request.candidate)
+    return GuardedNativeReviewResult(native_request, event['thread_id'], wire(event['report']).decode())
