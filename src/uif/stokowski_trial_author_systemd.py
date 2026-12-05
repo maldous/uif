@@ -60,7 +60,7 @@ def bind_trial_author_systemd(binding):
     ):
         raise ValueError("Invalid protected systemd author binding")
 
-    def launch(original, source, prompt):
+    def launch(original, source, prompt, *, offer=None):
         if not re.fullmatch(r"[0-9a-f]{32}", original.invocation):
             raise ValueError("Invalid trial author invocation")
         if not _trusted(binding.worker, executable=True):
@@ -77,8 +77,10 @@ def bind_trial_author_systemd(binding):
                         return OpenCodeProcess(False, None, "", "protected author artifact pin changed")
             except OSError:
                 return OpenCodeProcess(False, None, "", "protected author artifact unavailable")
-        packet = json.dumps({"original": asdict(original), "source": asdict(source), "prompt": prompt},
-                            ensure_ascii=True).encode("ascii")
+        request = {"original": asdict(original), "source": asdict(source), "prompt": prompt}
+        if offer is not None:
+            request["offer"] = offer
+        packet = json.dumps(request, ensure_ascii=True).encode("ascii")
         if len(packet) > 256 * 1024:
             return OpenCodeProcess(False, None, "", "protected author input exceeds bound")
         unit = f"uif1374-author-{original.invocation}"

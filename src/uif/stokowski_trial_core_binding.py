@@ -11,7 +11,9 @@ import subprocess
 
 from .native_model_adapter import Unavailable
 from .provider_pool import ProviderRoute
+from .stokowski_ordinary_openrouter import ExactOpenRouterOffer, exact_free_model
 from .stokowski_trial_original import ORDINARY_FIELD
+from .stokowski_trial_openrouter_readback import KEY_SHA256
 from .stokowski_trial_author_owner import TrialAuthorSource, _source_files
 
 
@@ -70,8 +72,10 @@ class OrdinaryCoreAuthorScope(CoreAuthorScope):
             or not re.fullmatch(r"UIF-[0-9]+", self.identifier)
             or self.identifier == "UIF-1374" or self.publisher_uid != 1000
             or type(self.route) is not ProviderRoute or self.route.route_id != self.route_id
-            or (self.route.repository, self.route.provider, self.route.client, self.route.model)
-            != ("maldous/uif", "openrouter", "opencode", "baidu/ernie-5.5-flash-preview:free")
+            or (self.route.repository, self.route.provider, self.route.client)
+            != ("maldous/uif", "openrouter", "opencode")
+            or not exact_free_model(self.route.model)
+            or self.route.credential_epoch_sha256 != KEY_SHA256
             or self.route.roles != frozenset({"author"})
         ):
             raise ValueError("Invalid ordinary Core author scope")
@@ -238,8 +242,13 @@ def read_core_author_reservation(binding, publication, original):
         route = asdict(ordinary_route)
         route["roles"] = sorted(ordinary_route.roles)
         ordinary = settlement.get(ORDINARY_FIELD)
+        try:
+            offer = ExactOpenRouterOffer(**intent["openrouter_offer"])
+        except (KeyError, ValueError, TypeError):
+            raise Unavailable("Ordinary author intent has no exact provider endpoint") from None
         retained_matches = (
-            retained is None and settlement.get("provider_receipt") is None
+            (offer.model, offer.role) == (ordinary_route.model, "author")
+            and retained is None and settlement.get("provider_receipt") is None
             and type(intent) is dict and intent.get("selected_route") == route
             and type(ordinary) is dict
             and (ordinary.get("issue_id"), ordinary.get("identifier"), ordinary.get("scope"),
@@ -258,7 +267,7 @@ def read_core_author_reservation(binding, publication, original):
         or (intent.get("invocation"), intent.get("role"), intent.get("route_id"),
             intent.get("client"), intent.get("model"))
         != (original.invocation, "author", binding.route_id, "opencode",
-            "baidu/ernie-5.5-flash-preview:free")
+            ordinary_route.model if ordinary_route is not None else "baidu/ernie-5.5-flash-preview:free")
         or (prepared.get("issue_id"), prepared.get("scope_sha256"), prepared.get("run"),
             prepared.get("phase")) != (binding.issue_id, binding.scope_sha256, original.run, "prepared")
         or not isinstance(prepared.get("source_comment_id"), str) or not prepared["source_comment_id"]

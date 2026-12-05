@@ -11,6 +11,7 @@ from uuid import uuid4
 from .native_model_adapter import Unavailable
 from .provider_pool import PoolRequest, ProviderRoute
 from .quota_handoff import LinearKey
+from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from .stokowski_native_git_publisher import register_native_git_publication
 from .stokowski_native_provider_runner import NativeRunner, NativeStage
 from .stokowski_provider_observer import OwnerProviderRequest
@@ -149,7 +150,11 @@ class OrdinaryRouteOwner:
         if author and (author.get("provider"), author.get("client"), author.get("roles")) == (
             "openrouter", "opencode", ["author"],
         ):
-            epoch = author["credential_epoch_sha256"]
+            if "openrouter_offer" in receipt:
+                proof = ExactOpenRouterOffer(**receipt["openrouter_offer"])
+                if (proof.model, proof.role) != (author["model"], "author"):
+                    return None
+                epoch = author["credential_epoch_sha256"]
         source_bytes = (source.encode("ascii") if review_binding is None
                         else json.dumps(review_binding, sort_keys=True).encode())
         request = PoolRequest(

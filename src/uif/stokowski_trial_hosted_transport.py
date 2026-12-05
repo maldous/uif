@@ -12,9 +12,12 @@ import struct
 
 from .native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals, _read_deadline
+from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
+from .stokowski_ordinary_openrouter_worker import ordinary_account, run_ordinary_readonly
 from .stokowski_hosted_readonly import HostedReadOnlySender, VerifiedOpenRouterCompletion
 from .stokowski_trial_author_transport import TrialAuthorEndpoint, _encode
 from .stokowski_trial_hosted_worker import run_readonly
+from .stokowski_trial_openrouter_readback import KEY_SHA256
 
 _LIMIT = 1024 * 1024
 _STAGES = {"assess": "assess", "review": "independent-review"}
@@ -37,11 +40,17 @@ class OrdinaryHostedEndpoint:
 
 
 def _validate(endpoint, role, model, packet):
-    if type(packet) is not dict or set(packet) != {"turn", "scope", "prompt", "prompt_sha256"}:
+    ordinary = type(endpoint) is OrdinaryHostedEndpoint
+    fields = {"turn", "scope", "prompt", "prompt_sha256"} | ({"offer"} if ordinary else set())
+    if type(packet) is not dict or set(packet) != fields:
         raise ValueError("Invalid hosted trial packet")
     turn, prompt = packet["turn"], packet["prompt"]
-    ordinary = type(endpoint) is OrdinaryHostedEndpoint
+    offer = None
     if ordinary:
+        offer = ExactOpenRouterOffer(**packet["offer"])
+        model = offer.model
+        if offer.role != role:
+            raise ValueError("Ordinary hosted offer does not match the enrolled role")
         if endpoint.role != role or not re.fullmatch(r"[0-9a-f]{64}", str(packet["scope"])):
             raise ValueError("Ordinary hosted packet differs from its enrolled role")
     elif type(endpoint) is not TrialAuthorEndpoint:
@@ -63,6 +72,7 @@ def _validate(endpoint, role, model, packet):
         or packet["prompt_sha256"] != sha256(prompt.encode()).hexdigest()
     ):
         raise ValueError("Hosted trial packet differs from its enrolled route")
+    return offer
 
 
 def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, assert_isolated, read_account=None, capture=None):
@@ -75,10 +85,18 @@ def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, ass
     if peer_uid != endpoint.client_uid or peer_pid <= 0 or current_owner_pid() != peer_pid:
         raise PermissionError("Hosted trial caller is not the current Core")
     packet = json.loads(_read_deadline(connection, 4, limit=_LIMIT))
-    if packet == {"action": "account-readback"} and read_account is not None:
+    ordinary = type(endpoint) is OrdinaryHostedEndpoint
+    ordinary_metadata = ordinary and type(packet) is dict and set(packet) == {"action", "offer"} and packet["action"] == "account-readback"
+    if ordinary_metadata or (not ordinary and packet == {"action": "account-readback"} and read_account is not None):
         if assert_isolated() is not True:
             raise PermissionError("Hosted worker custody changed")
-        account = read_account()
+        if ordinary_metadata:
+            offered = ExactOpenRouterOffer(**packet["offer"])
+            if offered.role != role:
+                raise ValueError("Ordinary account read does not match the enrolled role")
+            account = ordinary_account(offered)
+        else:
+            account = read_account()
         if current_owner_pid() != peer_pid:
             raise PermissionError("Hosted trial caller changed during account readback")
         connection.settimeout(4)
@@ -87,12 +105,20 @@ def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, ass
     readback = type(packet) is dict and packet.get("action") == "completion-readback"
     if readback:
         packet = {key: value for key, value in packet.items() if key != "action"}
-    _validate(endpoint, role, model, packet)
+    offer = _validate(endpoint, role, model, packet)
     if assert_isolated() is not True or current_owner_pid() != peer_pid:
         raise PermissionError("Hosted trial custody changed")
     logger.info("Hosted trial worker invocation=%s role=%s", packet["turn"]["invocation"], role)
     try:
-        if capture is None:
+        if ordinary:
+            if readback:
+                response, generation = run_ordinary_readonly(offer, packet["prompt"], original_response=capture.read(packet))
+            else:
+                capture.reserve(packet)
+                response, generation = run_ordinary_readonly(
+                    offer, packet["prompt"], retain=lambda raw: capture.retain(packet, raw),
+                )
+        elif capture is None:
             if readback:
                 raise UnconfirmedTurn("hosted-capture-missing")
             response, generation = run_readonly(role, packet["prompt"])
@@ -100,10 +126,7 @@ def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, ass
             original = capture.read(packet)
             response, generation = run_readonly(role, packet["prompt"], original_response=original)
         else:
-            if type(endpoint) is OrdinaryHostedEndpoint:
-                capture.reserve(packet)
-            else:
-                capture.assert_unused(packet)
+            capture.assert_unused(packet)
             response, generation = run_readonly(
                 role, packet["prompt"], retain=lambda raw: capture.retain(packet, raw),
             )
@@ -129,10 +152,18 @@ def serve_hosted_trial(connection, endpoint, role, model, current_owner_pid, ass
     connection.sendall(payload)
 
 
-def bind_hosted_trial_sender(endpoint, route, role, *, readback=False):
+def bind_hosted_trial_sender(endpoint, route, role, *, readback=False, ordinary_offer=None):
     """Bind the enrolled Core caller to its separately confined exact role."""
     if type(endpoint) not in {TrialAuthorEndpoint, OrdinaryHostedEndpoint} or endpoint.owner_uid != 883 or role not in _STAGES:
         raise ValueError("Invalid hosted trial endpoint")
+    ordinary = type(endpoint) is OrdinaryHostedEndpoint
+    if ordinary != (type(ordinary_offer) is ExactOpenRouterOffer) or (
+        ordinary and (
+            (ordinary_offer.model, ordinary_offer.role) != (route.model, role)
+            or route.credential_epoch_sha256 != KEY_SHA256
+        )
+    ):
+        raise ValueError("Native hosted route lacks its exact ordinary offer")
 
     def exchange(packet):
         body = _encode(packet)
@@ -171,6 +202,8 @@ def bind_hosted_trial_sender(endpoint, route, role, *, readback=False):
             "turn": asdict(call.turn), "scope": call.stage.scope_sha256, "prompt": call.prompt,
             "prompt_sha256": sha256(call.prompt.encode()).hexdigest(),
         }
+        if ordinary:
+            packet["offer"] = asdict(ordinary_offer)
         _validate(endpoint, role, route.model, packet)
         wire = {**packet, "action": "completion-readback"} if readback else packet
         try:
@@ -197,10 +230,10 @@ def bind_hosted_trial_sender(endpoint, route, role, *, readback=False):
             credential_epoch_sha256=route.credential_epoch_sha256,
         )
 
-    return HostedReadOnlySender(route, role, invoke)
+    return HostedReadOnlySender(route, role, invoke, ordinary_offer=ordinary_offer)
 
 
-def bind_hosted_account_reader(endpoint):
+def bind_hosted_account_reader(endpoint, *, offer=None):
     """Read redacted quota evidence without sending a model prompt."""
     def read():
         try:
@@ -208,7 +241,10 @@ def bind_hosted_account_reader(endpoint):
                 connection.settimeout(15)
                 connection.connect(str(endpoint.path))
                 _peer_equals(connection, endpoint.owner_uid)
-                connection.sendall(b'{"action":"account-readback"}')
+                request = {"action": "account-readback"}
+                if offer is not None:
+                    request["offer"] = asdict(offer)
+                connection.sendall(_encode(request))
                 connection.shutdown(socket.SHUT_WR)
                 result = json.loads(_read_deadline(connection, 15, limit=4096))
             return result["account"] if set(result) == {"account"} else None

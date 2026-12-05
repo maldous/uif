@@ -512,6 +512,7 @@ class OpenRouterCatalogueReader:
                 "last_attempt_state": last_attempt[2] if last_attempt else None,
                 "last_http_status": last_attempt[3] if last_attempt else None,
             }
+            record["endpoint_valid_until"] = observed_at + self._endpoint_seconds if state == "observed" else None
             partial = self._partial_endpoints.get(model_id)
             if partial and partial[0] == model["model_fingerprint"]:
                 record["partial_endpoint_observation"] = partial[1]
@@ -519,6 +520,10 @@ class OpenRouterCatalogueReader:
         return {
             "aggregate_state": aggregate_state,
             "aggregate_observed_at": self._aggregate_observed_at,
+            "aggregate_valid_until": (
+                self._aggregate_observed_at + self._aggregate_seconds
+                if aggregate_state in ("observed", "partial") else None
+            ),
             "quarantined_model_rows": self._quarantined_models,
             "catalogue_delta": self._model_delta,
             "records": deepcopy(records),

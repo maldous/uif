@@ -64,13 +64,14 @@ class CoreTrialBindingTests(unittest.TestCase):
     def test_ordinary_receiver_uses_core_original_without_trial_authority(self):
         from dataclasses import asdict
         from uif.provider_pool import ProviderRoute
+        from uif.stokowski_ordinary_openrouter import ExactOpenRouterOffer
         from uif.stokowski_trial_core_binding import OrdinaryCoreAuthorScope
         from uif.stokowski_trial_author_transport import OrdinaryAuthorEndpoint
         from uif.stokowski_trial_foo_site import render_foo_trial_units
         issue_id = "00000000-0000-0000-0000-000000000001"
         digest = "a" * 64
         route = ProviderRoute(
-            "free", "openrouter", "opencode", "baidu/ernie-5.5-flash-preview:free",
+            "free", "openrouter", "opencode", "fixture/author-20261205:free",
             digest, digest, digest, digest, "workspace", "project", "maldous/uif", frozenset({"author"}),
         )
         original = TrialAuthorOriginal(issue_id, digest, 2, 0, "c" * 32)
@@ -101,6 +102,10 @@ class CoreTrialBindingTests(unittest.TestCase):
                       "phase": "report-unknown", "provider_intent": {
                           "role": "author", "route_id": route.route_id, "client": route.client,
                           "model": route.model, "invocation": original.invocation, "selected_route": selected,
+                          "openrouter_offer": asdict(ExactOpenRouterOffer(
+                              route.model, route.model.removesuffix(":free"), "Fixture", "fixture", "author-eid",
+                              "author", digest, 1, 10,
+                          )),
                       }}
             record["uif1359_ordinary_author_original"] = {
                 "issue_id": issue_id, "identifier": checkout.name, "workspace": str(checkout),
@@ -109,7 +114,10 @@ class CoreTrialBindingTests(unittest.TestCase):
             }
             path = metadata / "settlement.json"
             path.write_text(json.dumps(record))
-            with patch("uif.stokowski_trial_core_binding._ORDINARY_UIF_ROOT", root):
+            with (
+                patch("uif.stokowski_trial_core_binding._ORDINARY_UIF_ROOT", root),
+                patch("uif.stokowski_trial_core_binding.KEY_SHA256", digest),
+            ):
                 scope = OrdinaryCoreAuthorScope(checkout, issue_id, checkout.name, digest, "free",
                                                ("approved.md",), 1000, route)
             if os.getuid() != 1000:
@@ -137,9 +145,10 @@ class CoreTrialBindingTests(unittest.TestCase):
         review = replace(author, route_id="hosted-review", model=EXACT_REVIEW_MODEL,
                          roles=frozenset({"review"}))
         port = bind_ordinary_reviewer_port(review, shared_key_author=author, max_prompt_bytes=4096)
-        self.assertEqual(port.sender.route, review)
+        self.assertEqual(port.route, review)
+        self.assertEqual(port.sender.role, "review")
         for wrong in (
-            replace(review, model=REVIEW_MODEL),
+            replace(review, model="fixture/review-latest:free"),
             replace(review, account_sha256="b" * 64),
             replace(review, credential_epoch_sha256="b" * 64),
         ):

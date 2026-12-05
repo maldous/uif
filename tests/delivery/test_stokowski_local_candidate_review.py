@@ -1,8 +1,10 @@
+from dataclasses import asdict
 import hashlib
 import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from uif.stokowski_hosted_readonly import HostedReadOnlySender, VerifiedOpenRouterCompletion
-from uif.stokowski_trial_openrouter_readback import EXACT_REVIEW_MODEL, MODEL
+from uif.stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from uif.native_model_adapter import ModelResult, TurnKey, Unavailable, UnconfirmedTurn
 from uif.stokowski_local_candidate_review import (
     AuthorArtifactBinding,
@@ -96,6 +98,17 @@ class LocalCandidateReviewTests(unittest.IsolatedAsyncioTestCase):
         git("config", "user.email", "fixture@example.invalid")
         git("config", "user.name", "Fixture")
         shared = case.startswith("shared-")
+        exact_author = "fixture/cobalt-20261201:free"
+        exact_review = "fixture/topaz-20261202:free"
+        now = time.time()
+        author_offer = ExactOpenRouterOffer(
+            exact_author, exact_author.removesuffix(":free"), "Fixture Upstream", "fixture-upstream",
+            "author-eid", "author", "a" * 64, now, now + 60,
+        )
+        review_offer = ExactOpenRouterOffer(
+            exact_review, exact_review.removesuffix(":free"), "Fixture Upstream", "fixture-upstream",
+            "review-eid", "review", "b" * 64, now, now + 60,
+        )
         repo = "maldous/uif" if shared else "example/fixture"
         origin = f"https://github.com/{repo}.git"
         git("remote", "add", "origin", origin)
@@ -135,13 +148,13 @@ class LocalCandidateReviewTests(unittest.IsolatedAsyncioTestCase):
         author_client = "opencode" if shared or case == "non-codex" else "codex"
         author_route = ProviderRoute(
             "fixture-author", "openrouter" if shared else author_client, author_client,
-            MODEL if shared else "fixture-author-model", "d" * 64,
+            exact_author if shared else "fixture-author-model", "d" * 64,
             "a" * 64, "e" * 64, "f" * 64, key.workspace_id, key.project_id,
             authority["repo"], frozenset({"author"}),
         )
         review_route = ProviderRoute(
             "fixture-review", "openrouter" if shared else "llama.cpp",
-            "opencode" if shared else "llama.cpp", EXACT_REVIEW_MODEL if shared else "qwen3:8b", "d" * 64,
+            "opencode" if shared else "llama.cpp", exact_review if shared else "qwen3:8b", "d" * 64,
             "" if case == "missing-account" else ("a" if shared or case == "same-provider" else "b") * 64,
             "e" * 64, "f" * 64, key.workspace_id, key.project_id,
             authority["repo"], frozenset({"review"}),
@@ -153,7 +166,10 @@ class LocalCandidateReviewTests(unittest.IsolatedAsyncioTestCase):
             author_model=author_route.model if shared else None,
             openrouter_author_credential_epoch_sha256=author_route.credential_epoch_sha256 if shared else None,
         )
-        review_receipt = RouteAvailability(review_route, request, "available", 1, 10, "c" * 64, True, True, True)
+        review_receipt = RouteAvailability(
+            review_route, request, "available", 1, 10, "c" * 64, True, True, True,
+            openrouter_offer=review_offer if shared else None,
+        )
         author_run = 2 if case in ("same-run", "non-codex", "unsettled", "wrong-lineage") else 1
         settled = {
             "issue_id": issue.id, "identifier": issue.identifier, "scope_sha256": scope,
@@ -166,6 +182,8 @@ class LocalCandidateReviewTests(unittest.IsolatedAsyncioTestCase):
                 "invocation": "original-author-invocation", "session_id": "original-session",
             },
         }
+        if shared:
+            settled["provider_receipt"]["openrouter_offer"] = asdict(author_offer)
         receipt = SourceFreeReceipt(issue.id, scope, author_run, "original-author-invocation",
                                     hashlib.sha256(artifact).hexdigest(), artifact)
         lineage = AuthorArtifactBinding(
@@ -221,10 +239,10 @@ class LocalCandidateReviewTests(unittest.IsolatedAsyncioTestCase):
             result = ModelResult(call.turn, identifier, result.text)
             return VerifiedOpenRouterCompletion(
                 result,
-                {"id": identifier, "model": EXACT_REVIEW_MODEL, "provider": "Nvidia",
+                {"id": identifier, "model": exact_review, "provider": "Fixture Upstream",
                  "usage": {"cost": 0},
                  "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": result.text}}]},
-                {"id": identifier, "model": EXACT_REVIEW_MODEL, "provider_name": "Nvidia",
+                {"id": identifier, "model": review_offer.canonical, "provider_name": "Fixture Upstream",
                  "total_cost": 0.01 if case == "shared-wrong-cost" else 0},
                 reviewer_uid=1000 if case == "shared-wrong-uid" else 883,
                 repository_inaccessible=True, account_sha256=review_route.account_sha256,
@@ -232,7 +250,7 @@ class LocalCandidateReviewTests(unittest.IsolatedAsyncioTestCase):
             )
 
         invoke = LocalCandidateReview(
-            publication, current, HostedReadOnlySender(review_route, "review", verified_sender) if shared else sender,
+            publication, current, HostedReadOnlySender(review_route, "review", verified_sender, ordinary_offer=review_offer) if shared else sender,
             128 if case == "budget" else 8192,
         )
         if case in ("budget", "stale", "receipt-missing", "same-provider", "unsettled", "wrong-lineage", "missing-account"):

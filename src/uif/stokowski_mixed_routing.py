@@ -19,6 +19,7 @@ from .stokowski_native_provider_runner import (
 )
 from .stokowski_native_offmenu_author_runner import install_prepared_author
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
+from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from .stokowski_provider_observer import OwnerProviderRequest, bind_provider_observer
 from .stokowski_trial_core_binding import OrdinaryCoreAuthorScope
 from .stokowski_trial_original import retain_trial_original
@@ -132,11 +133,17 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                     return None
                 request = choice.observation.request
                 epoch = request.openrouter_author_credential_epoch_sha256
-                if epoch is not None and (
-                    (author.provider, author.client, author.roles, author.credential_epoch_sha256)
-                    != ("openrouter", "opencode", frozenset({"author"}), epoch)
-                ):
-                    return None
+                if epoch is not None:
+                    try:
+                        author_offer = ExactOpenRouterOffer(**retained["provider_receipt"]["openrouter_offer"])
+                    except (ValueError, KeyError, TypeError):
+                        return None
+                    if (
+                        (author.provider, author.client, author.roles, author.credential_epoch_sha256)
+                        != ("openrouter", "opencode", frozenset({"author"}), epoch)
+                        or (author_offer.model, author_offer.role) != (author.model, "author")
+                    ):
+                        return None
                 if (author.workspace_id, author.project_id, author.repository,
                     author.account_sha256, author.model) != (
                     request.key.workspace_id, request.key.project_id, request.repository,
@@ -154,6 +161,12 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                     raise ValueError("Protected hosted port must reserve its exact sender")
                 return sender
             if composition is not None:
+                if scope is not None and route == scope.route:
+                    offer = choice.observation.openrouter_offer
+                    if type(offer) is not ExactOpenRouterOffer or (
+                        offer.model, offer.role, offer.provider_slug,
+                    ) != (route.model, "author", composition.author.admission_route.upstream):
+                        return None
                 return await reserve_uif1359_sender(
                     stage, choice, review, publication=publication, ports=composition,
                 )

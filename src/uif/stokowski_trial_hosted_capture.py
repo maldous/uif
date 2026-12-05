@@ -16,7 +16,10 @@ def _identity(packet):
     prompt_sha = packet["prompt_sha256"]
     if not re.fullmatch(r"[0-9a-f]{32}", operation) or not re.fullmatch(r"[0-9a-f]{64}", prompt_sha):
         raise ValueError("Hosted completion identity invalid")
-    return operation, {"turn": turn, "scope": packet["scope"], "prompt_sha256": prompt_sha}
+    identity = {"turn": turn, "scope": packet["scope"], "prompt_sha256": prompt_sha}
+    if "offer" in packet:
+        identity["offer"] = packet["offer"]
+    return operation, identity
 
 
 class CompletionCapture:

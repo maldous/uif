@@ -339,32 +339,39 @@ class CommonPoolTests(unittest.TestCase):
             )
 
     def test_authorized_ordinary_pair_shares_identity_and_excludes_alias_self_review(self):
+        from uif.stokowski_ordinary_openrouter import ExactOpenRouterOffer
         from uif.stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL, MODEL, REVIEW_MODEL
+        exact_author = "fixture/author-20261205:free"
+        exact_review = "fixture/review-20261205:free"
 
         key = LinearKey("af4f493a-b39f-4eaf-a9b4-ed11debdf98c", "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0",
                         "00000000-0000-0000-0000-000000000007")
-        reviewer = replace(ROUTE_B, provider="openrouter", model=EXACT_REVIEW_MODEL,
+        reviewer = replace(ROUTE_B, provider="openrouter", model=exact_review,
                            repository="maldous/uif", workspace_id=key.workspace_id,
                            project_id=key.project_id, roles=frozenset({"review"}))
         request = replace(REQUEST, key=key, repository="maldous/uif", role="review",
                           route_ids=(reviewer.route_id,), author_account_sha256=reviewer.account_sha256,
-                          author_model=MODEL,
+                          author_model=exact_author,
                           openrouter_author_credential_epoch_sha256=reviewer.credential_epoch_sha256)
 
         def select(candidate, review_request, **observation):
-            return advise(review_request, routes=(candidate,),
-                          rows=(evidence(candidate, review_request, **observation),))
+            row = evidence(candidate, review_request, **observation)
+            offer = ExactOpenRouterOffer(
+                exact_review, exact_review.removesuffix(":free"), "Fixture Upstream", "fixture-upstream",
+                "review-endpoint", "review", "e" * 64, NOW - 1, NOW + 10,
+            )
+            return advise(review_request, routes=(candidate,), rows=(replace(row, openrouter_offer=offer),))
 
         self.assertEqual(select(reviewer, request).route, reviewer)
         self.assertIsNone(select(reviewer, request, classification="hard-quota").route)
         self.assertIsNone(select(reviewer, request, included_only=False).route)
         for candidate, review_request in (
-            (replace(reviewer, model=REVIEW_MODEL), request),
+            (replace(reviewer, model="fixture/review-latest:free"), request),
             (replace(reviewer, roles=frozenset({"review", "author"})), request),
             (reviewer, replace(request, openrouter_author_credential_epoch_sha256=None)),
             (reviewer, replace(request, openrouter_author_credential_epoch_sha256="f" * 64)),
-            (replace(reviewer, model=EXACT_MODEL, account_sha256="f" * 64), request),
-            (reviewer, replace(request, author_model=REVIEW_MODEL)),
+            (replace(reviewer, model=EXACT_MODEL, account_sha256="f" * 64), replace(request, author_model=MODEL)),
+            (replace(reviewer, model=EXACT_REVIEW_MODEL), replace(request, author_model=REVIEW_MODEL)),
         ):
             self.assertIsNone(select(candidate, review_request).route)
 

@@ -11,9 +11,12 @@ import re
 from .native_model_adapter import OpenCodeCommand, OpenCodeProcess, OpenCodeTransport, opencode_agent
 from .stokowski_opencode_systemd_credential import (
     SystemdOpenCodeBinding, SystemdOpenCodeCredentialUnavailable, bind_systemd_opencode_executor,
+    _credential, _configuration,
 )
 from .stokowski_trial_author_owner import TrialAuthorSource, _source_files
-from .stokowski_trial_author_transport import TrialAuthorEndpoint, _original
+from .stokowski_trial_author_transport import OrdinaryAuthorEndpoint, TrialAuthorEndpoint, _original
+from .stokowski_ordinary_openrouter import ExactOpenRouterOffer, exact_free_model
+from .stokowski_ordinary_openrouter_worker import ordinary_account
 
 _MAX_FILE = 1024 * 1024
 _MODEL = "baidu/ernie-5.5-flash-preview:free"
@@ -67,12 +70,19 @@ def _snapshot(config, files, workspace):
 
 async def run_trial_opencode_worker(config, packet):
     """Execute the fixed route and return bounded postimages to the owner."""
-    if type(config) is not TrialOpenCodeWorker or set(packet) != {"original", "source", "prompt"}:
+    if type(config) is not TrialOpenCodeWorker:
+        raise ValueError("Invalid protected OpenCode worker binding")
+    ordinary = type(config.endpoint) is OrdinaryAuthorEndpoint
+    required = {"original", "source", "prompt"} | ({"offer"} if ordinary else set())
+    if set(packet) != required:
         raise ValueError("Invalid protected OpenCode worker request")
     original = _original(config.endpoint, packet["original"])
     source = TrialAuthorSource(packet["source"]["commit"], tuple(map(tuple, packet["source"]["preimages"])))
     files = _source_files(source)
     transport = config.transport
+    if ordinary and (type(transport) is not OpenCodeTransport or not exact_free_model(transport.model)):
+        raise ValueError("Ordinary author requires an exact enrolled free model")
+    model = transport.model if ordinary else _MODEL
     cred = config.credential
     prompt = packet["prompt"]
     uid, gid = os.getuid(), os.getgid()
@@ -86,7 +96,7 @@ async def run_trial_opencode_worker(config, packet):
         or not re.fullmatch(r"[0-9a-f]{32}", invocation)
         or not isinstance(prompt, str) or not prompt.strip()
         or type(transport) is not OpenCodeTransport
-        or (transport.provider, transport.model, transport.endpoint) != ("openrouter", _MODEL, _ENDPOINT)
+        or (transport.provider, transport.model, transport.endpoint) != ("openrouter", model, _ENDPOINT)
         or transport.auxiliary_models
         or not 0 < transport.max_output_tokens <= 16384
         or (transport.executable, transport.binary_sha256, transport.configuration_sha256)
@@ -104,10 +114,26 @@ async def run_trial_opencode_worker(config, packet):
     envelope = {"unit": unit, "original": asdict(original), "unit_invocation": invocation,
                 "author_uid": uid, "source_commit": source.commit}
     try:
-        execute = bind_systemd_opencode_executor(
-            replace(cred, unit=unit + ".service", uid=uid, gid=gid, workspace=workspace, isolated_home=home)
-        )
-    except SystemdOpenCodeCredentialUnavailable:
+        binding = replace(cred, unit=unit + ".service", uid=uid, gid=gid, workspace=workspace, isolated_home=home)
+        if ordinary:
+            offer = ExactOpenRouterOffer(**packet["offer"])
+            if (offer.model, offer.role) != (transport.model, "author"):
+                raise SystemdOpenCodeCredentialUnavailable("Ordinary author endpoint changed")
+            account = ordinary_account(offer, key=_credential(binding).encode("ascii"))
+            cfg = json.loads(_configuration(binding))
+            definition = cfg["provider"][transport.provider_id]
+            expected = {"only": [offer.provider_slug], "allow_fallbacks": False, "require_parameters": True,
+                        "max_price": {"prompt": 0, "completion": 0, "request": 0}}
+            if (
+                not account or account["remaining"] <= 0
+                or set(cfg["provider"]) != {transport.provider_id}
+                or cfg.get("model") != f"{transport.provider_id}/{offer.model}"
+                or set(definition["models"]) != {offer.model}
+                or definition["models"][offer.model]["options"]["provider"] != expected
+            ):
+                raise SystemdOpenCodeCredentialUnavailable("Ordinary author endpoint not qualified")
+        execute = bind_systemd_opencode_executor(binding)
+    except (SystemdOpenCodeCredentialUnavailable, ValueError, KeyError, TypeError):
         refusal = OpenCodeProcess(False, None, "", "protected OpenCode binding refused before start")
         return {**envelope, "process": asdict(refusal), "postimages": []}
     permission = "workspace-write"

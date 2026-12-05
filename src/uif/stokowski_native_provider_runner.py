@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from enum import Enum
 from functools import wraps
@@ -17,6 +17,7 @@ from typing import Awaitable, Callable
 
 from .native_model_adapter import ModelResult, TurnKey, Unavailable, UnconfirmedTurn, run_selected_turn
 from .provider_discovery import NormalProviderDiscovery
+from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from .provider_pool import PoolRequest, ProviderRoute, RouteAvailability, select_route
 
 
@@ -93,6 +94,7 @@ class ReservedSender:
     invoke: Callable[[ModelCall], Awaitable[ModelResult]] | None
     # A stock Codex or Claude route uses the existing supervised process.
     selected_route: ProviderRoute | None = None
+    openrouter_offer: ExactOpenRouterOffer | None = None
 
 
 @dataclass(frozen=True)
@@ -192,7 +194,7 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
                         or (sender.selected_route is not None
                             and sender.selected_route != route)):
                     raise Unavailable("Sender reservation differs from selected exact route")
-                return replace(sender, selected_route=route)
+                return replace(sender, selected_route=route, openrouter_offer=choice.observation.openrouter_offer)
             attempted.add(choice.route.route_id)
             route_order = tuple(route_id for route_id in request.route_ids
                                 if route_id not in attempted) + tuple(
@@ -529,6 +531,8 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                 "repository": route.repository,
                 "roles": sorted(route.roles),
             }
+        if sender.openrouter_offer is not None:
+            binding["openrouter_offer"] = asdict(sender.openrouter_offer)
         attempt.model = sender.model
         intent = owner._new_settlement(issue, attempt)
         intent.update(phase="report-unknown", provider_intent=binding)

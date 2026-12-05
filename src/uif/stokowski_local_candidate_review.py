@@ -13,6 +13,7 @@ from typing import Awaitable, Callable
 
 from uif.native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability, review_route_is_distinct
+from uif.stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from uif.stokowski_native_provider_runner import ModelCall
 
 
@@ -152,6 +153,18 @@ def _author_run(call: ModelCall, context: ReviewContext, binding: dict) -> int:
     if not isinstance(settlement, dict):
         raise ValueError("Original author settlement unavailable")
     receipt = settlement.get("provider_receipt")
+    if request.openrouter_author_credential_epoch_sha256 is not None:
+        try:
+            exact_author = ExactOpenRouterOffer(**receipt["openrouter_offer"])
+        except (TypeError, ValueError, KeyError):
+            raise ValueError("Ordinary review lacks the sealed author endpoint") from None
+        offer = observed.openrouter_offer
+        if (
+            type(offer) is not ExactOpenRouterOffer or (offer.model, offer.role) != (review.model, "review")
+            or (exact_author.model, exact_author.role) != (author.model, "author")
+            or exact_author.canonical == offer.canonical
+        ):
+            raise ValueError("Ordinary review must bind distinct exact endpoints")
     run = settlement.get("run")
     if (
         settlement.get("issue_id") != call.stage.issue_id

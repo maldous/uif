@@ -12,6 +12,7 @@ import stat
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from .native_model_adapter import OpenCodeProcess, UnconfirmedTurn
+from .stokowski_trial_original import read_settlement
 from .stokowski_trial_author_owner import TrialAuthorOwner
 from .stokowski_trial_author_systemd import TrialAuthorSystemd, bind_trial_account_systemd, bind_trial_author_systemd
 from .stokowski_trial_author_transport import OrdinaryAuthorEndpoint, TrialAuthorEndpoint
@@ -100,6 +101,11 @@ def bind_foo_trial_site(site, publication):
                         dest.write_bytes(data)
                         dest.chmod(0o444)
                     material.rename(snapshot)
+        if ordinary:
+            intent = read_settlement(publication, site.workspace.workspace)["provider_intent"]
+            if intent["invocation"] != original.invocation:
+                raise UnconfirmedTurn("Ordinary author original changed before launch")
+            return launch(original, source, prompt, offer=intent["openrouter_offer"])
         return launch(original, source, prompt)
 
     def locator(original):

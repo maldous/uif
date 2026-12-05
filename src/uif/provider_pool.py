@@ -12,6 +12,7 @@ import re
 
 from .handoff_store import digest
 from .quota_handoff import FRESH_SECONDS, SHA, TOKEN, LinearKey
+from .stokowski_ordinary_openrouter import ExactOpenRouterOffer, exact_free_model
 
 # Deliberately no OpenAI metered API, other OpenCode backends, or experimental
 # routes. Adding a route type needs independent review; adding a descriptor or
@@ -105,6 +106,7 @@ class RouteAvailability:
     fallback_disabled: bool
     can_reserve: bool
     responses_grant: IncludedResponsesGrant | None = None
+    openrouter_offer: ExactOpenRouterOffer | None = None
 
 
 @dataclass(frozen=True)
@@ -176,16 +178,16 @@ def review_route_is_distinct(route: ProviderRoute, request: PoolRequest) -> bool
         and request.key.workspace_id == "af4f493a-b39f-4eaf-a9b4-ed11debdf98c"
         and request.key.project_id == "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
         and (route.provider, route.client, route.roles) == ("openrouter", "opencode", frozenset({"review"}))
-        and (author_model, review_model) == (EXACT_MODEL, EXACT_REVIEW_MODEL)
     ):
         return False
     if request.key.issue_id == "1c3c18ec-c9e6-4797-a9e5-a124f8c32432":
         # Keep retained trial evidence interpretable under its original policy.
-        return request.scope_sha256 == "6320064e1fffb283ac96080d0445fad46126432becca22bc8dc7338631ab28e3"
-    # Ordinary transport serves only the dated model. Both roles must be
-    # enrolled against the same verified key epoch and shared allowance.
+        return (
+            request.scope_sha256 == "6320064e1fffb283ac96080d0445fad46126432becca22bc8dc7338631ab28e3"
+            and (author_model, review_model) == (EXACT_MODEL, EXACT_REVIEW_MODEL)
+        )
     return (
-        route.model == EXACT_REVIEW_MODEL
+        exact_free_model(request.author_model) and exact_free_model(route.model)
         and request.openrouter_author_credential_epoch_sha256 == route.credential_epoch_sha256
     )
 
@@ -296,6 +298,17 @@ def _availability_hold(observation, route, request, now, *, registered=False):
         and observation.included_only is not True
     ):
         return "included-only-routing-unproved"
+    offer = observation.openrouter_offer
+    ordinary_shared = (
+        request.role == "review" and route.provider == "openrouter"
+        and request.key.issue_id != "1c3c18ec-c9e6-4797-a9e5-a124f8c32432"
+        and route.account_sha256 == request.author_account_sha256
+    )
+    if (offer is not None or ordinary_shared) and (
+        type(offer) is not ExactOpenRouterOffer or route.provider != "openrouter"
+        or (offer.model, offer.role) != (route.model, request.role) or not offer.current(now)
+    ):
+        return "exact-openrouter-offer-unproved"
     if observation.can_reserve is not True:
         return "capacity-unproved"
     if route.provider == "openai-responses":

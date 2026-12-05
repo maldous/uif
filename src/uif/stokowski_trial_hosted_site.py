@@ -207,7 +207,7 @@ def serve(role, *, ordinary=False):
             with connection:
                 try:
                     serve_hosted_trial(
-                        connection, target, role, MODELS[role], _core_pid, isolated,
+                        connection, target, role, None if ordinary else MODELS[role], _core_pid, isolated,
                         read_account=(lambda: observe(model=REVIEW_MODEL, provider="Nvidia")) if role == "review" else None,
                         capture=capture,
                     )

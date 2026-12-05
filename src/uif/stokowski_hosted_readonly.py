@@ -5,6 +5,8 @@ import time
 
 from .native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from .provider_pool import ProviderRoute
+from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
+from .stokowski_ordinary_openrouter_worker import verified_ordinary_generation
 from .stokowski_trial_openrouter_readback import (
     EXACT_MODEL, EXACT_REVIEW_MODEL, MODEL, REVIEW_MODEL,
     verified_ernie_generation, verified_reviewer_generation,
@@ -44,6 +46,7 @@ class HostedReadOnlySender:
     route: ProviderRoute
     role: str
     invoke: object
+    ordinary_offer: ExactOpenRouterOffer | None = None
 
     @property
     def model(self):
@@ -54,11 +57,17 @@ class HostedReadOnlySender:
         stage = call.stage
         clients = {"openrouter": "opencode", "groq": "opencode", "cloudflare": "workers-ai",
                    "antigravity": "agy"}
+        ordinary = type(self.ordinary_offer) is ExactOpenRouterOffer
         allowed_openrouter = (REVIEW_MODEL, EXACT_REVIEW_MODEL) if self.role == "review" else (MODEL, EXACT_MODEL)
         if (
             expected is None or self.route.provider not in clients
             or self.route.client != clients[self.route.provider]
-            or (self.route.provider == "openrouter" and self.route.model not in allowed_openrouter)
+            or (self.route.provider == "openrouter" and not ordinary and self.route.model not in allowed_openrouter)
+            or (ordinary and (
+                self.route.provider != "openrouter"
+                or (self.ordinary_offer.model, self.ordinary_offer.role) != (self.route.model, self.role)
+                or not self.ordinary_offer.current(time.time())
+            ))
             or (self.route.provider == "antigravity"
                 and (self.role, self.route.model) != ("review", "gemini-4-hydrogen-low"))
             or self.route.roles != frozenset({self.role})
@@ -70,7 +79,7 @@ class HostedReadOnlySender:
         await call.assert_current()
         result = await self.invoke(call)
         if self.route.provider == "openrouter":
-            if self.route.model not in allowed_openrouter or type(result) is not VerifiedOpenRouterCompletion:
+            if type(result) is not VerifiedOpenRouterCompletion:
                 raise UnconfirmedTurn("Original OpenRouter generation evidence is unavailable")
             verifier = verified_ernie_generation
             if self.role == "review":
@@ -82,7 +91,11 @@ class HostedReadOnlySender:
                 ):
                     raise UnconfirmedTurn("OpenRouter reviewer execution custody is unverified")
                 verifier = verified_reviewer_generation
-            if not verifier(result.response, result.generation):
+            if ordinary:
+                verified = verified_ordinary_generation(self.ordinary_offer, result.response, result.generation)
+            else:
+                verified = verifier(result.response, result.generation)
+            if not verified:
                 raise UnconfirmedTurn("Original OpenRouter generation identity or cost differs")
             try:
                 choices = result.response["choices"]

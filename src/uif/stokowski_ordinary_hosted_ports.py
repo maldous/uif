@@ -11,8 +11,7 @@ from .stokowski_trial_author_transport import (
 )
 from .stokowski_trial_core_binding import OrdinaryCoreAuthorScope
 from .stokowski_trial_hosted_site import ordinary_endpoint
-from .stokowski_trial_hosted_transport import bind_hosted_trial_sender
-from .stokowski_trial_openrouter_readback import EXACT_REVIEW_MODEL
+from .stokowski_ordinary_openrouter import exact_free_model
 from .stokowski_uif1359_composition import LocalReviewerPort, OpenRouterAuthorPort
 
 
@@ -75,7 +74,7 @@ def bind_ordinary_reviewer_port(route, *, shared_key_author, max_prompt_bytes):
         type(route) is not ProviderRoute
         or (route.repository, route.provider, route.client, route.roles)
         != ("maldous/uif", "openrouter", "opencode", frozenset({"review"}))
-        or route.model != EXACT_REVIEW_MODEL
+        or not exact_free_model(route.model)
         # This socket uses the same pinned key as the ordinary author worker.
         # Configuration cannot turn that into a distinct billing principal.
         or type(shared_key_author) is not ProviderRoute
@@ -85,5 +84,89 @@ def bind_ordinary_reviewer_port(route, *, shared_key_author, max_prompt_bytes):
         or type(max_prompt_bytes) is not int or not 0 < max_prompt_bytes <= 65536
     ):
         raise ValueError("Expected the enrolled ordinary hosted reviewer route")
-    sender = bind_hosted_trial_sender(ordinary_endpoint("review"), route, "review")
-    return LocalReviewerPort(route, sender, max_prompt_bytes)
+    return LocalReviewerPort(route, ordinary_endpoint("review"), max_prompt_bytes)
+
+
+def ordinary_openrouter_adapter(route, *, catalogue, account, clock):
+    """Project refreshed catalogue and protected account evidence into a role."""
+    from uif.provider_discovery import Adapter
+    from uif.provider_pool import RouteAvailability
+    from uif.handoff_store import digest
+    from uif.stokowski_ordinary_openrouter import exact_openrouter_offers
+
+    if (
+        type(route) is not ProviderRoute or route.provider != "openrouter"
+        or route.client != "opencode" or not exact_free_model(route.model)
+        or type(route.roles) is not frozenset or len(route.roles) != 1
+        or not route.roles <= {"assess", "author", "review"}
+        or not all(callable(callback) for callback in (catalogue, account, clock))
+    ):
+        raise ValueError("Ordinary OpenRouter adapter requires exact role enrollment")
+    role = next(iter(route.roles))
+
+    async def read():
+        offers = exact_openrouter_offers(catalogue() or {}, role=role, now=clock())
+        candidates = [
+            offer for offer in offers
+            if offer.model == route.model and digest({
+                "model": offer.model, "canonical": offer.canonical, "upstream": offer.upstream,
+                "provider_slug": offer.provider_slug, "endpoint_id": offer.endpoint_id, "role": role,
+            }) == route.adapter_route_sha256
+        ]
+        if len(candidates) != 1:
+            return None
+        offer = candidates[0]
+        row = await account(offer)
+        return (offer, row) if type(row) is dict else None
+
+    def project(evidence, request):
+        offer, row = evidence
+        if (
+            (row.get("model"), row.get("canonical"), row.get("endpoint_id"),
+             row.get("provider_slug"), row.get("upstream"), row.get("role"))
+            != (offer.model, offer.canonical, offer.endpoint_id, offer.provider_slug, offer.upstream, role)
+            or row.get("same_key") is not True or row.get("zero_cap") is not True
+            or row.get("credential_epoch_sha256") != route.credential_epoch_sha256
+            or type(row.get("remaining")) is not int or row["remaining"] < 0
+            or type(row.get("observed_at")) not in (int, float)
+            or type(row.get("expires_at")) not in (int, float)
+            or not offer.observed_at <= row["observed_at"] <= clock() < min(offer.expires_at, row["expires_at"])
+        ):
+            return None
+        return RouteAvailability(
+            route, request, "available" if row["remaining"] else "hard-quota",
+            row["observed_at"], min(offer.expires_at, row["expires_at"]), digest(row),
+            True, True, row["remaining"] > 0, openrouter_offer=offer,
+        )
+
+    return Adapter(route, read, project)
+
+
+async def reserve_ordinary_openrouter_assessment(stage, choice, review=None):
+    from uif.stokowski_native_provider_runner import ReservedSender
+    from uif.stokowski_ordinary_openrouter import ExactOpenRouterOffer
+    from uif.stokowski_trial_hosted_transport import bind_hosted_trial_sender
+    from dataclasses import replace
+    import json
+
+    route = choice.route
+    offer = choice.observation.openrouter_offer
+    if (
+        review is not None or (stage.stage, stage.role, stage.permission_mode) != ("assess", "assess", "plan")
+        or type(offer) is not ExactOpenRouterOffer or (offer.model, offer.role) != (route.model, "assess")
+    ):
+        return None
+    operation = choice.observation.request.operation_id
+    sender = bind_hosted_trial_sender(ordinary_endpoint("assess"), route, "assess", ordinary_offer=offer)
+
+    async def assess(call):
+        result = await sender(call)
+        try:
+            body = json.loads(result.text)
+        except ValueError:
+            from uif.native_model_adapter import UnconfirmedTurn
+
+            raise UnconfirmedTurn("Ordinary hosted assessment did not return the native report") from None
+        return replace(result, text="```json\n" + json.dumps(body) + "\n```")
+
+    return ReservedSender(stage, route.route_id, route.client, route.model, operation, assess)

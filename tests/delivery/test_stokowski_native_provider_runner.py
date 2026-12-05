@@ -546,7 +546,9 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         """Offline composition evidence; external provider and publisher effects are injected."""
         from uif.stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
         from uif.stokowski_uif1359_composition import ProtectedPublisherPort, UIF1359CompositionPorts
-        from uif.stokowski_trial_openrouter_readback import MODEL, EXACT_REVIEW_MODEL
+        from uif.stokowski_ordinary_openrouter import ExactOpenRouterOffer
+        exact_author = "fixture/author-20261205:free"
+        exact_review = "fixture/review-20261205:free"
 
         shared = mode.startswith("shared-")
         workspace_id = ("af4f493a-b39f-4eaf-a9b4-ed11debdf98c" if shared
@@ -559,7 +561,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         candidate = "c" * 40
         baseline = "b" * 40
         author = ProviderRoute(
-            "hosted-author", "openrouter", "opencode", MODEL if shared else "fixture/author:free",
+            "hosted-author", "openrouter", "opencode", exact_author if shared else "fixture/author:free",
             "1" * 64, "2" * 64, "3" * 64, "4" * 64,
             workspace_id, project_id, repo, frozenset({"author"}),
         )
@@ -569,7 +571,7 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         )
         reviewer = replace(
             author, route_id="independent-reviewer", provider="openrouter",
-            client="opencode", model=EXACT_REVIEW_MODEL if shared else "fixture/reviewer:free",
+            client="opencode", model=exact_review if shared else "fixture/reviewer:free",
             account_sha256=author.account_sha256 if shared else "6" * 64,
             roles=frozenset({"review"}),
         )
@@ -683,6 +685,10 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
             def project(classification, request):
                 return RouteAvailability(
                     route, request, classification, 1, 3, pin, True, True, route != stock,
+                    openrouter_offer=ExactOpenRouterOffer(
+                        route.model, route.model.removesuffix(":free"), "Fixture", "fixture", route.route_id,
+                        request.role, pin, 1, 3,
+                    ) if shared and route in (author, reviewer) else None,
                 )
             return Adapter(route, lambda: observe_route(route), project)
 

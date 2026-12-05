@@ -22,7 +22,10 @@ class HostedCaptureTests(unittest.TestCase):
     def test_ordinary_worker_reserves_original_before_a_lost_completion(self):
         from uif.stokowski_trial_hosted_site import render_worker_unit
 
-        model = metadata.EXACT_MODEL
+        from dataclasses import asdict
+        from uif.stokowski_ordinary_openrouter import ExactOpenRouterOffer
+
+        model = "fixture/assess-20261205:free"
         endpoint = OrdinaryHostedEndpoint(Path("/run/uif-ordinary-hosted/assess/worker.sock"), "assess")
         prompt = "synthetic ordinary assess"
         packet = {
@@ -30,6 +33,10 @@ class HostedCaptureTests(unittest.TestCase):
                      "run": 1, "attempt": 0, "invocation": "a" * 32,
                      "runner": "opencode", "model": model},
             "scope": "b" * 64, "prompt": prompt, "prompt_sha256": sha256(prompt.encode()).hexdigest(),
+            "offer": asdict(ExactOpenRouterOffer(
+                model, model.removesuffix(":free"), "Fixture", "fixture", "assess-eid",
+                "assess", "c" * 64, 1, 10,
+            )),
         }
         rendered = render_worker_unit("assess", "/opt/uif-stokowski/disposable/runtime.zip", ordinary=True)
         self.assertIn(b"InaccessiblePaths=-/var/lib/uif-stokowski/native-core-workspaces", rendered)
@@ -54,7 +61,7 @@ class HostedCaptureTests(unittest.TestCase):
                                    lambda: True, capture=CompletionCapture(root))
 
         with TemporaryDirectory() as tmp, patch(
-            "uif.stokowski_trial_hosted_transport.run_readonly",
+            "uif.stokowski_trial_hosted_transport.run_ordinary_readonly",
             side_effect=UnconfirmedTurn("hosted-http-unconfirmed"),
         ) as submit:
             root = Path(tmp)

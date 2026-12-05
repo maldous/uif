@@ -30,6 +30,8 @@ from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability
 from .handoff_store import digest
 from .stokowski_llamacpp_sender import LlamaCppSender
 from .stokowski_hosted_readonly import HostedReadOnlySender
+from .stokowski_trial_hosted_transport import OrdinaryHostedEndpoint, bind_hosted_trial_sender
+from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from .stokowski_local_candidate_review import (
     AuthorArtifactBinding,
     LocalCandidateReview,
@@ -90,7 +92,7 @@ class LocalReviewerPort:
     """A tool-free reviewer whose source-free lineage is owned by Core."""
 
     route: ProviderRoute
-    sender: LlamaCppSender | HostedReadOnlySender
+    sender: LlamaCppSender | HostedReadOnlySender | OrdinaryHostedEndpoint
     max_prompt_bytes: int
 
 
@@ -184,8 +186,9 @@ def _reviewer_port_matches(port: LocalReviewerPort, stage: NativeStage, route: P
         and (
             (type(sender) is LlamaCppSender and route.client == "llama.cpp")
             or (type(sender) is HostedReadOnlySender and sender.route == route)
+            or (type(sender) is OrdinaryHostedEndpoint and sender.role == "review")
         )
-        and (sender.model, sender.role) == (route.model, "review")
+        and (type(sender) is OrdinaryHostedEndpoint or (sender.model, sender.role) == (route.model, "review"))
         and type(port.max_prompt_bytes) is int
         and 0 < port.max_prompt_bytes <= 65536
     )
@@ -299,8 +302,14 @@ async def reserve_uif1359_sender(
                 publication, call, review, choice.observation, ports.author,
             )
 
+        sender = port.sender
+        if type(sender) is OrdinaryHostedEndpoint:
+            offer = choice.observation.openrouter_offer
+            if type(offer) is not ExactOpenRouterOffer or (offer.model, offer.role) != (route.model, "review"):
+                return None
+            sender = bind_hosted_trial_sender(sender, route, "review", ordinary_offer=offer)
         review_sender = LocalCandidateReview(
-            publication, current, port.sender, port.max_prompt_bytes,
+            publication, current, sender, port.max_prompt_bytes,
         )
         return ReservedSender(
             stage, route.route_id, route.client, route.model, operation, review_sender,
