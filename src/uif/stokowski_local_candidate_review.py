@@ -242,6 +242,8 @@ async def _full_git_input(publication, path, authority, binding, budget):
     """Read only the exact sealed Git candidate and its complete bounded diff."""
     # Worktree status could run repository-configured clean filters. Core's
     # own clean-workspace check remains the authority before acceptance.
+    if os.path.lexists(path / ".stokowski/report.json"):
+        raise ValueError("A workspace report would replace the independent reviewer report")
     if await _git(path, 4096, "diff-index", "--cached", "--no-ext-diff", "HEAD", "--"):
         raise ValueError("Candidate index differs from the checkpoint")
     repo, base, origin = publication.target(authority)

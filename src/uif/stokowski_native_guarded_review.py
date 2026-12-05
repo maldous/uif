@@ -271,6 +271,7 @@ def _read_original(record, issue, attempt, port):
     request = GuardedNativeReviewRequest(**{**fields, "turn": TurnKey(**fields["turn"])})
     turn = request.turn
     intent = record["provider_intent"]
+    selected = asdict(port.route) | {"roles": sorted(port.route.roles)}
     if (
         (record["issue_id"], record["identifier"], record["scope_sha256"], record["state"],
          record["run"], record.get("attempt") or 0)
@@ -280,6 +281,7 @@ def _read_original(record, issue, attempt, port):
         or (attempt.state_name, attempt.attempt or 0) != (turn.stage, turn.attempt)
         or (intent["invocation"], intent["route_id"], intent["client"], intent["model"], intent["role"])
         != (turn.invocation, port.route.route_id, turn.runner, turn.model, "review")
+        or intent.get("selected_route") != selected
         or request.reviewer_profile_sha256 != port.profile_sha256
         or request.reviewer_account_sha256 != port.route.account_sha256
         or asdict(request) != fields
@@ -361,7 +363,7 @@ def install_guarded_review_recovery(orchestrator, publication, port):
             attempt.error = None
             attempt.publication_event = None
             await owner._publish_run_report(issue, attempt, workspace, request.turn.stage)
-        except (Hold, OSError, KeyError, TypeError, ValueError, Unavailable, UnconfirmedTurn):
+        except (Hold, OSError, KeyError, TypeError, ValueError, RuntimeError, Unavailable, UnconfirmedTurn):
             return False
         return await native_resume(owner, issue, attempt)
 

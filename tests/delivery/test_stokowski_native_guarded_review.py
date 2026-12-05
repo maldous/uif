@@ -1,4 +1,4 @@
-from dataclasses import replace
+from dataclasses import asdict, replace
 import asyncio
 from hashlib import sha256
 import json
@@ -10,7 +10,7 @@ from unittest import IsolatedAsyncioTestCase, skipUnless
 from unittest.mock import AsyncMock, Mock, patch
 
 from uif.effect_authority import AuthorityIdentity
-from uif.native_model_adapter import TurnKey, UnconfirmedTurn
+from uif.native_model_adapter import TurnKey, Unavailable, UnconfirmedTurn
 from uif.provider_pool import PoolRequest, PoolSelection, ProviderRoute, RouteAvailability
 from uif.quota_handoff import LinearKey
 from uif.stokowski_cloudflare.ordinary_review_journal import ReviewCustody
@@ -137,6 +137,12 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
         sender = await reserve_guarded_native_review(publication, stage, choice, review, port)
         retained = Mock()
         call = ModelCall(turn, stage, "unused", None, None, current, retained)
+        competing_report = root / ".stokowski/report.json"
+        competing_report.write_text(json.dumps(complete))
+        with self.assertRaises(Unavailable):
+            await sender.invoke(call)
+        terminal.assert_not_awaited()
+        competing_report.unlink()
         with self.assertRaises(UnconfirmedTurn):
             await sender.invoke(call)
         submit.assert_not_awaited()
@@ -180,7 +186,9 @@ class GuardedNativeReviewTests(IsolatedAsyncioTestCase):
                    "state": stage.stage, "run": stage.run, "attempt": stage.attempt, "phase": "report-unknown",
                    "kind": "worker", "provider_intent": {"invocation": request["turn"]["invocation"],
                    "route_id": port.route.route_id, "client": port.route.client,
-                   "model": port.route.model, "role": "review"}, "guarded_review_request": request}
+                   "model": port.route.model, "role": "review",
+                   "selected_route": asdict(port.route) | {"roles": sorted(port.route.roles)}},
+                   "guarded_review_request": request}
         path.write_text(json.dumps(receipt))
         posted = Mock()
         report_bodies = []
