@@ -137,7 +137,7 @@ def _author_run(call: ModelCall, context: ReviewContext, binding: dict) -> int:
         or request.role != "review" or request.key.issue_id != call.stage.issue_id
         or request.scope_sha256 != call.stage.scope_sha256
         or request.source_sha256 != hashlib.sha256(json.dumps(binding, sort_keys=True).encode()).hexdigest()
-        or (review.client, review.model) != ("llama.cpp", call.turn.model)
+        or review.model != call.turn.model
         or call.turn.runner != review.client
     ):
         raise ValueError("Distinct qualified author and review accounts are required")

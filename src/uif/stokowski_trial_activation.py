@@ -226,13 +226,21 @@ def bind_trial_activation_release(release):
     from dataclasses import replace
 
     from .stokowski_trial_assessment import bind_trial_assessment
-    from .stokowski_trial_discovery import (
-        _reviewer_active, bind_openrouter_trial_evidence, bind_trial_discovery,
-    )
+    from .stokowski_hosted_readonly import HostedReadOnlySender
+    from .stokowski_trial_discovery import bind_openrouter_trial_evidence, bind_trial_discovery
     from .stokowski_uif1359_release import UIF1359Release, bind_release
 
     if type(release) is not UIF1359Release or type(release.author_endpoint) is not TrialAuthorEndpoint:
         raise ValueError("Trial activation requires the enrolled protected socket")
+    author_route = release.ports.author.route
+    review = release.ports.reviewer.sender
+    assessor = release.assessment_sender
+    if (
+        type(review) is not HostedReadOnlySender or type(assessor) is not HostedReadOnlySender
+        or review.route.account_sha256 == author_route.account_sha256
+        or review.model == author_route.model
+    ):
+        raise ValueError("Trial requires hosted assessment and an independent hosted reviewer")
     binding = TrialPublisherCustody(
         release.author_endpoint, release.opencode.workspace, release.ports.author.route, release.github,
     )
@@ -247,12 +255,9 @@ def bind_trial_activation_release(release):
         custody = bind_trial_publisher_custody(binding, publication)
         authority = bind_trial_source_authority(binding, publication)
         ports = replace(release.ports, author=replace(release.ports.author, source_authority=authority))
-        async def reviewer_ready():
-            return await asyncio.to_thread(_reviewer_active, release.ports.reviewer.sender)
-
         configured = replace(
             release, discovery=discovery, observe_owner=observe, repository_custody=custody,
-            ports=ports, reserve_other_role=bind_trial_assessment(release, reviewer_ready),
+            ports=ports, reserve_other_role=bind_trial_assessment(release),
         )
         return bind_release(configured)(orchestrator, publication)
 

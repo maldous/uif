@@ -86,7 +86,9 @@ def bind_trial_discovery(release, credential_available, *, account_checks_mount=
             if role == "author":
                 ready = await author_ready()
             elif role == "review":
-                ready = await asyncio.to_thread(_reviewer_active, release.ports.reviewer.sender)
+                from .stokowski_hosted_readonly import HostedReadOnlySender
+                sender = release.ports.reviewer.sender
+                ready = type(sender) is HostedReadOnlySender or await asyncio.to_thread(_reviewer_active, sender)
             else:
                 ready = await asyncio.to_thread(_valid_binding, release.github)
             if not ready:

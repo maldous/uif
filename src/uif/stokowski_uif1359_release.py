@@ -15,6 +15,7 @@ from .stokowski_github_publisher_runtime import (
 )
 from .stokowski_native_provider_runner import NativeStage
 from .stokowski_llamacpp_sender import LlamaCppSender
+from .stokowski_hosted_readonly import HostedReadOnlySender
 from .stokowski_opencode_systemd_credential import (
     SystemdOpenCodeBinding,
     bind_systemd_opencode_executor,
@@ -50,6 +51,8 @@ class UIF1359Release:
     author_endpoint: TrialAuthorEndpoint | None = None
     credential_available: object = None
     assessment_source_commit: str | None = None
+    assessment_run: int | None = None
+    assessment_sender: HostedReadOnlySender | None = None
 
 
 def bind_release(release: UIF1359Release):
@@ -69,7 +72,7 @@ def bind_release(release: UIF1359Release):
     author, reviewer, publisher = release.ports.author, release.ports.reviewer, release.ports.publisher
     if (type(author), type(reviewer), type(publisher)) != (
         OpenRouterAuthorPort, LocalReviewerPort, ProtectedPublisherPort,
-    ) or type(reviewer.sender) is not LlamaCppSender:
+    ) or type(reviewer.sender) not in {LlamaCppSender, HostedReadOnlySender}:
         raise ValueError("Missing enrolled trial sender configuration")
     routes = {"author": author.route, "review": reviewer.route, "publish": publisher.route}
     enrolled = tuple(adapter.route for adapter in release.discovery.adapters)
@@ -93,11 +96,12 @@ def bind_release(release: UIF1359Release):
         or {route.repository for route in routes.values()} != {"maldous/uif"}
         or len({route.route_id for route in routes.values()}) != 3
         or any(route not in enrolled or role not in route.roles for role, route in routes.items())
-        or (reviewer.route.client, reviewer.sender.role, reviewer.sender.model)
-        != ("llama.cpp", "review", reviewer.route.model)
-        or reviewer.sender.host not in ("127.0.0.1", "::1")
-        or type(reviewer.sender.port) is not int
-        or not 0 < reviewer.sender.port < 65536
+        or (reviewer.sender.role, reviewer.sender.model) != ("review", reviewer.route.model)
+        or (type(reviewer.sender) is LlamaCppSender and (
+            reviewer.route.client != "llama.cpp" or reviewer.sender.host not in ("127.0.0.1", "::1")
+            or type(reviewer.sender.port) is not int or not 0 < reviewer.sender.port < 65536
+        ))
+        or (type(reviewer.sender) is HostedReadOnlySender and reviewer.sender.route != reviewer.route)
     ):
         raise ValueError("UIF-1359 release inputs do not match the enrolled trial")
 

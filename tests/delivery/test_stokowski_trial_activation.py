@@ -95,49 +95,46 @@ class TrialActivationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(Unavailable):
                 await custody(request)
 
-    async def test_fresh_assessment_reserves_local_sender_for_exact_attempt(self):
-        from uif.stokowski_llamacpp_sender import LlamaCppSender
-        from uif.stokowski_trial_assessment import bind_trial_assessment
-
-        release = SimpleNamespace(
-            assessment_source_commit="b" * 40, issue_id=self.stage.issue_id,
-            scope_sha256=self.stage.scope_sha256, opencode=SimpleNamespace(workspace=self.workspace),
-            ports=SimpleNamespace(reviewer=SimpleNamespace(
-                sender=LlamaCppSender("127.0.0.1", 18969, "qwen3:8b", "review", 2048, 60),
-            )),
-        )
-        stage = replace(self.stage, stage="assess", role="assess", run=6)
-        ready = AsyncMock(return_value=True)
-        reserve = bind_trial_assessment(release, ready)
-        self.assertIsNone(await reserve(replace(stage, run=5)))
-        self.assertIsNone(await reserve(replace(stage, attempt=1)))
-        self.assertIs(await reserve(replace(stage, issue_id="another")), NativeRunner.CONFIGURED)
-        ready.assert_not_awaited()
-        selected = await reserve(stage)
-        self.assertEqual((selected.client, selected.model), ("llama.cpp", "qwen3:8b"))
-        ready.return_value = False
-        self.assertIsNone(await reserve(stage))
-        ready.return_value = True
+    async def test_fresh_assessment_reserves_hosted_sender_for_exact_successor(self):
         import json
         from uif.native_model_adapter import ModelResult, UnconfirmedTurn
+        from uif.stokowski_hosted_readonly import HostedReadOnlySender
+        from uif.stokowski_native_provider_runner import ReservedSender
+        from uif.stokowski_trial_assessment import bind_trial_assessment
 
-        turn = SimpleNamespace(invocation=selected.invocation)
-        fence = AsyncMock()
-        call = ModelCall(turn, stage, "read-only intake", None, None, fence)
-        routing = {"issue": stage.issue_identifier, "state": "assess", "run": 6,
+        route = replace(self.author, route_id="hosted-assess", roles=frozenset({"assess"}))
+        hosted = AsyncMock()
+        sender = HostedReadOnlySender(route, "assess", hosted)
+        stage = replace(self.stage, stage="assess", role="assess", run=7)
+        selection = ReservedSender(stage, route.route_id, route.client, route.model, "9" * 32, sender)
+        owner = AsyncMock(return_value=selection)
+        release = SimpleNamespace(
+            assessment_source_commit="b" * 40, assessment_run=7, assessment_sender=sender,
+            issue_id=self.stage.issue_id, scope_sha256=self.stage.scope_sha256,
+            opencode=SimpleNamespace(workspace=self.workspace), reserve_other_role=owner,
+        )
+        reserve = bind_trial_assessment(release)
+        self.assertIsNone(await reserve(replace(stage, run=6)))
+        self.assertIsNone(await reserve(replace(stage, attempt=1)))
+        self.assertIs(await reserve(replace(stage, issue_id="another")), NativeRunner.CONFIGURED)
+        owner.assert_not_awaited()
+        selected = await reserve(stage)
+        self.assertEqual((selected.client, selected.model), (route.client, route.model))
+
+        turn = SimpleNamespace(invocation=selected.invocation, runner=route.client, model=route.model)
+        call = ModelCall(turn, stage, "read-only intake", None, None, AsyncMock())
+        routing = {"issue": stage.issue_identifier, "state": "assess", "run": 7,
                    "working_source": {"repo": "maldous/uif", "ref": "refs/heads/develop",
                                       "commit": "b" * 40}}
         report = {"verdict": "approve", "routing": routing}
-        with patch.object(LlamaCppSender, "__call__", new_callable=AsyncMock) as local:
-            local.return_value = ModelResult(turn, "original-session", json.dumps(report))
-            with self.assertRaises(UnconfirmedTurn):
-                await selected.invoke(call)
-            report["summary"] = "Read-only source selection checked."
-            local.return_value = ModelResult(turn, "original-session", json.dumps(report))
-            accepted = await selected.invoke(call)
-            self.assertEqual(json.loads(accepted.text[8:-4]), report)
-            self.assertEqual(fence.await_count, 4)
-            routing["run"] = 5
-            local.return_value = ModelResult(turn, "original-session", json.dumps(report))
-            with self.assertRaises(UnconfirmedTurn):
-                await selected.invoke(call)
+        hosted.return_value = ModelResult(turn, "original-session", json.dumps(report))
+        with self.assertRaises(UnconfirmedTurn):
+            await selected.invoke(call)
+        report["summary"] = "Read-only source selection checked."
+        hosted.return_value = ModelResult(turn, "original-session", json.dumps(report))
+        accepted = await selected.invoke(call)
+        self.assertEqual(json.loads(accepted.text[8:-4]), report)
+        routing["run"] = 6
+        hosted.return_value = ModelResult(turn, "original-session", json.dumps(report))
+        with self.assertRaises(UnconfirmedTurn):
+            await selected.invoke(call)

@@ -29,6 +29,7 @@ from .opencode_admission import FreeEvidence, Route, admissible
 from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability
 from .handoff_store import digest
 from .stokowski_llamacpp_sender import LlamaCppSender
+from .stokowski_hosted_readonly import HostedReadOnlySender
 from .stokowski_local_candidate_review import (
     AuthorArtifactBinding,
     LocalCandidateReview,
@@ -89,7 +90,7 @@ class LocalReviewerPort:
     """A tool-free reviewer whose source-free lineage is owned by Core."""
 
     route: ProviderRoute
-    sender: LlamaCppSender
+    sender: LlamaCppSender | HostedReadOnlySender
     max_prompt_bytes: int
 
 
@@ -180,8 +181,11 @@ def _reviewer_port_matches(port: LocalReviewerPort, stage: NativeStage, route: P
         and route == port.route
         and (stage.stage, stage.role, stage.permission_mode)
         == ("independent-review", "review", "plan")
-        and (route.client, sender.model, sender.role) == ("llama.cpp", route.model, "review")
-        and type(sender) is LlamaCppSender
+        and (
+            (type(sender) is LlamaCppSender and route.client == "llama.cpp")
+            or (type(sender) is HostedReadOnlySender and sender.route == route)
+        )
+        and (sender.model, sender.role) == (route.model, "review")
         and type(port.max_prompt_bytes) is int
         and 0 < port.max_prompt_bytes <= 65536
     )
@@ -401,7 +405,7 @@ async def native_review_context(
         or (call.stage.stage, call.stage.role, call.stage.permission_mode)
         != ("independent-review", "review", "plan")
         or type(review_receipt) is not RouteAvailability
-        or review_receipt.route.client != "llama.cpp"
+        or review_receipt.route.client != call.turn.runner
     ):
         raise Unavailable("Native review inputs do not match the stage")
     await review.assert_current()

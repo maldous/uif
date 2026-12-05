@@ -3,18 +3,21 @@
 from dataclasses import replace
 import json
 import re
-from uuid import uuid4
 
 from .native_model_adapter import Unavailable, UnconfirmedTurn
 from .stokowski_native_provider_runner import NativeRunner, ReservedSender
+from .stokowski_hosted_readonly import HostedReadOnlySender
 
 
-def bind_trial_assessment(release, reviewer_ready):
+def bind_trial_assessment(release):
     """Leave source selection and its authenticated confirmation with Core."""
     commit = release.assessment_source_commit
     if commit is not None and not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("Trial assessment requires an exact approved source revision")
-    sender = replace(release.ports.reviewer.sender, role="assess")
+    sender = release.assessment_sender
+    run = release.assessment_run
+    if type(sender) is not HostedReadOnlySender or sender.role != "assess" or type(run) is not int or run <= 6:
+        raise ValueError("Trial assessment requires a distinct enrolled hosted attempt")
     source = {"repo": "maldous/uif", "ref": "refs/heads/develop", "commit": commit}
 
     async def reserve(stage):
@@ -23,13 +26,20 @@ def bind_trial_assessment(release, reviewer_ready):
         if (
             commit is None
             or (stage.stage, stage.role, stage.permission_mode, stage.run, stage.attempt)
-            != ("assess", "assess", "plan", 6, 0)
+            != ("assess", "assess", "plan", run, 0)
             or stage.scope_sha256 != release.scope_sha256
             or stage.workspace != release.opencode.workspace
-            or not await reviewer_ready()
         ):
             return None
-        operation = uuid4().hex
+        selection = await release.reserve_other_role(stage)
+        if (
+            type(selection) is not ReservedSender or selection.stage != stage
+            or (selection.route_id, selection.client, selection.model)
+            != (sender.route.route_id, sender.route.client, sender.model)
+            or selection.invoke is not sender
+        ):
+            return None
+        operation = selection.invocation
 
         async def invoke(call):
             if call.stage != stage or call.turn.invocation != operation or not callable(call.assert_current):
@@ -42,8 +52,6 @@ def bind_trial_assessment(release, reviewer_ready):
                 "and return the full Core report as one JSON object. If an input remains "
                 "unavailable, report blocked without choosing a substitute edition."
             )
-            if not await reviewer_ready():
-                raise Unavailable("Pinned Qwen has insufficient runtime for this assessment")
             result = await sender(replace(call, prompt=prompt))
             await call.assert_current()
             text = result.text.strip()
@@ -67,6 +75,6 @@ def bind_trial_assessment(release, reviewer_ready):
                 raise UnconfirmedTurn("Trial assessment report is not bound to the exact native attempt and source") from None
             return replace(result, text="```json\n" + json.dumps(report) + "\n```")
 
-        return ReservedSender(stage, "uif1374-qwen-assess", "llama.cpp", sender.model, operation, invoke)
+        return replace(selection, invoke=invoke)
 
     return reserve
