@@ -9,6 +9,7 @@ import stat
 from tempfile import TemporaryDirectory
 import subprocess
 import sys
+from types import ModuleType
 import unittest
 import fcntl
 from unittest.mock import AsyncMock, Mock, patch
@@ -86,10 +87,7 @@ class PoolReviewLaunchTest(unittest.TestCase):
         self.assertNotIn('timeout', kwargs)
         self.assertEqual(kwargs['stdin'], subprocess.DEVNULL)
 
-    def test_native_report_seals_exact_prompt_candidate_and_request(self):
-        root = Path(self.tmp.name) / 'native-roles'
-        binding = {'mode':'native-review-read-only','write_roots':[],'read_roots':['/review'],
-                   'source_sha256':self.preparation.source_sha256}
+    def native_inputs(self):
         signal = self.preparation.signal
         prompt = 'Review this sealed fixture, and return the full report.'
         subprocess.run(['git', '-C', str(self.source), '-c', 'user.name=Fixture',
@@ -114,10 +112,18 @@ class PoolReviewLaunchTest(unittest.TestCase):
         call = ModelCall(request.turn, stage, '', None, None, AsyncMock())
         reservation = NativeReviewReservation(stage, None, checkpoint, comments, authority, author,
                                               '9'*64, AsyncMock())
+        return {'call':call, 'reservation':reservation, 'request':request, 'prompt':prompt}
+
+    def test_native_report_seals_exact_prompt_candidate_and_request(self):
+        root = Path(self.tmp.name) / 'native-roles'
+        binding = {'mode':'native-review-read-only','write_roots':[],'read_roots':['/review'],
+                   'source_sha256':self.preparation.source_sha256}
+        inputs = self.native_inputs()
+        request, prompt = inputs['request'], inputs['prompt']
         prepare = bind_native_report_launch(profile=self.profile, allow_review=True, root=root)
         def launch_native(candidate_request, candidate_prompt):
-            return asyncio.run(prepare(self.preparation, 'lease', binding, call=call,
-                                       reservation=reservation, request=candidate_request, prompt=candidate_prompt))
+            return asyncio.run(prepare(self.preparation, 'lease', binding,
+                                       **(inputs | {'request':candidate_request, 'prompt':candidate_prompt})))
 
         with self.assertRaisesRegex(Hold, 'launch_native'):
             launch_native(request, 'Changed prompt')
@@ -178,6 +184,12 @@ class PoolReviewLaunchTest(unittest.TestCase):
                 allow_review=False, root=Path(self.tmp.name) / 'roles')(self.preparation, 'pool-lease', {})
 
     def test_effective_broker_reads_the_written_launch_and_live_pool_fence(self):
+        self._check_effective_broker()
+
+    def test_effective_broker_reads_exact_native_report_mode_and_fence(self):
+        self._check_effective_broker(native=True)
+
+    def _check_effective_broker(self, *, native=False):
         fixture = os.environ.get('UIF_EFFECTIVE_TYPED_REVIEW_BROKER_FIXTURE')
         if fixture is None:
             self.skipTest('Requires the separately retained effective Foo broker')
@@ -185,6 +197,15 @@ class PoolReviewLaunchTest(unittest.TestCase):
         sys.path.insert(0, str(tools))
         self.addCleanup(sys.path.remove, str(tools))
         from transform_ordinary_review_broker import render_broker
+        if native:
+            from render_ordinary_typed_review_helper import flatten_stream_child
+
+            leaf = 'uif.ordinary_guarded_stock_child'
+            child = ModuleType(leaf)
+            child.__package__ = 'uif'
+            source = tools.parent.parent / 'src/uif/stokowski_cloudflare/ordinary_guarded_stock_child.py'
+            exec(compile(flatten_stream_child(source.read_bytes()), str(source), 'exec'), child.__dict__)
+            self.enterContext(patch.dict(sys.modules, {leaf: child}))
 
         root = Path(self.tmp.name) / 'roles'
         broker_path = root.parent / 'rendered_broker.py'
@@ -199,8 +220,13 @@ class PoolReviewLaunchTest(unittest.TestCase):
         binding = {'mode': 'native-review-read-only', 'write_roots': [],
                    'read_roots': [str(self.source)], 'source_sha256': self.preparation.source_sha256,
                    'resources': resources}
-        prepared = bind_pool_review_launch(profile=self.profile,
-            allow_review=True, root=root)(self.preparation, 'pool-lease', binding)
+        if native:
+            native_inputs = self.native_inputs()
+            prepared = asyncio.run(bind_native_report_launch(profile=self.profile,
+                allow_review=True, root=root)(self.preparation, 'pool-lease', binding, **native_inputs))
+        else:
+            prepared = bind_pool_review_launch(profile=self.profile,
+                allow_review=True, root=root)(self.preparation, 'pool-lease', binding)
         directory = root / prepared.runner_request['slot']
         request = broker._request(directory, os.getuid())
         self.assertEqual(request.digest, prepared.runner_request['launch_sha256'])
@@ -231,6 +257,11 @@ class PoolReviewLaunchTest(unittest.TestCase):
             work, effective_resources = broker._check_original(cfg, directory, request)
             self.assertEqual(work['ordinary_review']['evaluation_sha256'], digest(asdict(self.request)))
             self.assertEqual(effective_resources, resources)
+            if native:
+                self.assertEqual(work['ordinary_review']['native_review'], {
+                    'request_sha256':digest(asdict(native_inputs['request'])),
+                    'candidate':native_inputs['request'].candidate,
+                })
         finally:
             os.close(fd)
         with self.assertRaisesRegex(broker.LaunchHold, 'fence_not_held'):
