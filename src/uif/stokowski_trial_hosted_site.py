@@ -1,6 +1,7 @@
 """Fixed Foo service entry point for the hosted read-only trial roles."""
 
 from dataclasses import replace
+from hashlib import sha256
 import os
 from pathlib import Path
 import socket
@@ -9,7 +10,8 @@ import re
 import subprocess
 import sys
 
-from .stokowski_trial_author_transport import TrialAuthorEndpoint
+from .stokowski_native_provider_runner import ReservedSender
+from .stokowski_trial_author_transport import TrialAuthorEndpoint, _encode
 from .stokowski_trial_hosted_transport import bind_hosted_trial_sender, serve_hosted_trial
 from .stokowski_trial_openrouter_readback import EXACT_MODEL, EXACT_REVIEW_MODEL
 from .stokowski_trial_unknown_recovery import ISSUE_ID, SCOPE_SHA256
@@ -33,12 +35,40 @@ def bind_release_roles(release, assessor, reviewer, *, source_commit, run):
         or not isinstance(source_commit, str) or not re.fullmatch(r"[0-9a-f]{40}", source_commit)
     ):
         raise ValueError("Hosted release route or fresh assessment differs")
+    assess_endpoint = endpoint("assess")
+    assess_sender = bind_hosted_trial_sender(assess_endpoint, assessor, "assess")
+
+    async def reserve_assessment(stage):
+        if (
+            (stage.issue_id, stage.scope_sha256, stage.workspace) !=
+            (assess_endpoint.issue_id, assess_endpoint.scope_sha256, release.opencode.workspace)
+            or (stage.stage, stage.role, stage.permission_mode, stage.run, stage.attempt)
+            != ("assess", "assess", "plan", run, 0)
+        ):
+            return None
+        try:
+            socket_info = assess_endpoint.path.lstat()
+        except OSError:
+            return None
+        if not stat.S_ISSOCK(socket_info.st_mode) or socket_info.st_uid != assess_endpoint.owner_uid:
+            return None
+        # Core asserts the current task and Linear issue, then persists this
+        # provider intent before calling the sender. This ID grants no custody.
+        operation = sha256(_encode({
+            "issue": stage.issue_id, "scope": stage.scope_sha256, "run": stage.run,
+            "attempt": stage.attempt, "role": stage.role, "source": source_commit,
+            "route": assessor.route_id, "model": assessor.model,
+        })).hexdigest()[:32]
+        return ReservedSender(
+            stage, assessor.route_id, assessor.client, assessor.model, operation, assess_sender, assessor,
+        )
+
     review_port = replace(
         release.ports.reviewer, route=reviewer, sender=bind_hosted_trial_sender(endpoint("review"), reviewer, "review"),
     )
     return replace(
         release, assessment_source_commit=source_commit, assessment_run=run,
-        assessment_sender=bind_hosted_trial_sender(endpoint("assess"), assessor, "assess"),
+        assessment_sender=assess_sender, reserve_other_role=reserve_assessment,
         ports=replace(release.ports, reviewer=review_port),
     )
 
