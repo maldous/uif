@@ -802,11 +802,34 @@ An uncertain helper or an absent terminal keeps the original held.
 In particular, the current helper's `absent` reply only says its witness
 directory is missing. It does not inspect the cgroup. Generic cancel can
 signal a competing start and cannot certify that no fork occurred. The
-current Core record also lacks a durable reference to its original owner
+version-1 Core record also lacks a durable reference to its original owner
 generation. Releasing this case requires a Native owner receipt that fences
 future starts for that original and a matching terminal from the guard
 that verifies the process tree. Until the owners can issue those receipts,
 retain the lease and keep this review path out of production.
+
+For newly admitted reviews, the optional retirement binding records the
+installed Native service's boot, PID namespace, PID and process start time
+before Pool admission. The successor verifies the original process has exited
+and seals its retirement against the original request, slot and lease. Older
+records cannot acquire this evidence retrospectively.
+
+The current guard controller's version-2 configuration pins a separate
+helper that accepts only `retire <slot>`. It checks the original records,
+the process generation and the slot's cgroup. Its atomic reservation competes
+with an evaluator start for the same witness. An existing start wins intact.
+Only the matching never-started terminal and settled Pool row allow Core to
+record `not-invoked` and take its existing failed-worker exit path. The
+settlement retains the next attempt number across loss of the in-memory
+retry timer. Core preserves the retry record until it can atomically save
+the new guarded request. It verifies the original posted author settlement
+and the same candidate, baseline and issue context at the fresh Git checkpoint.
+An interruption before there is a sealed slot and a matching Pool admission
+continues to require reconciliation of the original.
+
+The controller, reviewer and Native owner must have these exact bindings for
+this recovery path to operate. The predecessor grant covers its original
+helper and actions.
 
 ### Diagnose before calling the next action
 

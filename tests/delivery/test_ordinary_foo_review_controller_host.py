@@ -298,6 +298,15 @@ class CurrentControllerReviewTest(unittest.TestCase):
                 host._current_controller_site(changed, digest(changed))
         with self.assertRaisesRegex(Hold, 'site'):
             host._current_controller_site(config, 'f'*64)
+        retirement = {'path':'/opt/fixture/retire-review', 'sha256':'f'*64}
+        with self.assertRaisesRegex(Hold, 'site'):
+            extra = config | {'retirement_helper':retirement}
+            host._current_controller_site(extra, digest(extra))
+        enabled = config | {'schema':'uif.current-review-controller-host/2', 'retirement_helper':retirement}
+        self.assertTrue(callable(host._current_controller_site(enabled, digest(enabled))[1]))
+        same_helper = enabled | {'retirement_helper':config['typed_helper']}
+        with self.assertRaisesRegex(Hold, 'retirement_binding'):
+            host._current_controller_site(same_helper, digest(same_helper))
 
     def test_prefork_observation_never_starts_or_settles_and_requires_exact_absence(self):
         with patch.object(TypedRoleHelper, 'call') as helper:
@@ -332,3 +341,62 @@ class CurrentControllerReviewTest(unittest.TestCase):
             with self.assertRaisesRegex(Hold, 'uncertain'):
                 self.guard.start(self.request)
             self.assertEqual([call.args[0] for call in helper.call_args_list], ['observe', 'observe'])
+
+    def test_certified_retirement_recovers_lost_helper_and_settlement_acknowledgements(self):
+        certificate = Mock(return_value=self.runner)
+        successor = host.ReviewRetirementHelper(Path('/opt/fixture/retire-review'), 'f'*64)
+        guard = replace(self.guard, retirement_helper=successor, lookup_retirement_pool=certificate)
+        recorded = {'state':'refused-before-fork', 'request':self.runner['launch_sha256'],
+                    'decision':'cancel-before-start', 'exit_code':None, 'pid':None, 'cgroup':None,
+                    'boot':'00000000-0000-4000-8000-000000000001', 'isolation':'uif-role-attempt-namespaces/1'}
+        terminal = self.absent | {'state':recorded['state'], 'receipt_sha256':digest(recorded), 'terminal':recorded}
+        self.settle.side_effect = [TimeoutError(), None]
+        with patch.object(TypedRoleHelper, 'call', side_effect=[self.absent, terminal, terminal]) as observe, \
+             patch.object(host.ReviewRetirementHelper, 'retire', side_effect=TimeoutError()) as retire:
+            with self.assertRaises(TimeoutError):
+                guard.retire_prefork(self.request)
+            self.assertTrue(guard.retire_prefork(self.request))
+            retire.assert_called_once_with(self.runner['slot'])
+            self.assertEqual([item.args for item in observe.call_args_list], [('observe', self.runner['slot'])] * 3)
+        self.assertEqual(certificate.call_count, 2)
+        self.assertEqual(self.settle.call_args_list[0], self.settle.call_args_list[1])
+        self.assertEqual(self.settle.call_args.args[1]['terminal'], recorded)
+        self.active.assert_not_called()
+
+    def test_retirement_refuses_uncommissioned_missing_and_nonterminal_cases(self):
+        with self.assertRaisesRegex(Hold, 'not_enrolled'):
+            self.guard.retire_prefork(self.request)
+        with self.assertRaisesRegex(Hold, 'binding'):
+            replace(self.guard, retirement_helper=host.ReviewRetirementHelper(self.helper.path, 'f'*64),
+                    lookup_retirement_pool=Mock())
+        certificate = Mock(return_value=None)
+        successor = host.ReviewRetirementHelper(Path('/opt/fixture/retire-review'), 'f'*64)
+        guard = replace(self.guard, retirement_helper=successor, lookup_retirement_pool=certificate)
+        with patch.object(TypedRoleHelper, 'call') as observe, patch.object(host.ReviewRetirementHelper, 'retire') as retire:
+            self.assertFalse(guard.retire_prefork(self.request))
+            observe.assert_not_called()
+            retire.assert_not_called()
+            certificate.return_value = self.runner
+            observe.return_value = self.absent | {'state':'running'}
+            self.assertFalse(guard.retire_prefork(self.request))
+            retire.assert_not_called()
+            observe.return_value = self.absent
+            retire.return_value = self.absent | {'state':'prepared'}
+            self.assertFalse(guard.retire_prefork(self.request))
+            retire.assert_called_once_with(self.runner['slot'])
+        self.settle.assert_not_called()
+
+    def test_retirement_rejects_a_terminal_that_does_not_certify_no_fork(self):
+        successor = host.ReviewRetirementHelper(Path('/opt/fixture/retire-review'), 'f'*64)
+        guard = replace(self.guard, retirement_helper=successor,
+                        lookup_retirement_pool=Mock(return_value=self.runner))
+        recorded = {'state':'refused-before-fork', 'request':self.runner['launch_sha256'],
+                    'decision':'other', 'exit_code':None, 'pid':None, 'cgroup':None,
+                    'boot':'00000000-0000-4000-8000-000000000001', 'isolation':'uif-role-attempt-namespaces/1'}
+        terminal = self.absent | {'state':recorded['state'], 'receipt_sha256':digest(recorded), 'terminal':recorded}
+        with patch.object(TypedRoleHelper, 'call', return_value=terminal), \
+             patch.object(host.ReviewRetirementHelper, 'retire') as retire:
+            with self.assertRaisesRegex(Hold, 'retirement_terminal'):
+                guard.retire_prefork(self.request)
+            retire.assert_not_called()
+        self.settle.assert_not_called()

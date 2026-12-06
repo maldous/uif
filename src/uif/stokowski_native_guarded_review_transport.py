@@ -79,7 +79,7 @@ def _current_core_peer(connection):
 def bind_native_guarded_review_receiver(custody, profile_sha256, *, reviewer_account_sha256,
                                        host_runner, assert_current, evaluate, observe_terminal,
                                        core_challenge=False, assert_guard_current=None, timeout_seconds=None,
-                                       prefork_absent=None):
+                                       prefork_absent=None, retire_unstarted=None):
     """Bind the UID 883 role; active operations use the current Core task's proof.
 
     Active Core proof supplements the reviewer's independently enrolled guard.
@@ -87,6 +87,7 @@ def bind_native_guarded_review_receiver(custody, profile_sha256, *, reviewer_acc
     """
     if (type(core_challenge) is not bool or not callable(assert_current)
             or prefork_absent is not None and (not core_challenge or not callable(prefork_absent))
+            or retire_unstarted is not None and (prefork_absent is None or not callable(retire_unstarted))
             or core_challenge and (not callable(assert_guard_current)
                                    or type(timeout_seconds) is not int or not _IO_TIMEOUT <= timeout_seconds <= 600)):
         raise ValueError("Expected the enrolled guarded review assertion")
@@ -135,7 +136,9 @@ def bind_native_guarded_review_receiver(custody, profile_sha256, *, reviewer_acc
         keys = {"schema", "action", "request"}
         if action == "submit":
             keys.add("prompt")
-        require(action in ("submit", "observe") and packet.keys() == keys,
+        actions = ("submit", "observe", "retire-unstarted") if retire_unstarted is not None else ("submit", "observe")
+        require(action in actions and packet.keys() == keys
+                and (action != "retire-unstarted" or prefix != _DUPLEX),
                 "native_review_transport_action")
         require(not core_challenge or action != "submit" or prefix == _DUPLEX,
                 "native_review_transport_challenge_mode")
@@ -154,6 +157,11 @@ def bind_native_guarded_review_receiver(custody, profile_sha256, *, reviewer_acc
                 if action == "submit":
                     await submit(request, packet["prompt"])
                     reply["state"] = "recorded"
+                elif action == "retire-unstarted":
+                    await current_for_connection(request)
+                    settled = await retire_unstarted(request)
+                    require(type(settled) is bool, "native_review_transport_retirement")
+                    reply["state"] = "retired" if settled else "held"
                 else:
                     await current_for_connection(request)
                     if prefork_absent is not None and prefix != _DUPLEX:
@@ -188,14 +196,14 @@ def bind_native_guarded_review_receiver(custody, profile_sha256, *, reviewer_acc
 async def run_native_guarded_review(custody, profile_sha256, *, reviewer_account_sha256,
                                     host_runner, assert_current, evaluate, observe_terminal,
                                     core_challenge=False, assert_guard_current=None, timeout_seconds=None,
-                                    prefork_absent=None):
+                                    prefork_absent=None, retire_unstarted=None):
     """Serve the current-native callbacks from the existing protected reviewer role."""
     serve = bind_native_guarded_review_receiver(
         custody, profile_sha256, reviewer_account_sha256=reviewer_account_sha256,
         host_runner=host_runner, assert_current=assert_current, evaluate=evaluate,
         observe_terminal=observe_terminal, core_challenge=core_challenge,
         assert_guard_current=assert_guard_current, timeout_seconds=timeout_seconds,
-        prefork_absent=prefork_absent,
+        prefork_absent=prefork_absent, retire_unstarted=retire_unstarted,
     )
     with open_enrolled_listener(endpoint=OwnerEndpoint(REVIEW_SOCKET, 883),
                                 group_id=883, approved_peer_uid=1000) as listener:
@@ -213,16 +221,20 @@ async def run_native_guarded_review(custody, profile_sha256, *, reviewer_account
 
 
 async def run_foo_current_guarded_review(custody, profile_sha256, *, reviewer_account_sha256,
-                                         host_runner, guard_endpoint, release_sha256, timeout_seconds):
+                                         host_runner, guard_endpoint, release_sha256, timeout_seconds,
+                                         enable_retirement=False):
     """Serve the enrolled UID 883 profile from its protected current-site inputs."""
     from .stokowski_cloudflare.ordinary_review_guard_transport import (
         bind_current_controller_review_guard_client,
     )
 
-    lookup, start, observe, prefork = bind_current_controller_review_guard_client(
+    require(type(enable_retirement) is bool, "native_review_transport_retirement")
+    recovery_options = {"include_retirement": True} if enable_retirement else {}
+    lookup, start, observe, prefork, *retirement = bind_current_controller_review_guard_client(
         endpoint=guard_endpoint, reviewer_uid=883, control_uid=879,
-        release_sha256=release_sha256, profile_sha256=profile_sha256, include_prefork=True,
+        release_sha256=release_sha256, profile_sha256=profile_sha256, include_prefork=True, **recovery_options,
     )
+    require(len(retirement) == int(enable_retirement), "native_review_transport_retirement")
 
     async def assert_admitted(request):
         require(await asyncio.to_thread(lookup, request) is True, "native_review_pool_original")
@@ -238,15 +250,20 @@ async def run_foo_current_guarded_review(custody, profile_sha256, *, reviewer_ac
     async def prefork_absent(request):
         return await asyncio.to_thread(prefork, request)
 
+    async def retire_unstarted(request):
+        return await asyncio.to_thread(retirement[0], request)
+
     await run_native_guarded_review(
         custody, profile_sha256, reviewer_account_sha256=reviewer_account_sha256,
         host_runner=host_runner, assert_current=assert_admitted, evaluate=evaluate,
         observe_terminal=observe_terminal, core_challenge=True,
         assert_guard_current=assert_admitted, timeout_seconds=timeout_seconds, prefork_absent=prefork_absent,
+        retire_unstarted=retire_unstarted if enable_retirement else None,
     )
 
 
-def bind_native_guarded_review_client(route, profile_sha256, *, timeout_seconds, assert_current=None):
+def bind_native_guarded_review_client(route, profile_sha256, *, timeout_seconds, assert_current=None,
+                                      enable_retirement=False):
     """Give Core only exact submit and same-original observation callbacks."""
     if (
         type(route) is not ProviderRoute
@@ -254,6 +271,7 @@ def bind_native_guarded_review_client(route, profile_sha256, *, timeout_seconds,
         != ("codex", "codex", "maldous/uif", frozenset({"review"}))
         or type(timeout_seconds) is not int or not _IO_TIMEOUT <= timeout_seconds <= 600
         or assert_current is not None and not callable(assert_current)
+        or type(enable_retirement) is not bool or enable_retirement and assert_current is not None
     ):
         raise ValueError("Expected the enrolled native guarded review route")
     pinned_sha(profile_sha256)
@@ -273,6 +291,9 @@ def bind_native_guarded_review_client(route, profile_sha256, *, timeout_seconds,
         require(reply.get("request") == asdict(request), "native_review_transport_original")
         state = reply.get("state")
         keys = {"schema", "request", "state"}
+        if action == "retire-unstarted":
+            require(reply.keys() == keys and state in ("retired", "held"), "native_review_transport_retirement")
+            return state == "retired"
         if action == "submit":
             require(state == "recorded" and reply.keys() == keys, "native_review_transport_ack")
             return None
@@ -345,4 +366,8 @@ def bind_native_guarded_review_client(route, profile_sha256, *, timeout_seconds,
             return await asyncio.to_thread(exchange, "observe", request, None)
         return await exchange_current("observe", request, None)
 
-    return GuardedNativeReviewPort(route, profile_sha256, submit, observe)
+    async def retire(request):
+        return await asyncio.to_thread(exchange, "retire-unstarted", request, None)
+
+    return GuardedNativeReviewPort(route, profile_sha256, submit, observe,
+                                   retire_unstarted=retire if enable_retirement else None)

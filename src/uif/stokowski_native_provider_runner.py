@@ -72,6 +72,7 @@ class NativeReviewReservation:
     author_settlement_json: bytes
     human_context_sha256: str
     assert_current: Callable[[], Awaitable[None]]
+    retry_settlement_json: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -97,6 +98,7 @@ class ReservedSender:
     # A stock Codex or Claude route uses the existing supervised process.
     selected_route: ProviderRoute | None = None
     openrouter_offer: ExactOpenRouterOffer | None = None
+    guarded_retry: bool = False
 
 
 @dataclass(frozen=True)
@@ -341,8 +343,14 @@ async def _capture_native_review(owner, issue, stage, publication, assert_curren
     comments_json = _canonical_json(comments, "review comments")
     authority_json = _canonical_json(authority, "review authority")
     human_context = human_context_for(comments)
-    checkpoint_json, settlement_json = _protected_review_records(publication, stage.workspace)
+    checkpoint_json, live_settlement = _protected_review_records(publication, stage.workspace)
     checkpoint = _json_object(checkpoint_json, "review checkpoint")
+    settlement_json = live_settlement
+    retry_source = getattr(owner, "_guarded_review_retry_author", None)
+    if callable(retry_source):
+        recovered = retry_source(issue, stage, checkpoint_json, authority_json, comments_json, live_settlement)
+        if recovered is not None:
+            settlement_json = recovered
     settlement = _json_object(settlement_json, "author settlement")
     if checkpoint.get("human_context_sha256") != human_context:
         raise Unavailable("Native review checkpoint does not match current human context")
@@ -368,7 +376,7 @@ async def _capture_native_review(owner, issue, stage, publication, assert_curren
 
     await capture_is_current()
     _, latest_settlement = _protected_review_records(publication, stage.workspace)
-    if latest_settlement != settlement_json:
+    if latest_settlement != live_settlement:
         raise Unavailable("Native author settlement changed during review capture")
     return NativeReviewReservation(
         stage,
@@ -376,6 +384,7 @@ async def _capture_native_review(owner, issue, stage, publication, assert_curren
                                current.title, current.description),
         checkpoint_json, comments_json, authority_json, settlement_json,
         human_context, capture_is_current,
+        live_settlement if live_settlement != settlement_json else None,
     )
 
 
@@ -447,6 +456,17 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
         stage = NativeStage(issue.id, issue.identifier, attempt.state_name, role,
                             owner._issue_state_runs.get(issue.id, 1), attempt.attempt or 0, scope,
                             claude_cfg.permission_mode, workspace_path)
+        retry_record = None
+        if (role == "review" and stage.attempt > 0 and owner.project_name == "UIF"
+                and callable(getattr(owner, "_guarded_review_retry_author", None))):
+            from .stokowski_native_review_retry import (
+                new_native_review_retry_intent, read_native_review_retry,
+                restore_native_review_retry_pending, retain_native_review_retry_request,
+            )
+
+            retained = getattr(attempt, "settlement_record", None)
+            if read_native_review_retry(retained, stage) is not None:
+                retry_record = retained
 
         async def assert_current():
             current = await owner._publication_current_issue(issue)
@@ -478,6 +498,14 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
             sender = await reserve(stage, await capture_review())
         else:
             sender = await reserve(stage)
+        if retry_record is not None and (
+            type(sender) is not ReservedSender or sender.guarded_retry is not True
+            or sender.invoke is None or sender.selected_route is None
+            or sender.selected_route.route_id != retry_record["provider_intent"]["route_id"]
+            or review is None or review.retry_settlement_json is None
+        ):
+            restore_native_review_retry_pending(attempt, retry_record)
+            raise UnconfirmedTurn("Guarded retry awaits its eligible independent reviewer")
         if sender is NativeRunner.CONFIGURED:
             await assert_current()
             return await native_run(runner_type, claude_cfg, hooks_cfg, prompt, workspace_path,
@@ -499,7 +527,7 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
             if review is not None:
                 await review.assert_current()
                 _, settlement = _protected_review_records(publication, stage.workspace)
-                if settlement != review.author_settlement_json:
+                if settlement != (review.retry_settlement_json or review.author_settlement_json):
                     raise Unavailable("Native author settlement changed before provider intent")
 
         await assert_reserved_current()
@@ -508,6 +536,9 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
             from stokowski.workspace import run_hook
 
             if not await run_hook(hooks_cfg.before_run, workspace_path, hooks_cfg.timeout_ms, "before_run"):
+                if retry_record is not None:
+                    restore_native_review_retry_pending(attempt, retry_record)
+                    raise UnconfirmedTurn("Guarded retry retained before its prelaunch hook completed")
                 attempt.status = "failed"
                 attempt.error = "before_run hook failed"
                 return attempt
@@ -536,9 +567,16 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
         if sender.openrouter_offer is not None:
             binding["openrouter_offer"] = asdict(sender.openrouter_offer)
         attempt.model = sender.model
-        intent = owner._new_settlement(issue, attempt)
-        intent.update(phase="report-unknown", provider_intent=binding)
-        owner._save_settlement(issue, intent)
+        if retry_record is not None:
+            intent = new_native_review_retry_intent(
+                owner, issue, attempt, stage, publication, binding,
+                retained_author=review.author_settlement_json, expected_record=retry_record,
+            )
+            attempt.settlement_record = intent
+        else:
+            intent = owner._new_settlement(issue, attempt)
+            intent.update(phase="report-unknown", provider_intent=binding)
+            owner._save_settlement(issue, intent)
         logger.info("Native sender reserved issue=%s run=%s stage=%s client=%s model=%s",
                     issue.identifier, stage.run, stage.stage, sender.client, sender.model,
                     extra={"linked_to": issue.identifier})
@@ -565,8 +603,14 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                             or getattr(attempt, "settlement_record", None) is not intent
                             or intent.get("guarded_review_request", request) != request):
                         raise UnconfirmedTurn("Guarded review request lost its native original")
-                    intent["guarded_review_request"] = request
-                    owner._save_settlement(issue, intent)
+                    if retry_record is not None:
+                        retain_native_review_retry_request(
+                            owner, issue, attempt, stage, publication, intent, request,
+                            expected_record=retry_record, expected_checkpoint=review.checkpoint_json,
+                        )
+                    else:
+                        intent["guarded_review_request"] = request
+                        owner._save_settlement(issue, intent)
 
                 def owns_review_dispatch():
                     # Called on Core's event loop when the guard asks to start.
@@ -625,6 +669,12 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                 attempt.status = "succeeded"
         except Unavailable as exc:
             # The sender positively confirms there was no invocation.
+            if retry_record is not None and "guarded_review_request" not in intent:
+                _, latest = _protected_review_records(publication, stage.workspace)
+                if _json_object(latest, "guarded review retry") != retry_record:
+                    raise UnconfirmedTurn("Guarded review retry custody changed") from None
+                restore_native_review_retry_pending(attempt, retry_record)
+                raise UnconfirmedTurn("Guarded retry held before successor reservation") from None
             intent.update(phase="complete", provider_outcome="not-invoked")
             owner._save_settlement(issue, intent)
             attempt.status = "failed"

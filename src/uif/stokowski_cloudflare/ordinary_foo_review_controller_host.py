@@ -1,15 +1,17 @@
 """Fixed UID-879 assembly over Native's Pool and the guarded review helper."""
 
 from dataclasses import asdict, dataclass
+from hashlib import sha256
 import os
 from pathlib import Path
 import signal
+import stat
 import subprocess
 import sys
 from threading import Event
 
 from ..effect_authority import AuthorityIdentity, pinned_sha
-from ..handoff_store import Hold, digest, require
+from ..handoff_store import Hold, decode, digest, require, wire
 from .ordinary_completion_recovery_transport import bind_native_completion_result_client
 from .ordinary_foo_review_controller import ControllerReviewGuard, bind_controller_review_guard_listener
 from .ordinary_foo_review_guard import TypedRoleHelper, observe_typed_review
@@ -42,6 +44,8 @@ _HISTORICAL_PREFORK_ORIGINAL = 'e93ef59902e96f4fb7b5615599220d65c0fd6714ef72aa2c
 _HISTORICAL_PREFORK_SLOT = '0548670e2fb0df56d8de707d68526e8385c429f64073deb6e7e0c0691dd8ec22'
 _HISTORICAL_PREFORK_LAUNCH = '2245a7e9604dac52fea150d43901547c65330e98d54be219aeb3abec0ff4b4a4'
 _HELPER_SCHEMA = 'uif-role-launch/1'
+_RETIREMENT_DECISION = 'cancel-before-start'
+_RETIREMENT_ISOLATION = 'uif-role-attempt-namespaces/1'
 
 
 def _path(value):
@@ -398,6 +402,37 @@ def run_historical_recovery_controller():
 
 
 @dataclass(frozen=True)
+class ReviewRetirementHelper:
+    """The separately enrolled one-action helper for atomic no-start retirement."""
+
+    path: Path
+    sha256: str
+
+    def __post_init__(self):
+        require(isinstance(self.path, Path) and _path(str(self.path)) == self.path,
+                'current_controller_review_retirement_helper')
+        pinned_sha(self.sha256)
+
+    def retire(self, slot):
+        require(os.getuid() == os.geteuid() == _CONTROLLER_UID,
+                'current_controller_review_role')
+        pinned_sha(slot)
+        info = self.path.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                and not info.st_mode & 0o022 and sha256(self.path.read_bytes()).hexdigest() == self.sha256,
+                'current_controller_review_retirement_helper')
+        complete = subprocess.run(
+            ['/usr/bin/sudo', '-n', '--', str(self.path), 'retire', slot],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            close_fds=True, timeout=12, check=True, env={'PATH':'/usr/bin:/bin', 'LANG':'C.UTF-8'},
+        )
+        reply = decode(complete.stdout, limit=16_384)
+        require(type(reply) is dict and complete.stdout == wire(reply) + b'\n',
+                'current_controller_review_retirement_reply')
+        return reply
+
+
+@dataclass(frozen=True)
 class CurrentControllerReview:
     """Fixed UID879 operations on reservations admitted by the current Native owner."""
 
@@ -407,6 +442,8 @@ class CurrentControllerReview:
     lookup_pool: object
     settle_pool: object
     lookup_active_pool: object
+    retirement_helper: ReviewRetirementHelper | None = None
+    lookup_retirement_pool: object = None
 
     def __post_init__(self):
         pinned_sha(self.profile_sha256)
@@ -414,14 +451,19 @@ class CurrentControllerReview:
         require(type(self.helper) is TypedRoleHelper and self.helper.controller_uid == _CONTROLLER_UID
                 and all(callable(item) for item in (self.lookup_pool, self.lookup_active_pool, self.settle_pool)),
                 'current_controller_review_binding')
+        if self.retirement_helper is not None or self.lookup_retirement_pool is not None:
+            require(type(self.retirement_helper) is ReviewRetirementHelper
+                    and self.retirement_helper.path != self.helper.path
+                    and self.retirement_helper.sha256 != self.helper.sha256
+                    and callable(self.lookup_retirement_pool), 'current_controller_review_retirement_binding')
 
-    def _runner(self, request, *, active=False):
+    def _runner(self, request, *, lookup=None):
         from ..stokowski_native_guarded_review import GuardedNativeReviewRequest
         from .ordinary_pool_review_transport import _core_runner
 
         require(os.getuid() == os.geteuid() == _CONTROLLER_UID and type(request) is GuardedNativeReviewRequest
                 and request.reviewer_profile_sha256 == self.profile_sha256, 'current_controller_review_role')
-        runner = (self.lookup_active_pool if active else self.lookup_pool)(request)
+        runner = (self.lookup_pool if lookup is None else lookup)(request)
         if runner is None:
             return None
         require(_core_runner(runner, request)['role_policy_sha256'] == self.role_policy_sha256,
@@ -433,8 +475,11 @@ class CurrentControllerReview:
 
     def _prefork_observation(self, runner):
         """Only the exact helper absence proves no reservation has won this slot."""
-        slot, launch = runner['slot'], runner['launch_sha256']
-        reply = self.helper.call('observe', slot)
+        return self._slot_state(runner, self.helper.call('observe', runner['slot']))
+
+    @staticmethod
+    def _slot_state(runner, reply):
+        launch = runner['launch_sha256']
         require(type(reply) is dict and reply.get('request_sha256') == launch
                 and reply.get('schema') == _HELPER_SCHEMA, 'current_controller_review_original')
         state = reply.get('state')
@@ -453,7 +498,7 @@ class CurrentControllerReview:
         return runner is not None and self._prefork_observation(runner) == 'absent'
 
     def start(self, request):
-        runner = self._runner(request, active=True)
+        runner = self._runner(request, lookup=self.lookup_active_pool)
         require(runner is not None, 'current_controller_review_inactive')
         slot, launch = runner['slot'], runner['launch_sha256']
         state = self._prefork_observation(runner)
@@ -465,6 +510,39 @@ class CurrentControllerReview:
         reply = self.helper.call('start', slot)
         require(reply.get('request_sha256') == launch and reply.get('schema') == _HELPER_SCHEMA
                 and reply.get('state') in ('running', 'exited-clean'), 'current_controller_review_start_uncertain')
+
+    def retire_prefork(self, request):
+        """Settle only an observed no-fork terminal for the certified dead original."""
+        from .ordinary_pool_review_transport import _terminal
+
+        require(self.retirement_helper is not None and self.lookup_retirement_pool is not None,
+                'current_controller_review_retirement_not_enrolled')
+        runner = self._runner(request, lookup=self.lookup_retirement_pool)
+        if runner is None:
+            return False
+        slot = runner['slot']
+        reply = self.helper.call('observe', slot)
+        if self._slot_state(runner, reply) == 'absent':
+            try:
+                reply = self.retirement_helper.retire(slot)
+            except (OSError, Hold, subprocess.SubprocessError):
+                # An uncertain no-start submission is reconciled by reading
+                # the same helper witness. Never retry the invocation here.
+                reply = self.helper.call('observe', slot)
+        if self._slot_state(runner, reply) != 'refused-before-fork':
+            return False
+        fields = {'state', 'request_sha256', 'receipt_sha256', 'exit_code', 'terminal'}
+        require(fields <= reply.keys(), 'current_controller_review_retirement_terminal')
+        terminal = _terminal({key: reply[key] for key in fields})
+        recorded = terminal['terminal']
+        require(set(recorded) == {'state', 'decision', 'request', 'boot', 'isolation', 'cgroup', 'pid', 'exit_code'}
+                and recorded['decision'] == _RETIREMENT_DECISION
+                and recorded['isolation'] == _RETIREMENT_ISOLATION
+                and type(recorded['boot']) is str and bool(recorded['boot'])
+                and (recorded['pid'], recorded['cgroup']) == (None, None),
+                'current_controller_review_retirement_terminal')
+        self.settle_pool(request, terminal)
+        return True
 
     def observe(self, request):
         from .ordinary_foo_review_guard import observe_current_typed_native_review
@@ -486,7 +564,8 @@ class CurrentControllerReview:
         return result
 
 
-def bind_current_controller_host(*, helper, pool_endpoint, release_sha256, profile_sha256, role_policy_sha256):
+def bind_current_controller_host(*, helper, pool_endpoint, release_sha256, profile_sha256, role_policy_sha256,
+                                 retirement_helper=None):
     """Assemble the current guard from owner-supplied protected site bindings."""
     from .ordinary_pool_review_transport import bind_current_native_pool_review_client
     from .ordinary_review_guard_transport import bind_current_controller_review_guard_ingress
@@ -494,14 +573,18 @@ def bind_current_controller_host(*, helper, pool_endpoint, release_sha256, profi
     require(type(pool_endpoint) is OwnerEndpoint and pool_endpoint.uid == _NATIVE_UID
             and pool_endpoint.path not in (_POOL_SOCKET, _RECOVERY_ROOT / 'native/review-pool.sock'),
             'current_controller_review_pool_endpoint')
-    lookup, settle, active = bind_current_native_pool_review_client(
+    retiring = retirement_helper is not None
+    lookup, settle, active, *retirement = bind_current_native_pool_review_client(
         endpoint=pool_endpoint, controller_uid=_CONTROLLER_UID, native_uid=_NATIVE_UID,
         release_sha256=release_sha256, profile_sha256=profile_sha256, include_active=True,
+        include_retirement=retiring,
     )
-    guard = CurrentControllerReview(helper, profile_sha256, role_policy_sha256, lookup, settle, active)
+    guard = CurrentControllerReview(helper, profile_sha256, role_policy_sha256, lookup, settle, active,
+                                    retirement_helper, retirement[0] if retiring else None)
     return bind_current_controller_review_guard_ingress(
         release_sha256=release_sha256, profile_sha256=profile_sha256,
         lookup=guard.lookup, start=guard.start, observe=guard.observe, prefork_absent=guard.prefork_absent,
+        retire_prefork=guard.retire_prefork if retiring else None,
     )
 
 
@@ -511,10 +594,13 @@ _CURRENT_PIN_ENV = 'UIF_CURRENT_REVIEW_CONTROLLER_CONFIG_SHA256'
 
 def _current_controller_site(config, pin):
     """Resolve only the independently pinned current-role installer inputs."""
-    require(type(config) is dict and digest(config) == pinned_sha(pin)
-            and set(config) == {'schema', 'release_sha256', 'profile_sha256', 'role_policy_sha256',
-                                'listener_endpoint', 'native_pool_endpoint', 'typed_helper'}
-            and config['schema'] == 'uif.current-review-controller-host/1',
+    fields = {'schema', 'release_sha256', 'profile_sha256', 'role_policy_sha256',
+              'listener_endpoint', 'native_pool_endpoint', 'typed_helper'}
+    require(type(config) is dict and digest(config) == pinned_sha(pin), 'current_controller_review_site')
+    schema = config.get('schema')
+    retiring = schema == 'uif.current-review-controller-host/2'
+    require(schema in ('uif.current-review-controller-host/1', 'uif.current-review-controller-host/2')
+            and set(config) == (fields | {'retirement_helper'} if retiring else fields),
             'current_controller_review_site')
     listener = _endpoint(config['listener_endpoint'])
     pool = _endpoint(config['native_pool_endpoint'])
@@ -525,10 +611,17 @@ def _current_controller_site(config, pin):
                     for root in (_RECOVERY_ROOT, _SOCKET.parents[1]))
             and type(helper) is dict and set(helper) == {'path', 'sha256'},
             'current_controller_review_site')
+    retirement = None
+    if retiring:
+        candidate = config['retirement_helper']
+        require(type(candidate) is dict and set(candidate) == {'path', 'sha256'},
+                'current_controller_review_site')
+        retirement = ReviewRetirementHelper(_path(candidate['path']), pinned_sha(candidate['sha256']))
     ingress = bind_current_controller_host(
         helper=TypedRoleHelper(_path(helper['path']), pinned_sha(helper['sha256']), _CONTROLLER_UID),
         pool_endpoint=pool, release_sha256=pinned_sha(config['release_sha256']),
         profile_sha256=pinned_sha(config['profile_sha256']), role_policy_sha256=pinned_sha(config['role_policy_sha256']),
+        retirement_helper=retirement,
     )
     return listener, ingress
 

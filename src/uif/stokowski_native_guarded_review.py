@@ -84,6 +84,7 @@ class GuardedNativeReviewPort:
     # This owner stays in the Core process. The reviewer receives only the
     # existing request, prompt and current-reservation challenge.
     core_pool_owner: OrdinaryPoolReviewOwner | None = None
+    retire_unstarted: Callable[[GuardedNativeReviewRequest], Awaitable[bool]] | None = None
 
 
 def _bytes_pin(raw):
@@ -154,7 +155,7 @@ def bind_current_guarded_review_assertion(call, review, request):
 
 
 def bind_guarded_native_review_site_port(route, profile_sha256, *, timeout_seconds, client_factory=None,
-                                        core_pool_owner=None):
+                                        core_pool_owner=None, enable_retirement=False):
     """Build the opt-in site port from the protected transport factory.
 
     The base client deliberately has no Core assertion: settlement recovery
@@ -174,9 +175,13 @@ def bind_guarded_native_review_site_port(route, profile_sha256, *, timeout_secon
         or core_pool_owner.trust.profile_sha256 != profile_sha256
     ):
         raise ValueError("Expected the enrolled Native Pool owner for the review profile")
-    base = client_factory(route, profile_sha256, timeout_seconds=timeout_seconds)
+    if type(enable_retirement) is not bool or enable_retirement and core_pool_owner is None:
+        raise ValueError("Retirement requires the enrolled current Native Pool")
+    options = {"enable_retirement": True} if enable_retirement else {}
+    base = client_factory(route, profile_sha256, timeout_seconds=timeout_seconds, **options)
     if (type(base) is not GuardedNativeReviewPort or base.route != route
-            or base.profile_sha256 != profile_sha256 or base.bind_current is not None):
+            or base.profile_sha256 != profile_sha256 or base.bind_current is not None
+            or (callable(base.retire_unstarted) != enable_retirement)):
         raise ValueError("Guarded-review site factory returned a different base port")
 
     def bind_current(request, assert_current):
@@ -190,17 +195,19 @@ def bind_guarded_native_review_site_port(route, profile_sha256, *, timeout_secon
         return active
 
     return GuardedNativeReviewPort(base.route, base.profile_sha256, base.submit, base.observe,
-                                   bind_current, core_pool_owner)
+                                   bind_current, core_pool_owner, base.retire_unstarted)
 
 
-def bind_foo_core_review_port(*, config, stock, projects, route):
+def bind_foo_core_review_port(*, config, stock, projects, route, enable_retirement=False):
     """Compose the current Native owner and its UID 883 transport on Foo."""
     from .stokowski_cloudflare.ordinary_foo_native_pool import build_foo_native_pool_owner
 
+    options = {"enable_retirement": True} if enable_retirement else {}
     profile, owner = build_foo_native_pool_owner(config=config, stock=stock, projects=projects,
-                                                 core_route=route)
+                                                 core_route=route, **options)
     return bind_guarded_native_review_site_port(
         route, profile, timeout_seconds=config["timeout_seconds"], core_pool_owner=owner,
+        enable_retirement=enable_retirement,
     )
 
 
@@ -429,7 +436,8 @@ async def reserve_guarded_native_review(publication, stage, choice, review, port
         return _model_result(request, result, report)
 
     return ReservedSender(stage, port.route.route_id, port.route.client, port.route.model,
-                          observation.request.operation_id, invoke)
+                          observation.request.operation_id, invoke,
+                          guarded_retry=port.retire_unstarted is not None)
 
 
 def _model_result(request, result, report):
@@ -437,7 +445,7 @@ def _model_result(request, result, report):
                        "```json\n" + json.dumps(report, ensure_ascii=True) + "\n```")
 
 
-def _read_original(record, issue, attempt, port):
+def _read_original(record, issue, state_name, attempt_num, port):
     fields = record["guarded_review_request"]
     request = GuardedNativeReviewRequest(**{**fields, "turn": TurnKey(**fields["turn"])})
     turn = request.turn
@@ -449,7 +457,7 @@ def _read_original(record, issue, attempt, port):
         != (issue.id, issue.identifier, request.scope_sha256, turn.stage, turn.run, turn.attempt)
         or (turn.issue_id, turn.stage, turn.runner, turn.model)
         != (issue.id, "independent-review", port.route.client, port.route.model)
-        or (attempt.state_name, attempt.attempt or 0) != (turn.stage, turn.attempt)
+        or (state_name, attempt_num or 0) != (turn.stage, turn.attempt)
         or (intent["invocation"], intent["route_id"], intent["client"], intent["model"], intent["role"])
         != (turn.invocation, port.route.route_id, turn.runner, turn.model, "review")
         or intent.get("selected_route") != selected
@@ -461,16 +469,57 @@ def _read_original(record, issue, attempt, port):
     return request
 
 
+def _retry_checkpoint_matches(port, request, checkpoint):
+    previous = port.core_pool_owner.read_core_retry_checkpoint(request, route=port.route)
+    if type(previous) is not bytes or _bytes_pin(previous) != request.checkpoint_sha256:
+        return False
+    before, after = json.loads(previous), json.loads(checkpoint)
+    for value in (before, after):
+        validated_git_publication_binding(value)
+    # A new Core stage entry creates a fresh branch and invocation even when
+    # the commit, integration baseline and the rest of the edition are identical.
+    for field in ("branch", "invocation"):
+        before.pop(field)
+        after.pop(field)
+    return before == after and after["candidate"] == request.candidate
+
+
 def install_guarded_review_recovery(orchestrator, publication, port):
     """Observe a retained review on Core's existing settlement continuation."""
+    from .stokowski_native_review_retry import (
+        RETRY_READY, install_native_review_retry_prologue, read_native_review_retry,
+        resume_native_review_retry, retain_native_review_retry,
+    )
     native_resume = orchestrator.Orchestrator._resume_settlement
+    if port.retire_unstarted is not None and port.core_pool_owner is not None:
+        install_native_review_retry_prologue(orchestrator, publication)
+        def retry_author(owner, issue, stage, checkpoint, authority, comments, settlement):
+            record = json.loads(settlement)
+            if read_native_review_retry(record, stage) is None:
+                return None
+            request = _read_original(record, issue, stage.stage, stage.attempt - 1, port)
+            if (stage.attempt != request.turn.attempt + 1 or stage.run != request.turn.run
+                    or stage.scope_sha256 != request.scope_sha256
+                    or (_bytes_pin(authority), _bytes_pin(comments)) !=
+                       (request.authority_sha256, request.comments_sha256)
+                    or port.core_pool_owner.read_core_no_fork_terminal(request, route=port.route)
+                       != record.get("guarded_review_no_fork_sha256")):
+                raise Unavailable("Guarded review retry no longer matches its certified original")
+            if not _retry_checkpoint_matches(port, request, checkpoint):
+                raise Unavailable("Native guarded retry checkpoint describes a different edition")
+            raw = port.core_pool_owner.read_core_retry_author(request, route=port.route)
+            if type(raw) is not bytes or _bytes_pin(raw) != request.author_settlement_sha256:
+                raise Unavailable("Guarded review retry lacks its original author settlement")
+            return raw
+
+        orchestrator.Orchestrator._guarded_review_retry_author = retry_author
 
     @wraps(native_resume)
     async def resume(owner, issue, attempt):
         record = getattr(attempt, "settlement_record", None)
         if (
             type(record) is not dict or "guarded_review_request" not in record
-            or record.get("kind") != "worker" or record.get("phase") != "report-unknown"
+            or record.get("kind") != "worker" or record.get("phase") not in ("report-unknown", RETRY_READY)
             or record.get("report_posted") is True or "expected_report_body" in record
             or "guarded_review_report_started" in record
         ):
@@ -486,7 +535,7 @@ def install_guarded_review_recovery(orchestrator, publication, port):
             )
 
         try:
-            request = _read_original(record, issue, attempt, port)
+            request = _read_original(record, issue, attempt.state_name, attempt.attempt, port)
             workspace = owner._settlement_path(issue)
             if not owns() or attempt.workspace_path not in (None, str(workspace)):
                 return False
@@ -494,8 +543,12 @@ def install_guarded_review_recovery(orchestrator, publication, port):
                 request, route=port.route
             ) is None:
                 return False
-            result = await port.observe(request)
-            if not _matches_result(request, result) or not owns():
+            certified = read_native_review_retry(record) is not None
+            result = None if certified else await port.observe(request)
+            complete = _matches_result(request, result)
+            may_retire = (port.retire_unstarted is not None and port.core_pool_owner is not None
+                          and (result is None or result is GuardedNativeReviewState.PENDING))
+            if not owns() or not (complete or may_retire):
                 return False
             current = await owner._publication_current_issue(issue)
             config = owner._states_for(current)[request.turn.stage]
@@ -514,13 +567,14 @@ def install_guarded_review_recovery(orchestrator, publication, port):
             binding = json.loads(checkpoint)
             exact = validated_git_publication_binding(binding)
             if (
-                _bytes_pin(checkpoint) != request.checkpoint_sha256
+                not (_bytes_pin(checkpoint) == request.checkpoint_sha256
+                     or certified and _retry_checkpoint_matches(port, request, checkpoint))
                 or json.loads(current_record) != record
                 or exact.candidate != request.candidate or exact.repo != port.route.repository
             ):
                 return False
             await _full_git_input(publication, workspace, authority, binding, _LIMIT)
-            report = _validate_review_report(publication, result.report, binding)
+            report = _validate_review_report(publication, result.report, binding) if complete else None
             comments = await owner._publication_comments(issue.id)
             latest_config = owner._states_for(current)[request.turn.stage]
             latest_authority = owner._delivery_authority(latest_config.publication)
@@ -532,6 +586,31 @@ def install_guarded_review_recovery(orchestrator, publication, port):
                 or _bytes_pin(_canonical_json(latest_authority, "review authority")) != request.authority_sha256
             ):
                 return False
+            if not complete:
+                # Only the independently enrolled no-fork closer may fence
+                # the dead original and obtain the guard's durable terminal.
+                # A transport acknowledgement alone cannot finish the attempt.
+                if (not certified and await port.retire_unstarted(request) is not True) or not owns():
+                    return False
+                recovered_issue = await owner._publication_current_issue(issue)
+                recovered_comments = await owner._publication_comments(issue.id)
+                recovered_config = owner._states_for(recovered_issue)[request.turn.stage]
+                recovered_authority = owner._delivery_authority(recovered_config.publication)
+                receipt = port.core_pool_owner.read_core_no_fork_terminal(request, route=port.route)
+                if (not owns() or (recovered_issue.id, recovered_issue.identifier, recovered_issue.state)
+                        != (issue.id, issue.identifier, issue.state)
+                        or publication.scope(recovered_issue) != request.scope_sha256
+                        or owner._issue_state_runs.get(issue.id) != request.turn.run
+                        or owner._issue_current_state.get(issue.id) != request.turn.stage
+                        or _bytes_pin(_canonical_json(recovered_comments, "review comments")) != request.comments_sha256
+                        or _bytes_pin(_canonical_json(recovered_authority, "review authority")) != request.authority_sha256
+                        or type(receipt) is not str or not _DIGEST.fullmatch(receipt)
+                        or _protected_review_records(publication, workspace) != (checkpoint, current_record)):
+                    return False
+                # Use the native provider's confirmed pre-dispatch failure path.
+                # Native worker exit owns claim cleanup and its normal retry policy.
+                retain_native_review_retry(owner, issue, attempt, request, receipt, publication=publication)
+                return await resume_native_review_retry(owner, issue, attempt, request)
             # Persist before the existing report writer. If that writer loses
             # its reply, Core reads its exact expected body; never invoke it
             # again on an unresolved recovery.

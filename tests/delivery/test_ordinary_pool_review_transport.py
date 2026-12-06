@@ -8,7 +8,7 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
 from uif.effect_authority import AuthorityIdentity
-from uif.handoff_store import Hold, digest, wire
+from uif.handoff_store import Hold, decode, digest, wire
 from uif.native_model_adapter import TurnKey
 from uif.provider_pool import ProviderRoute
 from uif.stokowski_cloudflare import ordinary_pool_review_transport as transport
@@ -69,12 +69,12 @@ class CurrentPoolReviewTransportTest(IsolatedAsyncioTestCase):
                      'profile_sha256':self.pin, 'action':action, 'request':asdict(self.request),
                      'terminal':None, **changes})
 
-    async def send(self, packet):
+    async def send(self, packet, serve=None):
         client, server = socket.socketpair()
         with client, server:
             client.sendall(packet)
             client.shutdown(socket.SHUT_WR)
-            await self.serve(server)
+            await (self.serve if serve is None else serve)(server)
             return client.recv(64*1024)
 
     async def test_round_trip_accepts_only_owner_pins_and_typed_terminal(self):
@@ -169,3 +169,24 @@ class CurrentPoolReviewTransportTest(IsolatedAsyncioTestCase):
                 lookup.return_value = runner
                 with self.assertRaisesRegex(Hold, 'core_runner'):
                     await self.send(self.packet('core-lookup'))
+
+    async def test_retirement_only_reaches_the_enrolled_native_owner(self):
+        enrolled = transport.bind_current_native_pool_review_ingress(
+            release_sha256=self.release, profile_sha256=self.pin, core_owner=self.owner,
+            core_route=self.route, enable_retirement=True,
+        )
+        packet = self.packet('core-lookup-retirement')
+        with patch.object(transport.os, 'getuid', return_value=1000), \
+                patch.object(transport.os, 'geteuid', return_value=1000), \
+                patch.object(transport, '_peer_equals') as peer, \
+                patch.object(OrdinaryPoolReviewOwner, 'retire_core_review', return_value=self.runner) as retire:
+            with self.assertRaisesRegex(Hold, 'retirement_not_enrolled'):
+                await self.send(packet)
+            with self.assertRaisesRegex(Hold, 'core_request'):
+                await self.send(self.packet('core-lookup-retirement', terminal=self.terminal), enrolled)
+            retire.assert_not_called()
+            reply = decode(await self.send(packet, enrolled))
+            self.assertEqual(reply['prepared'], self.runner)
+            self.assertIsNone(reply['ack'])
+            retire.assert_called_once_with(self.request, route=self.route)
+            self.assertTrue(all(call.args[1] == 879 for call in peer.call_args_list))

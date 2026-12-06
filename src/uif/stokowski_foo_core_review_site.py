@@ -77,7 +77,8 @@ class _ReviewPoolListener:
                 self.task = None
 
 
-def bind_foo_core_review_site(base, *, config, stock, projects, route, release_sha256, pool_endpoint):
+def bind_foo_core_review_site(base, *, config, stock, projects, route, release_sha256, pool_endpoint,
+                             enable_retirement=False):
     """Return the site file's install_model_runner(orchestrator, publication).
 
     The authenticated release provides its current Native-owned endpoint and
@@ -100,10 +101,12 @@ def bind_foo_core_review_site(base, *, config, stock, projects, route, release_s
     adapters = [adapter for adapter in discovery.adapters if adapter.route == route]
     require(len(adapters) == 1, "ordinary_core_review_site_enrollment")
     reader = adapters[0]
-    port = bind_foo_core_review_port(config=config, stock=stock, projects=projects, route=route)
+    require(type(enable_retirement) is bool, "ordinary_core_review_retirement")
+    retirement = {"enable_retirement": True} if enable_retirement else {}
+    port = bind_foo_core_review_port(config=config, stock=stock, projects=projects, route=route, **retirement)
     handler = bind_current_native_pool_review_ingress(
         release_sha256=release, profile_sha256=port.profile_sha256, core_owner=port.core_pool_owner,
-        core_route=port.route,
+        core_route=port.route, **retirement,
     )
     listener = _ReviewPoolListener(pool_endpoint, handler, port.core_pool_owner.close_core_review_fences)
 
