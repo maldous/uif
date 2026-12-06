@@ -457,14 +457,14 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                             owner._issue_state_runs.get(issue.id, 1), attempt.attempt or 0, scope,
                             claude_cfg.permission_mode, workspace_path)
         retry_record = None
-        if role == "review" and callable(getattr(owner, "_guarded_review_retry_author", None)):
+        if (role == "review" and stage.attempt > 0 and owner.project_name == "UIF"
+                and callable(getattr(owner, "_guarded_review_retry_author", None))):
             from .stokowski_native_review_retry import (
                 new_native_review_retry_intent, read_native_review_retry,
                 restore_native_review_retry_pending, retain_native_review_retry_request,
             )
 
-            _, raw = _protected_review_records(publication, stage.workspace)
-            retained = _json_object(raw, "native review settlement")
+            retained = getattr(attempt, "settlement_record", None)
             if read_native_review_retry(retained, stage) is not None:
                 retry_record = retained
 

@@ -5,6 +5,7 @@ from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from functools import wraps
 from hashlib import sha256
+import os
 
 from .effect_authority import pinned_sha
 from .handoff_store import decode, digest
@@ -229,7 +230,7 @@ def restore_native_review_retry_pending(attempt, record):
     tentative = getattr(attempt, "settlement_record", None)
     if (
         marker is None or (attempt.state_name, attempt.attempt) != (record["state"], marker["next_attempt"])
-        or type(tentative) is dict and "guarded_review_request" in tentative
+        or type(tentative) is dict and "guarded_review_request" in tentative and tentative != record
     ):
         raise UnconfirmedTurn("Certified review retry marker unavailable before reservation")
     attempt.attempt = record["attempt"]
@@ -286,7 +287,6 @@ def install_native_review_retry_prologue(orchestrator, publication):
         try:
             # A missing or invalid checkpoint is a prologue failure the
             # marker must protect, so inspect only the retained settlement.
-            import os
             directory = publication._open_scoped_directory(path, (".stokowski",))
             try:
                 raw = publication._read_regular_bytes("settlement.json", max_bytes=1024 * 1024,
@@ -296,8 +296,12 @@ def install_native_review_retry_prologue(orchestrator, publication):
         except FileNotFoundError:
             return await native_worker(owner, issue, attempt)
         record = decode(raw, limit=1024 * 1024)
-        if record.get("phase") != RETRY_READY or record.get("issue_id") != issue.id:
+        if record.get("phase") != RETRY_READY:
             return await native_worker(owner, issue, attempt)
+        if record.get("issue_id") != issue.id:
+            attempt.status = "input-held"
+            attempt.error = "Certified review retry belongs to a different issue"
+            return await native_exit(owner, issue, attempt)
         stage = NativeStage(
             issue.id, issue.identifier, attempt.state_name, "review", owner._issue_state_runs.get(issue.id),
             attempt.attempt, publication.scope(issue), "plan", path,
@@ -322,15 +326,17 @@ def install_native_review_retry_prologue(orchestrator, publication):
         active = pending(owner, issue)
         if active is None:
             return native_save(owner, issue, record)
-        if (active.task is asyncio.current_task() and _COMMIT.get() is record
-                and _owns_stage(owner, issue, active.attempt, active.task)):
+        if _COMMIT.get() is record:
+            if (active.task is not asyncio.current_task()
+                    or not _owns_stage(owner, issue, active.attempt, active.task)):
+                raise UnconfirmedTurn("Certified review successor lost its worker before reservation")
             return native_save(owner, issue, record)
         reattach(active)
 
     @wraps(native_report)
-    async def report(owner, issue, attempt, workspace, state):
+    async def report(owner, issue, attempt, workspace_path, state_name):
         if pending(owner, issue, attempt) is None:
-            return await native_report(owner, issue, attempt, workspace, state)
+            return await native_report(owner, issue, attempt, workspace_path, state_name)
 
     @wraps(native_exit)
     async def exit_worker(owner, issue, attempt):
@@ -340,9 +346,9 @@ def install_native_review_retry_prologue(orchestrator, publication):
         reattach(active)
 
     @wraps(native_hold)
-    async def hold(owner, issue, input_hold):
+    async def hold(owner, issue, hold):
         if pending(owner, issue) is None:
-            return await native_hold(owner, issue, input_hold)
+            return await native_hold(owner, issue, hold)
 
     worker._certified_review_prologue = True
     core._run_worker, core._save_settlement, core._publish_run_report = worker, save, report

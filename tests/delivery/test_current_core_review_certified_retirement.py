@@ -597,17 +597,19 @@ class CertifiedCoreReviewRetirementTest(IsolatedAsyncioTestCase):
         core._on_child_pid = self.forbidden
         core._announce_state = self.forbidden
         publish_report = AsyncMock(side_effect=self.forbidden)
-        core._publish_run_report = publish_report
+        hold_input = AsyncMock(side_effect=self.forbidden)
 
         saves = []
-        save_settlement = runtime.Orchestrator._save_settlement
+        save_publication = publication.save
 
-        def record_save(issue, record):
-            before = marker_path.read_bytes()
-            save_settlement(core, issue, record)
-            saves.append((before, marker_path.read_bytes()))
+        def record_save(path, relative, record):
+            if path == fixture.workspace and relative == SETTLEMENT:
+                before = marker_path.read_bytes()
+                save_publication(path, relative, record)
+                saves.append((before, marker_path.read_bytes()))
+            else:
+                save_publication(path, relative, record)
 
-        core._save_settlement = record_save
         captures = []
         submitted = []
         fresh_invocation = "4" * 32
@@ -671,9 +673,22 @@ class CertifiedCoreReviewRetirementTest(IsolatedAsyncioTestCase):
             return binding
 
         with ExitStack() as patching:
-            patching.enter_context(patch.object(runtime.Orchestrator, "_run_worker", runtime.Orchestrator._run_worker))
-            patching.enter_context(patch.object(runtime.Orchestrator, "_resume_settlement", runtime.Orchestrator._resume_settlement))
-            patching.enter_context(patch.object(runtime.Orchestrator, "_guarded_review_retry_author", None, create=True))
+            # Capture every class method the composition changes so each
+            # subcase starts with the installed native methods. Observe effects
+            # below the prologue wrappers, never from an instance shadow.
+            original_methods = {
+                name: getattr(runtime.Orchestrator, name)
+                for name in ("_run_worker", "_resume_settlement", "_save_settlement", "_on_worker_exit",
+                             "_publish_run_report", "_hold_prelaunch_input")
+            }
+            for name, method in original_methods.items():
+                patching.enter_context(patch.object(runtime.Orchestrator, name, method))
+            patching.enter_context(patch.object(
+                runtime.Orchestrator, "_guarded_review_retry_author", None, create=True,
+            ))
+            patching.enter_context(patch.object(runtime.Orchestrator, "_publish_run_report", publish_report))
+            patching.enter_context(patch.object(runtime.Orchestrator, "_hold_prelaunch_input", hold_input))
+            patching.enter_context(patch.object(publication, "save", side_effect=record_save))
             patching.enter_context(patch.object(runtime, "run_turn", AsyncMock(side_effect=self.forbidden)))
             patching.enter_context(patch.object(
                 runtime, "ensure_workspace", AsyncMock(return_value=SimpleNamespace(path=fixture.workspace)),
@@ -684,11 +699,18 @@ class CertifiedCoreReviewRetirementTest(IsolatedAsyncioTestCase):
             patching.enter_context(patch.object(publication, "git", side_effect=disposable_remote))
             patching.enter_context(patch.object(publication, "checkpoint", side_effect=checkpoint))
             guarded.install_guarded_review_recovery(runtime, publication, port)
-            core._guarded_review_retry_author = runtime.Orchestrator._guarded_review_retry_author.__get__(core)
+            self.assertTrue(runtime.Orchestrator._run_worker._certified_review_prologue)
             install_provider_runner(runtime, publication, self.forbidden, reserve_review=select)
+            for name in ("_save_settlement", "_publish_run_report", "_on_worker_exit",
+                         "_hold_prelaunch_input", "_guarded_review_retry_author"):
+                method = getattr(runtime.Orchestrator, name)
+                patching.enter_context(patch.object(core, name, method.__get__(core), create=True))
             await runtime.Orchestrator._run_worker(core, issue, attempt)
+        for name, method in original_methods.items():
+            self.assertIs(getattr(runtime.Orchestrator, name), method)
 
         publish_report.assert_not_awaited()
+        hold_input.assert_not_awaited()
         if changed is not None:
             if changed in {"unavailable", "superseded"}:
                 self.assertEqual(len(captures), 1)

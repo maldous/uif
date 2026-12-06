@@ -487,10 +487,12 @@ def _retry_checkpoint_matches(port, request, checkpoint):
 def install_guarded_review_recovery(orchestrator, publication, port):
     """Observe a retained review on Core's existing settlement continuation."""
     from .stokowski_native_review_retry import (
-        RETRY_READY, read_native_review_retry, resume_native_review_retry, retain_native_review_retry,
+        RETRY_READY, install_native_review_retry_prologue, read_native_review_retry,
+        resume_native_review_retry, retain_native_review_retry,
     )
     native_resume = orchestrator.Orchestrator._resume_settlement
     if port.retire_unstarted is not None and port.core_pool_owner is not None:
+        install_native_review_retry_prologue(orchestrator, publication)
         def retry_author(owner, issue, stage, checkpoint, authority, comments, settlement):
             record = json.loads(settlement)
             if read_native_review_retry(record, stage) is None:
