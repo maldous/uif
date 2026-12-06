@@ -149,7 +149,6 @@ async def _account(rpc, port, *, allowance):
                 or observed.spend_control_reached is not False
                 or not all(window.used_percent < 100 for window in observed.windows)):
             raise ValueError("Stock Codex included allowance unavailable")
-    await _verify_private_login(rpc, port)
     stock._verify_account(await rpc.request("account/read", {"refreshToken": False}))
 
 
@@ -231,6 +230,7 @@ async def _author_result(port, call, prepared, reservation):
                 })
                 await connection.send(wire({"method": "initialized"}).decode())
                 await _account(rpc, port, allowance=True)
+                await _verify_private_login(rpc, port)
                 version = await _writer_policy_version(rpc, workspace, port.private_home)
                 thread_id = await _start_writer_thread(rpc, workspace, route.model)
                 await _account(rpc, port, allowance=True)
@@ -275,6 +275,7 @@ async def _author_result(port, call, prepared, reservation):
                         or not await asyncio.to_thread(_binary_matches, pid, route.client_build_sha256)
                         or await port.assert_isolated(prepared, pid) is not True):
                     raise ValueError("Stock Codex owner changed after send")
+                await _verify_private_login(rpc, port)
                 await call.assert_current()
         proof = StockNativeAuthorProof(
             call.turn.invocation, call.stage.issue_id, call.stage.scope_sha256,
