@@ -85,6 +85,7 @@ class ModelCall:
     assert_current: Callable[[], Awaitable[None]] | None = None
     retain_review_request: Callable[[dict], None] | None = None
     owns_review_dispatch: Callable[[], bool] | None = None
+    retain_hosted_review_request: Callable[[dict], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -612,6 +613,26 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                         intent["guarded_review_request"] = request
                         owner._save_settlement(issue, intent)
 
+                def retain_hosted_review_request(request):
+                    if (role != "review" or retry_record is not None or type(request) is not dict
+                            or not owns_review_dispatch() or intent.get("phase") != "report-unknown"
+                            or "guarded_review_request" in intent or "ordinary_hosted_review_request" in intent):
+                        raise UnconfirmedTurn("Hosted review cannot replace its native original")
+                    checkpoint, live = _protected_review_records(publication, stage.workspace)
+                    if (review is None or checkpoint != review.checkpoint_json
+                            or _json_object(live, "hosted review settlement") != intent
+                            or request.get("offer") != binding.get("openrouter_offer")
+                            or request.get("route") != binding.get("selected_route")):
+                        raise UnconfirmedTurn("Hosted review no longer owns its source or selected route")
+                    from .stokowski_ordinary_hosted_review_recovery import retain_hosted_review_author
+
+                    retain_hosted_review_author(stage.workspace, request, review)
+                    intent["ordinary_hosted_review_request"] = request
+                    owner._save_settlement(issue, intent)
+                    if _json_object(_protected_review_records(publication, stage.workspace)[1],
+                                    "hosted review settlement") != intent:
+                        raise UnconfirmedTurn("Hosted review original was not retained")
+
                 def owns_review_dispatch():
                     # Called on Core's event loop when the guard asks to start.
                     # The original worker must still own this exact review.
@@ -625,7 +646,8 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
 
                 call = ModelCall(key, stage, prompt, on_event, on_pid, assert_current,
                                  retain_review_request if role == "review" else None,
-                                 owns_review_dispatch if role == "review" else None)
+                                 owns_review_dispatch if role == "review" else None,
+                                 retain_hosted_review_request if role == "review" else None)
 
                 async def invoke(_key):
                     return await sender.invoke(call)

@@ -71,6 +71,7 @@ class OrdinaryOpenRouterModels(IsolatedAsyncioTestCase):
         receipt = {"id": response["id"], "model": review.canonical, "provider_name": review.upstream,
                    "total_cost": 0}
         captured = []
+        epoch = sha256(b"fixture").hexdigest()
         with (
             patch.object(worker, "_key", return_value=b"fixture"),
             patch("uif.stokowski_trial_openrouter_readback.KEY_SHA256", sha256(b"fixture").hexdigest()),
@@ -82,7 +83,9 @@ class OrdinaryOpenRouterModels(IsolatedAsyncioTestCase):
             connection = transport.return_value
             connection.getresponse.return_value.status = 200
             connection.getresponse.return_value.read.return_value = json.dumps(response).encode()
-            actual, generation = worker.run_ordinary_readonly(review, "fixture prompt", retain=captured.append)
+            actual, generation = worker.run_ordinary_readonly(
+                review, "fixture prompt", retain=captured.append, credential_epoch_sha256=epoch,
+            )
             self.assertEqual(actual, captured[0])
             self.assertEqual(generation, receipt)
             sent = json.loads(connection.request.call_args.kwargs["body"])
@@ -90,15 +93,48 @@ class OrdinaryOpenRouterModels(IsolatedAsyncioTestCase):
             self.assertEqual(sent["provider"]["only"], [review.provider_slug])
             self.assertEqual(sent["provider"]["max_price"], {"prompt": 0, "completion": 0, "request": 0})
             self.assertFalse(sent["provider"]["allow_fallbacks"])
-            self.assertEqual(worker.run_ordinary_readonly(review, "fixture prompt", original_response=actual)[1], receipt)
+            self.assertEqual(worker.run_ordinary_readonly(
+                review, "fixture prompt", original_response=actual, credential_epoch_sha256=epoch,
+            )[1], receipt)
             connection.request.assert_called_once()
             eligibility.return_value = {"remaining": 0}
             with self.assertRaises(Unavailable):
-                worker.run_ordinary_readonly(review, "fixture prompt", retain=captured.append)
+                worker.run_ordinary_readonly(
+                    review, "fixture prompt", retain=captured.append, credential_epoch_sha256=epoch,
+                )
             connection.request.assert_called_once()
+            # Account/catalogue evidence was read, but custody changed before
+            # the POST: this is a proved no-send disposition.
+            eligibility.return_value = {"remaining": 1}
+            with self.assertRaises(Unavailable):
+                worker.run_ordinary_readonly(
+                    review, "fixture prompt", retain=captured.append, credential_epoch_sha256=epoch,
+                    assert_current=lambda: False,
+                )
+            connection.request.assert_called_once()
+            # Once the POST returns, a changed Core fence is uncertain and
+            # cannot be reclassified as a safe no-send.
+            fences = iter((True, False))
+            with self.assertRaises(UnconfirmedTurn):
+                worker.run_ordinary_readonly(
+                    review, "fixture prompt", retain=captured.append, credential_epoch_sha256=epoch,
+                    assert_current=lambda: next(fences),
+                )
+            self.assertEqual(connection.request.call_count, 2)
+            # An ACK may have been attempted while the exact offer elapsed;
+            # the worker must still prove no POST happened after that point.
+            with patch.object(worker.time, "time", side_effect=(review.observed_at, review.expires_at)):
+                with self.assertRaises(Unavailable):
+                    worker.run_ordinary_readonly(
+                        review, "fixture prompt", retain=captured.append, credential_epoch_sha256=epoch,
+                        assert_current=lambda: True, authorize_send=lambda: True,
+                    )
+            self.assertEqual(connection.request.call_count, 2)
             with patch("uif.stokowski_trial_openrouter_readback._get", return_value={**receipt, "total_cost": 0.1}):
                 with self.assertRaises(UnconfirmedTurn):
-                    worker.run_ordinary_readonly(review, "fixture prompt", original_response=actual)
+                    worker.run_ordinary_readonly(
+                        review, "fixture prompt", original_response=actual, credential_epoch_sha256=epoch,
+                    )
             self.assertFalse(worker.verified_ordinary_generation(review, {**response, "model": alias}, receipt))
             self.assertFalse(worker.verified_ordinary_generation(review, response, {**receipt, "model": review_catalogue}))
             self.assertFalse(worker.verified_ordinary_generation(replace(review, upstream="Wrong"), response, receipt))

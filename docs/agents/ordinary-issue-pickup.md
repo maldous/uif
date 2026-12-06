@@ -731,6 +731,30 @@ as its base release. Invoke the resulting installer once. This keeps the writer
 and reviewer on the same discovery roster and preserves the Native owner's
 publication interface for the prepared workspace.
 
+An included Codex writer can also use an independently enrolled OpenRouter
+reviewer. In the protected site configuration, call `prepare_foo_hosted_reviews`
+before `prepare_foo_writer_release`. Use the issuer's independently pinned
+ordinary route configuration for both Core and the receiver. Install it at
+`/etc/uif-stokowski/ordinary-openrouter-review.json` on the receiver.
+`render_review_unit` binds the approved encrypted credential filename and
+sets `UIF_ORDINARY_OPENROUTER_REVIEW_SHA256` to the configuration's canonical
+digest. The credential owner supplies the account identifier associated with
+that epoch. The trial release derived its account field from the key
+fingerprint, which supplies no independent account identification for this
+installation. The protected reviewer reads the candidate from the bounded
+review request. Its service has no
+checkout access. Core verifies the original stock writer receipt and the
+sealed Git candidate before accepting the full report.
+
+During installation, check that UID 1000 can reach the ordinary review
+endpoint at `/run/uif-ordinary-hosted/review/worker.sock`. Verify its peer,
+the enrolled account and the exact dated serving model. Check the live cap,
+quota and prices before a submission and the same generation's cost when
+reading the result. After a lost reply, reconcile the retained invocation
+and candidate through the original reviewer. A catalogue refresh can qualify
+a future request. Keep the original enrollment and its observation available
+through settlement when rotating the service or credential.
+
 The reviewer maintainer binds `GuardedNativeReviewPort` to the existing
 UID 883 read-only profile and UID 879 guard through the protected owner.
 The actor using UID 1000 supplies the verified current Core assertion for

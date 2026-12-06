@@ -19,6 +19,17 @@ def _identity(packet):
     identity = {"turn": turn, "scope": packet["scope"], "prompt_sha256": prompt_sha}
     if "offer" in packet:
         identity["offer"] = packet["offer"]
+    if "enrollment" in packet:
+        enrollment = packet["enrollment"]
+        if (
+            type(enrollment) is not dict
+            or set(enrollment) != {"route_id", "account_sha256", "credential_epoch_sha256", "source_sha256"}
+            or not all(type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value)
+                       for key, value in enrollment.items() if key != "route_id")
+            or not isinstance(enrollment["route_id"], str) or not enrollment["route_id"]
+        ):
+            raise ValueError("Hosted completion enrollment invalid")
+        identity["enrollment"] = enrollment
     return operation, identity
 
 
