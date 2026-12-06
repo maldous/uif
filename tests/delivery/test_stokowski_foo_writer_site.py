@@ -163,6 +163,7 @@ class FooWriterSiteTests(TestCase):
             self.assertIs(MultiCore.start.__wrapped__, native)
             self.assertIs(Core._run_worker.__wrapped__, native)
             self.assertIs(Core._resume_settlement.__wrapped__, native)
+            self.assertIs(orchestrator.run_turn.__wrapped__.__wrapped__, native)
             with self.assertRaisesRegex(ValueError, "Expected the separately enrolled Foo stock writer"):
                 site.prepare_foo_writer_release(authored, author_adapter=self.author_adapter, **self.inputs)
         self.inputs["verify_enrolled_policy"].assert_not_awaited()
