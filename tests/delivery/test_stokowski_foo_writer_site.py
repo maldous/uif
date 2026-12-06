@@ -5,13 +5,18 @@ from pathlib import Path
 import stat
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
+from uif import stokowski_foo_core_review_site as review_site
 from uif import stokowski_foo_writer_site as site
+from uif import stokowski_mixed_routing as mixed
 from uif.provider_discovery import Adapter, NormalProviderDiscovery
 from uif.provider_pool import ProviderRoute
+from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 from uif.stokowski_cloudflare.stock_codex import StockCodexBinding, StockCodexRoute
 from uif.stokowski_mixed_routing import MixedRoutingRelease
+from uif.stokowski_native_guarded_review import GuardedNativeReviewPort
+from uif.stokowski_native_stock_assessment import bind_stock_native_assessment
 from uif.stokowski_native_stock_author import StockNativeAuthorPort
 from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
 
@@ -85,6 +90,83 @@ class FooWriterSiteTests(TestCase):
         self.assertIs(prepared.observe_owner, owner)
         self.assertIs(prepared.discovery, base.discovery)
         self.assertIsInstance(prepared.stock_author, StockNativeAuthorPort)
+
+    def test_writer_finalizer_and_current_review_share_one_native_installation(self):
+        review_route = replace(self.route, route_id="guarded-review", model="review-model",
+                               account_sha256="e" * 64, roles=frozenset({"review"}))
+        review_adapter = Adapter(review_route, AsyncMock(), Mock())
+        assessment_route = replace(self.route, route_id="stock-assessment", roles=frozenset({"assess"}))
+        owner = replace(self.base.observe_owner,
+                        routes=(*self.base.observe_owner.routes, review_route, assessment_route))
+        assessment_stock = object.__new__(StockCodexBinding)
+        assessment_stock.route = self.stock.route
+        assessment_stock.socket_path = "/run/fixture-stock-assessment/app.sock"
+        assessment = bind_stock_native_assessment(
+            owner, route=assessment_route, stock=assessment_stock, owner_pid=lambda: 2,
+            credential_epoch=Mock(), assert_isolated=AsyncMock(), limit_id="fixture", max_turn_seconds=30,
+        )
+        base = replace(self.base, observe_owner=owner, stock_assessment=assessment,
+                       discovery=NormalProviderDiscovery((self.assessment_adapter, review_adapter),
+                                                         clock=lambda: 10, interval=30, timeout=5))
+        finalize = site.prepare_foo_writer_release(base, author_adapter=self.author_adapter, **self.inputs)
+        publication = object()
+        authored = finalize(publication)
+        self.assertIsNone(base.stock_author)
+        self.assertIsInstance(authored.stock_author, StockNativeAuthorPort)
+        self.assertEqual(authored.observe_owner.routes, (*owner.routes, self.route))
+        self.assertEqual(authored.observe_owner.native_roles, frozenset({"publish"}))
+        self.assertIs(authored.stock_assessment.owner, authored.observe_owner)
+        self.assertIs(assessment.owner, owner)
+
+        async def native(*args):
+            return None
+
+        class Core:
+            start = _run_worker = _prepare_working_source = _resume_settlement = native
+            _new_settlement = dict
+
+        class MultiCore:
+            start = native
+
+        orchestrator = SimpleNamespace(Orchestrator=Core, MultiOrchestrator=MultiCore, run_turn=native)
+        port = GuardedNativeReviewPort(review_route, "f" * 64, AsyncMock(), AsyncMock(), core_pool_owner=Mock())
+        endpoint = OwnerEndpoint(Path("/run/fixture-current-native/review-pool.sock"), 1000)
+        with patch.object(review_site, "bind_foo_core_review_port", return_value=port) as port_builder, \
+             patch.object(review_site, "bind_current_native_pool_review_ingress") as ingress, \
+             patch.object(review_site, "bind_mixed_routing", wraps=mixed.bind_mixed_routing) as mixed_binding, \
+             patch.object(mixed, "install_provider_roster", wraps=mixed.install_provider_roster) as roster, \
+             patch.object(mixed, "install_prepared_author", wraps=mixed.install_prepared_author) as prepared, \
+             patch.object(mixed, "install_guarded_review_recovery", wraps=mixed.install_guarded_review_recovery) as recover:
+            install = review_site.bind_foo_core_review_site(
+                authored, config={}, stock=assessment_stock, projects=("UIF",), route=review_route,
+                release_sha256="1" * 64, pool_endpoint=endpoint,
+            )
+            self.assertIs(orchestrator.run_turn, native)
+            install(orchestrator, publication)
+            port_builder.assert_called_once()
+            self.assertIs(ingress.call_args.kwargs["core_owner"], port.core_pool_owner)
+            mixed_binding.assert_called_once()
+            final = mixed_binding.call_args.args[0]
+            self.assertIs(final.stock_author, authored.stock_author)
+            self.assertIs(final.guarded_review, port)
+            self.assertIs(final.observe_owner, authored.observe_owner)
+            self.assertIs(final.stock_assessment.owner, final.observe_owner)
+            roster.assert_called_once()
+            discovery = roster.call_args.args[2]
+            self.assertEqual(tuple(adapter.route for adapter in discovery.adapters),
+                             (self.assessment_adapter.route, review_route, self.route, assessment_route))
+            self.assertIs(discovery.adapters[0], self.assessment_adapter)
+            self.assertIs(discovery.adapters[2], self.author_adapter)
+            prepared.assert_called_once()
+            recover.assert_called_once_with(orchestrator, publication, port)
+            self.assertIs(Core.start.__wrapped__, native)
+            self.assertIs(MultiCore.start.__wrapped__, native)
+            self.assertIs(Core._run_worker.__wrapped__, native)
+            self.assertIs(Core._resume_settlement.__wrapped__, native)
+            with self.assertRaisesRegex(ValueError, "Expected the separately enrolled Foo stock writer"):
+                site.prepare_foo_writer_release(authored, author_adapter=self.author_adapter, **self.inputs)
+        self.inputs["verify_enrolled_policy"].assert_not_awaited()
+        self.inputs["capture_authority"].assert_not_awaited()
 
     def test_candidate_listener_parent_allows_root_management_without_replacement(self):
         listener = Path("/run") / self.release / "app.sock"

@@ -68,15 +68,15 @@ def _private_socket_identity(path):
     return identity
 
 
-def bind_foo_writer_site(base, *, release, route, stock, owner_pid, credential_epoch,
-                         verify_enrolled_policy, capture_authority, limit_id, max_turn_seconds,
-                         author_adapter=None):
-    """Return the protected site's `install_model_runner` export.
+def prepare_foo_writer_release(base, *, release, route, stock, owner_pid, credential_epoch,
+                               verify_enrolled_policy, capture_authority, limit_id, max_turn_seconds,
+                               author_adapter=None):
+    """Return a publication-bound finalizer for the enrolled mixed release.
 
-    Pass the fixed site file and its digest to the existing launcher's
-    `--model-runner` option. The site supplies the enrolled owner readers
-    and exact route, while the launcher supplies the active publication
-    implementation. Construction does not connect to the candidate listener.
+    The finalizer returns the release with its protected writer attached.
+    Other role installers can consume that release before installing the
+    roster. Preparation and finalization do not install hooks or connect
+    to the candidate listener.
     """
     if (
         type(base) is not MixedRoutingRelease or type(base.discovery) is not NormalProviderDiscovery
@@ -144,12 +144,28 @@ def bind_foo_writer_site(base, *, release, route, stock, owner_pid, credential_e
     if stock.socket_path != str(socket_path):
         raise ValueError("Expected the private candidate stock writer socket")
 
-    def install_model_runner(orchestrator, publication):
+    def finalize(publication):
         author = bind_stock_native_author(
             owner, publication, route=route, stock=stock, owner_pid=owner_pid,
             credential_epoch=credential_epoch, assert_isolated=isolated,
             capture_authority=capture_authority, limit_id=limit_id, max_turn_seconds=max_turn_seconds,
         )
-        bind_mixed_routing(replace(base, stock_author=author))(orchestrator, publication)
+        return replace(base, stock_author=author)
+
+    return finalize
+
+
+def bind_foo_writer_site(base, *, release, route, stock, owner_pid, credential_epoch,
+                         verify_enrolled_policy, capture_authority, limit_id, max_turn_seconds,
+                         author_adapter=None):
+    """Return the standalone protected site's `install_model_runner` export."""
+    finalize = prepare_foo_writer_release(
+        base, release=release, route=route, stock=stock, owner_pid=owner_pid, credential_epoch=credential_epoch,
+        verify_enrolled_policy=verify_enrolled_policy, capture_authority=capture_authority, limit_id=limit_id,
+        max_turn_seconds=max_turn_seconds, author_adapter=author_adapter,
+    )
+
+    def install_model_runner(orchestrator, publication):
+        bind_mixed_routing(finalize(publication))(orchestrator, publication)
 
     return install_model_runner

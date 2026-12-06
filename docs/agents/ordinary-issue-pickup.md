@@ -723,6 +723,14 @@ owner supplies the private socket, account epoch, tool-policy readback and
 per-attempt capture authority. Verify the socket peer and daemon working
 directory on that private unit before selecting it.
 
+When the same site enrolls both the private writer and the current guarded
+reviewer, call `prepare_foo_writer_release` with the writer's protected inputs.
+Inside the site's single `install_model_runner(orchestrator, publication)` callback,
+pass `finalize(publication)` from that preparation into `bind_foo_core_review_site`
+as its base release. Invoke the resulting installer once. This keeps the writer
+and reviewer on the same discovery roster and preserves the Native owner's
+publication interface for the prepared workspace.
+
 The reviewer maintainer binds `GuardedNativeReviewPort` to the existing
 UID 883 read-only profile and UID 879 guard through the protected owner.
 The actor using UID 1000 supplies the verified current Core assertion for
