@@ -121,22 +121,27 @@ def _binary_matches(pid, expected):
         return file_digest(executable, "sha256").hexdigest() == expected
 
 
+async def _verify_private_login(rpc, port):
+    sessions = await rpc.request("accountSession/list", {"refreshWorkspaceMetadata": False})
+    login = sessions.get("activeSessionId")
+    active = [row for row in sessions["sessions"] if type(row) is dict and row.get("isActive") is True]
+    if (type(login) is not str or not login or login == port.stock.route.user_id
+            or len(active) != 1 or active[0].get("sessionId") != login
+            or active[0].get("userId") != port.stock.route.user_id
+            or type(active[0].get("selectedWorkspaceAccountId")) is not str
+            or login == active[0]["selectedWorkspaceAccountId"]
+            or digest(active[0]["selectedWorkspaceAccountId"]) != port.route.account_sha256
+            or digest(login) != port.route.credential_epoch_sha256):
+        raise ValueError("Stock Codex private login differs from its enrolled epoch")
+
+
 async def _account(rpc, port, *, allowance):
     stock = port.stock
     stock._verify_account(await rpc.request("account/read", {"refreshToken": False}))
-    sessions = await rpc.request("accountSession/list", {"refreshWorkspaceMetadata": False})
     limits = await rpc.request("account/rateLimits/read", {})
     account = limits.get("accountId")
     if type(account) is not str or not account or digest(account) != port.route.account_sha256:
         raise ValueError("Stock Codex account differs")
-    login = sessions.get("activeSessionId")
-    active = [row for row in sessions["sessions"] if type(row) is dict and row.get("isActive") is True]
-    if (type(login) is not str or not login or login in (account, stock.route.user_id)
-            or len(active) != 1 or active[0].get("sessionId") != login
-            or active[0].get("userId") != stock.route.user_id
-            or active[0].get("selectedWorkspaceAccountId") != account
-            or digest(login) != port.route.credential_epoch_sha256):
-        raise ValueError("Stock Codex private login differs from its enrolled epoch")
     if allowance:
         observed = parse_account_rate_limits(wire(limits), account=account, limit_id=port.limit_id,
                                              now_epoch_seconds=int(time.time()))
@@ -144,6 +149,7 @@ async def _account(rpc, port, *, allowance):
                 or observed.spend_control_reached is not False
                 or not all(window.used_percent < 100 for window in observed.windows)):
             raise ValueError("Stock Codex included allowance unavailable")
+    await _verify_private_login(rpc, port)
     stock._verify_account(await rpc.request("account/read", {"refreshToken": False}))
 
 
@@ -231,10 +237,6 @@ async def _author_result(port, call, prepared, reservation):
                 if await _writer_policy_version(rpc, workspace, port.private_home) != version:
                     raise ValueError("Stock writer permission source changed before send")
                 await call.assert_current()
-                if (_socket_identity(connection, port.owner_pid) != pid
-                        or port.credential_epoch() != route.credential_epoch_sha256
-                        or await port.assert_isolated(prepared, pid) is not True):
-                    raise ValueError("Stock Codex owner changed before send")
                 fresh_authority = await port.capture_authority(call)
                 fresh_workspace = await prepare_author_workspace(
                     prepared.workspace, call.stage, call.turn, route, fresh_authority,
@@ -242,6 +244,9 @@ async def _author_result(port, call, prepared, reservation):
                 )
                 if fresh_workspace != prepared:
                     raise ValueError("Prepared stock author workspace changed before send")
+                if await port.assert_isolated(prepared, pid) is not True:
+                    raise ValueError("Stock Codex isolation changed before send")
+                await _verify_private_login(rpc, port)
                 await call.assert_current()
                 if (_socket_identity(connection, port.owner_pid) != pid
                         or port.credential_epoch() != route.credential_epoch_sha256):

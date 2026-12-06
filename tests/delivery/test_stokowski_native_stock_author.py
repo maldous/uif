@@ -262,6 +262,32 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
                     await sender.invoke(self.call)
                 self.assertFalse(self.submitted())
 
+    async def test_policy_and_login_still_current_after_final_capture(self):
+        for fault in ("isolation", "same-account-login"):
+            with self.subTest(fault=fault):
+                await self.setup_fixture()
+                authority = self.authority.return_value
+                captures = 0
+
+                async def capture(call):
+                    nonlocal captures
+                    captures += 1
+                    if captures == 2:
+                        if fault == "isolation":
+                            self.port.assert_isolated.return_value = False
+                        else:
+                            self.sessions["activeSessionId"] = "other-login"
+                            self.sessions["sessions"][0]["sessionId"] = "other-login"
+                    return authority
+
+                self.authority.side_effect = capture
+                sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
+                request, frames = self.protocol()
+                with request, frames, self.assertRaises(Unavailable):
+                    await sender.invoke(self.call)
+                self.assertEqual(captures, 2)
+                self.assertFalse(self.submitted())
+
     async def test_private_login_or_policy_drift_uses_original_send_boundary(self):
         for fault in ("legacy-user", "workspace", "ambiguous", "edition-before", "edition-after", "login-after"):
             with self.subTest(fault=fault):
