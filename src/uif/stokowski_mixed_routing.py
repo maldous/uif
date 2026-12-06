@@ -14,8 +14,8 @@ from .stokowski_github_publisher_runtime import (
     GitHubPublisherExecutionBinding, UIFCheckRequirementsSource, build_native_uif_github_publisher,
 )
 from .stokowski_ordinary_hosted_ports import (
-    bind_ordinary_author_port, bind_ordinary_reviewer_port,
-    reserve_ordinary_openrouter_assessment, with_ordinary_openrouter_readers,
+    OrdinaryStockReviewerPort, bind_ordinary_author_port, bind_ordinary_reviewer_port,
+    reserve_ordinary_openrouter_assessment, reserve_ordinary_stock_openrouter_review, with_ordinary_openrouter_readers,
 )
 from .stokowski_trial_activation import TrialPublisherCustody, bind_trial_publisher_custody
 from .stokowski_trial_author_transport import OrdinaryAuthorEndpoint
@@ -59,6 +59,7 @@ class MixedRoutingRelease:
     guarded_review: GuardedNativeReviewPort | None = None
     stock_author: StockNativeAuthorPort | None = None
     stock_assessment: StockNativeAssessmentPort | None = None
+    ordinary_hosted_reviews: tuple[OrdinaryStockReviewerPort, ...] = ()
 
 
 def bind_mixed_routing(release: MixedRoutingRelease):
@@ -66,6 +67,25 @@ def bind_mixed_routing(release: MixedRoutingRelease):
     if type(release) is not MixedRoutingRelease:
         raise ValueError("Expected enrolled mixed routing configuration")
     discovery = release.discovery
+    ports = dict(release.hosted)
+    stock_author = release.stock_author
+    owner = release.observe_owner
+    configured_reviewers = release.ordinary_hosted_reviews
+    if type(configured_reviewers) is not tuple or any(type(port) is not OrdinaryStockReviewerPort
+                                                      for port in configured_reviewers):
+        raise ValueError("Expected explicit ordinary hosted review enrollment")
+    reviewers = {port.route: port for port in configured_reviewers}
+    if reviewers and (
+        len(reviewers) != len(configured_reviewers)
+        or type(stock_author) is not StockNativeAuthorPort or type(owner) is not OrdinaryRouteOwner
+        or type(release.openrouter_catalogue) is not OpenRouterCatalogueReader
+        or any(route not in owner.routes or route in ports or (
+            route.account_sha256 == stock_author.route.account_sha256 or route.model == stock_author.route.model
+        ) for route in reviewers)
+    ):
+        raise ValueError("Ordinary hosted review requires independent enrolled stock-author lineage")
+    if release.composition is not None and type(release.composition) is not UIF1359CompositionPorts:
+        raise ValueError("Expected existing protected publication composition")
     stock_assessment = release.stock_assessment
     if stock_assessment is not None:
         owner = release.observe_owner
@@ -84,11 +104,20 @@ def bind_mixed_routing(release: MixedRoutingRelease):
     if release.openrouter_catalogue is not None:
         if type(release.observe_owner) is not OrdinaryRouteOwner:
             raise ValueError("Ordinary catalogue has no enrolled Core owner")
+        allowed_review_routes = set(ports) | set(reviewers)
+        reader_reviewers = configured_reviewers
+        if release.composition is not None:
+            composed_reviewer = release.composition.reviewer
+            if release.ordinary_author is None or composed_reviewer.enrollment is not None:
+                allowed_review_routes.add(composed_reviewer.route)
+            if (release.ordinary_author is not None and composed_reviewer.enrollment is not None
+                    and composed_reviewer.route not in reviewers):
+                reader_reviewers += (composed_reviewer,)
         discovery = with_ordinary_openrouter_readers(
             discovery, release.openrouter_catalogue, release.observe_owner.routes,
             author_port=release.composition.author if release.ordinary_author is not None and release.composition else None,
+            reviewer_ports=reader_reviewers, allowed_review_routes=allowed_review_routes,
         )
-    ports = dict(release.hosted)
     observed = tuple(adapter.route for adapter in discovery.adapters)
     if len(ports) != len(release.hosted) or any(
         type(route) is not ProviderRoute or route not in observed
@@ -97,7 +126,6 @@ def bind_mixed_routing(release: MixedRoutingRelease):
         for route, reserve in ports.items()
     ):
         raise ValueError("Hosted route requires an enrolled protected reservation port")
-    stock_author = release.stock_author
     if stock_author is not None and (
         type(stock_author) is not StockNativeAuthorPort or stock_author.route not in observed
         or stock_author.route in ports or type(release.observe_owner) is not OrdinaryRouteOwner
@@ -122,8 +150,6 @@ def bind_mixed_routing(release: MixedRoutingRelease):
         != ("codex", "codex", frozenset({"review"}), "maldous/uif")
     ):
         raise ValueError("Guarded review requires its exact enrolled native route")
-    if release.composition is not None and type(release.composition) is not UIF1359CompositionPorts:
-        raise ValueError("Expected existing protected publication composition")
     if release.composition is not None and release.composition.reviewer.route.provider == "local-review":
         raise ValueError("Mixed routing does not enroll local inference")
 
@@ -174,6 +200,7 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 reviewer=bind_ordinary_reviewer_port(
                     composition.reviewer.route, shared_key_author=scope.route,
                     max_prompt_bytes=composition.reviewer.max_prompt_bytes,
+                    enrollment=composition.reviewer.enrollment,
                 ),
                 publisher=replace(
                     composition.publisher,
@@ -229,6 +256,10 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 return await reserve_guarded_native_review(publication, stage, choice, review, guarded)
             if stage.role == "author" and stock_author is not None and route == stock_author.route:
                 return await reserve_stock_native_author(stage, choice, stock_author)
+            if stage.role == "review" and route in reviewers:
+                return await reserve_ordinary_stock_openrouter_review(
+                    stage, choice, review, publication=publication, author_port=stock_author, reviewer=reviewers[route],
+                )
             if stage.role == "assess" and stock_assessment is not None and route == stock_assessment.route:
                 return await reserve_stock_native_assessment(stage, choice, stock_assessment)
             if (route.provider, route.client) == ("codex", "codex") and stage.role != "publish":
@@ -266,6 +297,12 @@ def bind_mixed_routing(release: MixedRoutingRelease):
         )
         if guarded is not None:
             install_guarded_review_recovery(orchestrator, publication, guarded)
+        if reviewers:
+            from .stokowski_ordinary_hosted_review_recovery import install_ordinary_hosted_review_recovery
+
+            install_ordinary_hosted_review_recovery(
+                orchestrator, publication, reviewers=tuple(reviewers.values()), author_port=stock_author,
+            )
         if type(release.observe_owner) is OrdinaryRouteOwner and release.observe_owner.repository == "maldous/uif":
             install_prepared_author(
                 orchestrator, publication, project="UIF",

@@ -16,26 +16,38 @@ from .stokowski_trial_hosted_worker import _assessment_format
 from .stokowski_trial_openrouter_readback import KEY_SHA256, _get, _read_generation
 
 
-def _key():
+def _key(credential_epoch_sha256=None):
+    """Read only the credential explicitly bound to this invocation.
+
+    The legacy default remains for the historical author receipt reader.  The
+    hosted ordinary receiver supplies its enrolled credential epoch explicitly;
+    it must never silently inherit the retired trial pin.
+    """
     try:
+        credential_epoch_sha256 = KEY_SHA256 if credential_epoch_sha256 is None else credential_epoch_sha256
+        if not isinstance(credential_epoch_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", credential_epoch_sha256):
+            return None
         if os.geteuid() != 883:
             return None
         path = Path(os.environ["CREDENTIALS_DIRECTORY"]) / "openrouter-api-key"
         with path.open("rb") as stream:
             key = stream.read(513)
-        if 0 < len(key) <= 512 and sha256(key).hexdigest() == KEY_SHA256:
+        if 0 < len(key) <= 512 and sha256(key).hexdigest() == credential_epoch_sha256:
             return key
     except (KeyError, OSError):
         pass
     return None
 
 
-def ordinary_account(offer, *, key=None):
+def ordinary_account(offer, *, key=None, account_sha256=None, credential_epoch_sha256=None):
     """Read the shared account and selected endpoint using the same mounted key."""
-    key = _key() if key is None else key
+    credential_epoch_sha256 = KEY_SHA256 if credential_epoch_sha256 is None else credential_epoch_sha256
+    key = _key(credential_epoch_sha256) if key is None else key
     now = time.time()
     if (type(offer) is not ExactOpenRouterOffer or type(key) is not bytes
-            or sha256(key).hexdigest() != KEY_SHA256 or not offer.current(now)):
+            or sha256(key).hexdigest() != credential_epoch_sha256 or not offer.current(now)
+            or account_sha256 is not None and (not isinstance(account_sha256, str)
+                                                or not re.fullmatch(r"[0-9a-f]{64}", account_sha256))):
         return None
     try:
         account = _get("/api/v1/key", key)
@@ -62,9 +74,10 @@ def ordinary_account(offer, *, key=None):
         return {
             "model": offer.model, "canonical": offer.canonical, "endpoint_id": offer.endpoint_id,
             "provider_slug": offer.provider_slug, "upstream": offer.upstream, "role": offer.role,
-            "same_key": True, "credential_epoch_sha256": KEY_SHA256,
+            "same_key": True, "credential_epoch_sha256": credential_epoch_sha256,
             "zero_cap": True, "remaining": remaining, "observed_at": now,
             "expires_at": min(offer.expires_at, now + 90),
+            **({"account_sha256": account_sha256} if account_sha256 is not None else {}),
         }
     except (ValueError, OSError, KeyError, TypeError):
         return None
@@ -88,17 +101,66 @@ def verified_ordinary_generation(offer, response, generation):
     )
 
 
-def run_ordinary_readonly(offer, prompt, *, retain=None, original_response=None):
-    key = _key()
+def _ordinary_account_identity(*, key, account_sha256, credential_epoch_sha256):
+    """Recheck the mounted credential and no-overage account without an offer.
+
+    This permits reconciliation of a retained original after its short-lived
+    catalogue offer expires.  It deliberately performs no completion POST and
+    cannot establish a new offer.
+    """
+    if (
+        type(key) is not bytes or sha256(key).hexdigest() != credential_epoch_sha256
+        or not isinstance(account_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", account_sha256)
+    ):
+        return None
+    try:
+        account = _get("/api/v1/key", key)
+        if (
+            type(account.get("limit")) not in (int, float) or account["limit"] != 0
+            or account.get("include_byok_in_limit") is not True
+        ):
+            return None
+        return {
+            "account_sha256": account_sha256,
+            "credential_epoch_sha256": credential_epoch_sha256,
+            "same_key": True,
+            "zero_cap": True,
+            "observed_at": time.time(),
+        }
+    except (ValueError, OSError, KeyError, TypeError):
+        return None
+
+
+def run_ordinary_readonly(offer, prompt, *, retain=None, original_response=None,
+                          account_sha256=None, credential_epoch_sha256=None, assert_current=None,
+                          authorize_send=None):
+    credential_epoch_sha256 = KEY_SHA256 if credential_epoch_sha256 is None else credential_epoch_sha256
+    key = _key(credential_epoch_sha256)
     if key is None or type(offer) is not ExactOpenRouterOffer or offer.role not in {"assess", "review"}:
         raise Unavailable("Ordinary protected route has no enrolled credential")
     if original_response is None:
-        account = ordinary_account(offer, key=key)
+        account = ordinary_account(
+            offer, key=key, account_sha256=account_sha256,
+            credential_epoch_sha256=credential_epoch_sha256,
+        )
         if (
             type(prompt) is not str or not prompt.strip() or len(prompt.encode()) > 262144
             or not account or account["remaining"] <= 0 or not offer.current(time.time())
         ):
             raise Unavailable("Ordinary free endpoint is unavailable")
+        if assert_current is not None and (not callable(assert_current) or assert_current() is not True):
+            raise Unavailable("Ordinary hosted route lost its current fence before send")
+        # The receiver may require a same-connection Core-task challenge after
+        # the potentially blocking account/catalogue reads.  Refusal is still
+        # before POST and is therefore a proved no-send outcome.
+        if authorize_send is not None and (not callable(authorize_send) or authorize_send() is not True):
+            raise Unavailable("Ordinary hosted route lacks current send authorization")
+        # The current Core task may spend enough time proving the same
+        # original to cross the short offer TTL.  Recheck immediately before
+        # dispatch; an expired offer is a proved no-send result even after an
+        # ACK was attempted (the caller retains that original conservatively).
+        if not offer.current(time.time()):
+            raise Unavailable("Ordinary free endpoint expired before send")
         payload = {
             "model": offer.model,
             "messages": [{"role": "user", "content": prompt}],
@@ -120,15 +182,25 @@ def run_ordinary_readonly(offer, prompt, *, retain=None, original_response=None)
             response = json.loads(body)
             if type(response) is not dict:
                 raise UnconfirmedTurn("hosted-response-shape")
+            if not callable(retain):
+                raise UnconfirmedTurn("hosted-capture-failed")
             retain(response)
+            if assert_current is not None and assert_current() is not True:
+                raise UnconfirmedTurn("Ordinary hosted original lost its current fence")
         except (OSError, ValueError):
             raise UnconfirmedTurn("hosted-response-unconfirmed") from None
         finally:
             connection.close()
     else:
         response = original_response
+        if account_sha256 is not None and _ordinary_account_identity(
+            key=key, account_sha256=account_sha256,
+            credential_epoch_sha256=credential_epoch_sha256,
+        ) is None:
+            raise UnconfirmedTurn("hosted-account-unconfirmed")
     generation = _read_generation(
         response, key, lambda completion, receipt: verified_ordinary_generation(offer, completion, receipt),
+        credential_epoch_sha256=credential_epoch_sha256,
     )
     if generation is None:
         raise UnconfirmedTurn("hosted-generation-unconfirmed")

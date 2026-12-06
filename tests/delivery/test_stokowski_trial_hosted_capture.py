@@ -15,7 +15,9 @@ from uif import stokowski_trial_openrouter_readback as metadata
 from uif.native_model_adapter import UnconfirmedTurn
 from uif.stokowski_trial_author_transport import TrialAuthorEndpoint, _encode
 from uif.stokowski_trial_hosted_capture import CompletionCapture
-from uif.stokowski_trial_hosted_transport import OrdinaryHostedEndpoint, serve_hosted_trial
+from uif.stokowski_trial_hosted_transport import (
+    OrdinaryHostedEndpoint, OrdinaryHostedReviewBinding, serve_hosted_trial,
+)
 
 
 class HostedCaptureTests(unittest.TestCase):
@@ -24,6 +26,8 @@ class HostedCaptureTests(unittest.TestCase):
 
         from dataclasses import asdict
         from uif.stokowski_ordinary_openrouter import ExactOpenRouterOffer
+        from uif.handoff_store import digest
+        from uif.provider_pool import ProviderRoute
 
         model = "fixture/assess-20261205:free"
         endpoint = OrdinaryHostedEndpoint(Path("/run/uif-ordinary-hosted/assess/worker.sock"), "assess")
@@ -38,6 +42,16 @@ class HostedCaptureTests(unittest.TestCase):
                 "assess", "c" * 64, 1, 10,
             )),
         }
+        route = ProviderRoute(
+            "ordinary-review", "openrouter", "opencode", model,
+            "d" * 64, "e" * 64, "f" * 64,
+            digest({"model": model, "canonical": model.removesuffix(":free"), "upstream": "Fixture",
+                    "provider_slug": "fixture", "endpoint_id": "assess-eid", "role": "review"}),
+            "foo", "uif", "maldous/uif", frozenset({"review"}),
+        )
+        # The ordinary assessment retains its historical route.  An enrolled
+        # reviewer must carry an authenticated binding and cannot reuse it.
+        review_binding = OrdinaryHostedReviewBinding(route, "0" * 64)
         rendered = render_worker_unit("assess", "/opt/uif-stokowski/disposable/runtime.zip", ordinary=True)
         self.assertIn(b"InaccessiblePaths=-/var/lib/uif-stokowski/native-core-workspaces", rendered)
         self.assertIn(b"RuntimeDirectory=uif-ordinary-hosted/assess", rendered)
@@ -71,6 +85,9 @@ class HostedCaptureTests(unittest.TestCase):
             with self.assertRaisesRegex(UnconfirmedTurn, "hosted-original-already-captured"):
                 exchange(packet, root)
             submit.assert_called_once()
+        self.assertFalse(review_binding.current_for("review", ExactOpenRouterOffer(
+            model, model.removesuffix(":free"), "Other", "fixture", "assess-eid", "review", "c" * 64, 1, 10,
+        ), 1))
 
     def test_retained_socket_result_uses_no_second_post_and_loads_in_real_core(self):
         try:

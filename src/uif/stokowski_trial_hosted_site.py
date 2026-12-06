@@ -138,6 +138,8 @@ def ordinary_endpoint(role):
 def render_worker_unit(role, staged_module_path, *, ordinary=False):
     """Render one fixed inactive worker unit for a protected release path."""
     (ordinary_endpoint if ordinary else endpoint)(role)
+    if ordinary and role == "review":
+        raise ValueError("Ordinary reviewer requires its enrolled render_review_unit configuration")
     if not isinstance(staged_module_path, str) or not re.fullmatch(
         r"/opt/uif-stokowski/[A-Za-z0-9._-]+/(?:runtime\.zip|src)", staged_module_path,
     ):
@@ -185,7 +187,17 @@ def _isolated(*, ordinary=False):
     )
 
 
-def serve(role, *, ordinary=False):
+def serve(role, *, ordinary=False, ordinary_enrollment=None):
+    """Serve an enrolled endpoint; ordinary review needs its typed role binding."""
+    if ordinary and role == "review":
+        from .stokowski_trial_hosted_transport import _review_enrollments
+
+        try:
+            _review_enrollments(ordinary_enrollment)
+        except ValueError as exc:
+            raise PermissionError("Ordinary reviewer needs an authenticated role enrollment") from exc
+    elif ordinary_enrollment is not None:
+        raise ValueError("Only the ordinary reviewer accepts a role enrollment")
     target = (ordinary_endpoint if ordinary else endpoint)(role)
     def isolated():
         return _isolated(ordinary=ordinary)
@@ -209,7 +221,7 @@ def serve(role, *, ordinary=False):
                     serve_hosted_trial(
                         connection, target, role, None if ordinary else MODELS[role], _core_pid, isolated,
                         read_account=(lambda: observe(model=REVIEW_MODEL, provider="Nvidia")) if role == "review" else None,
-                        capture=capture,
+                        capture=capture, ordinary_enrollment=ordinary_enrollment,
                     )
                 except Exception:
                     # Even provider errors may include remote or prompt data.

@@ -126,5 +126,11 @@ class HostedReadOnlySender:
             result = result.result
         if type(result) is not ModelResult or result.turn != call.turn or result.author_receipt is not None:
             raise UnconfirmedTurn("Hosted read-only result does not bind the original turn")
-        await call.assert_current()
+        try:
+            await call.assert_current()
+        except Unavailable:
+            # `invoke` has returned a correlated provider result.  A lost
+            # custody fence here is post-submission uncertainty, never proof
+            # that no client was invoked.
+            raise UnconfirmedTurn("Hosted read-only result lost its current fence") from None
         return result

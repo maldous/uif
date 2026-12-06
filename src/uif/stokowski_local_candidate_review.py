@@ -333,6 +333,7 @@ class LocalCandidateReview:
     current: Callable[[ModelCall], Awaitable[ReviewContext]]
     sender: Callable[[ModelCall], Awaitable[ModelResult]]
     max_prompt_bytes: int
+    before_send: Callable[[ModelCall, str], None] | None = None
 
     async def __call__(self, call: ModelCall) -> ModelResult:
         if (
@@ -341,6 +342,7 @@ class LocalCandidateReview:
             != ("independent-review", "review", "plan")
             or type(self.max_prompt_bytes) is not int
             or not 0 < self.max_prompt_bytes <= 65536
+            or self.before_send is not None and not callable(self.before_send)
         ):
             raise Unavailable("Local review requires current Core plan-mode custody and input budget")
         try:
@@ -350,6 +352,8 @@ class LocalCandidateReview:
             frozen_binding = json.dumps(binding, sort_keys=True)
             prompt = _review_prompt(binding, context.issue, context.comments, contents, self.max_prompt_bytes)
             await call.assert_current()
+            if self.before_send is not None:
+                self.before_send(call, prompt)
         except (OSError, ValueError, TimeoutError, TypeError) as exc:
             raise Unavailable(str(exc)) from None
 

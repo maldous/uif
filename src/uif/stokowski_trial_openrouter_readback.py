@@ -125,14 +125,23 @@ def read_reviewer_generation(response, key):
     return _read_generation(response, key, verified_reviewer_generation)
 
 
-def _read_generation(response, key, verify):
+def _read_generation(response, key, verify, *, credential_epoch_sha256=None):
+    """Read a generation using the bound credential epoch.
+
+    Historical trial callers retain the pinned default.  Ordinary enrolled
+    routes pass their authenticated epoch explicitly while preserving this
+    same bounded GET-only reconciliation and no-resend behavior.
+    """
     import re
     from urllib.parse import quote
 
+    credential_epoch_sha256 = KEY_SHA256 if credential_epoch_sha256 is None else credential_epoch_sha256
     identifier = response.get("id") if type(response) is dict else None
     if (
         not isinstance(identifier, str) or not re.fullmatch(r"gen-[A-Za-z0-9-]{1,140}", identifier)
-        or type(key) is not bytes or not 0 < len(key) <= 512 or sha256(key).hexdigest() != KEY_SHA256
+        or type(key) is not bytes or not 0 < len(key) <= 512
+        or not isinstance(credential_epoch_sha256, str)
+        or sha256(key).hexdigest() != credential_epoch_sha256
     ):
         return None
     path = "/api/v1/generation?id=" + quote(identifier, safe="")

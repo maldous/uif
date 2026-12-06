@@ -30,7 +30,9 @@ from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability
 from .handoff_store import digest
 from .stokowski_llamacpp_sender import LlamaCppSender
 from .stokowski_hosted_readonly import HostedReadOnlySender
-from .stokowski_trial_hosted_transport import OrdinaryHostedEndpoint, bind_hosted_trial_sender
+from .stokowski_trial_hosted_transport import (
+    OrdinaryHostedEndpoint, OrdinaryHostedReviewBinding, bind_hosted_trial_sender,
+)
 from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from .stokowski_local_candidate_review import (
     AuthorArtifactBinding,
@@ -58,6 +60,7 @@ from .stokowski_native_provider_runner import (
     install_provider_roster,
 )
 from .stokowski_native_source_free_publisher import register_native_source_free_publication
+from .stokowski_native_stock_author import StockNativeAuthorPort, retained_stock_author_proof
 
 
 OpenCodeExecutor = Callable[[object], Awaitable[OpenCodeProcess]]
@@ -94,6 +97,7 @@ class LocalReviewerPort:
     route: ProviderRoute
     sender: LlamaCppSender | HostedReadOnlySender | OrdinaryHostedEndpoint
     max_prompt_bytes: int
+    enrollment: OrdinaryHostedReviewBinding | None = None
 
 
 @dataclass(frozen=True)
@@ -305,9 +309,10 @@ async def reserve_uif1359_sender(
         sender = port.sender
         if type(sender) is OrdinaryHostedEndpoint:
             offer = choice.observation.openrouter_offer
-            if type(offer) is not ExactOpenRouterOffer or (offer.model, offer.role) != (route.model, "review"):
+            if (type(offer) is not ExactOpenRouterOffer or (offer.model, offer.role) != (route.model, "review")
+                    or type(port.enrollment) is not OrdinaryHostedReviewBinding or port.enrollment.route != route):
                 return None
-            sender = bind_hosted_trial_sender(sender, route, "review", ordinary_offer=offer)
+            sender = bind_hosted_trial_sender(sender, route, "review", ordinary_offer=offer, enrollment=port.enrollment)
         review_sender = LocalCandidateReview(
             publication, current, sender, port.max_prompt_bytes,
         )
@@ -404,7 +409,7 @@ async def native_review_context(
     call: ModelCall,
     review: NativeReviewReservation,
     review_receipt: RouteAvailability,
-    author_port: OpenRouterAuthorPort,
+    author_port: OpenRouterAuthorPort | StockNativeAuthorPort,
 ) -> ReviewContext:
     """Derive candidate and writer lineage from protected Core settlement bytes."""
     if type(call) is not ModelCall or type(review) is not NativeReviewReservation:
@@ -441,7 +446,11 @@ async def native_review_context(
         raise Unavailable("Core checkpoint has no exact invocation")
     receipt = settlement.get("provider_receipt")
     author_route = _recorded_author_route(receipt)
-    if not _author_port_identity_matches(author_port, author_route):
+    stock_author = type(author_port) is StockNativeAuthorPort
+    if stock_author:
+        if author_route != author_port.route or checkpoint.get("kind") != "git":
+            raise Unavailable("Settled stock writer does not bind this Git candidate")
+    elif type(author_port) is not OpenRouterAuthorPort or not _author_port_identity_matches(author_port, author_route):
         raise Unavailable("Settled author route is not the enrolled author identity")
     if (
         settlement.get("issue_id") != issue.id
@@ -476,7 +485,11 @@ async def native_review_context(
             raise Unavailable("Sealed Git candidate lacks the settled writer attempt")
         if (settled_attempt if settled_attempt is not None else 0) != writer.attempt:
             raise Unavailable("Sealed Git candidate does not match the settled writer attempt")
-        await asyncio.to_thread(verify_author_candidate, stage.workspace, stage, author_route, writer, checkpoint)
+        if stock_author:
+            if not await asyncio.to_thread(retained_stock_author_proof, settlement, author_route, stage, checkpoint):
+                raise Unavailable("Sealed Git candidate lacks the enrolled stock writer proof")
+        else:
+            await asyncio.to_thread(verify_author_candidate, stage.workspace, stage, author_route, writer, checkpoint)
         await review.assert_current()
         lineage = AuthorArtifactBinding(writer.operation, checkpoint["invocation"], checkpoint["candidate"])
         return ReviewContext(issue, comments, authority, checkpoint, settlement, author_route, review_receipt, lineage)
