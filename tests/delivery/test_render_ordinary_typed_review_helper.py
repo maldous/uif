@@ -39,6 +39,12 @@ class TypedReviewHelperRenderTest(unittest.TestCase):
         second = helper.render_ordinary_typed_review_helper(**inputs)
         self.assertEqual(first, second)
         self.assertEqual(first['schema'], 'uif.ordinary-typed-review-helper/1')
+        self.assertIn(
+            b"python='/opt/uif-stokowski/uif1313-normal-uif1348-414fd1d9/venv/bin/python3.12'\n"
+            b"python_sha='e50d468e8b0adfb05733f5b87b3cff34829c4a8c1aea50c865aa8bdfe4bb150f'",
+            first['wrapper'],
+        )
+        self.assertNotIn(b"python='/usr/bin/python3.12'", first['wrapper'])
         manifest = json.loads(first['package_manifest'])
         self.assertEqual(set(manifest['files']), set(first['package_files']))
         self.assertEqual(manifest['files']['role_broker.py'], first['pins']['role_broker_sha256'])
