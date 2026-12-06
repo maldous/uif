@@ -23,6 +23,9 @@ from .stokowski_native_provider_runner import ModelCall, ReservedSender
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
 
 
+_WRITER_PROFILE = "uif-stock-writer"
+
+
 @dataclass(frozen=True)
 class StockNativeAuthorPort:
     route: ProviderRoute
@@ -33,6 +36,7 @@ class StockNativeAuthorPort:
     capture_authority: object
     limit_id: str
     max_turn_seconds: int
+    private_home: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -55,7 +59,7 @@ class StockNativeAuthorProof:
 
 
 def bind_stock_native_author(owner, publication, *, route, stock, owner_pid, credential_epoch,
-                             assert_isolated, capture_authority, limit_id, max_turn_seconds):
+                             assert_isolated, capture_authority, limit_id, max_turn_seconds, private_home):
     """Bind the protected writer to Core's current prepared-source record."""
     if (
         type(owner) is not OrdinaryRouteOwner or type(route) is not ProviderRoute
@@ -98,7 +102,7 @@ def bind_stock_native_author(owner, publication, *, route, stock, owner_pid, cre
         return authority
 
     return StockNativeAuthorPort(route, stock, owner_pid, credential_epoch, assert_isolated,
-                                 current_capture, limit_id, max_turn_seconds)
+                                 current_capture, limit_id, max_turn_seconds, private_home)
 
 
 def _socket_identity(connection, owner_pid):
@@ -115,6 +119,20 @@ def _socket_identity(connection, owner_pid):
 def _binary_matches(pid, expected):
     with Path(f"/proc/{pid}/exe").open("rb") as executable:
         return file_digest(executable, "sha256").hexdigest() == expected
+
+
+async def _verify_private_login(rpc, port):
+    sessions = await rpc.request("accountSession/list", {"refreshWorkspaceMetadata": False})
+    login = sessions.get("activeSessionId")
+    active = [row for row in sessions["sessions"] if type(row) is dict and row.get("isActive") is True]
+    if (type(login) is not str or not login or login == port.stock.route.user_id
+            or len(active) != 1 or active[0].get("sessionId") != login
+            or active[0].get("userId") != port.stock.route.user_id
+            or type(active[0].get("selectedWorkspaceAccountId")) is not str
+            or login == active[0]["selectedWorkspaceAccountId"]
+            or digest(active[0]["selectedWorkspaceAccountId"]) != port.route.account_sha256
+            or digest(login) != port.route.credential_epoch_sha256):
+        raise ValueError("Stock Codex private login differs from its enrolled epoch")
 
 
 async def _account(rpc, port, *, allowance):
@@ -134,6 +152,29 @@ async def _account(rpc, port, *, allowance):
     stock._verify_account(await rpc.request("account/read", {"refreshToken": False}))
 
 
+async def _writer_policy_version(rpc, workspace, private_home):
+    """Verify the effective named rules came from the enrolled private configuration."""
+    reply = await rpc.request("config/read", {"cwd": workspace, "includeLayers": False})
+    permissions = reply["config"]["permissions"][_WRITER_PROFILE]
+    rules = {":root": "read", ":workspace_roots": "write", str(private_home): "deny"}
+    if (not isinstance(permissions, dict) or permissions.get("extends") is not None
+            or permissions.get("workspace_roots") is not None or permissions.get("network") is not None
+            or permissions.get("filesystem") != {"glob_scan_max_depth": None, **rules}):
+        raise ValueError("Stock writer permissions differ from the enrolled workspace policy")
+    origins = reply["origins"]
+    source = {"type": "user", "file": str(private_home / "config.toml"), "profile": None}
+    versions = set()
+    for path in rules:
+        origin = origins[f"permissions.{_WRITER_PROFILE}.filesystem.{path}"]
+        if (origin["name"] != source or not isinstance(origin["version"], str)
+                or not re.fullmatch(r"sha256:[0-9a-f]{64}", origin["version"])):
+            raise ValueError("Stock writer permissions have a different source")
+        versions.add(origin["version"])
+    if len(versions) != 1:
+        raise ValueError("Stock writer permissions have different source editions")
+    return versions.pop()
+
+
 def _thread_matches(thread, workspace, model):
     sandbox = thread.get("sandbox")
     # Codex includes the thread cwd in workspace-write mode. The reported
@@ -142,6 +183,8 @@ def _thread_matches(thread, workspace, model):
         thread.get("modelProvider") == "openai" and thread.get("model") == model
         and thread.get("serviceTier") in (None, "default")
         and thread.get("approvalPolicy") == "never" and thread.get("cwd") == workspace
+        and thread.get("activePermissionProfile") == {"id": _WRITER_PROFILE, "extends": None}
+        and thread.get("runtimeWorkspaceRoots") == [workspace]
         and thread.get("thread", {}).get("ephemeral") is True
         and thread.get("thread", {}).get("modelProvider") == "openai"
         and type(sandbox) is dict and sandbox.get("type") == "workspaceWrite"
@@ -149,6 +192,22 @@ def _thread_matches(thread, workspace, model):
         and sandbox.get("networkAccess") is False and sandbox.get("excludeSlashTmp") is True
         and sandbox.get("excludeTmpdirEnvVar") is True
     )
+
+
+async def _start_writer_thread(rpc, workspace, model):
+    thread = await rpc.request("thread/start", {
+        "model": model, "modelProvider": "openai", "cwd": workspace,
+        "approvalPolicy": "never", "permissions": _WRITER_PROFILE,
+        "runtimeWorkspaceRoots": [workspace],
+        "ephemeral": True, "serviceTier": "default",
+        "config": {
+            "features.multi_agent": False, "features.multi_agent_v2": False,
+            "agents.enabled": False,
+        },
+    })
+    if not _thread_matches(thread, workspace, model):
+        raise ValueError("Effective stock Codex writer profile differs")
+    return str(uuid.UUID(thread["thread"]["id"]))
 
 
 async def _author_result(port, call, prepared, reservation):
@@ -167,32 +226,17 @@ async def _author_result(port, call, prepared, reservation):
                 rpc = _StockRPC(connection, stock.route.plan_type)
                 await rpc.request("initialize", {
                     "clientInfo": {"name": "uif-native-author", "version": "1"},
-                    "capabilities": {"experimentalApi": False},
+                    "capabilities": {"experimentalApi": True},
                 })
                 await connection.send(wire({"method": "initialized"}).decode())
                 await _account(rpc, port, allowance=True)
-                thread = await rpc.request("thread/start", {
-                    "model": route.model, "modelProvider": "openai", "cwd": workspace,
-                    "approvalPolicy": "never", "sandbox": "workspace-write",
-                    "ephemeral": True, "serviceTier": "default",
-                    "config": {
-                        "sandbox_workspace_write.writable_roots": [workspace],
-                        "sandbox_workspace_write.network_access": False,
-                        "sandbox_workspace_write.exclude_slash_tmp": True,
-                        "sandbox_workspace_write.exclude_tmpdir_env_var": True,
-                        "features.multi_agent": False, "features.multi_agent_v2": False,
-                        "agents.enabled": False,
-                    },
-                })
-                if not _thread_matches(thread, workspace, route.model):
-                    raise ValueError("Effective stock Codex writer profile differs")
-                thread_id = str(uuid.UUID(thread["thread"]["id"]))
+                await _verify_private_login(rpc, port)
+                version = await _writer_policy_version(rpc, workspace, port.private_home)
+                thread_id = await _start_writer_thread(rpc, workspace, route.model)
                 await _account(rpc, port, allowance=True)
+                if await _writer_policy_version(rpc, workspace, port.private_home) != version:
+                    raise ValueError("Stock writer permission source changed before send")
                 await call.assert_current()
-                if (_socket_identity(connection, port.owner_pid) != pid
-                        or port.credential_epoch() != route.credential_epoch_sha256
-                        or await port.assert_isolated(prepared, pid) is not True):
-                    raise ValueError("Stock Codex owner changed before send")
                 fresh_authority = await port.capture_authority(call)
                 fresh_workspace = await prepare_author_workspace(
                     prepared.workspace, call.stage, call.turn, route, fresh_authority,
@@ -200,7 +244,13 @@ async def _author_result(port, call, prepared, reservation):
                 )
                 if fresh_workspace != prepared:
                     raise ValueError("Prepared stock author workspace changed before send")
+                if await port.assert_isolated(prepared, pid) is not True:
+                    raise ValueError("Stock Codex isolation changed before send")
+                await _verify_private_login(rpc, port)
                 await call.assert_current()
+                if (_socket_identity(connection, port.owner_pid) != pid
+                        or port.credential_epoch() != route.credential_epoch_sha256):
+                    raise ValueError("Stock Codex owner changed before send")
                 if stock.reservation_ready(
                     reservation, min(port.max_turn_seconds, 60), model=route.model,
                     issue_id=call.stage.issue_id, attempt_id=call.turn.invocation,
@@ -218,11 +268,14 @@ async def _author_result(port, call, prepared, reservation):
                 if len(accepted) != 1 or not text:
                     raise ValueError("Stock Codex author terminal is unavailable")
                 await _account(rpc, port, allowance=False)
+                if await _writer_policy_version(rpc, workspace, port.private_home) != version:
+                    raise ValueError("Stock writer permission source changed after send")
                 if (_socket_identity(connection, port.owner_pid) != pid
                         or port.credential_epoch() != route.credential_epoch_sha256
                         or not await asyncio.to_thread(_binary_matches, pid, route.client_build_sha256)
                         or await port.assert_isolated(prepared, pid) is not True):
                     raise ValueError("Stock Codex owner changed after send")
+                await _verify_private_login(rpc, port)
                 await call.assert_current()
         proof = StockNativeAuthorProof(
             call.turn.invocation, call.stage.issue_id, call.stage.scope_sha256,
@@ -250,6 +303,7 @@ async def reserve_stock_native_author(stage, choice, port):
             != ("codex", "codex", frozenset({"author"}), "maldous/uif")
             or port.stock.route.model != port.route.model or not callable(port.owner_pid)
             or not callable(port.credential_epoch) or not callable(port.assert_isolated)
+            or not isinstance(port.private_home, Path) or not port.private_home.is_absolute()
             or not callable(port.capture_authority) or type(port.max_turn_seconds) is not int
             or not 1 <= port.max_turn_seconds <= 3600 or not port.limit_id
             or (stage.stage, stage.role) != ("investigate", "author")
