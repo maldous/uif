@@ -3,10 +3,14 @@ import asyncio
 import hashlib
 import json
 import os
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase, skipUnless
 
+from uif.stokowski_stock_thread_tools import (
+    StockThreadToolPolicy, _read_thread_features, verify_stock_start_requirements,
+)
 from uif.stokowski_native_stock_author import _start_writer_thread, _writer_policy_version
 
 
@@ -43,8 +47,13 @@ class InstalledWriterPermissions(IsolatedAsyncioTestCase):
         for path in (home, checkout, sibling):
             path.mkdir(mode=0o700)
             (path / "marker").touch(mode=0o600)
+        subprocess.run(["git", "init", "-q", "--template=", str(checkout)], check=True,
+                       env={"HOME": str(home), "PATH": "/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM": "1"})
+        (checkout / ".codex").mkdir()
+        (checkout / ".codex/config.toml").write_text("[features]\nsleep_tool=true\n")
         (home / "config.toml").write_text(
             'approval_policy="never"\nsandbox_mode="read-only"\n'
+            '[features]\nsleep_tool=false\n'
             '[permissions.uif-stock-writer.filesystem]\n":root"="read"\n'
             '":workspace_roots"="write"\n' + json.dumps(str(home)) + '="deny"\n'
         )
@@ -61,7 +70,13 @@ class InstalledWriterPermissions(IsolatedAsyncioTestCase):
                                              "capabilities": {"experimentalApi": True}})
             await rpc.send({"method": "initialized"})
             version = await _writer_policy_version(rpc, str(checkout), home)
-            await _start_writer_thread(rpc, str(checkout), "gpt-6.2-sol")
+            home_bytes = (home / "config.toml").read_bytes()
+            policy = StockThreadToolPolicy(frozenset({"hooks"}))
+            await verify_stock_start_requirements(rpc, policy)
+            thread_id = await _start_writer_thread(rpc, str(checkout), "gpt-6.2-sol", policy)
+            features = await _read_thread_features(rpc, thread_id)
+            self.assertIs(features["sleep_tool"], False)
+            self.assertEqual((home / "config.toml").read_bytes(), home_bytes)
             # command/exec is a separate no-turn exercise of the same named profile.
             result = await rpc.request("command/exec", {
                 "cwd": str(checkout), "permissionProfile": "uif-stock-writer",

@@ -90,7 +90,7 @@ def bind_stock_writer_isolation(release, *, owner_pid, verify_enrolled_policy):
             == _directory_identity(launch_directory)
         )
 
-    async def assert_isolated(prepared, peer_pid):
+    async def assert_isolated(prepared, peer_pid, **thread_readback):
         if type(prepared) is not PreparedAuthorWorkspace or type(peer_pid) is not int or peer_pid <= 0:
             return False
         try:
@@ -100,7 +100,7 @@ def bind_stock_writer_isolation(release, *, owner_pid, verify_enrolled_policy):
             try:
                 return (
                     matches(prepared, peer_pid, proc_fd)
-                    and await verify_enrolled_policy(prepared, peer_pid) is True
+                    and await verify_enrolled_policy(prepared, peer_pid, **thread_readback) is True
                     and matches(prepared, peer_pid, proc_fd)
                 )
             finally:

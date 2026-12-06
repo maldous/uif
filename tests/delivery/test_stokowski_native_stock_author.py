@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, patch
 
 from uif.handoff_store import digest
 from uif.native_model_adapter import TurnKey, Unavailable, UnconfirmedTurn
+from uif.provider_discovery import Adapter, NormalProviderDiscovery
 from uif.provider_pool import PoolRequest, PoolSelection, ProviderRoute, RouteAvailability
 from uif.quota_handoff import LinearKey
 from uif.stokowski_cloudflare.stock_codex import StockCodexBinding, StockCodexRoute, _StockRPC
@@ -20,7 +21,11 @@ from uif.stokowski_native_stock_author import (
     StockNativeAuthorPort, bind_stock_native_author, reserve_stock_native_author,
     retained_stock_author_proof,
 )
+from uif import stokowski_foo_writer_site as site
+from uif.stokowski_mixed_routing import MixedRoutingRelease
 from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
+from uif.stokowski_stock_author_grant import StockAuthorGrant
+from uif.stokowski_stock_thread_tools import StockThreadToolPolicy
 
 
 class StockNativeAuthorTests(IsolatedAsyncioTestCase):
@@ -73,10 +78,11 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
         self.authority = AsyncMock(return_value=AuthorCaptureAuthority(
             self.base, ("proof.md",), self.turn.invocation, True, True,
         ))
+        self.tool_policy = StockThreadToolPolicy(frozenset({"hooks", "plugins", "apps", "multi_agent", "multi_agent_v2"}))
         self.port = StockNativeAuthorPort(self.route, stock, lambda: 1234,
                                           lambda: self.route.credential_epoch_sha256,
                                           AsyncMock(return_value=True), self.authority, "codex", 20,
-                                          self.root.parent / "profile")
+                                          self.root.parent / "profile", self.tool_policy)
         self.user = {"account": {"type": "chatgpt", "planType": "pro"}, "userId": "fixture-user"}
         self.sessions = {"activeSessionId": "fixture-login", "sessions": [{
             "isActive": True, "sessionId": "fixture-login", "userId": "fixture-user",
@@ -88,8 +94,9 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
                           "primary": {"usedPercent": 25, "windowDurationMins": 300,
                                       "resetsAt": int(time.time()) + 600}}}}
         self.rules = {":root": "read", ":workspace_roots": "write", str(self.port.private_home): "deny"}
+        self.requirements = None
         self.config = {
-            "config": {"permissions": {"uif-stock-writer": {
+            "config": {"mcp_servers": {}, "plugins": {}, "permissions": {"uif-stock-writer": {
                 "filesystem": {"glob_scan_max_depth": None, **self.rules},
             }}},
             "origins": {f"permissions.uif-stock-writer.filesystem.{key}": {
@@ -122,13 +129,27 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
             if name == "config/read":
                 self.assertEqual(params["cwd"], str(self.root))
                 return self.config
+            if name == "configRequirements/read":
+                return {"requirements": self.requirements}
             if name == "thread/start":
+                self.assertEqual(params["config"]["projects"], {str(self.root): {"trust_level": "untrusted"}})
+                self.assertTrue(all(params["config"].get("features." + k) is False
+                                    for k in self.tool_policy.disabled_features))
                 self.assertNotIn("sandbox", params)
                 self.assertEqual(params["permissions"], "uif-stock-writer")
                 self.assertEqual(params["runtimeWorkspaceRoots"], [str(self.root)])
                 if drift_workspace:
                     (self.root / "proof.md").write_text("unowned prior change\n")
                 return self.thread_result
+            if name in {"thread/read", "experimentalFeature/list", "hooks/list"}:
+                self.assertEqual(params["threadId"], self.thread)
+                if name == "thread/read":
+                    self.assertIs(params["includeTurns"], False)
+                    return {"thread": {"id": self.thread, "cwd": str(self.root), "ephemeral": True}}
+                if name == "experimentalFeature/list":
+                    return {"data": [{"name": key, "enabled": False} for key in self.tool_policy.disabled_features],
+                            "nextCursor": None}
+                return {"data": [{"cwd": str(self.root), "hooks": [], "warnings": [], "errors": []}]}
             if name == "turn/start":
                 self.assertEqual(params["threadId"], self.thread)
                 self.assertNotIn("sandboxPolicy", params)
@@ -169,8 +190,113 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
             route=self.route, stock=self.port.stock, owner_pid=self.port.owner_pid,
             credential_epoch=self.port.credential_epoch, assert_isolated=self.port.assert_isolated,
             capture_authority=self.authority, limit_id=self.port.limit_id,
-            max_turn_seconds=self.port.max_turn_seconds, private_home=self.port.private_home,
+            max_turn_seconds=self.port.max_turn_seconds, private_home=self.port.private_home, thread_tool_policy=self.tool_policy,
         )
+
+    async def test_foo_site_binds_grant_reader_and_exact_thread_to_one_sender(self):
+        await self.setup_fixture()
+        self.protected_binding()
+        info = self.root.stat()
+        authority = replace(self.authority.return_value, workspace_directory=(info.st_dev, info.st_ino))
+        reader = AsyncMock(return_value=StockAuthorGrant(self.stage, self.turn, self.route, authority))
+        release = "uif1359-private-fixture"
+        self.port.stock.socket_path = f"/run/{release}/app.sock"
+        adapter = Adapter(self.route, AsyncMock(), lambda *_: None)
+        discovery = NormalProviderDiscovery((adapter,), clock=lambda: 1, interval=30, timeout=5)
+        checked = []
+
+        async def verify(prepared, pid, *, thread_tools=None):
+            self.assertEqual(pid, 1234)
+            self.assertEqual(prepared.directory, authority.workspace_directory)
+            self.assertEqual(tuple(f.path for f in prepared.preimage), authority.approved_paths)
+            if thread_tools is not None:
+                self.assertEqual(thread_tools.thread_id, self.thread)
+                self.assertEqual(thread_tools.workspace, str(self.root))
+                checked.append(thread_tools)
+            return True
+
+        def fixture_isolation(release, *, owner_pid, verify_enrolled_policy):
+            return verify_enrolled_policy
+
+        with patch.object(site, "_NATIVE_ROOT", self.root.parent), patch.object(
+            site, "bind_stock_writer_isolation", side_effect=fixture_isolation,
+        ), patch.object(site, "_private_socket_identity", return_value=(1, 2)):
+            finalize = site.prepare_foo_writer_release(
+                MixedRoutingRelease(discovery, self.owner), release=release, route=self.route,
+                stock=self.port.stock, owner_pid=self.port.owner_pid, credential_epoch=self.port.credential_epoch,
+                read_author_grant=reader, verify_enrolled_policy=verify, thread_tool_policy=self.tool_policy,
+                limit_id="codex", max_turn_seconds=20,
+            )
+            self.port = finalize(SimpleNamespace(_read_working_source=lambda _: self.source)).stock_author
+            self.rules = {":root": "read", ":workspace_roots": "write", str(self.port.private_home): "deny"}
+            self.config["config"]["permissions"]["uif-stock-writer"]["filesystem"] = {
+                "glob_scan_max_depth": None, **self.rules,
+            }
+            self.config["origins"] = {f"permissions.uif-stock-writer.filesystem.{k}": {
+                "name": {"type": "user", "profile": None, "file": str(self.port.private_home / "config.toml")},
+                "version": "sha256:" + "b" * 64,
+            } for k in self.rules}
+            reader.assert_not_awaited()
+            sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
+            request, frames = self.protocol()
+            with request, frames:
+                result = await sender.invoke(self.call)
+        self.assertEqual(reader.await_count, 2)
+        for call in reader.await_args_list:
+            self.assertEqual(call.args, (self.stage, self.turn))
+        self.assertEqual(len(checked), 2)
+        self.assertEqual(checked[0], checked[1])
+        self.assertEqual(result.author_receipt.operation, self.turn.invocation)
+        self.assertEqual(len(self.submitted()), 1)
+
+    async def test_exact_thread_observation_reaches_existing_verifier(self):
+        await self.setup_fixture()
+        self.protected_binding()
+        for lose_after_send in (False, True):
+            request, frames = self.protocol()
+            observed = []
+
+            async def verify(prepared, pid, *, thread_tools=None):
+                if thread_tools is None:
+                    return True
+                observed.append(thread_tools)
+                self.assertEqual(pid, self.port.owner_pid())
+                self.assertEqual((thread_tools.thread_id, thread_tools.workspace),
+                                 (self.thread, str(prepared.workspace)))
+                self.assertEqual(thread_tools.disabled_features, self.tool_policy.disabled_features)
+                return lose_after_send and not self.submitted()
+
+            self.port.assert_isolated.side_effect = verify
+            sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
+            with self.subTest(lose_after_send=lose_after_send), request, frames:
+                with self.assertRaises(UnconfirmedTurn if lose_after_send else Unavailable):
+                    await sender.invoke(self.call)
+                self.assertEqual(len(self.submitted()), int(lose_after_send))
+                self.assertEqual(len(observed), 1 + int(lose_after_send))
+
+    async def test_conflicting_managed_requirements_refuse_before_thread_creation(self):
+        for requirements in (
+            {"featureRequirements": {"hooks": True}},
+            {"featureRequirements": {"plugins": True}},
+            {"hooks": {"SessionStart": [{"fixture": True}]}},
+        ):
+            await self.setup_fixture()
+            self.requirements = requirements
+            request, frames = self.protocol()
+            sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
+            with self.subTest(requirements=requirements), request, frames, self.assertRaises(Unavailable):
+                await sender.invoke(self.call)
+            self.assertFalse(any(x.args[0] in ("thread/start", "turn/start") for x in self.request.await_args_list))
+
+    async def test_connector_configuration_refuses_before_creating_thread(self):
+        for key in ("mcp_servers", "plugins"):
+            await self.setup_fixture()
+            self.config["config"][key] = {"fixture": {}}
+            request, frames = self.protocol()
+            sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
+            with self.subTest(key=key), request, frames, self.assertRaises(Unavailable):
+                await sender.invoke(self.call)
+            self.assertFalse(any(x.args[0] in ("thread/start", "turn/start") for x in self.request.await_args_list))
 
     async def test_protected_stock_writer_checks_core_source_before_submission(self):
         await self.setup_fixture()
