@@ -1,4 +1,6 @@
+import asyncio
 from dataclasses import replace
+import hashlib
 from pathlib import Path
 import stat
 from types import SimpleNamespace
@@ -100,3 +102,100 @@ class FooWriterSiteTests(TestCase):
             self.assertIsNone(site._private_socket_identity(listener))
             parent.st_mode = stat.S_IFLNK | 0o750
             self.assertIsNone(site._private_socket_identity(listener))
+
+    def native_alias_fixture(self):
+        listener = Path("/run") / self.release / "app.sock"
+        daemon = Path("/tmp/codex-daemon-1000")
+        target = daemon / hashlib.sha256(str(listener).encode()).hexdigest()
+
+        def metadata(mode, uid, inode):
+            return SimpleNamespace(st_mode=mode, st_uid=uid, st_gid=uid, st_dev=1, st_ino=inode)
+
+        entries = {
+            Path("/run"): metadata(stat.S_IFDIR | 0o755, 0, 1),
+            listener.parent: metadata(stat.S_IFDIR | 0o750, 0, 2),
+            listener: metadata(stat.S_IFLNK | 0o777, 1000, 3),
+            Path("/tmp"): metadata(stat.S_IFDIR | 0o1777, 0, 4),
+            daemon: metadata(stat.S_IFDIR | 0o700, 1000, 5),
+            target: metadata(stat.S_IFSOCK | 0o600, 1000, 6),
+        }
+        return listener, target, entries
+
+    def test_native_codex_alias_authenticates_both_endpoints(self):
+        listener, target, entries = self.native_alias_fixture()
+        with patch.object(Path, "lstat", side_effect=entries.__getitem__, autospec=True), patch.object(
+            site.os, "readlink", return_value=str(target)
+        ):
+            identity = site._private_socket_identity(listener)
+            self.assertEqual(identity, (1, 1, 1, 2, 1, 3, 1, 4, 1, 5, 1, 6))
+            entries[listener].st_ino += 10
+            self.assertNotEqual(site._private_socket_identity(listener), identity)
+            entries[listener].st_ino -= 10
+            entries[target].st_ino += 10
+            self.assertNotEqual(site._private_socket_identity(listener), identity)
+
+    def test_native_alias_rejects_arbitrary_and_cross_account_targets(self):
+        listener, target, entries = self.native_alias_fixture()
+        for other in ("/tmp/arbitrary.sock", str(target).replace("1000", "1001"),
+                      str(target.parent / ("f" * 64)), "../" + target.name):
+            with self.subTest(target=other), patch.object(
+                Path, "lstat", side_effect=entries.__getitem__, autospec=True
+            ), patch.object(site.os, "readlink", return_value=other):
+                self.assertIsNone(site._private_socket_identity(listener))
+
+    def test_native_alias_rejects_unprotected_or_foreign_metadata(self):
+        listener, target, _ = self.native_alias_fixture()
+        cases = (
+            (listener, "st_uid", 0),
+            (listener.parent, "st_mode", stat.S_IFDIR | 0o777),
+            (listener.parent, "st_mode", stat.S_IFLNK | 0o750),
+            (Path("/run"), "st_mode", stat.S_IFLNK | 0o755),
+            (Path("/tmp"), "st_mode", stat.S_IFDIR | 0o777),
+            (Path("/tmp"), "st_mode", stat.S_IFLNK | 0o1777),
+            (Path("/tmp"), "st_uid", 1000),
+            (target.parent, "st_uid", 1001),
+            (target.parent, "st_mode", stat.S_IFDIR | 0o750),
+            (target.parent, "st_mode", stat.S_IFLNK | 0o700),
+            (target, "st_uid", 0),
+            (target, "st_mode", stat.S_IFSOCK | 0o660),
+            (target, "st_mode", stat.S_IFLNK | 0o600),
+        )
+        for path, field, value in cases:
+            _, _, entries = self.native_alias_fixture()
+            setattr(entries[path], field, value)
+            with self.subTest(path=path, field=field, value=value), patch.object(
+                Path, "lstat", side_effect=entries.__getitem__, autospec=True
+            ), patch.object(site.os, "readlink", return_value=str(target)):
+                self.assertIsNone(site._private_socket_identity(listener))
+
+    def test_native_alias_rejects_invisible_target(self):
+        listener, target, entries = self.native_alias_fixture()
+
+        def lstat(path):
+            if path == target:
+                raise FileNotFoundError(path)
+            return entries[path]
+
+        with patch.object(Path, "lstat", side_effect=lstat, autospec=True), patch.object(
+            site.os, "readlink", return_value=str(target)
+        ):
+            self.assertIsNone(site._private_socket_identity(listener))
+
+    def test_native_alias_policy_recheck_accepts_only_unchanged_endpoints(self):
+        for replaced in (None, "alias", "target"):
+            listener, target, entries = self.native_alias_fixture()
+
+            async def verify(*_):
+                if replaced is not None:
+                    entries[listener if replaced == "alias" else target].st_ino += 10
+                return True
+
+            self.inputs["verify_enrolled_policy"] = AsyncMock(side_effect=verify)
+            with patch.object(site, "bind_stock_writer_isolation") as isolation:
+                site.bind_foo_writer_site(self.base, author_adapter=self.author_adapter, **self.inputs)
+            current_policy = isolation.call_args.kwargs["verify_enrolled_policy"]
+            with self.subTest(replaced=replaced), patch.object(
+                Path, "lstat", side_effect=entries.__getitem__, autospec=True
+            ), patch.object(site.os, "readlink", return_value=str(target)):
+                self.assertEqual(asyncio.run(current_policy(object(), 123)), replaced is None)
+            self.inputs["verify_enrolled_policy"].assert_awaited_once()
