@@ -1,5 +1,6 @@
 """Durable Pool-owner preparation for authenticated ordinary no-write reviews."""
 
+import asyncio
 from dataclasses import asdict, dataclass
 import fcntl
 from hashlib import sha256
@@ -102,7 +103,7 @@ class OrdinaryPoolReviewOwner:
         self.custody, self.trust, self.root = custody, trust, record_root
         self.pool_class, self.prepare_launch = pool_class, prepare_launch
         self.admission_errors, self._fences = admission_errors, {}
-        self._core_route = core_route
+        self._core_pid, self._core_route = os.getpid(), core_route
         if any(value is not None for value in (core_profile, core_route, core_provider,
                                                 core_timeout_seconds, core_slot_root)):
             from ..provider_pool import ProviderRoute
@@ -125,6 +126,8 @@ class OrdinaryPoolReviewOwner:
             self._core_profile, self._core_provider = core_profile, core_provider
             self._core_timeout, self._core_slots = core_timeout_seconds, core_slot_root
         self._core_preparing = set()
+        self._core_calls = {}
+        self._core_lifetime = object()
 
     def _path(self, request):
         require(type(request) is ReviewEvaluationRequest
@@ -154,6 +157,7 @@ class OrdinaryPoolReviewOwner:
         return fd
 
     def _release_fence(self, original):
+        self._core_calls.pop(original, None)
         fd = self._fences.pop(original, None)
         if fd is None:
             return False
@@ -279,7 +283,7 @@ class OrdinaryPoolReviewOwner:
                      request.turn.runner, request.turn.model, request.turn.stage)
                 == (route.account_sha256, self.trust.profile_sha256, route.client, route.model,
                     'independent-review')
-                and os.getuid() == os.geteuid() == self.trust.owner_uid,
+                and os.getpid() == self._core_pid and os.getuid() == os.geteuid() == self.trust.owner_uid,
                 'ordinary_core_review_original')
         return request.original()
 
@@ -354,9 +358,11 @@ class OrdinaryPoolReviewOwner:
 
         original = self._core_original(request, route)
         assert_current = bind_current_guarded_review_assertion(call, reservation, request)
+        lifetime = self._core_lifetime
 
         async def current():
             await assert_current(request)
+            require(lifetime is self._core_lifetime, 'ordinary_core_review_owner_stopped')
             self.assert_core_review_current(call, reservation, request, route=route)
 
         await current()
@@ -423,6 +429,7 @@ class OrdinaryPoolReviewOwner:
                         'ordinary_core_review_admission')
             await current()
             _retain_handoff_original(self.root, original + '.core-admitted', wire(digest(record)), _LIMIT)
+            self._core_calls[original] = (asyncio.current_task(), call, reservation)
             return record['runner_request']
         except BaseException:
             if not was_held:
@@ -442,6 +449,33 @@ class OrdinaryPoolReviewOwner:
         pool = self.pool_class(self.trust.pool_root, self.trust.capacity)
         row = self._core_lease(pool, record['lease_id'], record['binding'])
         require(row is not None, 'ordinary_core_review_lease')
+        return record['runner_request']
+
+    def close_core_review_fences(self):
+        """Stop local launches while retaining every durable original for recovery."""
+        self._core_lifetime = object()
+        for original in self._core_calls.keys() | self._core_preparing:
+            self._release_fence(original)
+
+    def lookup_active_core_review(self, request, *, route):
+        """Start only with the current Native process still fencing its admitted slot."""
+        original = self._core_original(request, route)
+        record = self._core_record(original, request, route)
+        marker = self._core_read(original, '.core-admitted')
+        if marker is None:
+            return None
+        require(original in self._fences and original not in self._core_preparing and record is not None
+                and marker == wire(digest(record)) and self._core_read(original, '.core-terminal') is None,
+                'ordinary_core_review_start_fence')
+        active = self._core_calls.get(original)
+        require(active is not None and not active[0].done(), 'ordinary_core_review_start_fence')
+        _, call, reservation = active
+        require(callable(call.owns_review_dispatch) and call.owns_review_dispatch() is True,
+                'ordinary_core_review_start_custody')
+        self.assert_core_review_current(call, reservation, request, route=route)
+        pool = self.pool_class(self.trust.pool_root, self.trust.capacity)
+        row = self._core_lease(pool, record['lease_id'], record['binding'])
+        require(row is not None and row['status'] == 'running', 'ordinary_core_review_start_lease')
         return record['runner_request']
 
     def settle_core_review(self, request, terminal, *, route):

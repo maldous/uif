@@ -12,7 +12,7 @@ import os
 import socket
 
 from ..effect_authority import AuthorityIdentity, pinned_sha
-from ..handoff_store import Hold, decode, require, wire
+from ..handoff_store import Hold, decode, digest, require, wire
 from ..shared_issue_coordinator import _fence
 from .native_composition import OrdinaryCompletionSignal
 from .ordinary_evaluator_finalizer import GuardedNoWriteExit, GuardedNoWriteLaunch
@@ -202,3 +202,99 @@ def bind_controller_review_guard_client(*, endpoint, reviewer_uid, control_uid, 
     if include_prefork:
         return prepare_guarded, observe, start, observe_prefork
     return prepare_guarded, observe, start
+
+
+_CURRENT_SCHEMA = 'uif.current-controller-review-guard/1'
+
+
+def bind_current_controller_review_guard_ingress(*, release_sha256, profile_sha256,
+                                                lookup, start, observe, timeout=10):
+    """UID879 accepts only an exact Core request from the enrolled reviewer."""
+    from ..stokowski_native_guarded_review import _matches_result
+    from .ordinary_pool_review_transport import _core_request
+
+    pinned_sha(release_sha256)
+    pinned_sha(profile_sha256)
+    require(all(callable(item) for item in (lookup, start, observe)), 'current_controller_review_binding')
+
+    def serve(connection):
+        with connection:
+            require(os.getuid() == os.geteuid() == 879, 'current_controller_review_role')
+            _peer_equals(connection, 883)
+            raw = _read_deadline(connection, timeout, limit=_LIMIT)
+            body = decode(raw, limit=_LIMIT)
+            require(type(body) is dict and raw == wire(body) and set(body) == {
+                'schema', 'release_sha256', 'profile_sha256', 'action', 'request',
+            } and (body['schema'], body['release_sha256'], body['profile_sha256'])
+                == (_CURRENT_SCHEMA, release_sha256, profile_sha256), 'current_controller_review_request')
+            request = _core_request(body['request'], profile_sha256)
+            action = body['action']
+            if action == 'lookup':
+                value = lookup(request)
+                require(type(value) is bool, 'current_controller_review_admission')
+            elif action == 'start':
+                value = start(request)
+                require(value is None, 'current_controller_review_start')
+            else:
+                require(action == 'observe', 'current_controller_review_action')
+                result = observe(request)
+                require(result is None or _matches_result(request, result), 'current_controller_review_result')
+                value = None if result is None else {'session': result.evaluator_session_id, 'report': result.report}
+            connection.sendall(wire({'schema': _CURRENT_SCHEMA, 'action': action,
+                                     'request_sha256': digest(body['request']), 'result': value}))
+    return serve
+
+
+def bind_current_controller_review_guard_client(*, endpoint, reviewer_uid, control_uid, release_sha256,
+                                               profile_sha256, timeout=20):
+    """Authenticated current lookup, start and full-report observer for UID883."""
+    from ..stokowski_native_guarded_review import GuardedNativeReviewRequest, GuardedNativeReviewResult, _matches_result
+    from .ordinary_guarded_stock_child import NATIVE_REPORT_LIMIT, check_native_report
+
+    require(type(endpoint) is OwnerEndpoint and endpoint.uid == control_uid
+            and (reviewer_uid, control_uid) == (883, 879), 'current_controller_review_binding')
+    pinned_sha(release_sha256)
+    pinned_sha(profile_sha256)
+
+    def call(action, request):
+        require(os.getuid() == os.geteuid() == reviewer_uid and type(request) is GuardedNativeReviewRequest
+                and request.reviewer_profile_sha256 == profile_sha256, 'current_controller_review_role')
+        fields = asdict(request)
+        packet = wire({'schema': _CURRENT_SCHEMA, 'release_sha256': release_sha256,
+                       'profile_sha256': profile_sha256, 'action': action, 'request': fields})
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(timeout)
+            connection.connect(str(endpoint.path))
+            _peer_equals(connection, control_uid)
+            connection.sendall(packet)
+            connection.shutdown(socket.SHUT_WR)
+            raw = _read_deadline(connection, timeout, limit=_LIMIT)
+        reply = decode(raw, limit=_LIMIT)
+        require(type(reply) is dict and raw == wire(reply) and set(reply) == {
+            'schema', 'action', 'request_sha256', 'result',
+        } and (reply['schema'], reply['action'], reply['request_sha256'])
+            == (_CURRENT_SCHEMA, action, digest(fields)), 'current_controller_review_reply')
+        return reply['result']
+
+    def lookup(request):
+        result = call('lookup', request)
+        require(type(result) is bool, 'current_controller_review_admission')
+        return result
+
+    def start(request):
+        require(call('start', request) is None, 'current_controller_review_start')
+
+    def observe(request):
+        value = call('observe', request)
+        if value is None:
+            return None
+        require(type(value) is dict and set(value) == {'session', 'report'}, 'current_controller_review_result')
+        result = GuardedNativeReviewResult(request, value['session'], value['report'])
+        require(_matches_result(request, result), 'current_controller_review_result')
+        raw = result.report.encode()
+        report = decode(raw, limit=NATIVE_REPORT_LIMIT)
+        require(wire(report) == raw, 'current_controller_review_result')
+        check_native_report(report, request.candidate)
+        return result
+
+    return lookup, start, observe

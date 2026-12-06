@@ -39,8 +39,9 @@ def _protected_bytes(path, pin):
     return raw
 
 
-def _private_directory(path):
-    path.mkdir(mode=0o700, exist_ok=True)
+def _private_directory(path, *, create=True):
+    if create:
+        path.mkdir(mode=0o700, exist_ok=True)
     info = path.lstat()
     require(stat.S_ISDIR(info.st_mode) and (info.st_uid, info.st_gid) == (1000, 1000)
             and stat.S_IMODE(info.st_mode) == 0o700, 'ordinary_foo_native_pool_stage')
@@ -85,7 +86,7 @@ def build_foo_native_pool_owner(*, config, stock, projects, core_route=None):
         exec(compile(_protected_bytes(module_path, config['capacity_module_sha256']), str(module_path),
                      'exec', dont_inherit=True), capacity.__dict__)
         for directory in (_STAGE, _STAGE / 'operations', _STAGE / 'records'):
-            _private_directory(directory)
+            _private_directory(directory, create=core_route is None)
 
         async def provider_proof():
             try:

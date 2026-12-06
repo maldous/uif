@@ -755,9 +755,11 @@ run within the configured review timeout. After restart, Core can observe its
 retained original using the protected recovery reader. The evaluator and its
 full-report reader still require the guard owner's registered helper and slot.
 
-For an ordinary Core review, the Foo site supplies `MixedRoutingRelease.guarded_review`
-from `bind_foo_core_review_port` with the registered review route, managed
-Codex binding and pinned Pool configuration. The site's capacity module comes
+For an ordinary Core review, the Foo site exports the installer returned by
+`bind_foo_core_review_site` with the registered review route, managed Codex
+binding, pinned Pool configuration and the Native owner's enrolled current
+socket. Core and the guard's readback share the same Pool owner for the
+lifetime of the UIF coordinator. The site's capacity module comes
 from `render_core_review_capacity` applied to the enrolled source. It admits
 the original checkpoint branch under the existing read-only capacity policy.
 Core captures the posted author settlement before recording its review intent.
@@ -765,12 +767,18 @@ The Native owner checks that intent against the captured request and sealed
 checkpoint before and after reading the included account's current allowance.
 The resulting lease and slot belong to one issue, run and attempt.
 
-The guard obtains the launch pins from the Native owner's
-`lookup_core_review` for that request. Its typed helper observes the slot,
-and `observe_current_typed_native_review` verifies the full candidate-bound
-report and independent evaluator session. The owner consumes the authenticated
-helper terminal through `settle_core_review` to release capacity. The site
-needs those authenticated callbacks and the UID 883 receiver for live use.
+UID 879 serves `run_current_review_controller` with its pinned current-site
+configuration. It obtains the launch pins from the Native owner. A new start
+requires the still-running Core task, its current claim and an active Pool
+lease. After the helper exits, `observe_current_typed_native_review` verifies
+the full candidate-bound report and independent evaluator session. The owner
+consumes the authenticated helper terminal to release capacity.
+
+UID 883 serves `run_foo_current_guarded_review` with the registered no-write
+profile, enrolled runner, included reviewer account pin, release digest and
+current UID 879 endpoint. The role owners provision the current listener
+parents with the existing peer access. The proposed endpoint paths and the
+prepared package alone do not attest that the host has enrolled the roles.
 Existing historical review callers retain their original launch and verdict
 interfaces.
 

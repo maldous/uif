@@ -218,6 +218,15 @@ class CurrentCoreReviewCapacityTest(IsolatedAsyncioTestCase):
             self.core, self.issue, self.stage, publication, self.assert_current,
         )
 
+    def model_call(self, retain_request):
+        task = asyncio.current_task()
+
+        def owns_review_dispatch():
+            return _owns_stage(self.core, self.issue, self.attempt, task)
+
+        return ModelCall(self.turn, self.stage, "", None, None, self.assert_current, retain_request,
+                         owns_review_dispatch=owns_review_dispatch)
+
     def owner(self):
         return OrdinaryPoolReviewOwner(
             custody=self.custody, trust=self.trust, record_root=self.records,
@@ -274,7 +283,7 @@ class CurrentCoreReviewCapacityTest(IsolatedAsyncioTestCase):
             retained = GuardedNativeReviewRequest(**(fields | {"turn": self.turn}))
             self.save_settlement(intent | {"guarded_review_request": fields})
 
-        call = ModelCall(self.turn, self.stage, "", None, None, self.assert_current, retain)
+        call = self.model_call(retain)
 
         async def send_via(owner):
             def client_factory(route, profile, *, timeout_seconds, assert_current=None):
@@ -433,7 +442,7 @@ class CurrentCoreReviewCapacityTest(IsolatedAsyncioTestCase):
             self.route, self.profile.fingerprint(), submit, observe, core_pool_owner=self.owner(),
         )
         sender = await reserve_guarded_native_review(publication, self.stage, self.choice, reservation, port)
-        call = ModelCall(self.turn, self.stage, "", None, None, self.assert_current, Mock())
+        call = self.model_call(Mock())
         (self.workspace / "proof.md").write_text("changed after checkpoint\n")
         publication.git(self.workspace, "commit", "-qam", "different candidate")
         with self.assertRaisesRegex(Unavailable, "candidate evidence"):
@@ -470,7 +479,7 @@ class CurrentCoreReviewCapacityTest(IsolatedAsyncioTestCase):
             self.route, self.profile.fingerprint(), submit, observe, core_pool_owner=self.owner(),
         )
         sender = await reserve_guarded_native_review(publication, self.stage, self.choice, reservation, port)
-        call = ModelCall(self.turn, self.stage, "", None, None, self.assert_current, retain)
+        call = self.model_call(retain)
         with self.assertRaises(UnconfirmedTurn):
             await sender.invoke(call)
         self.quota.assert_awaited_once()

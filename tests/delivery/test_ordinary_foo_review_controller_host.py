@@ -209,3 +209,92 @@ class ControllerHostPreparedTest(unittest.TestCase):
                 self.case.reviewer, 'd'*64)
             self.assertTrue(guard.observe_prefork(request))
         callback.assert_called_once_with(request, self.case.current)
+
+
+class CurrentControllerReviewTest(unittest.TestCase):
+    def setUp(self):
+        from test_ordinary_foo_review_guard import FixedReviewGuardTest
+
+        fixture = FixedReviewGuardTest()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        self.request, helper, self.runner = fixture._native_proof(current=True)
+        self.helper = replace(helper, controller_uid=879)
+        self.terminal = self.runner.pop('reply')
+        self.terminal['schema'] = host._HELPER_SCHEMA
+        self.terminal['terminal'] = self.terminal['ordinary_proof']['terminal']
+        self.runner['workspace_key'] = 'ledger-' + digest({'original_id': self.request.original()})
+        self.lookup = Mock(return_value=self.runner)
+        self.active = Mock(return_value=self.runner)
+        self.settle = Mock()
+        self.guard = host.CurrentControllerReview(
+            self.helper, self.request.reviewer_profile_sha256, self.runner['role_policy_sha256'],
+            self.lookup, self.settle, self.active,
+        )
+        self.absent = {'schema': host._HELPER_SCHEMA, 'state': 'absent',
+                       'request_sha256': self.runner['launch_sha256'], 'exit_code': None,
+                       'receipt_sha256': None, 'output_sha256': None}
+        self.enterContext(patch.object(host.os, 'getuid', return_value=879))
+        self.enterContext(patch.object(host.os, 'geteuid', return_value=879))
+
+    def test_only_active_original_may_start_and_lost_start_remains_observation(self):
+        with patch.object(TypedRoleHelper, 'call') as helper:
+            self.active.return_value = None
+            with self.assertRaisesRegex(Hold, 'inactive'):
+                self.guard.start(self.request)
+            helper.assert_not_called()
+            self.active.return_value = self.runner
+            helper.side_effect = [self.absent, TimeoutError(), self.absent | {'state': 'running'}]
+            with self.assertRaises(TimeoutError):
+                self.guard.start(self.request)
+            replace(self.guard).start(self.request)
+            self.assertEqual([c.args[0] for c in helper.call_args_list], ['observe', 'start', 'observe'])
+        for observation in (self.absent | {'state': 'uncertain'}, self.absent | {'state': 'prepared'},
+                            self.absent | {'state': 'refused-before-fork'}, self.absent | {'extra': 1}):
+            with self.subTest(observation=observation), patch.object(TypedRoleHelper, 'call', return_value=observation) as helper:
+                with self.assertRaisesRegex(Hold, 'uncertain'):
+                    self.guard.start(self.request)
+                helper.assert_called_once_with('observe', self.runner['slot'])
+
+    def test_exact_full_report_and_terminal_are_both_recoverable_after_lost_ack(self):
+        self.settle.side_effect = [TimeoutError(), None]
+        with patch.object(TypedRoleHelper, 'call', return_value=self.terminal) as helper:
+            with self.assertRaises(TimeoutError):
+                self.guard.observe(self.request)
+            result = replace(self.guard).observe(self.request)
+            self.assertEqual(result.evaluator_session_id, 'reviewer-session')
+            self.assertEqual(result.request, self.request)
+            self.assertIn(self.request.candidate, result.report)
+            self.assertEqual([c.args[0] for c in helper.call_args_list], ['observe', 'observe'])
+        self.active.assert_not_called()
+        self.assertEqual(self.settle.call_args_list[0], self.settle.call_args_list[1])
+        self.assertEqual(self.settle.call_args.args[1]['terminal'], self.terminal['terminal'])
+
+    def test_bad_policy_and_forged_terminal_do_not_settle(self):
+        with patch.object(TypedRoleHelper, 'call') as helper:
+            self.lookup.return_value = self.runner | {'role_policy_sha256': 'c'*64}
+            with self.assertRaisesRegex(Hold, 'policy'):
+                self.guard.observe(self.request)
+            helper.assert_not_called()
+            self.lookup.return_value = self.runner
+            helper.return_value = self.terminal | {'terminal': {'state': 'exited-clean'}}
+            with self.assertRaises(Hold):
+                self.guard.observe(self.request)
+            self.settle.assert_not_called()
+
+    def test_current_site_refuses_historical_endpoints_before_binding(self):
+        config = {'schema': 'uif.current-review-controller-host/1', 'release_sha256': 'a'*64,
+                  'profile_sha256': self.request.reviewer_profile_sha256, 'role_policy_sha256': 'c'*64,
+                  'listener_endpoint': {'path': '/run/test-current-guard/review-guard.sock', 'uid': 879},
+                  'native_pool_endpoint': {'path': '/run/test-current-native/review-pool.sock', 'uid': 1000},
+                  'typed_helper': {'path': str(self.helper.path), 'sha256': self.helper.sha256}}
+        listener, ingress = host._current_controller_site(config, digest(config))
+        self.assertEqual(listener.uid, 879)
+        self.assertTrue(callable(ingress))
+        for key, path in (('native_pool_endpoint', host._POOL_SOCKET),
+                          ('listener_endpoint', host._RECOVERY_ROOT / 'controller/review-guard.sock')):
+            changed = config | {key: config[key] | {'path': str(path)}}
+            with self.subTest(path=path), self.assertRaisesRegex(Hold, 'site'):
+                host._current_controller_site(changed, digest(changed))
+        with self.assertRaisesRegex(Hold, 'site'):
+            host._current_controller_site(config, 'f'*64)
