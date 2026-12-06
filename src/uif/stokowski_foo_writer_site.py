@@ -1,6 +1,8 @@
 """Compose the enrolled Foo stock writer without changing other native roles."""
 
 from dataclasses import replace
+import hashlib
+import os
 from pathlib import Path
 import stat
 
@@ -23,8 +25,38 @@ def _private_socket_identity(path):
     if (
         not stat.S_ISDIR(root.st_mode) or root.st_uid != 0 or root.st_mode & 0o022
         or not stat.S_ISDIR(runtime.st_mode) or runtime.st_uid not in (0, 1000) or runtime.st_mode & 0o022
-        or not stat.S_ISSOCK(listener.st_mode) or listener.st_uid not in (0, 1000)
     ):
+        return None
+    identity = (root.st_dev, root.st_ino, runtime.st_dev, runtime.st_ino, listener.st_dev, listener.st_ino)
+    if stat.S_ISLNK(listener.st_mode):
+        # Codex 0.171 publishes an alias to the hash of the absolute advertised
+        # path. Recognize only that native layout; never follow arbitrary links.
+        if path.parent.parent != Path("/run") or listener.st_uid != 1000:
+            return None
+        daemon_path = Path("/tmp/codex-daemon-1000")
+        target_path = daemon_path / hashlib.sha256(os.fsencode(path)).hexdigest()
+        try:
+            if os.readlink(path) != str(target_path):
+                return None
+            temporary = daemon_path.parent.lstat()
+            daemon = daemon_path.lstat()
+            target = target_path.lstat()
+        except OSError:
+            # An invisible target (including a different PrivateTmp namespace)
+            # cannot authenticate the alias in this caller's namespace.
+            return None
+        if (
+            not stat.S_ISDIR(temporary.st_mode) or temporary.st_uid != 0
+            or not temporary.st_mode & stat.S_ISVTX
+            or not stat.S_ISDIR(daemon.st_mode) or daemon.st_uid != 1000
+            or stat.S_IMODE(daemon.st_mode) != 0o700
+            or not stat.S_ISSOCK(target.st_mode) or target.st_uid != 1000
+            or stat.S_IMODE(target.st_mode) != 0o600
+        ):
+            return None
+        return (*identity, temporary.st_dev, temporary.st_ino,
+                daemon.st_dev, daemon.st_ino, target.st_dev, target.st_ino)
+    if not stat.S_ISSOCK(listener.st_mode) or listener.st_uid not in (0, 1000):
         return None
     # A foreign user must not both traverse the runtime directory and connect
     # to the App Server. Owner-only directories can protect permissive sockets.
@@ -33,7 +65,7 @@ def _private_socket_identity(path):
 
     if foreign_access(runtime, 0o010, 0o001) and foreign_access(listener, 0o020, 0o002):
         return None
-    return (root.st_dev, root.st_ino, runtime.st_dev, runtime.st_ino, listener.st_dev, listener.st_ino)
+    return identity
 
 
 def bind_foo_writer_site(base, *, release, route, stock, owner_pid, credential_epoch,
