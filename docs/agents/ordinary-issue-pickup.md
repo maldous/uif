@@ -746,6 +746,20 @@ and observation for the exact existing attempt. A submission receipt
 confirms the original was recorded. Only the separately observed full
 terminal report can advance native review.
 
+On Foo, the fixed UID 883 entry point is
+`uif.stokowski_cloudflare.ordinary_foo_current_reviewer_host`. The protected
+launcher loads this module from the reviewed release with isolated Python,
+site imports disabled and bytecode writes disabled. It reads
+`/etc/uif-stokowski/current-reviewer.json` and checks its canonical digest
+against `UIF_CURRENT_REVIEWER_CONFIG_SHA256` in the protected unit. The site
+file pins the enrolled reviewer and profile-bootstrap records, current release,
+guard endpoint, timeout and retirement setting. Its `quota_account_sha256`
+must come from the current Native review route's authenticated
+`account/rateLimits/read` account ID. The stock login has a separate identity
+check. The worker uses the registered read-only runner provenance and the
+current guard's exact-attempt protocol. Check the listener as UID 883 and
+verify its peer from Core before selecting the route.
+
 The native site can select `bind_guarded_native_review_site_port` for the
 registered reviewer and enable `core_challenge` on its receiver. For active
 observations and submissions, the reviewer asks the connected Core task to
