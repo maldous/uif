@@ -18,6 +18,8 @@ WRAPPER_SHA256 = 'a6b4735319af6403f21a99eb4257a9c02c576afc7209e99ba98124e25e6346
 PACKAGE_MANIFEST_SHA256 = '97c1440cd62386628b56c0a4564465d488df41052d5c232fa4a97b0cd8751f67'
 STREAM_SOURCE_SHA256 = '26d0c6c71cf79399505243495d1da373057df384553d82a041a6b755725687e1'
 HANDOFF_STORE_SHA256 = '0bc48e2cf927ad3cde548b6413e96fbdc6eeae807d767a1e827fcd181a84616f'
+# The retained Foo release contains the interpreter already pinned by the helper.
+_REVIEW_PYTHON = '/opt/uif-stokowski/uif1313-normal-uif1348-414fd1d9/venv/bin/python3.12'
 _SCHEMA = 'uif.ordinary-typed-review-helper/1'
 _MANIFEST_SCHEMA = 'uif-role-package/1'
 _HEX = re.compile(r'[a-f0-9]{64}\Z')
@@ -109,6 +111,7 @@ def _render_wrapper(raw, *, package_root, manifest_sha256, broker_sha256):
     manifest = str(root.parent / 'uif-role-package.json')
     source = raw.decode('utf-8')
     replacements = (
+        ("python='/usr/bin/python3.12'", f"python='{_REVIEW_PYTHON}'"),
         ("helper='/opt/uif-stokowski/private-tmp-fix-20261113-a1/uif/role_broker.py'",
          f"helper='{helper}'"),
         (f"helper_sha='{BROKER_SHA256}'", f"helper_sha='{broker_sha256}'"),
