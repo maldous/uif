@@ -94,6 +94,7 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
                           "primary": {"usedPercent": 25, "windowDurationMins": 300,
                                       "resetsAt": int(time.time()) + 600}}}}
         self.rules = {":root": "read", ":workspace_roots": "write", str(self.port.private_home): "deny"}
+        self.requirements = None
         self.config = {
             "config": {"mcp_servers": {}, "plugins": {}, "permissions": {"uif-stock-writer": {
                 "filesystem": {"glob_scan_max_depth": None, **self.rules},
@@ -128,7 +129,10 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
             if name == "config/read":
                 self.assertEqual(params["cwd"], str(self.root))
                 return self.config
+            if name == "configRequirements/read":
+                return {"requirements": self.requirements}
             if name == "thread/start":
+                self.assertEqual(params["config"]["projects"], {str(self.root): {"trust_level": "untrusted"}})
                 self.assertTrue(all(params["config"].get("features." + k) is False
                                     for k in self.tool_policy.disabled_features))
                 self.assertNotIn("sandbox", params)
@@ -269,6 +273,20 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
                     await sender.invoke(self.call)
                 self.assertEqual(len(self.submitted()), int(lose_after_send))
                 self.assertEqual(len(observed), 1 + int(lose_after_send))
+
+    async def test_conflicting_managed_requirements_refuse_before_thread_creation(self):
+        for requirements in (
+            {"featureRequirements": {"hooks": True}},
+            {"featureRequirements": {"plugins": True}},
+            {"hooks": {"SessionStart": [{"fixture": True}]}},
+        ):
+            await self.setup_fixture()
+            self.requirements = requirements
+            request, frames = self.protocol()
+            sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
+            with self.subTest(requirements=requirements), request, frames, self.assertRaises(Unavailable):
+                await sender.invoke(self.call)
+            self.assertFalse(any(x.args[0] in ("thread/start", "turn/start") for x in self.request.await_args_list))
 
     async def test_connector_configuration_refuses_before_creating_thread(self):
         for key in ("mcp_servers", "plugins"):

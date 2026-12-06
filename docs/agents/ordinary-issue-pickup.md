@@ -747,7 +747,10 @@ serving connection checks.
 For new private Codex author turns, pass the issuer's disabled feature names as
 `thread_tool_policy=StockThreadToolPolicy(frozenset(...))` to the Foo writer
 site. The ordinary writer accepts no plugin or MCP server declarations in the
-checkout-specific configuration. It applies the issuer's feature restrictions
+checkout-specific configuration. The thread request explicitly keeps its checkout
+untrusted so App Server cannot promote it and load additional project settings
+during creation. Before creation the writer checks the peer's managed feature
+requirements and hook declarations against the restrictions. It applies the issuer's feature restrictions
 to the ephemeral thread without editing global configuration. On the same
 authenticated connection it reads the exact thread and workspace, all feature
 pages and the hook inventory. The existing verifier still receives

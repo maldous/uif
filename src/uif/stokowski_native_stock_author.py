@@ -21,7 +21,9 @@ from .stokowski_native_author_receipt import (
 )
 from .stokowski_native_provider_runner import ModelCall, ReservedSender
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
-from .stokowski_stock_thread_tools import StockThreadToolPolicy, read_stock_thread_tools
+from .stokowski_stock_thread_tools import (
+    StockThreadToolPolicy, read_stock_thread_tools, verify_stock_start_requirements,
+)
 
 
 _WRITER_PROFILE = "uif-stock-writer"
@@ -211,6 +213,9 @@ async def _start_writer_thread(rpc, workspace, model, tool_policy):
         "config": {
             "features.multi_agent": False, "features.multi_agent_v2": False,
             "agents.enabled": False,
+            # A writable cwd otherwise lets App Server promote an undecided project
+            # and reload checkout configuration before the thread exists.
+            "projects": {workspace: {"trust_level": "untrusted"}},
             **tool_policy.thread_overrides(),
         },
     })
@@ -241,6 +246,7 @@ async def _author_result(port, call, prepared, reservation):
                 await _account(rpc, port, allowance=True)
                 await _verify_private_login(rpc, port)
                 version = await _writer_policy_version(rpc, workspace, port.private_home)
+                await verify_stock_start_requirements(rpc, port.thread_tool_policy)
                 await call.assert_current()
                 if (_socket_identity(connection, port.owner_pid) != pid
                         or port.credential_epoch() != route.credential_epoch_sha256):

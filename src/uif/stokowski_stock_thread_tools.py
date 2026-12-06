@@ -37,6 +37,29 @@ class StockThreadToolEvidence:
     disabled_hook_count: int
 
 
+async def verify_stock_start_requirements(rpc, policy):
+    """Refuse managed requirements that would override the restricted launch."""
+    reply = await rpc.request("configRequirements/read", {})
+    if type(reply) is not dict or "requirements" not in reply:
+        raise ValueError("Missing stock startup requirements")
+    requirements = reply["requirements"]
+    if requirements is None:
+        return
+    if type(requirements) is not dict:
+        raise ValueError("Invalid stock startup requirements")
+    features = requirements.get("featureRequirements")
+    if features is not None and (
+        type(features) is not dict
+        or any(features[name] is not False for name in policy.disabled_features if name in features)
+    ):
+        raise ValueError("Managed requirements conflict with the enrolled stock features")
+    hooks = requirements.get("hooks")
+    if hooks is not None and (
+        type(hooks) is not dict or any(value not in (None, []) for value in hooks.values())
+    ):
+        raise ValueError("Managed startup hooks are outside the enrolled stock policy")
+
+
 async def _read_thread_features(rpc, thread_id):
     features = {}
     params = {"threadId": thread_id, "limit": _FEATURE_PAGE_LIMIT}
