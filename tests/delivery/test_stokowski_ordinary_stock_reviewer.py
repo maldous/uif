@@ -124,6 +124,34 @@ class OrdinaryStockReviewerTest(IsolatedAsyncioTestCase):
             self.assertIn('Disposable document change', retained.call_args.kwargs['prompt'])
             sender.assert_not_awaited()
 
+    async def test_sender_rechecks_retained_original_after_metadata_with_the_same_claim(self):
+        post = AsyncMock()
+        owned = Mock(return_value=True)
+        assert_core = AsyncMock()
+        turn = TurnKey(self.issue.id, self.stage.stage, self.stage.run, self.stage.attempt,
+                       self.request.operation_id, self.route.client, self.route.model)
+        call = ModelCall(turn, self.stage, 'exact prompt', None, None, assert_core, owns_review_dispatch=owned)
+        original = Mock(side_effect=[None, Hold('durable original changed')])
+
+        async def worker(captured):
+            await captured.assert_current()
+            await AsyncMock()()  # Protected metadata I/O completes before the duplex challenge.
+            await captured.assert_current()
+            await post()
+
+        with patch('uif.stokowski_trial_hosted_transport.bind_hosted_trial_sender', return_value=worker), \
+             patch('uif.stokowski_ordinary_hosted_ports.native_review_context', new_callable=AsyncMock) as context, \
+             patch('uif.stokowski_ordinary_hosted_review_recovery.assert_retained_ordinary_hosted_review', original):
+            reserved = await self.reserve(self.observed)
+            with self.assertRaisesRegex(Unavailable, 'lost the retained Core original'):
+                await reserved.invoke.sender(call)
+        post.assert_not_awaited()
+        self.assertEqual(context.await_count, 2)
+        self.assertEqual(assert_core.await_count, 2)
+        self.assertEqual(owned.call_count, 4)
+        self.assertEqual(original.call_count, 2)
+        self.assertEqual(original.call_args.kwargs['prompt'], call.prompt)
+
     def test_catalogue_cannot_activate_an_unbound_reviewer(self):
         unbound = replace(self.route, route_id='unbound-review')
         old = Adapter(unbound, AsyncMock(), Mock())
