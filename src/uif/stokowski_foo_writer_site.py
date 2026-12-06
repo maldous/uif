@@ -149,6 +149,7 @@ def prepare_foo_writer_release(base, *, release, route, stock, owner_pid, creden
             owner, publication, route=route, stock=stock, owner_pid=owner_pid,
             credential_epoch=credential_epoch, assert_isolated=isolated,
             capture_authority=capture_authority, limit_id=limit_id, max_turn_seconds=max_turn_seconds,
+            private_home=Path("/var/lib/uif-stokowski") / release / "profile",
         )
         return replace(base, stock_author=author)
 

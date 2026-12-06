@@ -732,6 +732,29 @@ peer and exercise the existing per-attempt sandbox for writes under
 Keep the two detached files out of the
 systemd load path until the issuer supplies that registration.
 
+For private stock authoring, keep the default connection profile read-only.
+The private configuration must supply an enrolled named profile
+`uif-stock-writer`. Its filesystem rules grant `:root` read access,
+`:workspace_roots` write access and deny the entire dedicated profile
+directory. The sender verifies the source of these rules on the private
+peer for the prepared checkout. It requests that named profile and only the
+Core workspace as the runtime root. It checks the effective thread response
+and leaves those permissions in place for the turn. The protected site
+still verifies its independently pinned configuration, effective tools and
+exact grant. An older read-only connection-only configuration can continue
+serving connection checks.
+
+For the Codex route credential epoch, use the existing custodian's
+independently recorded digest of the active managed login's `activeSessionId`
+(canonical JSON using `uif.handoff_store.digest`). The sender reads
+`accountSession/list` with `refreshWorkspaceMetadata=false` between
+authenticated account reads with token refresh disabled. It matches the
+active session, user and selected workspace to the route, and rejects the
+legacy user-ID fallback. This identifies the local managed sign-in across
+ordinary token rotation. Live included allowance, owner authorization and
+the per-attempt workspace grant retain their existing checks. Recover an
+uncertain send from its original settlement.
+
 For the Foo assessment pool, the protected mixed configuration can call
 `commission_foo_assessment` with the enabled base release, its enrolled
 stock subscription and route, the approved hosted assessment descriptors,

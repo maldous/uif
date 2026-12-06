@@ -46,7 +46,7 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
         self.stage = NativeStage(self.issue_id, "UIF-1", "investigate", "author", 3, 2,
                                  "f" * 64, "auto", self.root)
         self.route = ProviderRoute("stock-author", "codex", "codex", self.model, "a" * 64,
-                                   digest("fixture-subscription"), "c" * 64, "d" * 64,
+                                   digest("fixture-subscription"), digest("fixture-login"), "d" * 64,
                                    self.workspace_id, self.project_id, "maldous/uif", frozenset({"author"}))
         self.turn = TurnKey(self.stage.issue_id, "investigate", 3, 2, "e" * 32, "codex", self.model)
         self.guard = AsyncMock()
@@ -75,14 +75,31 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
         ))
         self.port = StockNativeAuthorPort(self.route, stock, lambda: 1234,
                                           lambda: self.route.credential_epoch_sha256,
-                                          AsyncMock(return_value=True), self.authority, "codex", 20)
+                                          AsyncMock(return_value=True), self.authority, "codex", 20,
+                                          self.root.parent / "profile")
         self.user = {"account": {"type": "chatgpt", "planType": "pro"}, "userId": "fixture-user"}
+        self.sessions = {"activeSessionId": "fixture-login", "sessions": [{
+            "isActive": True, "sessionId": "fixture-login", "userId": "fixture-user",
+            "selectedWorkspaceAccountId": "fixture-subscription",
+        }]}
         self.quota = {"accountId": "fixture-subscription", "ordinaryUsageAllowed": True,
                       "rateLimitsByLimitId": {"codex": {
                           "limitId": "codex", "spendControlReached": False, "secondary": None,
                           "primary": {"usedPercent": 25, "windowDurationMins": 300,
                                       "resetsAt": int(time.time()) + 600}}}}
+        self.rules = {":root": "read", ":workspace_roots": "write", str(self.port.private_home): "deny"}
+        self.config = {
+            "config": {"permissions": {"uif-stock-writer": {
+                "filesystem": {"glob_scan_max_depth": None, **self.rules},
+            }}},
+            "origins": {f"permissions.uif-stock-writer.filesystem.{key}": {
+                "name": {"type": "user", "profile": None, "file": str(self.port.private_home / "config.toml")},
+                "version": "sha256:" + "b" * 64,
+            } for key in self.rules},
+        }
         self.thread_result = {
+            "activePermissionProfile": {"id": "uif-stock-writer", "extends": None},
+            "runtimeWorkspaceRoots": [str(self.root)],
             "modelProvider": "openai", "model": self.model, "serviceTier": "default",
             "approvalPolicy": "never", "cwd": str(self.root),
             "thread": {"id": self.thread, "ephemeral": True, "modelProvider": "openai"},
@@ -99,17 +116,28 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
         async def request(name, params):
             if name == "initialize":
                 return {}
+            if name == "accountSession/list":
+                self.assertEqual(params, {"refreshWorkspaceMetadata": False})
+                return self.sessions
+            if name == "config/read":
+                self.assertEqual(params["cwd"], str(self.root))
+                return self.config
             if name == "thread/start":
-                self.assertEqual(params["sandbox"], "workspace-write")
+                self.assertNotIn("sandbox", params)
+                self.assertEqual(params["permissions"], "uif-stock-writer")
+                self.assertEqual(params["runtimeWorkspaceRoots"], [str(self.root)])
                 if drift_workspace:
                     (self.root / "proof.md").write_text("unowned prior change\n")
                 return self.thread_result
             if name == "turn/start":
                 self.assertEqual(params["threadId"], self.thread)
+                self.assertNotIn("sandboxPolicy", params)
+                self.assertNotIn("permissions", params)
                 (self.root / "proof.md").write_text("proved postimage\n")
                 return {"turn": {"id": "turn-1"}}
             current_turn = self.request.await_args_list
             if name == "account/read":
+                self.assertEqual(params, {"refreshToken": False})
                 past_turn = any(row.args[0] == "turn/start" for row in current_turn)
                 return final_user if past_turn and final_user else self.user
             self.assertEqual(name, "account/rateLimits/read")
@@ -141,7 +169,7 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
             route=self.route, stock=self.port.stock, owner_pid=self.port.owner_pid,
             credential_epoch=self.port.credential_epoch, assert_isolated=self.port.assert_isolated,
             capture_authority=self.authority, limit_id=self.port.limit_id,
-            max_turn_seconds=self.port.max_turn_seconds,
+            max_turn_seconds=self.port.max_turn_seconds, private_home=self.port.private_home,
         )
 
     async def test_protected_stock_writer_checks_core_source_before_submission(self):
@@ -211,6 +239,59 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
                 with request, frames, self.assertRaisesRegex(Unavailable, "refused before turn"):
                     await sender.invoke(self.call)
                 self.assertFalse(self.submitted())
+
+    async def test_wrong_profile_root_or_untrusted_rule_source_refuses_before_send(self):
+        for fault in ("wrong-profile", "extra-root", "inherited", "missing-deny", "project-origin"):
+            with self.subTest(fault=fault):
+                await self.setup_fixture()
+                name = "uif-stock-writer"
+                profile = self.config["config"]["permissions"][name]
+                if fault == "wrong-profile":
+                    self.thread_result["activePermissionProfile"]["id"] = ":workspace"
+                elif fault == "extra-root":
+                    self.thread_result["runtimeWorkspaceRoots"].append(str(self.root.parent))
+                elif fault == "inherited":
+                    profile["extends"] = ":workspace"
+                elif fault == "missing-deny":
+                    del profile["filesystem"][str(self.port.private_home)]
+                else:
+                    self.config["origins"][f"permissions.{name}.filesystem.:root"]["name"]["type"] = "project"
+                sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
+                request, frames = self.protocol()
+                with request, frames, self.assertRaises(Unavailable):
+                    await sender.invoke(self.call)
+                self.assertFalse(self.submitted())
+
+    async def test_private_login_or_policy_drift_uses_original_send_boundary(self):
+        for fault in ("legacy-user", "workspace", "ambiguous", "edition-before", "edition-after", "login-after"):
+            with self.subTest(fault=fault):
+                await self.setup_fixture()
+                if fault == "legacy-user":
+                    self.sessions["activeSessionId"] = self.user["userId"]
+                elif fault == "workspace":
+                    self.sessions["sessions"][0]["selectedWorkspaceAccountId"] = "different-workspace"
+                elif fault == "ambiguous":
+                    self.sessions["sessions"] *= 2
+                sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
+                request, frames = self.protocol()
+                original = self.request.side_effect
+
+                async def drift(name, params):
+                    if name == "config/read":
+                        count = sum(row.args[0] == name for row in self.request.await_args_list)
+                        if (fault, count) in (("edition-before", 2), ("edition-after", 3)):
+                            for origin in self.config["origins"].values():
+                                origin["version"] = "sha256:" + "9" * 64
+                    if fault == "login-after" and name == "accountSession/list" and self.submitted():
+                        self.sessions["activeSessionId"] = "new-login"
+                        self.sessions["sessions"][0]["sessionId"] = "new-login"
+                    return await original(name, params)
+
+                self.request.side_effect = drift
+                after_send = fault in ("login-after", "edition-after")
+                with request, frames, self.assertRaises(UnconfirmedTurn if after_send else Unavailable):
+                    await sender.invoke(self.call)
+                self.assertEqual(len(self.submitted()), int(after_send))
 
     async def test_wrong_sandbox_or_initial_account_refuses_before_submit(self):
         await self.setup_fixture()
