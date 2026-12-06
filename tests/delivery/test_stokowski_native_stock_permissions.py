@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase, skipUnless
 
+from uif.stokowski_stock_thread_tools import StockThreadToolPolicy
 from uif.stokowski_native_stock_author import _start_writer_thread, _writer_policy_version
 
 
@@ -61,7 +62,7 @@ class InstalledWriterPermissions(IsolatedAsyncioTestCase):
                                              "capabilities": {"experimentalApi": True}})
             await rpc.send({"method": "initialized"})
             version = await _writer_policy_version(rpc, str(checkout), home)
-            await _start_writer_thread(rpc, str(checkout), "gpt-6.2-sol")
+            await _start_writer_thread(rpc, str(checkout), "gpt-6.2-sol", StockThreadToolPolicy(frozenset({"hooks"})))
             # command/exec is a separate no-turn exercise of the same named profile.
             result = await rpc.request("command/exec", {
                 "cwd": str(checkout), "permissionProfile": "uif-stock-writer",

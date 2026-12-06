@@ -3,12 +3,15 @@ import json
 import os
 from dataclasses import replace
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from uif.native_model_adapter import ModelResult, TurnKey, Unavailable, UnconfirmedTurn
 from uif.provider_pool import ProviderRoute
+from uif import stokowski_native_author_receipt
 from uif.stokowski_native_author_receipt import (
     AuthorCaptureAuthority, capture_author_postimage, encode_native_author_receipt,
     prepare_author_workspace, restore_native_author_receipt, verify_author_candidate,
@@ -140,6 +143,54 @@ class NativeAuthorReceiptTests(unittest.IsolatedAsyncioTestCase):
             root.mkdir()
             with self.assertRaises(UnconfirmedTurn):
                 await capture_author_postimage(prepared, ModelResult(turn, "author-session", "result"), self._current)
+
+    async def test_rejects_same_path_same_commit_replacement_after_grant_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "work"
+            root.mkdir()
+            base = self._repo(root)
+            author = self._stage(root, "investigate", "author")
+            turn = TurnKey(self.issue, "investigate", 4, 0, "1" * 32, "opencode", "free-model")
+            info = root.stat()
+            identity = (info.st_dev, info.st_ino)
+            authority = AuthorCaptureAuthority(base, ("a.txt",), turn.invocation, True, True, identity)
+            prepared = await prepare_author_workspace(
+                root, author, turn, self.route, authority, self._current, max_file_bytes=4096,
+            )
+            self.assertEqual(prepared.directory, identity)
+
+            moved = root.rename(root.with_name("original"))
+            shutil.copytree(moved, root)
+            self.assertEqual(self._git(root, "rev-parse", "HEAD"), base)
+            self.assertEqual(self._git(root, "status", "--porcelain"), "")
+            with self.assertRaisesRegex(Unavailable, "differs from the granted checkout"):
+                await prepare_author_workspace(
+                    root, author, turn, self.route, authority, self._current, max_file_bytes=4096,
+                )
+
+    async def test_rechecks_granted_inode_after_reading_the_preimage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "work"
+            root.mkdir()
+            base = self._repo(root)
+            author = self._stage(root, "investigate", "author")
+            turn = TurnKey(self.issue, "investigate", 4, 0, "1" * 32, "opencode", "free-model")
+            info = root.stat()
+            authority = AuthorCaptureAuthority(
+                base, ("a.txt",), turn.invocation, True, True, (info.st_dev, info.st_ino),
+            )
+            read_preimage = stokowski_native_author_receipt._same_base_state
+
+            def replace_after_read(*args):
+                state = read_preimage(*args)
+                shutil.copytree(root.rename(root.with_name("original")), root)
+                return state
+
+            with patch.object(stokowski_native_author_receipt, "_same_base_state", side_effect=replace_after_read):
+                with self.assertRaisesRegex(Unavailable, "changed during granted checkout capture"):
+                    await prepare_author_workspace(
+                        root, author, turn, self.route, authority, self._current, max_file_bytes=4096,
+                    )
 
     async def _current(self):
         return None

@@ -13,6 +13,7 @@ from .stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
 from .stokowski_native_stock_author import bind_stock_native_author
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
 from .stokowski_stock_launch_boundary import bind_stock_writer_isolation
+from .stokowski_stock_author_grant import bind_stock_author_grant
 
 
 _NATIVE_ROOT = Path("/var/lib/uif-stokowski/native-core-workspaces/uif")
@@ -69,8 +70,8 @@ def _private_socket_identity(path):
 
 
 def prepare_foo_writer_release(base, *, release, route, stock, owner_pid, credential_epoch,
-                               verify_enrolled_policy, capture_authority, limit_id, max_turn_seconds,
-                               author_adapter=None):
+                               verify_enrolled_policy, limit_id, max_turn_seconds, capture_authority=None,
+                               author_adapter=None, read_author_grant=None, thread_tool_policy=None):
     """Return a publication-bound finalizer for the enrolled mixed release.
 
     The finalizer returns the release with its protected writer attached.
@@ -83,10 +84,13 @@ def prepare_foo_writer_release(base, *, release, route, stock, owner_pid, creden
         or type(base.observe_owner) is not OrdinaryRouteOwner or base.stock_author is not None
         or type(route) is not ProviderRoute or type(stock) is not StockCodexBinding
         or not all(callable(reader) for reader in (
-            owner_pid, credential_epoch, verify_enrolled_policy, capture_authority,
+            owner_pid, credential_epoch, verify_enrolled_policy,
         ))
     ):
         raise ValueError("Expected the separately enrolled Foo stock writer")
+    if ((capture_authority is None) == (read_author_grant is None)
+            or not callable(read_author_grant if capture_authority is None else capture_authority)):
+        raise ValueError("Expected exactly one protected author grant source")
     owner = base.observe_owner
     if (
         owner.workspace_root != _NATIVE_ROOT or owner.repository != "maldous/uif"
@@ -128,12 +132,12 @@ def prepare_foo_writer_release(base, *, release, route, stock, owner_pid, creden
 
     # The release name is checked by the existing launch boundary. It selects
     # a distinct runtime sibling of the unchanged stock App Server.
-    async def current_policy(prepared, peer_pid):
+    async def current_policy(prepared, peer_pid, **thread_readback):
         identity = _private_socket_identity(socket_path)
         return (
             stock.socket_path == str(socket_path)
             and identity is not None
-            and await verify_enrolled_policy(prepared, peer_pid) is True
+            and await verify_enrolled_policy(prepared, peer_pid, **thread_readback) is True
             and stock.socket_path == str(socket_path)
             and _private_socket_identity(socket_path) == identity
         )
@@ -145,10 +149,14 @@ def prepare_foo_writer_release(base, *, release, route, stock, owner_pid, creden
         raise ValueError("Expected the private candidate stock writer socket")
 
     def finalize(publication):
+        capture = capture_authority
+        if read_author_grant is not None:
+            capture = bind_stock_author_grant(route, publication, read_author_grant)
         author = bind_stock_native_author(
             owner, publication, route=route, stock=stock, owner_pid=owner_pid,
             credential_epoch=credential_epoch, assert_isolated=isolated,
-            capture_authority=capture_authority, limit_id=limit_id, max_turn_seconds=max_turn_seconds,
+            capture_authority=capture, limit_id=limit_id, max_turn_seconds=max_turn_seconds,
+            thread_tool_policy=thread_tool_policy,
             private_home=Path("/var/lib/uif-stokowski") / release / "profile",
         )
         return replace(base, stock_author=author)
@@ -157,13 +165,14 @@ def prepare_foo_writer_release(base, *, release, route, stock, owner_pid, creden
 
 
 def bind_foo_writer_site(base, *, release, route, stock, owner_pid, credential_epoch,
-                         verify_enrolled_policy, capture_authority, limit_id, max_turn_seconds,
-                         author_adapter=None):
+                         verify_enrolled_policy, limit_id, max_turn_seconds, capture_authority=None,
+                         author_adapter=None, read_author_grant=None, thread_tool_policy=None):
     """Return the standalone protected site's `install_model_runner` export."""
     finalize = prepare_foo_writer_release(
         base, release=release, route=route, stock=stock, owner_pid=owner_pid, credential_epoch=credential_epoch,
         verify_enrolled_policy=verify_enrolled_policy, capture_authority=capture_authority, limit_id=limit_id,
         max_turn_seconds=max_turn_seconds, author_adapter=author_adapter,
+        read_author_grant=read_author_grant, thread_tool_policy=thread_tool_policy,
     )
 
     def install_model_runner(orchestrator, publication):

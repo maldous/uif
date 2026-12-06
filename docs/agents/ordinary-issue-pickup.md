@@ -744,6 +744,31 @@ still verifies its independently pinned configuration, effective tools and
 exact grant. An older read-only connection-only configuration can continue
 serving connection checks.
 
+For new private Codex author turns, pass the issuer's disabled feature names as
+`thread_tool_policy=StockThreadToolPolicy(frozenset(...))` to the Foo writer
+site. The ordinary writer accepts no plugin or MCP server declarations in the
+checkout-specific configuration. It applies the issuer's feature restrictions
+to the ephemeral thread without editing global configuration. On the same
+authenticated connection it reads the exact thread and workspace, all feature
+pages and the hook inventory. The existing verifier still receives
+`(prepared, peer_pid)` before thread creation. Before submission and after
+completion it also receives the keyword `thread_tools`, containing the
+verified thread ID, workspace, disabled features and disabled-hook count.
+Its positive decision applies to that original only. A refusal before
+submission sends zero turns. Loss of evidence after submission leaves the
+original for settlement. This check uses no connector discovery.
+
+To use an existing authenticated file-grant reader, pass
+`read_author_grant(stage, turn)` in place of `capture_authority`.
+It returns a `StockAuthorGrant` for the exact stage, turn and route. Its
+`AuthorCaptureAuthority` carries the selected commit, approved file tuple,
+invocation, confirmed confinement and exclusivity, and checkout device and
+inode. The adapter compares these with Core's prepared source and the actual
+directory around the owner read and during snapshot preparation. The issuer
+is still responsible for authenticating the grant. A prior issue's diff or
+a working-source comment cannot supply it. Assembly is inert and existing
+settlements can still be read without a new writer enrollment.
+
 For the Codex route credential epoch, use the existing custodian's
 independently recorded digest of the active managed login's `activeSessionId`
 (canonical JSON using `uif.handoff_store.digest`). The sender reads

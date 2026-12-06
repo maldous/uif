@@ -61,6 +61,7 @@ class AuthorCaptureAuthority:
     operation: str
     workspace_exclusive: bool
     sandbox_workspace_write: bool
+    workspace_directory: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -204,6 +205,8 @@ def _prepare_snapshot(
     directory = _directory_identity(workspace)
     if directory is None:
         raise Unavailable("Native author workspace is unavailable")
+    if authority.workspace_directory is not None and directory != authority.workspace_directory:
+        raise Unavailable("Native author workspace differs from the granted checkout")
     paths = _approved_paths(authority.approved_paths)
     base = _required_git(workspace, "rev-parse", "HEAD^{commit}").strip()
     if base != authority.source_base_commit:
@@ -215,6 +218,8 @@ def _prepare_snapshot(
     ) is None or _git(workspace, "ls-files", "--others", "--exclude-standard", "-z"):
         raise Unavailable("Native author workspace is not a clean source baseline")
     preimage = tuple(_same_base_state(workspace, directory, base, path, max_file_bytes) for path in paths)
+    if authority.workspace_directory is not None and _directory_identity(workspace) != directory:
+        raise Unavailable("Native author workspace changed during granted checkout capture")
     return PreparedAuthorWorkspace(
         workspace, directory, stage, turn, route, base, preimage, max_file_bytes,
         authority.workspace_exclusive, authority.sandbox_workspace_write,
