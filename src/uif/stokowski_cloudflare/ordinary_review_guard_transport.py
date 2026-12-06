@@ -208,14 +208,15 @@ _CURRENT_SCHEMA = 'uif.current-controller-review-guard/1'
 
 
 def bind_current_controller_review_guard_ingress(*, release_sha256, profile_sha256,
-                                                lookup, start, observe, timeout=10):
+                                                lookup, start, observe, prefork_absent=None, timeout=10):
     """UID879 accepts only an exact Core request from the enrolled reviewer."""
     from ..stokowski_native_guarded_review import _matches_result
     from .ordinary_pool_review_transport import _core_request
 
     pinned_sha(release_sha256)
     pinned_sha(profile_sha256)
-    require(all(callable(item) for item in (lookup, start, observe)), 'current_controller_review_binding')
+    require(all(callable(item) for item in (lookup, start, observe))
+            and (prefork_absent is None or callable(prefork_absent)), 'current_controller_review_binding')
 
     def serve(connection):
         with connection:
@@ -232,6 +233,10 @@ def bind_current_controller_review_guard_ingress(*, release_sha256, profile_sha2
             if action == 'lookup':
                 value = lookup(request)
                 require(type(value) is bool, 'current_controller_review_admission')
+            elif action == 'prefork-absent':
+                require(prefork_absent is not None, 'current_controller_review_action')
+                value = prefork_absent(request)
+                require(type(value) is bool, 'current_controller_review_prefork')
             elif action == 'start':
                 value = start(request)
                 require(value is None, 'current_controller_review_start')
@@ -246,13 +251,14 @@ def bind_current_controller_review_guard_ingress(*, release_sha256, profile_sha2
 
 
 def bind_current_controller_review_guard_client(*, endpoint, reviewer_uid, control_uid, release_sha256,
-                                               profile_sha256, timeout=20):
+                                               profile_sha256, timeout=20, include_prefork=False):
     """Authenticated current lookup, start and full-report observer for UID883."""
     from ..stokowski_native_guarded_review import GuardedNativeReviewRequest, GuardedNativeReviewResult, _matches_result
     from .ordinary_guarded_stock_child import NATIVE_REPORT_LIMIT, check_native_report
 
     require(type(endpoint) is OwnerEndpoint and endpoint.uid == control_uid
-            and (reviewer_uid, control_uid) == (883, 879), 'current_controller_review_binding')
+            and (reviewer_uid, control_uid) == (883, 879) and type(include_prefork) is bool,
+            'current_controller_review_binding')
     pinned_sha(release_sha256)
     pinned_sha(profile_sha256)
 
@@ -297,4 +303,11 @@ def bind_current_controller_review_guard_client(*, endpoint, reviewer_uid, contr
         check_native_report(report, request.candidate)
         return result
 
+    if include_prefork:
+        def prefork_absent(request):
+            result = call('prefork-absent', request)
+            require(type(result) is bool, 'current_controller_review_prefork')
+            return result
+
+        return lookup, start, observe, prefork_absent
     return lookup, start, observe

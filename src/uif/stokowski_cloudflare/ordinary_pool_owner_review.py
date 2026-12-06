@@ -1,12 +1,14 @@
 """Durable Pool-owner preparation for authenticated ordinary no-write reviews."""
 
 import asyncio
+from contextlib import closing
 from dataclasses import asdict, dataclass
 import fcntl
 from hashlib import sha256
 import os
 from pathlib import Path
 import re
+import sqlite3
 import stat
 
 from ..handoff_store import Hold, decode, digest, require, wire
@@ -438,17 +440,91 @@ class OrdinaryPoolReviewOwner:
         finally:
             self._core_preparing.discard(original)
 
+    def _verify_unmarked_core_slot(self, original, request, record):
+        """Verify the immutable launch without consulting the mutable checkout."""
+        runner, binding = record['runner_request'], record['binding']
+        evaluation = digest(asdict(request))
+        require(binding.get('owner') == 'ordinary-reviewer' and binding.get('mode') == 'native-review-read-only'
+                and binding.get('write_roots') == [] and binding.get('head') == request.candidate
+                and binding.get('task_sha256') == evaluation and binding.get('source_sha256') == request.checkpoint_sha256,
+                'ordinary_core_review_slot_binding')
+        intent = {'schema': 'uif.ordinary-review-guard-intent/1', 'original_id': original,
+                  'evaluation_sha256': evaluation, 'binding': binding}
+        admission = {'schema': 'uif.ordinary-review-admission/1', 'evaluation_sha256': evaluation,
+                     'profile_sha256': request.reviewer_profile_sha256, 'role_policy_sha256': runner['role_policy_sha256'],
+                     'lease_id': record['lease_id'], 'binding_sha256': digest(binding),
+                     'source_sha256': request.checkpoint_sha256}
+        key = {'original_id': original, 'issue_id': request.turn.issue_id,
+               'intent_sha256': digest(intent), 'lease_id': record['lease_id']}
+        fence = {'schema': 'uif-role-launch/1', 'request_sha256': runner['launch_sha256'],
+                 'lease': record['lease_id'], 'binding_sha256': digest(binding)}
+        with _handoff_directory(self._core_slots / runner['slot']) as slot:
+            launch_raw = _retained_handoff_bytes(slot, 'launch.json', _LIMIT)
+            launch = decode(launch_raw, limit=_LIMIT)
+            work_raw = _retained_handoff_bytes(slot, 'request.json', _LIMIT)
+            work = decode(work_raw, limit=_LIMIT)
+            expected_review = {'profile_sha256': request.reviewer_profile_sha256, 'evaluation_sha256': evaluation,
+                               'native_review': {'request_sha256': evaluation, 'candidate': request.candidate}}
+            require(type(work.get('prompt')) is str and sha256(work['prompt'].encode()).hexdigest() == request.prompt_sha256
+                    and work.get('ordinary_review') == expected_review, 'ordinary_core_review_slot_pin')
+            require(launch_raw == wire(launch) and sha256(launch_raw).hexdigest() == runner['launch_sha256']
+                    and launch.get('schema') == 'uif-role-launch/3' and launch.get('role') == 'review'
+                    and launch.get('slot') == runner['slot'] and launch.get('key') == key
+                    and launch.get('policy_sha256') == runner['role_policy_sha256']
+                    and launch.get('admission_sha256') == digest(admission)
+                    and launch.get('request_sha256') == sha256(work_raw).hexdigest(),
+                    'ordinary_core_review_slot_pin')
+            for name, expected in (('intent.json', intent), ('admission.json', admission), ('fence.json', fence)):
+                require(_retained_handoff_bytes(slot, name, _LIMIT) == wire(expected),
+                        'ordinary_core_review_slot_pin')
+
+    def _cold_core_lease(self, record):
+        # Use the typed broker's read-only Pool database view. Pool.status()
+        # constructs a Pool, which may initialize or repair a missing schema.
+        root = self.trust.pool_root
+        try:
+            with _handoff_directory(root) as root_fd:
+                def identity():
+                    meta = os.stat('state.sqlite', dir_fd=root_fd, follow_symlinks=False)
+                    require(stat.S_ISREG(meta.st_mode) and meta.st_uid == self.trust.owner_uid
+                            and meta.st_nlink == 1 and stat.S_IMODE(meta.st_mode) == 0o600,
+                            'ordinary_core_review_pool_custody')
+                    return meta.st_dev, meta.st_ino
+
+                before = identity()
+                with closing(sqlite3.connect((root / 'state.sqlite').as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
+                    row = db.execute('SELECT binding, fingerprint, status FROM leases WHERE id=?',
+                                     (record['lease_id'],)).fetchone()
+                require(identity() == before, 'ordinary_core_review_pool_custody')
+        except (FileNotFoundError, sqlite3.Error):
+            raise Hold('ordinary_core_review_pool_unavailable') from None
+        if row is None:
+            return None
+        binding, fingerprint, state = row
+        require(type(binding) is str and decode(binding.encode(), limit=_LIMIT) == record['binding']
+                and fingerprint == digest(record['binding'])
+                and state in {'running', 'cancel_requested', 'uncertain', 'finished', 'failed'},
+                'ordinary_core_review_lease')
+        return state
+
     def lookup_core_review(self, request, *, route):
-        """Read the admitted original for typed observation, including terminal recovery."""
+        """Observe the exact durable lease, including a lost admission acknowledgement."""
         original = self._core_original(request, route)
         record = self._core_record(original, request, route)
         marker = self._core_read(original, '.core-admitted')
-        if marker is None:
+        if record is None:
+            require(marker is None, 'ordinary_core_review_record')
             return None
-        require(record is not None and marker == wire(digest(record)), 'ordinary_core_review_record')
-        pool = self.pool_class(self.trust.pool_root, self.trust.capacity)
-        row = self._core_lease(pool, record['lease_id'], record['binding'])
-        require(row is not None, 'ordinary_core_review_lease')
+        require(marker is None or marker == wire(digest(record)), 'ordinary_core_review_record')
+        if marker is None:
+            if self._cold_core_lease(record) is None:
+                require(self._core_read(original, '.core-terminal') is None, 'ordinary_core_review_lease')
+                return None
+            self._verify_unmarked_core_slot(original, request, record)
+        else:
+            pool = self.pool_class(self.trust.pool_root, self.trust.capacity)
+            require(self._core_lease(pool, record['lease_id'], record['binding']) is not None,
+                    'ordinary_core_review_lease')
         return record['runner_request']
 
     def close_core_review_fences(self):
@@ -492,6 +568,9 @@ class OrdinaryPoolReviewOwner:
             marker = self._core_read(original, '.core-admitted')
             require(record is not None and (marker is None or marker == wire(digest(record))),
                     'ordinary_core_review_settle')
+            if marker is None:
+                self._verify_unmarked_core_slot(original, request, record)
+                require(self._cold_core_lease(record) is not None, 'ordinary_core_review_lease')
             pool = self.pool_class(self.trust.pool_root, self.trust.capacity)
             require(self._core_lease(pool, record['lease_id'], record['binding']) is not None,
                     'ordinary_core_review_lease')

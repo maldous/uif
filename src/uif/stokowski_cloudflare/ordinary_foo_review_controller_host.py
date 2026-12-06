@@ -431,18 +431,35 @@ class CurrentControllerReview:
     def lookup(self, request):
         return self._runner(request) is not None
 
+    def _prefork_observation(self, runner):
+        """Only the exact helper absence proves no reservation has won this slot."""
+        slot, launch = runner['slot'], runner['launch_sha256']
+        reply = self.helper.call('observe', slot)
+        require(type(reply) is dict and reply.get('request_sha256') == launch
+                and reply.get('schema') == _HELPER_SCHEMA, 'current_controller_review_original')
+        state = reply.get('state')
+        if state == 'absent':
+            require(reply == {'schema': _HELPER_SCHEMA, 'request_sha256': launch, 'state': 'absent',
+                              'receipt_sha256': None, 'output_sha256': None, 'exit_code': None},
+                    'current_controller_review_start_uncertain')
+        else:
+            require(state in ('prepared', 'running', 'exited-clean', 'refused-before-fork', 'uncertain'),
+                    'current_controller_review_start_uncertain')
+        return state
+
+    def prefork_absent(self, request):
+        """Read the retained slot only. Absence confers no authority to start."""
+        runner = self._runner(request)
+        return runner is not None and self._prefork_observation(runner) == 'absent'
+
     def start(self, request):
         runner = self._runner(request, active=True)
         require(runner is not None, 'current_controller_review_inactive')
         slot, launch = runner['slot'], runner['launch_sha256']
-        reply = self.helper.call('observe', slot)
-        require(reply.get('request_sha256') == launch and reply.get('schema') == _HELPER_SCHEMA,
-                'current_controller_review_original')
-        if reply.get('state') in ('running', 'exited-clean'):
+        state = self._prefork_observation(runner)
+        if state in ('running', 'exited-clean'):
             return
-        require(reply == {'schema': _HELPER_SCHEMA, 'request_sha256': launch, 'state': 'absent',
-                          'receipt_sha256': None, 'output_sha256': None, 'exit_code': None},
-                'current_controller_review_start_uncertain')
+        require(state == 'absent', 'current_controller_review_start_uncertain')
         # The broker atomically creates its original before fork, rechecks
         # the Native lock and Pool row, and only observes a competing start.
         reply = self.helper.call('start', slot)
@@ -484,7 +501,7 @@ def bind_current_controller_host(*, helper, pool_endpoint, release_sha256, profi
     guard = CurrentControllerReview(helper, profile_sha256, role_policy_sha256, lookup, settle, active)
     return bind_current_controller_review_guard_ingress(
         release_sha256=release_sha256, profile_sha256=profile_sha256,
-        lookup=guard.lookup, start=guard.start, observe=guard.observe,
+        lookup=guard.lookup, start=guard.start, observe=guard.observe, prefork_absent=guard.prefork_absent,
     )
 
 

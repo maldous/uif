@@ -79,10 +79,11 @@ class NativeGuardedReviewTransportTests(IsolatedAsyncioTestCase):
         start = Mock()
         observed = object()
         observe = Mock(return_value=observed)
+        prefork = Mock(return_value=True)
         endpoint = transport.OwnerEndpoint(self.path, 879)
         from uif.stokowski_cloudflare import ordinary_review_guard_transport as guard
         with patch.object(guard, "bind_current_controller_review_guard_client",
-                          return_value=(lookup, start, observe)) as bind, \
+                          return_value=(lookup, start, observe, prefork)) as bind, \
              patch.object(transport, "run_native_guarded_review", new_callable=AsyncMock) as serve:
             await transport.run_foo_current_guarded_review(
                 self.custody, self.profile, reviewer_account_sha256=self.route.account_sha256,
@@ -90,7 +91,7 @@ class NativeGuardedReviewTransportTests(IsolatedAsyncioTestCase):
             )
         callbacks = serve.await_args.kwargs
         bind.assert_called_once_with(endpoint=endpoint, reviewer_uid=883, control_uid=879,
-                                     release_sha256="1" * 64, profile_sha256=self.profile)
+                                     release_sha256="1" * 64, profile_sha256=self.profile, include_prefork=True)
         self.assertIs(callbacks["core_challenge"], True)
         with self.assertRaises(Hold):
             await callbacks["assert_guard_current"](self.request)
@@ -99,6 +100,8 @@ class NativeGuardedReviewTransportTests(IsolatedAsyncioTestCase):
         start.assert_called_once_with(self.request)
         self.assertIs(await callbacks["observe_terminal"](self.request), observed)
         observe.assert_called_once_with(self.request)
+        self.assertIs(await callbacks["prefork_absent"](self.request), True)
+        prefork.assert_called_once_with(self.request)
 
     async def test_original_ack_loss_restart_and_exact_report(self):
         pid = os.getpid()

@@ -154,3 +154,44 @@ class CurrentGuardIngressTest(unittest.TestCase):
                 read.return_value = wire(damaged)
                 with self.subTest(reply=damaged), self.assertRaises(Hold):
                     observe(request)
+
+    def test_current_prefork_wire_is_opt_in_read_only_and_digest_bound(self):
+        from test_ordinary_foo_review_guard import FixedReviewGuardTest
+
+        fixture = FixedReviewGuardTest()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        request, _, _ = fixture._native_proof(current=True)
+        site = dict(release_sha256='f'*64, profile_sha256=request.reviewer_profile_sha256)
+        endpoint = OwnerEndpoint(Path('/run/disposable-guard/review.sock'), 879)
+        client = dict(endpoint=endpoint, reviewer_uid=883, control_uid=879, **site)
+        self.assertEqual(len(bridge.bind_current_controller_review_guard_client(**client)), 3)
+        *_, proof = bridge.bind_current_controller_review_guard_client(**client, include_prefork=True)
+        stream = MagicMock()
+        reply = {'schema': bridge._CURRENT_SCHEMA, 'action': 'prefork-absent',
+                 'request_sha256': bridge.digest(asdict(request)), 'result': True}
+        with patch.object(bridge.os, 'getuid', return_value=883), \
+             patch.object(bridge.os, 'geteuid', return_value=883), \
+             patch.object(bridge.socket, 'socket', return_value=stream), \
+             patch.object(bridge, '_peer_equals'), patch.object(bridge, '_read_deadline') as read:
+            read.return_value = wire(reply)
+            self.assertTrue(proof(request))
+            sent = stream.__enter__.return_value.sendall.call_args.args[0]
+            for changes in ({'request_sha256': 'b'*64}, {'result': 1}, {'action': 'lookup'}):
+                read.return_value = wire(reply | changes)
+                with self.assertRaises(Hold):
+                    proof(request)
+        start, observe = MagicMock(), MagicMock()
+        handlers = dict(**site, lookup=MagicMock(), start=start, observe=observe)
+        prefork = MagicMock(return_value=True)
+        with patch.object(bridge.os, 'getuid', return_value=879), \
+             patch.object(bridge.os, 'geteuid', return_value=879), \
+             patch.object(bridge, '_peer_equals') as peer, patch.object(bridge, '_read_deadline', return_value=sent):
+            with self.assertRaisesRegex(Hold, 'action'):
+                bridge.bind_current_controller_review_guard_ingress(**handlers)(stream)
+            bridge.bind_current_controller_review_guard_ingress(**handlers, prefork_absent=prefork)(stream)
+            peer.assert_called_with(stream, 883)
+            self.assertEqual(decode(stream.sendall.call_args.args[0]), reply)
+            prefork.assert_called_once_with(request)
+        start.assert_not_called()
+        observe.assert_not_called()
