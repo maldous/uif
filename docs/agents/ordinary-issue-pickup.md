@@ -799,6 +799,14 @@ slot when the guard positively observes no pre-fork witness. The helper
 reserves the fork atomically. A cold Core settlement owns the retained
 operation for observation and has no writer or evaluator dispatch slot.
 An uncertain helper or an absent terminal keeps the original held.
+In particular, the current helper's `absent` reply only says its witness
+directory is missing. It does not inspect the cgroup. Generic cancel can
+signal a competing start and cannot certify that no fork occurred. The
+current Core record also lacks a durable reference to its original owner
+generation. Releasing this case requires a Native owner receipt that fences
+future starts for that original and a matching terminal from the guard
+that verifies the process tree. Until the owners can issue those receipts,
+retain the lease and keep this review path out of production.
 
 ### Diagnose before calling the next action
 

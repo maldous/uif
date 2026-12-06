@@ -1,8 +1,10 @@
 """Verify ordinary review recovery after a disposable process exits mid-effect."""
 
 import asyncio
-from contextlib import closing
+from contextlib import closing, nullcontext
+from contextvars import ContextVar
 from dataclasses import asdict, replace
+import fcntl
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -14,10 +16,16 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
 import test_current_core_review_capacity as fixtures
+import test_current_core_review_transport as transport_fixtures
 from uif import stokowski_native_guarded_review as guarded
+from uif import stokowski_native_guarded_review_transport as reviewer
 from uif.handoff_store import Hold, decode, digest, wire
 from uif.native_model_adapter import TurnKey, Unavailable
+from uif.stokowski_cloudflare import ordinary_foo_review_controller_host as controller
 from uif.stokowski_cloudflare import ordinary_pool_owner_review as pool_owner
+from uif.stokowski_cloudflare import ordinary_pool_review_transport as pool
+from uif.stokowski_cloudflare.ordinary_foo_review_guard import TypedRoleHelper
+from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 
 
 class CurrentCoreReviewProcessRecoveryTest(IsolatedAsyncioTestCase):
@@ -49,7 +57,7 @@ class CurrentCoreReviewProcessRecoveryTest(IsolatedAsyncioTestCase):
         _, status = os.waitpid(pid, 0)
         self.assertEqual(os.waitstatus_to_exitcode(status), expected)
 
-    async def test_pool_commit_before_admitted_marker_can_be_observed_and_settled_cold(self):
+    async def crash_pool_owner_before_marker(self):
         fixture = self.fixture
         publication = fixtures.publication
         settlement_path = Path(".stokowski/settlement.json")
@@ -86,6 +94,13 @@ class CurrentCoreReviewProcessRecoveryTest(IsolatedAsyncioTestCase):
         retained = publication.read(fixture.workspace, settlement_path)
         fields = retained["guarded_review_request"]
         request = guarded.GuardedNativeReviewRequest(**(fields | {"turn": TurnKey(**fields["turn"])}))
+        return request, retained
+
+    async def test_pool_commit_before_admitted_marker_can_be_observed_and_settled_cold(self):
+        fixture = self.fixture
+        publication = fixtures.publication
+        settlement_path = Path(".stokowski/settlement.json")
+        request, retained = await self.crash_pool_owner_before_marker()
         original = request.original()
         lease_id = "ordinary-review-" + original
         marker = fixture.records / (original + ".core-admitted")
@@ -174,6 +189,87 @@ class CurrentCoreReviewProcessRecoveryTest(IsolatedAsyncioTestCase):
         self.assertEqual(publication.read(fixture.workspace, settlement_path), retained)
         self.assertEqual([event for event in fixture.events() if not event[1].startswith("admission_policy:")],
                          [(lease_id, "admitted"), (lease_id, "reconciled_succeeded")])
+        fixture.quota.assert_not_awaited()
+
+    async def test_cold_passive_absence_without_terminal_proof_keeps_native_lease(self):
+        fixture = self.fixture
+        request, retained = await self.crash_pool_owner_before_marker()
+        original = request.original()
+        lease_id = "ordinary-review-" + original
+        marker = fixture.records / (original + ".core-admitted")
+        lock = fixture.trust.operation_root / (original + ".lock")
+        # Waiting for the old process also proves its live flock is gone.
+        with lock.open("rb") as stream:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        owner = fixture.owner()
+        runner = owner.lookup_core_review(request, route=fixture.route)
+        self.assertEqual(runner["lease_id"], lease_id)
+        self.assertIsNone(owner.lookup_active_core_review(request, route=fixture.route))
+        self.assertFalse(marker.exists())
+        before = fixture.events()
+
+        # Use the same real Unix sockets and disposable UID enrolment as the
+        # joined active workflow, without a Core launch closure or live grant.
+        transport = transport_fixtures.CurrentCoreReviewTransportTest()
+        transport.fixture = fixture
+        transport.enterContext = self.enterContext
+        transport.addAsyncCleanup = self.addAsyncCleanup
+        transport.role_uid = ContextVar("cold_fixture_role", default=1000)
+        transport.pairs, transport.refusals = set(), []
+        transport.install_disposable_roles()
+        fixture.custody.directory.mkdir(mode=0o700)
+        profile = fixture.profile.fingerprint()
+        release = "6" * 64
+        pool_path, pool_listener = transport.listener("cold-pool.sock")
+        guard_path, guard_listener = transport.listener("cold-guard.sock")
+        reviewer_path, reviewer_listener = transport.listener("cold-review.sock")
+        calls = []
+
+        def helper_call(_helper, action, slot):
+            self.assertEqual(transport.role_uid.get(), 879)
+            self.assertEqual((action, slot), ("observe", runner["slot"]))
+            calls.append(action)
+            return {"schema": "uif-role-launch/1", "request_sha256": runner["launch_sha256"],
+                    "state": "absent", "receipt_sha256": None, "output_sha256": None, "exit_code": None}
+
+        self.enterContext(patch.object(TypedRoleHelper, "call", new=helper_call))
+        native = pool.bind_current_native_pool_review_ingress(
+            release_sha256=release, profile_sha256=profile, core_owner=owner, core_route=fixture.route,
+        )
+        guard = controller.bind_current_controller_host(
+            helper=TypedRoleHelper(fixture.root / "fixture-helper", "7" * 64, 879),
+            pool_endpoint=OwnerEndpoint(pool_path, 1000), release_sha256=release, profile_sha256=profile,
+            role_policy_sha256=fixture.profile.role_policy_sha256,
+        )
+        transport.start(lambda: transport.serve(pool_listener, native), uid=1000)
+        transport.start(lambda: transport.serve(guard_listener, guard, synchronous=True), uid=879)
+        self.enterContext(patch.object(reviewer, "REVIEW_SOCKET", reviewer_path))
+        self.enterContext(patch.object(
+            reviewer, "open_enrolled_listener", return_value=nullcontext(reviewer_listener),
+        ))
+
+        async def run_reviewer():
+            await reviewer.run_foo_current_guarded_review(
+                fixture.custody, profile, reviewer_account_sha256=fixture.route.account_sha256,
+                host_runner=object(), guard_endpoint=OwnerEndpoint(guard_path, 879),
+                release_sha256=release, timeout_seconds=5,
+            )
+
+        transport.start(run_reviewer, uid=883)
+        client = reviewer.bind_native_guarded_review_client(fixture.route, profile, timeout_seconds=5)
+        self.assertIsNone(await client.observe(request))
+        self.assertEqual(calls, ["observe"])
+        self.assertEqual(transport.refusals, [])
+        self.assertEqual(fixture.events(), before)
+        rows = fixture.pool_module.Pool(fixture.trust.pool_root, fixture.trust.capacity).status()
+        self.assertEqual([(row["id"], row["status"], row["outcome"]) for row in rows],
+                         [(lease_id, "running", None)])
+        self.assertFalse(marker.exists())
+        self.assertFalse((fixture.records / (original + ".core-terminal")).exists())
+        self.assertEqual(list(fixture.custody.directory.iterdir()), [])
+        self.assertEqual(fixtures.publication.read(fixture.workspace, Path(".stokowski/settlement.json")), retained)
+        self.assertFalse((fixture.workspace / fixtures.publication.RECORD).exists())
         fixture.quota.assert_not_awaited()
 
     async def test_reviewer_death_after_intent_recovers_only_observed_prefork_original(self):
