@@ -350,7 +350,277 @@ _OLD_WORK_READ = '''    work = _record(directory / "request.json", uid, request.
 '''
 
 
-def render_broker(raw, *, typed_config_path=None, typed_config_sha256=None):
+# This successor has a separate wrapper, package pin and entry point. The
+# live start/observe/cancel helper remains a byte-identical rendering.
+_RETIRE = '''
+def _retirement_dir_info(fd, uid, forbidden):
+    info = os.fstat(fd)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or info.st_mode & forbidden:
+        raise LaunchHold("ordinary_retirement_directory")
+    return info
+
+
+@dataclass(frozen=True)
+class _RetirementDirectory:
+    path: Path
+    fd: int
+    parent_fd: int | None
+    uid: int
+
+    @classmethod
+    def open(cls, stack, path, uid, parent=None):
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+        parent_fd = None if parent is None else parent.fd
+        fd = os.open(path if parent is None else path.name, flags, dir_fd=parent_fd)
+        stack.callback(os.close, fd)
+        directory = cls(path, fd, parent_fd, uid)
+        directory.check_name()
+        return directory
+
+    def check_name(self):
+        info = _retirement_dir_info(self.fd, self.uid, 0o077)
+        if (not os.path.samestat(info, self.path.lstat()) or self.parent_fd is not None
+                and not os.path.samestat(info, os.stat(self.path.name, dir_fd=self.parent_fd, follow_symlinks=False))):
+            raise LaunchHold("ordinary_retirement_directory_changed")
+
+    @property
+    def name(self):
+        return self.path.name
+
+    def __truediv__(self, name):
+        # Only the installed observer's fixed existence/mtime probes use this path.
+        return Path("/proc/self/fd") / str(self.fd) / name
+
+    def read(self, name, uid, *, durable=False):
+        with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                               dir_fd=self.fd), "rb") as stream:
+            info = _regular(stream.fileno(), uid, 0o077)
+            if stat.S_IMODE(info.st_mode) != 0o600:
+                raise LaunchHold("ordinary_retirement_record_mode")
+            raw = stream.read(MAX_RECORD + 1)
+            if durable:
+                os.fsync(stream.fileno())
+        return raw
+
+    def record(self, name, uid, expected=None):
+        raw = self.read(name, uid)
+        value = _json(raw)
+        if raw != _wire(value) or expected is not None and sha256(raw).hexdigest() != expected:
+            raise LaunchHold("ordinary_retirement_record_pin")
+        return value
+
+
+def _review_owner_identity(owner):
+    if (type(owner) is not dict or set(owner) != {"unit", "uid", "boot_id", "pid_namespace", "pid", "start_ticks"}
+            or owner["unit"] != "stokowski-foo.service" or type(owner["uid"]) is not int or owner["uid"] != 1000
+            or owner["boot_id"] != _boot() or owner["pid_namespace"] != os.stat("/proc/self/ns/pid").st_ino
+            or any(type(owner[k]) is not int or owner[k] <= 0 for k in ("pid", "start_ticks", "pid_namespace"))):
+        raise LaunchHold("ordinary_retirement_owner_identity")
+    return owner["pid"], owner["start_ticks"]
+
+
+def _review_prior_exited(owner):
+    pid, ticks = _review_owner_identity(owner)
+    # pidfd_open interprets the caller's PID namespace. Refuse starttime
+    # comparisons if procfs displays PIDs relative to an ancestor namespace.
+    nspids = [line.split()[1:] for line in Path("/proc/self/status").read_text().splitlines()
+              if line.startswith("NSpid:")]
+    if nspids != [[str(os.getpid())]]:
+        raise LaunchHold("ordinary_retirement_proc_namespace")
+    try:
+        fd = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return True
+    try:
+        try:
+            if _start_ticks(pid) != ticks:
+                return True
+        except FileNotFoundError:
+            pass
+        poller = select.poll()
+        poller.register(fd, select.POLLIN)
+        return any(events & select.POLLIN for _, events in poller.poll(0))
+    finally:
+        os.close(fd)
+
+
+def _retirement_evidence(cfg, directory, records, request):
+    uid, key = cfg["controller_uid"], request.key
+    work = directory.record("request.json", uid, request.request_sha256)
+    intent = directory.record("intent.json", uid, key.intent_sha256)
+    native = work["ordinary_review"]["native_review"]
+    binding = intent["binding"]
+    directory.record("admission.json", uid, request.admission_sha256)
+    if directory.record("fence.json", uid) != {
+            "schema": SCHEMA, "request_sha256": request.digest,
+            "lease": key.lease_id, "binding_sha256": _digest(binding)}:
+        raise LaunchHold("ordinary_retirement_fence_changed")
+    core = records.record(key.original_id + ".core-review", uid)
+    original_intent = records.record(key.original_id + ".core-generation-intent", uid)
+    generation = directory.record("core-owner-generation.json", uid)
+    retired = directory.record("core-owner-retirement.json", uid)
+    native_request, route = core["request"], core["route"]
+    turn = native_request["turn"]
+    original = _digest({"schema": "uif.native-guarded-review/1", "issue": turn["issue_id"],
+                        "run": turn["run"], "attempt": turn["attempt"]})
+    request_pin = _digest(native_request)
+    runner = {"slot": request.slot, "lease_id": key.lease_id, "role_policy_sha256": request.policy_sha256,
+              "launch_sha256": request.digest, "workspace_key": key.workspace_key}
+    slot_identity = os.fstat(directory.fd)
+    common = {"original_id": original, "request_sha256": request_pin, "slot": request.slot,
+              "launch_sha256": request.digest, "lease_id": key.lease_id}
+    if (cfg["controller_uid"] != 1000 or not isinstance(key, OrdinaryReviewLaunchKey)
+            or set(core) != {"schema", "request", "route", "lease_id", "binding", "runner_request", "generation_sha256"}
+            or core["schema"] != "uif.current-core-pool-review/2" or core["runner_request"] != runner
+            or core["lease_id"] != key.lease_id or core["binding"] != binding
+            or key.original_id != original or key.issue_id != turn["issue_id"]
+            or key.lease_id != "ordinary-review-" + original or turn["stage"] != "independent-review"
+            or (turn["runner"], route["provider"], route["client"], route["repository"], route["roles"])
+            != ("codex", "codex", "codex", "maldous/uif", ["review"])
+            or turn["model"] != route["model"] or native_request["reviewer_account_sha256"] != route["account_sha256"]
+            or native != {"request_sha256": request_pin, "candidate": native_request["candidate"]}
+            or request_pin != work["ordinary_review"]["evaluation_sha256"]
+            or binding["mode"] != "native-review-read-only" or binding["owner"] != "ordinary-reviewer"
+            or binding["write_roots"] != [] or binding["head"] != native["candidate"]
+            or binding["task_sha256"] != request_pin or binding["source_sha256"] != native_request["checkpoint_sha256"]
+            or native_request["reviewer_profile_sha256"] != cfg["ordinary_review"]["profile_sha256"]
+            or core["generation_sha256"] != _digest(generation)
+            or type(generation.get("slot_dev")) is not int or type(generation.get("slot_ino")) is not int
+            or original_intent != {k: v for k, v in generation.items()
+                                   if k not in ("launch_sha256", "slot_dev", "slot_ino")}
+            or generation != {**common, "slot_dev": slot_identity.st_dev, "slot_ino": slot_identity.st_ino,
+                              "schema": "uif.core-review-owner-generation/1",
+                              "binding_sha256": _digest(binding), "route_sha256": _digest(route),
+                              "owner": generation.get("owner")}
+            or retired != {**common, "schema": "uif.core-review-owner-retirement/1",
+                           "generation_sha256": _digest(generation), "retired_by": retired.get("retired_by"),
+                           "death": retired.get("death")}
+            or retired["death"] not in ("pid-absent", "pid-reused", "process-exited")):
+        raise LaunchHold("ordinary_retirement_binding")
+    if (_review_owner_identity(retired["retired_by"]) == _review_owner_identity(generation["owner"])
+            or not _review_prior_exited(generation["owner"])):
+        raise LaunchHold("ordinary_retirement_prior_alive")
+    return _digest(retired)
+
+
+def _publish_retirement(directory, request, revalidate):
+    # Build root records outside the Native-writable slot tree. Only the
+    # no-replace final rename targets the opened, exact Native directory.
+    custody = _dir(directory.path.parents[2], 0, 0o022)
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    with tempfile.TemporaryDirectory(prefix=".review-retire-", dir=custody) as private:
+        staged = Path(private) / "witness"
+        staged.mkdir(mode=0o700)
+        _create(staged / "reservation.json", _reservation(request, decision=CANCEL_BEFORE_START))
+        _create(staged / "terminal.json", _cancel_terminal(request))
+        _sync(Path(private))
+        parent = os.open(private, flags)
+        try:
+            revalidate()
+            directory.check_name()
+            if _linux().syscall(316, parent, b"witness", directory.fd, b".role-helper", 1) != 0:
+                error = ctypes.get_errno()
+                if error == errno.EEXIST:
+                    directory.check_name()
+                    return
+                raise LaunchHold("ordinary_retirement_rename")
+            os.fsync(directory.fd)
+            os.fsync(parent)
+            directory.check_name()
+        finally:
+            os.close(parent)
+
+
+def _retire_ordinary_original(cfg, slot):
+    uid = cfg["controller_uid"]
+    with ExitStack() as stack:
+        stage = _RetirementDirectory.open(stack, _path(cfg["controller_root"]), uid)
+        directory = _RetirementDirectory.open(stack, stage.path / slot, uid, stage)
+        records = _RetirementDirectory.open(stack, stage.path / "records", uid, stage)
+        request = _request(directory, uid)
+        if type(request.key) is not OrdinaryReviewLaunchKey or request.key.role != "review":
+            raise LaunchHold("ordinary_retirement_role")
+
+        def evidence():
+            for item in (stage, directory, records):
+                item.check_name()
+            if directory.record("launch.json", uid, request.digest) != request.to_record():
+                raise LaunchHold("ordinary_retirement_launch_changed")
+            return _retirement_evidence(cfg, directory, records, request)
+
+        pin = evidence()
+        witness_path = directory.path / ".role-helper"
+        if not os.path.lexists(directory / ".role-helper"):
+            _check_ordinary_original(cfg, directory, request)
+            if os.path.lexists(_cgroup(cfg, request.slot)):
+                return LaunchObservation("uncertain", request.digest)
+            def revalidate():
+                _check_ordinary_original(cfg, directory, request)
+                if evidence() != pin or os.path.lexists(_cgroup(cfg, request.slot)):
+                    raise LaunchHold("ordinary_retirement_evidence_changed")
+
+            _publish_retirement(directory, request, revalidate)
+        witness = _RetirementDirectory.open(stack, witness_path, 0, directory)
+        result = _observe(cfg, witness, request)
+        if result.release_safe:
+            terminal = witness.record("terminal.json", 0, result.receipt_sha256)
+            if terminal == _cancel_terminal(request) and os.path.lexists(_cgroup(cfg, request.slot)):
+                raise LaunchHold("ordinary_retirement_cgroup_changed")
+            result = {**asdict(result), "terminal": terminal}
+        if evidence() != pin:
+            raise LaunchHold("ordinary_retirement_evidence_changed")
+        witness.check_name()
+        directory.check_name()
+        return result
+
+
+def _handle(cfg, action, slot, *, typed_only=False):
+    if (not typed_only or action != "retire" or type(cfg.get("ordinary_review")) is not dict
+            or not _ordinary_native_pool(cfg, _path(cfg["pool_database"]))):
+        raise LaunchHold("ordinary_retirement_role")
+''' + _ORDINARY_HANDLE.split('    directory = _dir(')[0] + '''    return _retire_ordinary_original(cfg, slot)
+'''
+
+
+def _retirement_only(source):
+    # Only the dedicated candidate bypasses the positive *launch* lock
+    # probe. The Pool binding, resource limits and policy checks still run.
+    start = source.index('    lock = _dir(', source.index('def _check_ordinary_original('))
+    end = source.index('    database = _path(cfg["pool_database"])', start)
+    source = source[:start] + source[end:]
+    # Read every immutable record from the directory descriptor retained
+    # before validation. The installed observation predicates stay intact.
+    for start_tag, end_tag in (('def _check_ordinary_original(', 'def _check_original('),
+                               ('def _request(', 'def _check_ordinary_original(')):
+        start = source.index(start_tag)
+        end = source.index(end_tag, start)
+        body = source[start:end].replace('_record(directory / "', 'directory.record("')
+        source = source[:start] + body + source[end:]
+    start = source.index('def _observe(cfg, witness, request):')
+    end = source.index('def _reservation(', start)
+    body = source[start:end]
+    for before, after in (
+        ('if not os.path.lexists(witness):', 'if witness is None:'),
+        ('_dir(witness, 0, 0o077)', '_retirement_dir_info(witness.fd, 0, 0o077)'),
+        ('_record(witness / "', 'witness.record("'), ('_read(witness / "', 'witness.read("'),
+        ('_read(terminal, 0)', 'witness.read("terminal.json", 0)'),
+        ('_sync(witness)', 'os.fsync(witness.fd)'), ('_sync(witness.parent)', 'os.fsync(witness.parent_fd)'),
+    ):
+        if before not in body:
+            raise ValueError('unexpected retirement observation anchor')
+        body = body.replace(before, after)
+    source = source[:start] + body + source[end:]
+    start = source.index('def _handle(cfg, action, slot, *, typed_only=False):')
+    end = source.index('def _policy(*, typed_only=False):', start)
+    source = source[:start] + _RETIRE + '\n\n' + source[end:]
+    prior = 'args[0] not in {"start", "observe", "cancel"}'
+    if source.count(prior) != 1:
+        raise ValueError('unexpected retirement broker action')
+    source = source.replace(prior, '(not typed_only or args[0] != "retire")')
+    return source
+
+
+def render_broker(raw, *, typed_config_path=None, typed_config_sha256=None, retirement_only=False):
     """Keep the production helper preimage, adding only the pinned reviewer path."""
     if sha256(raw).hexdigest() != BROKER_SHA256:
         raise ValueError('unrecognized effective role broker')
@@ -402,5 +672,9 @@ def render_broker(raw, *, typed_config_path=None, typed_config_sha256=None):
         source = source.replace('TYPED_POLICY = Path("/etc/uif/typed-role-launch.json")',
                                 f'TYPED_POLICY = Path({typed_config_path!r})')
         source = source.replace(_TYPED_CONFIG, f'    if typed_only:\n        expected = {typed_config_sha256!r}\n')
+    if type(retirement_only) is not bool or retirement_only and typed_config_path is None:
+        raise ValueError('expected fixed retirement policy')
+    if retirement_only:
+        source = _retirement_only(source)
     compile(source, 'role_broker.py', 'exec', dont_inherit=True)
     return source.encode()

@@ -17,7 +17,12 @@ from .ordinary_review_worker import ReviewEvaluationRequest
 
 _SCHEMA = 'uif.ordinary-pool-review/1'
 _LIMIT = 64 * 1024
-_CORE_ACTIONS = {'core-lookup', 'core-lookup-active', 'core-settle'}
+_CORE_LOOKUPS = {
+    'core-lookup': 'lookup_core_review',
+    'core-lookup-active': 'lookup_active_core_review',
+    'core-lookup-retirement': 'retire_core_review',
+}
+_CORE_ACTIONS = {*_CORE_LOOKUPS, 'core-settle'}
 
 
 def _review(value):
@@ -87,9 +92,9 @@ def _core_runner(value, request):
 
 
 def _core_reply(body, action, request, owner, route):
-    if action in {'core-lookup', 'core-lookup-active'}:
+    if action in _CORE_LOOKUPS:
         require(body['terminal'] is None, 'ordinary_pool_review_transport_core_request')
-        reader = owner.lookup_active_core_review if action == 'core-lookup-active' else owner.lookup_core_review
+        reader = getattr(owner, _CORE_LOOKUPS[action])
         runner = reader(request, route=route)
         return {'schema':_SCHEMA, 'prepared':None if runner is None else _core_runner(runner, request), 'ack':None}
     owner.settle_core_review(request, _terminal(body['terminal']), route=route)
@@ -109,14 +114,14 @@ def _read_request(connection, controller_uid, release_sha256, profile_sha256, ti
 
 
 def bind_current_native_pool_review_ingress(*, release_sha256, profile_sha256, core_owner,
-                                            core_route, timeout=10):
+                                            core_route, timeout=10, enable_retirement=False):
     """Serve only the current Core owner's retained lookup and settlement."""
     from .ordinary_pool_owner_review import OrdinaryPoolReviewOwner
 
     require(type(core_owner) is OrdinaryPoolReviewOwner and type(core_route) is ProviderRoute
             and core_owner._core_route == core_route and core_owner.trust.owner_uid == 1000
             and core_owner.trust.profile_sha256 == pinned_sha(profile_sha256)
-            and pinned_sha(release_sha256) == release_sha256,
+            and pinned_sha(release_sha256) == release_sha256 and type(enable_retirement) is bool,
             'ordinary_pool_review_transport_core_binding')
 
     async def serve(connection):
@@ -125,6 +130,8 @@ def bind_current_native_pool_review_ingress(*, release_sha256, profile_sha256, c
             body = await asyncio.to_thread(_read_request, connection, 879, release_sha256, profile_sha256, timeout)
             action = body['action']
             require(type(action) is str and action in _CORE_ACTIONS, 'ordinary_pool_review_transport_core_action')
+            require(action != 'core-lookup-retirement' or enable_retirement,
+                    'ordinary_pool_review_transport_retirement_not_enrolled')
             request = _core_request(body['request'], profile_sha256)
             # The owner and its fences are shared with the running Core loop.
             # Only socket I/O belongs in the helper thread.
@@ -218,11 +225,12 @@ def bind_native_pool_review_client(*, endpoint, controller_uid, native_uid, rele
 
 
 def bind_current_native_pool_review_client(*, endpoint, controller_uid, native_uid, release_sha256,
-                                           profile_sha256, timeout=10, include_active=False):
+                                           profile_sha256, timeout=10, include_active=False, include_retirement=False):
     """Let UID 879 read an owner-prepared current slot and settle its typed terminal."""
     from ..stokowski_native_guarded_review import GuardedNativeReviewRequest
 
-    require(type(include_active) is bool, 'ordinary_pool_review_transport_core_binding')
+    require(type(include_active) is bool and type(include_retirement) is bool
+            and (not include_retirement or include_active), 'ordinary_pool_review_transport_core_binding')
     send = _bind_review_pool_client(endpoint=endpoint, controller_uid=controller_uid, native_uid=native_uid,
                                     release_sha256=release_sha256, profile_sha256=profile_sha256, timeout=timeout)
 
@@ -248,6 +256,11 @@ def bind_current_native_pool_review_client(*, endpoint, controller_uid, native_u
         reply = call('core-settle', request, _terminal(terminal))
         require(reply['ack'] == 'settled' and reply['prepared'] is None, 'ordinary_pool_review_transport_reply')
 
+    if include_retirement:
+        def lookup_retirement(request):
+            return read('core-lookup-retirement', request)
+
+        return lookup, settle, lookup_active, lookup_retirement
     if include_active:
         return lookup, settle, lookup_active
     return lookup, settle

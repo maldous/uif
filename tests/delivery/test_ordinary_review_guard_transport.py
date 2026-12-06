@@ -195,3 +195,43 @@ class CurrentGuardIngressTest(unittest.TestCase):
             prefork.assert_called_once_with(request)
         start.assert_not_called()
         observe.assert_not_called()
+
+    def test_current_retirement_requires_opt_in_and_exact_guard_acknowledgement(self):
+        from test_ordinary_foo_review_guard import FixedReviewGuardTest
+
+        fixture = FixedReviewGuardTest()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        request, _, _ = fixture._native_proof(current=True)
+        site = dict(release_sha256='f'*64, profile_sha256=request.reviewer_profile_sha256)
+        endpoint = OwnerEndpoint(Path('/run/disposable-guard/review.sock'), 879)
+        *_, retire = bridge.bind_current_controller_review_guard_client(
+            endpoint=endpoint, reviewer_uid=883, control_uid=879,
+            include_prefork=True, include_retirement=True, **site)
+        stream = MagicMock()
+        reply = {'schema':bridge._CURRENT_SCHEMA, 'action':'retire-prefork',
+                 'request_sha256':bridge.digest(asdict(request)), 'result':True}
+        with patch.object(bridge.os, 'getuid', return_value=883), \
+             patch.object(bridge.os, 'geteuid', return_value=883), \
+             patch.object(bridge.socket, 'socket', return_value=stream), \
+             patch.object(bridge, '_peer_equals'), patch.object(bridge, '_read_deadline') as read:
+            read.return_value = wire(reply)
+            self.assertTrue(retire(request))
+            sent = stream.__enter__.return_value.sendall.call_args.args[0]
+            read.return_value = wire(reply | {'action':'observe'})
+            with self.assertRaises(Hold):
+                retire(request)
+        lookup, start, observe, retire_prefork = [MagicMock() for _ in range(4)]
+        retire_prefork.return_value = True
+        handlers = dict(**site, lookup=lookup, start=start, observe=observe)
+        with patch.object(bridge.os, 'getuid', return_value=879), \
+             patch.object(bridge.os, 'geteuid', return_value=879), \
+             patch.object(bridge, '_peer_equals') as peer, patch.object(bridge, '_read_deadline', return_value=sent):
+            with self.assertRaisesRegex(Hold, 'action'):
+                bridge.bind_current_controller_review_guard_ingress(**handlers)(stream)
+            bridge.bind_current_controller_review_guard_ingress(**handlers, retire_prefork=retire_prefork)(stream)
+            peer.assert_called_with(stream, 883)
+            self.assertEqual(decode(stream.sendall.call_args.args[0]), reply)
+        retire_prefork.assert_called_once_with(request)
+        for callback in (lookup, start, observe):
+            callback.assert_not_called()

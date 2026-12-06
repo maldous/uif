@@ -47,9 +47,10 @@ def _private_directory(path, *, create=True):
             and stat.S_IMODE(info.st_mode) == 0o700, 'ordinary_foo_native_pool_stage')
 
 
-def build_foo_native_pool_owner(*, config, stock, projects, core_route=None):
+def build_foo_native_pool_owner(*, config, stock, projects, core_route=None, enable_retirement=False):
     """Load only the selected release's fixed profile and installed capacity code."""
-    require(type(config) is dict and set(config) - {'capacity_module_path'} == {
+    require(type(enable_retirement) is bool and (not enable_retirement or core_route is not None)
+            and type(config) is dict and set(config) - {'capacity_module_path'} == {
                 'schema', 'profile', 'profile_sha256', 'reviewer', 'review_custody',
                 'capacity_module_sha256', 'capacity_policy_sha256', 'quota_limit_id',
                 'quota_account_sha256', 'timeout_seconds'}
@@ -105,6 +106,10 @@ def build_foo_native_pool_owner(*, config, stock, projects, core_route=None):
             'core_profile': profile, 'core_route': core_route, 'core_provider': provider_proof,
             'core_timeout_seconds': config['timeout_seconds'], 'core_slot_root': _STAGE,
         }
+        if enable_retirement:
+            from ..stokowski_trial_core_binding import installed_core_main_pid
+            from .ordinary_review_generation import CoreReviewGenerationCustody
+            current['core_generation'] = CoreReviewGenerationCustody(installed_core_main_pid)
         owner = OrdinaryPoolReviewOwner(
             custody=custody,
             trust=OrdinaryPoolReviewTrust(

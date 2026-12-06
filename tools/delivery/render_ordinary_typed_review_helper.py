@@ -101,7 +101,7 @@ def flatten_stream_child(raw):
     return source.encode()
 
 
-def _render_wrapper(raw, *, package_root, manifest_sha256, broker_sha256):
+def _render_wrapper(raw, *, package_root, manifest_sha256, broker_sha256, retirement_only):
     if type(raw) is not bytes or sha256(raw).hexdigest() != WRAPPER_SHA256:
         raise ValueError('typed helper wrapper pin differs')
     root = _absolute(package_root)
@@ -119,6 +119,8 @@ def _render_wrapper(raw, *, package_root, manifest_sha256, broker_sha256):
          f"manifest='{manifest}'"),
         (f"manifest_sha='{PACKAGE_MANIFEST_SHA256}'", f"manifest_sha='{manifest_sha256}'"),
     )
+    if retirement_only:
+        replacements += (('in start|observe|cancel)', 'in retire)'),)
     for prior, replacement in replacements:
         if source.count(prior) != 1:
             raise ValueError('typed helper wrapper anchor differs')
@@ -129,7 +131,7 @@ def _render_wrapper(raw, *, package_root, manifest_sha256, broker_sha256):
 def render_ordinary_typed_review_helper(*, wrapper, base_manifest, base_files,
                                         stream_source, handoff_store_source,
                                         package_root, typed_config_path,
-                                        typed_config_sha256):
+                                        typed_config_sha256, retirement_only=False):
     """Return detached package/wrapper inputs for one future protected install.
 
     The new helper reads its own separately pinned typed-role configuration
@@ -144,7 +146,7 @@ def render_ordinary_typed_review_helper(*, wrapper, base_manifest, base_files,
     typed_path = str(_absolute(typed_config_path))
     typed_pin = _pin(typed_config_sha256)
     broker = render_broker(files['role_broker.py'], typed_config_path=typed_path,
-                           typed_config_sha256=typed_pin)
+                           typed_config_sha256=typed_pin, retirement_only=retirement_only)
     files = {**files, 'role_broker.py': broker,
              'ordinary_guarded_stock_child.py': stream,
              'handoff_store.py': handoff_store_source}
@@ -154,7 +156,7 @@ def render_ordinary_typed_review_helper(*, wrapper, base_manifest, base_files,
     output_manifest_sha256 = sha256(output_manifest).hexdigest()
     wrapper = _render_wrapper(wrapper, package_root=package_root,
                               manifest_sha256=output_manifest_sha256,
-                              broker_sha256=sha256(broker).hexdigest())
+                              broker_sha256=sha256(broker).hexdigest(), retirement_only=retirement_only)
     return {
         'schema': _SCHEMA,
         'wrapper': wrapper,

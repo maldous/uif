@@ -13,14 +13,25 @@ import stat
 
 from ..handoff_store import Hold, decode, digest, require, wire
 from .ordinary_guarded_evaluator import GuardedEvaluatorProfile, PreparedGuardedEvaluation
-from .native_composition import _handoff_directory, _retain_handoff_original, _retained_handoff_bytes
+from .native_composition import (
+    _handoff_directory, _publish_private_original, _retain_handoff_original, _retained_handoff_bytes,
+)
 from .ordinary_native_source import NativeReviewPreparation
 from .ordinary_review_evidence import ProtectedOrdinaryResult
+from .ordinary_review_generation import CoreReviewGenerationCustody, validate_generation
 from .ordinary_review_journal import ReviewCustody, verified_review_verdict
 from .ordinary_review_worker import ReviewEvaluationRequest
 
 _SCHEMA = 'uif.ordinary-pool-review-preparation/1'
 _CORE_SCHEMA = 'uif.current-core-pool-review/1'
+_GENERATIONAL = 'uif.current-core-pool-review/2'
+_GENERATION = 'core-owner-generation.json'
+_RETIREMENT = 'core-owner-retirement.json'
+_AUTHOR_SETTLEMENT = '.core-author-settlement'
+_CHECKPOINT = '.core-checkpoint'
+# Match the sizes accepted by Core's protected publication/settlement reader.
+_AUTHOR_SETTLEMENT_LIMIT = 1024 * 1024
+_CHECKPOINT_LIMIT = 64 * 1024
 _LIMIT = 128 * 1024
 
 
@@ -94,7 +105,7 @@ class OrdinaryPoolReviewOwner:
     """
     def __init__(self, *, custody, trust, record_root, pool_class, prepare_launch,
                  admission_errors=(), core_profile=None, core_route=None, core_provider=None,
-                 core_timeout_seconds=None, core_slot_root=None):
+                 core_timeout_seconds=None, core_slot_root=None, core_generation=None):
         require(type(custody) is ReviewCustody and type(trust) is OrdinaryPoolReviewTrust
                 and isinstance(record_root, Path) and record_root.is_absolute() and record_root != Path('/')
                 and callable(pool_class) and callable(prepare_launch)
@@ -105,6 +116,9 @@ class OrdinaryPoolReviewOwner:
         self.custody, self.trust, self.root = custody, trust, record_root
         self.pool_class, self.prepare_launch = pool_class, prepare_launch
         self.admission_errors, self._fences = admission_errors, {}
+        require(core_generation is None or (type(core_generation) is CoreReviewGenerationCustody
+                and core_route is not None and trust.owner_uid == 1000), 'ordinary_core_generation_binding')
+        self._core_generation = core_generation
         self._core_pid, self._core_route = os.getpid(), core_route
         if any(value is not None for value in (core_profile, core_route, core_provider,
                                                 core_timeout_seconds, core_slot_root)):
@@ -289,10 +303,10 @@ class OrdinaryPoolReviewOwner:
                 'ordinary_core_review_original')
         return request.original()
 
-    def _core_read(self, original, suffix):
+    def _core_read(self, original, suffix, *, limit=_LIMIT):
         try:
             with _handoff_directory(self.root) as fd:
-                return _retained_handoff_bytes(fd, original + suffix, _LIMIT)
+                return _retained_handoff_bytes(fd, original + suffix, limit)
         except FileNotFoundError:
             return None
 
@@ -301,9 +315,11 @@ class OrdinaryPoolReviewOwner:
         if raw is None:
             return None
         item = decode(raw, limit=_LIMIT)
-        require(raw == wire(item) and set(item) ==
-                {'schema', 'request', 'route', 'lease_id', 'binding', 'runner_request'}
-                and item['schema'] == _CORE_SCHEMA and item['request'] == asdict(request)
+        keys = {'schema', 'request', 'route', 'lease_id', 'binding', 'runner_request'}
+        if item.get('schema') == _GENERATIONAL:
+            keys.add('generation_sha256')
+        require(raw == wire(item) and set(item) == keys and item['schema'] in {_CORE_SCHEMA, _GENERATIONAL}
+                and item['request'] == asdict(request)
                 and item['route'] == {**asdict(route), 'roles': sorted(route.roles)}
                 and item['lease_id'] == 'ordinary-review-' + original, 'ordinary_core_review_record')
         runner = item['runner_request']
@@ -325,6 +341,104 @@ class OrdinaryPoolReviewOwner:
         require(len(matches) == 1 and matches[0]['binding'] == binding
                 and matches[0]['fingerprint'] == digest(binding), 'ordinary_core_review_lease')
         return matches[0]
+
+    @staticmethod
+    def _generation_intent(original, request, route, binding, owner):
+        lease = 'ordinary-review-' + original
+        return {'schema': 'uif.core-review-owner-generation/1', 'original_id': original,
+                'request_sha256': digest(asdict(request)), 'lease_id': lease,
+                'binding_sha256': digest(binding),
+                'route_sha256': digest({**asdict(route), 'roles': sorted(route.roles)}),
+                'slot': digest({'schema': 'uif-role-slot/2', 'lease_id': lease}), 'owner': owner}
+
+    @staticmethod
+    def _slot_identity(fd):
+        info = os.fstat(fd)
+        return {'slot_dev': info.st_dev, 'slot_ino': info.st_ino}
+
+    @staticmethod
+    def _read_slot_record(fd, name):
+        try:
+            raw = _retained_handoff_bytes(fd, name, _LIMIT)
+        except FileNotFoundError:
+            return None
+        value = decode(raw, limit=_LIMIT)
+        require(raw == wire(value), 'ordinary_core_generation_record')
+        return value
+
+    @staticmethod
+    def _retain_slot_record(fd, name, value):
+        # The identity comes from this same private directory descriptor. Never
+        # reopen a pathname to publish generation or retirement into another slot.
+        raw = wire(value)
+        require(0 < len(raw) <= _LIMIT, 'ordinary_core_generation_record')
+        try:
+            _publish_private_original(fd, name, raw, prefix='.owner-handoff-')
+        except FileExistsError:
+            pass  # Only identical previously committed bytes are reusable.
+        require(_retained_handoff_bytes(fd, name, _LIMIT) == raw, 'ordinary_core_generation_record')
+        os.fsync(fd)
+
+    def _bound_generation(self, original, request, route, record):
+        if record['schema'] == _CORE_SCHEMA:
+            return None
+        runner = record['runner_request']
+        with _handoff_directory(self._core_slots / runner['slot']) as fd:
+            generation = self._read_slot_record(fd, _GENERATION)
+            require(generation is not None and digest(generation) == record['generation_sha256'],
+                    'ordinary_core_generation_record')
+            intent = self._generation_intent(original, request, route, record['binding'],
+                                             validate_generation(generation.get('owner')))
+            expected = {**intent, 'launch_sha256': runner['launch_sha256'], **self._slot_identity(fd)}
+            require(self._core_read(original, '.core-generation-intent') == wire(intent)
+                    and wire(generation) == wire(expected), 'ordinary_core_generation_record')
+        return generation
+
+    @staticmethod
+    def _certificate(generation, issuer, death):
+        validate_generation(issuer)
+        previous = generation['owner']
+        require(previous != issuer and previous['boot_id'] == issuer['boot_id']
+                and previous['pid_namespace'] == issuer['pid_namespace']
+                and death in ('pid-absent', 'pid-reused', 'process-exited'),
+                'ordinary_core_retirement_identity')
+        return {'schema': 'uif.core-review-owner-retirement/1', 'original_id': generation['original_id'],
+                'request_sha256': generation['request_sha256'], 'slot': generation['slot'],
+                'launch_sha256': generation['launch_sha256'], 'lease_id': generation['lease_id'],
+                'generation_sha256': digest(generation), 'retired_by': issuer, 'death': death}
+
+    def _retirement(self, generation):
+        with _handoff_directory(self._core_slots / generation['slot']) as fd:
+            identity = self._slot_identity(fd)
+            require(all(generation.get(k) == v for k, v in identity.items()), 'ordinary_core_generation_record')
+            receipt = self._read_slot_record(fd, _RETIREMENT)
+        if receipt is not None:
+            expected = self._certificate(generation, receipt.get('retired_by'), receipt.get('death'))
+            require(receipt == expected, 'ordinary_core_retirement_record')
+        return receipt
+
+    def retire_core_review(self, request, *, route):
+        """Certify death of the recorded owner; never acquire the helper's launch lock."""
+        original = self._core_original(request, route)
+        record = self._core_record(original, request, route)
+        if record is None or record['schema'] != _GENERATIONAL or self._core_generation is None:
+            return None
+        current = self._core_generation.current()
+        generation = self._bound_generation(original, request, route, record)
+        self._verify_unmarked_core_slot(original, request, record)
+        state = self._cold_core_lease(record)
+        require(state is not None, 'ordinary_core_review_lease')
+        if self._retirement(generation) is None:
+            if current == generation['owner'] or state != 'running':
+                return None
+            issuer, reason = self._core_generation.certified_death(generation['owner'])
+            require(issuer == current, 'ordinary_core_generation_custody')
+            receipt = self._certificate(generation, issuer, reason)
+            with _handoff_directory(self._core_slots / generation['slot']) as fd:
+                identity = self._slot_identity(fd)
+                require(all(generation.get(k) == v for k, v in identity.items()), 'ordinary_core_generation_record')
+                self._retain_slot_record(fd, _RETIREMENT, receipt)
+        return record['runner_request']
 
     def assert_core_review_current(self, call, reservation, request, *, route):
         """Verify the current Core disk intent after its live reservation check."""
@@ -361,11 +475,15 @@ class OrdinaryPoolReviewOwner:
         original = self._core_original(request, route)
         assert_current = bind_current_guarded_review_assertion(call, reservation, request)
         lifetime = self._core_lifetime
+        generation_intent = None
 
         async def current():
             await assert_current(request)
             require(lifetime is self._core_lifetime, 'ordinary_core_review_owner_stopped')
             self.assert_core_review_current(call, reservation, request, route=route)
+            if generation_intent is not None:
+                require(self._core_generation.current() == generation_intent['owner'],
+                        'ordinary_core_generation_custody')
 
         await current()
         checkpoint = validated_git_publication_binding(decode(reservation.checkpoint_json, limit=_LIMIT))
@@ -391,6 +509,46 @@ class OrdinaryPoolReviewOwner:
         # flock fences other owner processes. A second task in this owner must
         # not reuse our fd while we await a quota or custody observation.
         require(original not in self._core_preparing, 'ordinary_core_review_preparing')
+        # Read a predecessor's prospective pin BEFORE taking the operation
+        # lock. That lock is itself positive start evidence to the typed helper.
+        intent_raw = self._core_read(original, '.core-generation-intent')
+        prior = self._core_record(original, request, route)
+        if self._core_generation is not None:
+            generation_intent = self._generation_intent(
+                original, request, route, binding, self._core_generation.current())
+            require((prior is None or prior['schema'] == _GENERATIONAL)
+                    and (intent_raw is None or intent_raw == wire(generation_intent)),
+                    'ordinary_core_generation_predecessor')
+            slot = self._core_slots / generation_intent['slot']
+            require(intent_raw is not None or (prior is None and not os.path.lexists(slot)),
+                    'ordinary_core_generation_unwitnessed_slot')
+            if os.path.lexists(slot):
+                with _handoff_directory(slot) as fd:
+                    require(self._read_slot_record(fd, _RETIREMENT) is None, 'ordinary_core_retirement_record')
+            if prior is not None:
+                self._bound_generation(original, request, route, prior)
+            require(self._core_read(original, '.core-terminal') is None
+                    and (prior is not None or self._core_read(original, '.core-admitted') is None),
+                    'ordinary_core_review_terminal')
+            # Preserve Core's originals before it replaces the settlement or
+            # selects a fresh checkpoint. Never backfill a retained attempt.
+            inputs = ((_AUTHOR_SETTLEMENT, reservation.author_settlement_json,
+                       request.author_settlement_sha256, _AUTHOR_SETTLEMENT_LIMIT),
+                      (_CHECKPOINT, reservation.checkpoint_json, request.checkpoint_sha256, _CHECKPOINT_LIMIT))
+            for suffix, raw, pin, limit in inputs:
+                require(type(raw) is bytes and 0 < len(raw) <= limit and sha256(raw).hexdigest() == pin,
+                        'ordinary_core_retry_original')
+                if intent_raw is not None or prior is not None:
+                    require(self._core_read(original, suffix, limit=limit) == raw, 'ordinary_core_retry_original')
+                else:
+                    _retain_handoff_original(self.root, original + suffix, raw, limit)
+            # Commit the generation before even taking the positive launch
+            # flock. A later process can never claim an unwitnessed effect.
+            _retain_handoff_original(self.root, original + '.core-generation-intent',
+                                     wire(generation_intent), _LIMIT)
+        else:
+            require(intent_raw is None and (prior is None or prior['schema'] == _CORE_SCHEMA),
+                    'ordinary_core_generation_custody')
         was_held = original in self._fences
         self._hold_fence(original)
         self._core_preparing.add(original)
@@ -416,10 +574,20 @@ class OrdinaryPoolReviewOwner:
                 record = {'schema': _CORE_SCHEMA, 'request': asdict(request),
                           'route': {**asdict(route), 'roles': sorted(route.roles)}, 'lease_id': lease,
                           'binding': binding, 'runner_request': runner}
+                if generation_intent is not None:
+                    with _handoff_directory(self._core_slots / runner['slot']) as fd:
+                        launch = _retained_handoff_bytes(fd, 'launch.json', _LIMIT)
+                        require(sha256(launch).hexdigest() == runner['launch_sha256'], 'ordinary_core_review_slot_pin')
+                        generation = {**generation_intent, 'launch_sha256': runner['launch_sha256'],
+                                      **self._slot_identity(fd)}
+                        self._retain_slot_record(fd, _GENERATION, generation)
+                        record.update(schema=_GENERATIONAL, generation_sha256=digest(generation))
                 _retain_handoff_original(self.root, original + '.core-review', wire(record), _LIMIT)
             # Pool's durable primary key is the original. Recover a matching
             # running lease without another admit; a terminal can only settle.
             await current()
+            if generation_intent is not None:
+                self._bound_generation(original, request, route, record)
             if row is None:
                 try:
                     row = pool.admit(lease, binding, provider, self.trust.host(),
@@ -478,7 +646,7 @@ class OrdinaryPoolReviewOwner:
                 require(_retained_handoff_bytes(slot, name, _LIMIT) == wire(expected),
                         'ordinary_core_review_slot_pin')
 
-    def _cold_core_lease(self, record):
+    def _cold_core_lease(self, record, *, with_outcome=False):
         # Use the typed broker's read-only Pool database view. Pool.status()
         # constructs a Pool, which may initialize or repair a missing schema.
         root = self.trust.pool_root
@@ -493,19 +661,19 @@ class OrdinaryPoolReviewOwner:
 
                 before = identity()
                 with closing(sqlite3.connect((root / 'state.sqlite').as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
-                    row = db.execute('SELECT binding, fingerprint, status FROM leases WHERE id=?',
+                    row = db.execute('SELECT binding, fingerprint, status, outcome FROM leases WHERE id=?',
                                      (record['lease_id'],)).fetchone()
                 require(identity() == before, 'ordinary_core_review_pool_custody')
         except (FileNotFoundError, sqlite3.Error):
             raise Hold('ordinary_core_review_pool_unavailable') from None
         if row is None:
             return None
-        binding, fingerprint, state = row
+        binding, fingerprint, state, outcome = row
         require(type(binding) is str and decode(binding.encode(), limit=_LIMIT) == record['binding']
                 and fingerprint == digest(record['binding'])
                 and state in {'running', 'cancel_requested', 'uncertain', 'finished', 'failed'},
                 'ordinary_core_review_lease')
-        return state
+        return (state, outcome) if with_outcome else state
 
     def lookup_core_review(self, request, *, route):
         """Observe the exact durable lease, including a lost admission acknowledgement."""
@@ -516,6 +684,7 @@ class OrdinaryPoolReviewOwner:
             require(marker is None, 'ordinary_core_review_record')
             return None
         require(marker is None or marker == wire(digest(record)), 'ordinary_core_review_record')
+        self._bound_generation(original, request, route, record)
         if marker is None:
             if self._cold_core_lease(record) is None:
                 require(self._core_read(original, '.core-terminal') is None, 'ordinary_core_review_lease')
@@ -543,6 +712,12 @@ class OrdinaryPoolReviewOwner:
         require(original in self._fences and original not in self._core_preparing and record is not None
                 and marker == wire(digest(record)) and self._core_read(original, '.core-terminal') is None,
                 'ordinary_core_review_start_fence')
+        generation = self._bound_generation(original, request, route, record)
+        if generation is not None:
+            require(self._core_generation is not None and self._core_generation.current() == generation['owner']
+                    and self._retirement(generation) is None, 'ordinary_core_generation_custody')
+        elif self._core_generation is not None:
+            raise Hold('ordinary_core_generation_predecessor')
         active = self._core_calls.get(original)
         require(active is not None and not active[0].done(), 'ordinary_core_review_start_fence')
         _, call, reservation = active
@@ -558,13 +733,22 @@ class OrdinaryPoolReviewOwner:
         """Consume the exact typed terminal from the authenticated guard observer."""
         original = self._core_original(request, route)
         require(original not in self._core_preparing, 'ordinary_core_review_preparing')
+        record = self._core_record(original, request, route)
+        require(record is not None, 'ordinary_core_review_settle')
         was_held = original in self._fences
-        self._hold_fence(original)
+        if record['schema'] == _GENERATIONAL:
+            require(self._core_generation is not None, 'ordinary_core_generation_custody')
+            self._core_generation.current()
+            self._bound_generation(original, request, route, record)
+        elif self._core_generation is None:
+            self._hold_fence(original)
+        # The authenticated terminal, its create-only journal, and Pool's
+        # transaction serialize settlement; never establish a positive helper
+        # start witness while observing a generational original.
         try:
             # A lost acknowledgement after Pool commit can precede the
             # admitted marker. An authenticated terminal can still finish
             # precisely that lease; it never grants permission to start it.
-            record = self._core_record(original, request, route)
             marker = self._core_read(original, '.core-admitted')
             require(record is not None and (marker is None or marker == wire(digest(record))),
                     'ordinary_core_review_settle')
@@ -582,3 +766,47 @@ class OrdinaryPoolReviewOwner:
                 self._release_fence(original)
             raise
         self._release_fence(original)
+
+    def read_core_no_fork_terminal(self, request, *, route):
+        """Return a guard-confirmed no-fork receipt only after the certified Pool release."""
+        original = self._core_original(request, route)
+        record = self._core_record(original, request, route)
+        if record is None or record['schema'] != _GENERATIONAL or self._core_generation is None:
+            return None
+        self._core_generation.current()
+        generation = self._bound_generation(original, request, route, record)
+        certificate = self._retirement(generation)
+        raw = self._core_read(original, '.core-terminal')
+        if certificate is None or raw is None:
+            return None
+        self._verify_unmarked_core_slot(original, request, record)
+        terminal = decode(raw, limit=_LIMIT)
+        require(raw == wire(terminal), 'ordinary_core_retirement_terminal')
+        outcome = self._terminal_outcome(terminal, generation['launch_sha256'])
+        if terminal['state'] != 'refused-before-fork':
+            return None
+        expected = {'state': 'refused-before-fork', 'decision': 'cancel-before-start',
+                    'request': generation['launch_sha256'], 'boot': certificate['retired_by']['boot_id'],
+                    'isolation': 'uif-role-attempt-namespaces/1', 'cgroup': None, 'pid': None, 'exit_code': None}
+        require(terminal['terminal'] == expected and outcome == 'failed', 'ordinary_core_retirement_terminal')
+        if self._cold_core_lease(record, with_outcome=True) != ('failed', 'failed'):
+            return None
+        return terminal['receipt_sha256']
+
+    def _read_core_retry_original(self, request, route, suffix, limit, pin):
+        if self.read_core_no_fork_terminal(request, route=route) is None:
+            return None
+        raw = self._core_read(request.original(), suffix, limit=limit)
+        if raw is not None:
+            require(sha256(raw).hexdigest() == pin, 'ordinary_core_retry_original')
+        return raw
+
+    def read_core_retry_author(self, request, *, route):
+        """Recover Core's exact posted author for a certified, settled no-fork review."""
+        return self._read_core_retry_original(request, route, _AUTHOR_SETTLEMENT, _AUTHOR_SETTLEMENT_LIMIT,
+                                              request.author_settlement_sha256)
+
+    def read_core_retry_checkpoint(self, request, *, route):
+        """Recover the exact original checkpoint for comparison to Core's next candidate."""
+        return self._read_core_retry_original(request, route, _CHECKPOINT, _CHECKPOINT_LIMIT,
+                                              request.checkpoint_sha256)
