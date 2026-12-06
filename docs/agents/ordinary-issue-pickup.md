@@ -789,6 +789,17 @@ Core's existing report writer once. Core uses its existing exact comment
 readback if that reply is lost. A missing terminal or unresolved report
 write retains the original. Recovery sends no model request.
 
+An interrupted Pool admission can leave a committed lease before its
+admission marker is saved. The cold reader checks the original sealed slot
+and the existing read-only SQLite row before it exposes the launch pins.
+It may reconcile an authenticated guard terminal. A missing reviewer intent
+cannot supply a report for publication. If the reviewer alone restarts after
+recording its intent, the still-authorized Core worker can continue that exact
+slot when the guard positively observes no pre-fork witness. The helper
+reserves the fork atomically. A cold Core settlement owns the retained
+operation for observation and has no writer or evaluator dispatch slot.
+An uncertain helper or an absent terminal keeps the original held.
+
 ### Diagnose before calling the next action
 
 For a replacement ordinary release, report authenticated startup and each

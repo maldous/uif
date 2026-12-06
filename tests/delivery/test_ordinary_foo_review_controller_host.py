@@ -298,3 +298,37 @@ class CurrentControllerReviewTest(unittest.TestCase):
                 host._current_controller_site(changed, digest(changed))
         with self.assertRaisesRegex(Hold, 'site'):
             host._current_controller_site(config, 'f'*64)
+
+    def test_prefork_observation_never_starts_or_settles_and_requires_exact_absence(self):
+        with patch.object(TypedRoleHelper, 'call') as helper:
+            self.lookup.return_value = None
+            self.assertFalse(self.guard.prefork_absent(self.request))
+            helper.assert_not_called()
+            self.lookup.return_value = self.runner
+            for state in ('absent', 'prepared', 'running', 'uncertain', 'exited-clean', 'refused-before-fork'):
+                helper.return_value = self.absent | {'state': state}
+                with self.subTest(state=state):
+                    self.assertEqual(self.guard.prefork_absent(self.request), state == 'absent')
+                helper.assert_called_with('observe', self.runner['slot'])
+            for changed in ({'receipt_sha256': '7'*64}, {'extra': None}, {'request_sha256': '7'*64}):
+                helper.return_value = self.absent | changed
+                with self.subTest(changed=changed), self.assertRaises(Hold):
+                    self.guard.prefork_absent(self.request)
+            helper.side_effect = OSError('closed')
+            with self.assertRaises(OSError):
+                self.guard.prefork_absent(self.request)
+        self.active.assert_not_called()
+        self.settle.assert_not_called()
+
+    def test_absence_does_not_authorize_recovery_after_a_race_or_owner_loss(self):
+        with patch.object(TypedRoleHelper, 'call', return_value=self.absent) as helper:
+            self.assertTrue(self.guard.prefork_absent(self.request))
+            self.active.return_value = None
+            with self.assertRaisesRegex(Hold, 'inactive'):
+                self.guard.start(self.request)
+            helper.assert_called_once_with('observe', self.runner['slot'])
+            self.active.return_value = self.runner
+            helper.return_value = self.absent | {'state': 'uncertain'}
+            with self.assertRaisesRegex(Hold, 'uncertain'):
+                self.guard.start(self.request)
+            self.assertEqual([call.args[0] for call in helper.call_args_list], ['observe', 'observe'])

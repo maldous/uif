@@ -332,7 +332,9 @@ class CurrentCoreReviewCapacityTest(IsolatedAsyncioTestCase):
         original = request.original()
         lease_id = "ordinary-review-" + original
         self.addCleanup(owner._release_fence, original)
-        self.assertIsNone(owner.lookup_core_review(request, route=self.route))
+        retained_record = decode((self.records / (original + ".core-review")).read_bytes())
+        self.assertEqual(owner.lookup_core_review(request, route=self.route), retained_record["runner_request"])
+        self.assertIsNone(owner.lookup_active_core_review(request, route=self.route))
         submitted.assert_not_called()
         self.assertEqual([event for event in self.events() if event[1] == "admitted"], [(lease_id, "admitted")])
 

@@ -78,13 +78,15 @@ def _current_core_peer(connection):
 
 def bind_native_guarded_review_receiver(custody, profile_sha256, *, reviewer_account_sha256,
                                        host_runner, assert_current, evaluate, observe_terminal,
-                                       core_challenge=False, assert_guard_current=None, timeout_seconds=None):
+                                       core_challenge=False, assert_guard_current=None, timeout_seconds=None,
+                                       prefork_absent=None):
     """Bind the UID 883 role; active operations use the current Core task's proof.
 
     Active Core proof supplements the reviewer's independently enrolled guard.
     The existing assertion remains in force for same-original recovery reads.
     """
     if (type(core_challenge) is not bool or not callable(assert_current)
+            or prefork_absent is not None and (not core_challenge or not callable(prefork_absent))
             or core_challenge and (not callable(assert_guard_current)
                                    or type(timeout_seconds) is not int or not _IO_TIMEOUT <= timeout_seconds <= 600)):
         raise ValueError("Expected the enrolled guarded review assertion")
@@ -111,7 +113,7 @@ def bind_native_guarded_review_receiver(custody, profile_sha256, *, reviewer_acc
     submit, observe = bind_guarded_native_review_worker(
         custody, profile_sha256, reviewer_account_sha256=reviewer_account_sha256,
         host_runner=host_runner, assert_current=current_for_connection, evaluate=evaluate,
-        observe_terminal=observe_terminal,
+        observe_terminal=observe_terminal, prefork_absent=prefork_absent,
     )
 
     async def serve(connection):
@@ -154,11 +156,13 @@ def bind_native_guarded_review_receiver(custody, profile_sha256, *, reviewer_acc
                     reply["state"] = "recorded"
                 else:
                     await current_for_connection(request)
-                    result = await observe(request)
+                    result = await observe(request, reconcile_unrecorded=prefix != _DUPLEX)
                     if result is None:
                         reply["state"] = "absent"
                     elif result is GuardedNativeReviewState.PENDING:
                         reply["state"] = "pending"
+                    elif result is GuardedNativeReviewState.UNSTARTED:
+                        reply["state"] = "unstarted" if prefix == _DUPLEX else "pending"
                     else:
                         require(_matches_result(request, result), "native_review_transport_terminal")
                         await current_for_connection(request)
@@ -180,13 +184,15 @@ def bind_native_guarded_review_receiver(custody, profile_sha256, *, reviewer_acc
 
 async def run_native_guarded_review(custody, profile_sha256, *, reviewer_account_sha256,
                                     host_runner, assert_current, evaluate, observe_terminal,
-                                    core_challenge=False, assert_guard_current=None, timeout_seconds=None):
+                                    core_challenge=False, assert_guard_current=None, timeout_seconds=None,
+                                    prefork_absent=None):
     """Serve the current-native callbacks from the existing protected reviewer role."""
     serve = bind_native_guarded_review_receiver(
         custody, profile_sha256, reviewer_account_sha256=reviewer_account_sha256,
         host_runner=host_runner, assert_current=assert_current, evaluate=evaluate,
         observe_terminal=observe_terminal, core_challenge=core_challenge,
         assert_guard_current=assert_guard_current, timeout_seconds=timeout_seconds,
+        prefork_absent=prefork_absent,
     )
     with open_enrolled_listener(endpoint=OwnerEndpoint(REVIEW_SOCKET, 883),
                                 group_id=883, approved_peer_uid=1000) as listener:
@@ -210,9 +216,9 @@ async def run_foo_current_guarded_review(custody, profile_sha256, *, reviewer_ac
         bind_current_controller_review_guard_client,
     )
 
-    lookup, start, observe = bind_current_controller_review_guard_client(
+    lookup, start, observe, prefork = bind_current_controller_review_guard_client(
         endpoint=guard_endpoint, reviewer_uid=883, control_uid=879,
-        release_sha256=release_sha256, profile_sha256=profile_sha256,
+        release_sha256=release_sha256, profile_sha256=profile_sha256, include_prefork=True,
     )
 
     async def assert_admitted(request):
@@ -226,11 +232,14 @@ async def run_foo_current_guarded_review(custody, profile_sha256, *, reviewer_ac
     async def observe_terminal(request):
         return await asyncio.to_thread(observe, request)
 
+    async def prefork_absent(request):
+        return await asyncio.to_thread(prefork, request)
+
     await run_native_guarded_review(
         custody, profile_sha256, reviewer_account_sha256=reviewer_account_sha256,
         host_runner=host_runner, assert_current=assert_admitted, evaluate=evaluate,
         observe_terminal=observe_terminal, core_challenge=True,
-        assert_guard_current=assert_admitted, timeout_seconds=timeout_seconds,
+        assert_guard_current=assert_admitted, timeout_seconds=timeout_seconds, prefork_absent=prefork_absent,
     )
 
 
@@ -266,6 +275,8 @@ def bind_native_guarded_review_client(route, profile_sha256, *, timeout_seconds,
             return None
         if reply.keys() == keys and state in ("absent", "pending"):
             return None if state == "absent" else GuardedNativeReviewState.PENDING
+        if reply.keys() == keys and state == "unstarted":
+            return GuardedNativeReviewState.UNSTARTED
         require(state == "terminal" and reply.keys() == keys | {"session", "report"},
                 "native_review_transport_result")
         result = GuardedNativeReviewResult(request, reply["session"], reply["report"])

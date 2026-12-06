@@ -67,6 +67,7 @@ class GuardedNativeReviewResult:
 
 class GuardedNativeReviewState(Enum):
     PENDING = "pending"
+    UNSTARTED = "unstarted"
 
 
 @dataclass(frozen=True)
@@ -204,12 +205,14 @@ def bind_foo_core_review_port(*, config, stock, projects, route):
 
 
 def bind_guarded_native_review_worker(custody, profile_sha256, *, reviewer_account_sha256,
-                                      host_runner, assert_current, evaluate, observe_terminal):
+                                      host_runner, assert_current, evaluate, observe_terminal,
+                                      prefork_absent=None):
     """Bind the existing guarded submit and same-attempt observer under reviewer UID."""
     if type(custody) is not ReviewCustody or (custody.reviewer_uid, custody.native_uid) != (883, 1000):
         raise ValueError("Expected the enrolled Foo reviewer custody")
     if (type(reviewer_account_sha256) is not str or not _DIGEST.fullmatch(reviewer_account_sha256)
-            or not all(callable(callback) for callback in (assert_current, evaluate, observe_terminal))):
+            or not all(callable(callback) for callback in (assert_current, evaluate, observe_terminal))
+            or prefork_absent is not None and not callable(prefork_absent)):
         raise ValueError("Expected the existing guarded evaluator and terminal reader")
     profile = read_registered_guarded_profile(custody, profile_sha256)
     verify_registered_guarded_runner(custody, profile_sha256, host_runner=host_runner)
@@ -254,15 +257,23 @@ def bind_guarded_native_review_worker(custody, profile_sha256, *, reviewer_accou
                                                     raw, _RECORD_LIMIT)
         except (Hold, OSError):
             raise UnconfirmedTurn("Guarded reviewer original could not be verified") from None
-        if reservation.created:
-            # The original survives a lost reply even if no terminal exists.
+        if (reservation.created or (prefork_absent is not None
+                and read(name + ".native-review-result") is None
+                and await prefork_absent(request) is True)):
+            # The same guard owns the single atomic pre-fork reservation.
+            # An inconclusive observation cannot authorize this continuation.
             await assert_current(request)
             await evaluate(request, prompt)
 
-    async def observe(request):
+    async def observe(request, *, reconcile_unrecorded=False):
         name, raw = intent(request)
         original = read(name + ".native-review-intent")
         if original is None:
+            if reconcile_unrecorded and prefork_absent is not None:
+                # The authenticated cold observer may settle a real guard
+                # terminal against the Native lease even if the reviewer
+                # never journaled intent. It cannot adopt a report here.
+                await observe_terminal(request)
             return None
         if original != raw:
             raise UnconfirmedTurn("Guarded reviewer original identity changed")
@@ -270,6 +281,8 @@ def bind_guarded_native_review_worker(custody, profile_sha256, *, reviewer_accou
         if saved is None:
             result = await observe_terminal(request)
             if result is None:
+                if prefork_absent is not None and await prefork_absent(request) is True:
+                    return GuardedNativeReviewState.UNSTARTED
                 return GuardedNativeReviewState.PENDING
             if not _matches_result(request, result):
                 raise UnconfirmedTurn("Guarded evaluator returned a different terminal review")
@@ -380,7 +393,7 @@ async def reserve_guarded_native_review(publication, stage, choice, review, port
                 prepared_now = True
                 await assert_current(request)
             result = await active_port.observe(request)
-            if result is None:
+            if result is None or (pool_owner is not None and result is GuardedNativeReviewState.UNSTARTED):
                 await assert_current(request)
                 if pool_owner is not None and not prepared_now:
                     # A retained unsubmitted slot must reacquire its owner fence.
@@ -393,6 +406,17 @@ async def reserve_guarded_native_review(publication, stage, choice, review, port
                     # read this exact original after an ambiguous reply.
                     pass
                 result = await active_port.observe(request)
+                if pool_owner is not None and result is GuardedNativeReviewState.UNSTARTED:
+                    # The receiver may have stopped after persisting intent but
+                    # before asking the helper to start. Continue this original
+                    # only on an authenticated pre-fork observation. The guard
+                    # rechecks the live claim and atomically reserves the fork.
+                    await assert_current(request)
+                    try:
+                        await active_port.submit(request, prompt)
+                    except (OSError, UnconfirmedTurn):
+                        pass
+                    result = await active_port.observe(request)
             await assert_current(request)
             if pool_owner is not None and pool_owner.lookup_core_review(request, route=port.route) is None:
                 raise UnconfirmedTurn("Guarded review lacks its original Native Pool admission")
