@@ -708,6 +708,30 @@ the actual candidate listener without sending a model turn. Obtain the
 protected credential and tool-policy bindings and the exact claim and path
 grant through their existing owners before selecting writable work.
 
+For the private UID 1000 file-backed profile, the detached
+`tools/delivery/stage_private_stock_writer.py` can render the two files for
+COM-04. From the reviewed checkout, use `PYTHONPATH=src python3
+tools/delivery/stage_private_stock_writer.py --propose POLICY_SHA256`. Its
+stdout is the proposed base unit. It names the dedicated home
+`/var/lib/uif-stokowski/uif1359-stock-writer-54d9134/profile` and mounts the
+owner's content-addressed `config.toml` read-only. Use this layout only
+when it matches the subscription custodian's authorized profile. The
+custodian retains the login, credential epoch and tool-policy evidence.
+
+With those inputs present, `--check-owner-material POLICY_SHA256` checks
+the root-protected binary, working directory and policy bytes, then the
+private directory and its existing regular policy mountpoint by metadata.
+The private profile's contents stay with its owner.
+For the reviewed whole-unit SHA, `--bundle UNIT_SHA256` reads the exact
+unit on stdin and writes a deterministic ZIP to stdout. The bundle contains
+the base service and its fixed working-directory drop-in. COM-04 registration
+and COM-06 effective service, subscription, tool-policy and workspace checks
+remain with their existing owners. Verify the effective policy on the private
+peer and exercise the existing per-attempt sandbox for writes under
+`/var/lib` and `/tmp`; the unit shares the stock socket namespace.
+Keep the two detached files out of the
+systemd load path until the issuer supplies that registration.
+
 For the Foo assessment pool, the protected mixed configuration can call
 `commission_foo_assessment` with the enabled base release, its enrolled
 stock subscription and route, the approved hosted assessment descriptors,
