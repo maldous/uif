@@ -156,7 +156,10 @@ def bind_native_guarded_review_receiver(custody, profile_sha256, *, reviewer_acc
                     reply["state"] = "recorded"
                 else:
                     await current_for_connection(request)
-                    result = await observe(request, reconcile_unrecorded=prefix != _DUPLEX)
+                    if prefork_absent is not None and prefix != _DUPLEX:
+                        result = await observe(request, reconcile_unrecorded=True)
+                    else:
+                        result = await observe(request)
                     if result is None:
                         reply["state"] = "absent"
                     elif result is GuardedNativeReviewState.PENDING:
