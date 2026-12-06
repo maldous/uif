@@ -83,6 +83,10 @@ def _check_hash(path, maximum, expected):
     return before
 
 
+def _profile_identity(info):
+    return info.st_dev, info.st_ino, info.st_uid, info.st_gid, info.st_mode, info.st_ctime_ns
+
+
 def verify_owner_material(policy_sha256):
     """Read fixed nonsecret material and inspect the profile and mountpoint metadata."""
     render_private_writer_proposal(policy_sha256)
@@ -101,11 +105,14 @@ def verify_owner_material(policy_sha256):
     # Never follow or read a destination chosen inside the mutable profile.
     fd = os.open(profile, os.O_DIRECTORY | os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
-        if not os.path.samestat(info, os.fstat(fd)):
+        initial = _profile_identity(info)
+        if initial != _profile_identity(os.fstat(fd)):
             raise ValueError("Private writer profile changed during observation")
         target = os.stat("config.toml", dir_fd=fd, follow_symlinks=False)
         if not stat.S_ISREG(target.st_mode) or target.st_nlink != 1:
             raise ValueError("Expected a regular private writer policy mountpoint")
+        if initial != _profile_identity(os.fstat(fd)) or initial != _profile_identity(profile.lstat()):
+            raise ValueError("Private writer profile changed during observation")
     finally:
         os.close(fd)
 

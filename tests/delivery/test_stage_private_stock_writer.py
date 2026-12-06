@@ -1,7 +1,7 @@
 import builtins
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
 from hashlib import sha256
-from io import BytesIO
+from io import BytesIO, StringIO
 import os
 from pathlib import Path
 from stat import S_IFMT, S_IFREG
@@ -163,7 +163,8 @@ class PrivateStockWriterOwnerMaterialTest(TestCase):
             st_ctime_ns=info.st_ctime_ns,
         )
 
-    def verify_material(self, *, hash_reader=None, before_profile_open=None):
+    def verify_material(self, *, hash_reader=None, before_profile_open=None,
+                        after_target_stat=None, via_cli=False):
         real_lstat, real_iterdir = Path.lstat, Path.iterdir
         real_path_open, real_builtin_open = Path.open, builtins.open
         profile_fds = []
@@ -203,7 +204,13 @@ class PrivateStockWriterOwnerMaterialTest(TestCase):
             self.assertEqual(profile_fds, [dir_fd])
             self.assertFalse(follow_symlinks)
             self.profile_stats.append(self.target)
-            return os.stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
+            info = os.stat(path, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
+            if after_target_stat is not None:
+                after_target_stat()
+            return info
+
+        def fixture_fstat(fd):
+            return self.facts(os.fstat(fd), uid=self.profile_uid if fd in profile_fds else 0)
 
         def deny_profile_use(real_method):
             def checked(path, *args, **kwargs):
@@ -212,8 +219,7 @@ class PrivateStockWriterOwnerMaterialTest(TestCase):
             return checked
 
         guarded_os = SimpleNamespace(**(vars(os) | {
-            "open": fixture_open, "fstat": lambda fd: self.facts(os.fstat(fd)),
-            "stat": fixture_stat,
+            "open": fixture_open, "fstat": fixture_fstat, "stat": fixture_stat,
             "listdir": deny_profile_use(os.listdir), "scandir": deny_profile_use(os.scandir),
             "chdir": deny_profile_use(os.chdir),
         }))
@@ -229,12 +235,18 @@ class PrivateStockWriterOwnerMaterialTest(TestCase):
             stack.enter_context(patch.object(builtins, "open", deny_profile_use(real_builtin_open)))
             if hash_reader is not None:
                 stack.enter_context(patch.object(stage.hashlib, "file_digest", side_effect=hash_reader))
-            stage.verify_owner_material(POLICY_PIN)
+            if via_cli:
+                stage.main(["--check-owner-material", POLICY_PIN])
+            else:
+                stage.verify_owner_material(POLICY_PIN)
 
     def test_exact_executable_and_policy_read_with_only_profile_and_bind_target_metadata(self):
-        self.verify_material()
+        output = StringIO()
+        with redirect_stdout(output):
+            self.verify_material(via_cli=True)
+        self.assertEqual(output.getvalue(), "writer_layout_and_policy_verified=true\n")
         self.assertEqual(self.opened, [self.binary, self.policy])
-        self.assertEqual(self.profile_stats, [self.profile, self.target])
+        self.assertEqual(self.profile_stats, [self.profile, self.target, self.profile])
 
     def test_rejects_policy_bytes_that_do_not_match_the_approved_digest(self):
         self.policy.chmod(0o644)
@@ -302,6 +314,19 @@ class PrivateStockWriterOwnerMaterialTest(TestCase):
         with self.assertRaisesRegex(ValueError, "profile changed during observation"):
             self.verify_material(before_profile_open=replace_profile)
         self.assertEqual(self.profile_stats, [self.profile])
+
+    def test_rejects_profile_mode_drift_on_same_inode_before_and_after_target_stat(self):
+        inode = self.profile.stat().st_ino
+
+        def widen_fixture_mode():
+            self.profile.chmod(0o750)
+
+        for hook in ("before_profile_open", "after_target_stat"):
+            with self.subTest(hook=hook), self.assertRaisesRegex(ValueError, "profile changed during observation"):
+                self.profile.chmod(0o700)
+                self.verify_material(**{hook: widen_fixture_mode})
+        self.assertEqual(self.profile.stat().st_ino, inode)
+        self.assertEqual(self.profile_stats.count(self.target), 1)
 
     def test_rejects_policy_path_swap_even_with_identical_bytes(self):
         replacement = self.policy.with_name("replacement.toml")
