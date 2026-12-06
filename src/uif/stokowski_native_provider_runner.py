@@ -83,6 +83,7 @@ class ModelCall:
     on_pid: Callable | None
     assert_current: Callable[[], Awaitable[None]] | None = None
     retain_review_request: Callable[[dict], None] | None = None
+    owns_review_dispatch: Callable[[], bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -567,8 +568,20 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                     intent["guarded_review_request"] = request
                     owner._save_settlement(issue, intent)
 
+                def owns_review_dispatch():
+                    # Called on Core's event loop when the guard asks to start.
+                    # The original worker must still own this exact review.
+                    return (not task.done() and not task.cancelling()
+                            and _owns_stage(owner, issue, attempt, task)
+                            and attempt.settlement_record is intent
+                            and attempt.state_name == stage.stage
+                            and owner._issue_state_runs.get(issue.id, 1) == stage.run
+                            and (attempt.attempt or 0) == stage.attempt
+                            and attempt.workspace_path == str(stage.workspace))
+
                 call = ModelCall(key, stage, prompt, on_event, on_pid, assert_current,
-                                 retain_review_request if role == "review" else None)
+                                 retain_review_request if role == "review" else None,
+                                 owns_review_dispatch if role == "review" else None)
 
                 async def invoke(_key):
                     return await sender.invoke(call)

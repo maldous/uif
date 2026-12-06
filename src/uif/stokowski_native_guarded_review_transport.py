@@ -203,6 +203,37 @@ async def run_native_guarded_review(custody, profile_sha256, *, reviewer_account
                     continue
 
 
+async def run_foo_current_guarded_review(custody, profile_sha256, *, reviewer_account_sha256,
+                                         host_runner, guard_endpoint, release_sha256, timeout_seconds):
+    """Serve the enrolled UID 883 profile from its protected current-site inputs."""
+    from .stokowski_cloudflare.ordinary_review_guard_transport import (
+        bind_current_controller_review_guard_client,
+    )
+
+    lookup, start, observe = bind_current_controller_review_guard_client(
+        endpoint=guard_endpoint, reviewer_uid=883, control_uid=879,
+        release_sha256=release_sha256, profile_sha256=profile_sha256,
+    )
+
+    async def assert_admitted(request):
+        require(await asyncio.to_thread(lookup, request) is True, "native_review_pool_original")
+
+    async def evaluate(request, _prompt):
+        # The receiver has checked the prompt digest. The controller starts
+        # only the slot containing the projection that the Native owner sealed.
+        await asyncio.to_thread(start, request)
+
+    async def observe_terminal(request):
+        return await asyncio.to_thread(observe, request)
+
+    await run_native_guarded_review(
+        custody, profile_sha256, reviewer_account_sha256=reviewer_account_sha256,
+        host_runner=host_runner, assert_current=assert_admitted, evaluate=evaluate,
+        observe_terminal=observe_terminal, core_challenge=True,
+        assert_guard_current=assert_admitted, timeout_seconds=timeout_seconds,
+    )
+
+
 def bind_native_guarded_review_client(route, profile_sha256, *, timeout_seconds, assert_current=None):
     """Give Core only exact submit and same-original observation callbacks."""
     if (

@@ -10,6 +10,7 @@ from dataclasses import asdict
 from hashlib import sha1, sha256
 from pathlib import Path
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -223,6 +224,92 @@ def _bind_native_report_input(preparation, profile, native_review, review):
     return prompt
 
 
+def _seal_slot(*, original_id, issue_id, evaluation_sha256, review, prompt, workspace,
+               lease_id, binding, profile, timeout_seconds, root):
+    binding_sha256 = digest(binding)
+    slot = digest({'schema': 'uif-role-slot/2', 'lease_id': lease_id})
+    workspace_key = 'ledger-' + digest({'original_id': original_id})
+    slot_root = root / slot
+    admission = {'schema':'uif.ordinary-review-admission/1', 'evaluation_sha256':evaluation_sha256,
+                 'profile_sha256':profile.fingerprint(), 'role_policy_sha256':profile.role_policy_sha256,
+                 'lease_id':lease_id, 'binding_sha256':binding_sha256, 'source_sha256':binding['source_sha256']}
+    intent = {'schema':'uif.ordinary-review-guard-intent/1', 'original_id':original_id,
+              'evaluation_sha256':evaluation_sha256, 'binding':binding}
+    key = {'original_id': original_id, 'issue_id': issue_id,
+           'intent_sha256': digest(intent), 'lease_id': lease_id}
+    runner_request = {'slot':slot, 'launch_sha256':None, 'lease_id':lease_id,
+                      'role_policy_sha256':profile.role_policy_sha256, 'workspace_key':workspace_key}
+    request_record = {'prompt':prompt, 'timeout_seconds':timeout_seconds, 'ordinary_review':review}
+    root.mkdir(mode=0o700, exist_ok=True)
+    with TemporaryDirectory(prefix='.review-slot-', dir=root) as staging:
+        write_root = slot_root if slot_root.exists() else Path(staging)
+        projection = write_root / 'projection'
+        _copy_source(workspace, projection)
+        candidate = review.get('native_review')
+        expected_blobs = None if candidate is None else _candidate_blobs(
+            workspace, candidate['candidate'],
+        )
+        launch = {'schema': _SCHEMA, 'role': 'review', 'key': key, 'slot': slot,
+                  'admission_sha256': digest(admission), 'request_sha256': digest(request_record),
+                  'projection_sha256': _projection_digest(projection, expected_blobs),
+                  'policy_sha256': profile.role_policy_sha256}
+        fence = {'schema': 'uif-role-launch/1', 'request_sha256': digest(launch),
+                 'lease': lease_id, 'binding_sha256': binding_sha256}
+        for filename, value in (('admission.json', admission), ('intent.json', intent),
+                                ('request.json', request_record), ('fence.json', fence),
+                                ('launch.json', launch)):
+            _record(write_root / filename, value)
+        if write_root != slot_root:
+            os.replace(write_root, slot_root)
+            fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+    runner_request['launch_sha256'] = digest(launch)
+    return runner_request
+
+
+def prepare_core_review_slot(*, request, prompt, workspace, lease_id, binding, profile, timeout_seconds, root):
+    """Seal the owner-validated current Core review into its exact Pool slot.
+
+    The caller holds the original's operation lock and validates the live
+    ModelCall and NativeReviewReservation on both sides of preparation.
+    """
+    from ..native_model_adapter import TurnKey
+    from ..stokowski_native_guarded_review import GuardedNativeReviewRequest
+    from .ordinary_guarded_stock_child import check_native_review_binding
+
+    root = _path(root, 'ordinary_pool_review_launch_root')
+    workspace = _path(workspace, 'ordinary_pool_review_launch_source')
+    require(type(profile) is GuardedEvaluatorProfile and type(request) is GuardedNativeReviewRequest
+            and type(request.turn) is TurnKey and type(timeout_seconds) is int and 1 <= timeout_seconds <= 600
+            and (request.turn.stage, request.turn.runner, request.turn.model)
+            == ('independent-review', 'codex', profile.model)
+            and request.reviewer_profile_sha256 == profile.fingerprint()
+            and type(request.turn.issue_id) is str
+            and re.fullmatch(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', request.turn.issue_id)
+            and type(prompt) is str and prompt.strip() and len(prompt.encode()) <= 65536
+            and sha256(prompt.encode()).hexdigest() == request.prompt_sha256,
+            'ordinary_pool_review_launch_native')
+    evaluation_sha256 = digest(asdict(request))
+    native_binding = {'request_sha256': evaluation_sha256, 'candidate': request.candidate}
+    check_native_review_binding(native_binding)
+    require(type(lease_id) is str and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}', lease_id)
+            and type(binding) is dict and binding.get('mode') == 'native-review-read-only'
+            and binding.get('read_roots') == [str(workspace)] and binding.get('write_roots') == []
+            and binding.get('task_sha256') == evaluation_sha256 and binding.get('head') == request.candidate
+            and binding.get('owner') == 'ordinary-reviewer' and type(binding.get('source_sha256')) is str
+            and re.fullmatch(r'[a-f0-9]{64}', binding['source_sha256']),
+            'ordinary_pool_review_launch_binding')
+    review = {'profile_sha256': profile.fingerprint(), 'evaluation_sha256': evaluation_sha256,
+              'native_review': native_binding}
+    return _seal_slot(original_id=request.original(), issue_id=request.turn.issue_id,
+                      evaluation_sha256=evaluation_sha256, review=review, prompt=prompt, workspace=workspace,
+                      lease_id=lease_id, binding=binding, profile=profile, timeout_seconds=timeout_seconds,
+                      root=root)
+
+
 def _bind_pool_review_launch(*, profile, allow_review, timeout_seconds, root):
     """Return the fixed Native Pool-owner callback used by the live registry.
 
@@ -240,7 +327,6 @@ def _bind_pool_review_launch(*, profile, allow_review, timeout_seconds, root):
         require(type(preparation) is NativeReviewPreparation and allow_review is True
                 and type(binding) is dict,
                 'ordinary_pool_review_launch_policy')
-        binding_sha256 = digest(binding)
         require(type(pool_lease_id) is str and pool_lease_id and binding.get('mode') == 'native-review-read-only'
                 and binding.get('write_roots') == [] and type(binding.get('read_roots')) is list
                 and len(binding['read_roots']) == 1 and binding.get('source_sha256') == preparation.source_sha256,
@@ -249,50 +335,16 @@ def _bind_pool_review_launch(*, profile, allow_review, timeout_seconds, root):
         require(request.evaluator_profile_sha256 == profile.fingerprint(),
                 'ordinary_pool_review_launch_profile')
         issue_id, lease_id = preparation.signal.fence.scope.key.issue_id, pool_lease_id
-        slot = digest({'schema': 'uif-role-slot/2', 'lease_id': lease_id})
-        workspace_key = 'ledger-' + digest({'original_id': request.original_id})
-        slot_root = root / slot
-        admission = {'schema':'uif.ordinary-review-admission/1', 'evaluation_sha256':digest(asdict(request)),
-                     'profile_sha256':profile.fingerprint(), 'role_policy_sha256':profile.role_policy_sha256,
-                     'lease_id':lease_id, 'binding_sha256':binding_sha256, 'source_sha256':binding['source_sha256']}
-        intent = {'schema':'uif.ordinary-review-guard-intent/1', 'original_id':request.original_id,
-                  'evaluation_sha256':digest(asdict(request)), 'binding':binding}
-        key = {'original_id': request.original_id, 'issue_id': issue_id,
-               'intent_sha256': digest(intent), 'lease_id': lease_id}
-        runner_request = {'slot':slot, 'launch_sha256':None, 'lease_id':lease_id,
-                          'role_policy_sha256':profile.role_policy_sha256, 'workspace_key':workspace_key}
-        review = {'profile_sha256':profile.fingerprint(), 'evaluation_sha256':digest(asdict(request))}
+        evaluation_sha256 = digest(asdict(request))
+        review = {'profile_sha256': profile.fingerprint(), 'evaluation_sha256': evaluation_sha256}
         prompt = _prompt(preparation) if native_review is None else _bind_native_report_input(
             preparation, profile, native_review, review,
         )
-        request_record = {'prompt':prompt, 'timeout_seconds':timeout_seconds, 'ordinary_review':review}
-        root.mkdir(mode=0o700, exist_ok=True)
-        with TemporaryDirectory(prefix='.review-slot-', dir=root) as staging:
-            write_root = slot_root if slot_root.exists() else Path(staging)
-            projection = write_root / 'projection'
-            _copy_source(preparation.workspace, projection)
-            candidate = review.get('native_review')
-            expected_blobs = None if candidate is None else _candidate_blobs(
-                preparation.workspace, candidate['candidate'],
-            )
-            launch = {'schema': _SCHEMA, 'role': 'review', 'key': key, 'slot': slot,
-                      'admission_sha256': digest(admission), 'request_sha256': digest(request_record),
-                      'projection_sha256': _projection_digest(projection, expected_blobs),
-                      'policy_sha256': profile.role_policy_sha256}
-            fence = {'schema': 'uif-role-launch/1', 'request_sha256': digest(launch),
-                     'lease': lease_id, 'binding_sha256': binding_sha256}
-            for filename, value in (('admission.json', admission), ('intent.json', intent),
-                                    ('request.json', request_record), ('fence.json', fence),
-                                    ('launch.json', launch)):
-                _record(write_root / filename, value)
-            if write_root != slot_root:
-                os.replace(write_root, slot_root)
-                fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-                try:
-                    os.fsync(fd)
-                finally:
-                    os.close(fd)
-        runner_request['launch_sha256'] = digest(launch)
+        runner_request = _seal_slot(original_id=request.original_id, issue_id=issue_id,
+                                    evaluation_sha256=evaluation_sha256, review=review, prompt=prompt,
+                                    workspace=preparation.workspace, lease_id=lease_id, binding=binding,
+                                    profile=profile, timeout_seconds=timeout_seconds, root=root)
+        slot, workspace_key = runner_request['slot'], runner_request['workspace_key']
         return PreparedGuardedEvaluation(request, profile.reviewer_uid, profile.guard_sha256,
             profile.dropper_sha256, profile.runtime_sha256, profile.role_policy_sha256,
             str(role_root / slot / 'workspaces' / workspace_key),

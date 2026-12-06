@@ -39,21 +39,22 @@ def _protected_bytes(path, pin):
     return raw
 
 
-def _private_directory(path):
-    path.mkdir(mode=0o700, exist_ok=True)
+def _private_directory(path, *, create=True):
+    if create:
+        path.mkdir(mode=0o700, exist_ok=True)
     info = path.lstat()
     require(stat.S_ISDIR(info.st_mode) and (info.st_uid, info.st_gid) == (1000, 1000)
             and stat.S_IMODE(info.st_mode) == 0o700, 'ordinary_foo_native_pool_stage')
 
 
-def build_foo_native_pool_owner(*, config, stock, projects):
+def build_foo_native_pool_owner(*, config, stock, projects, core_route=None):
     """Load only the selected release's fixed profile and installed capacity code."""
     require(type(config) is dict and set(config) - {'capacity_module_path'} == {
                 'schema', 'profile', 'profile_sha256', 'reviewer', 'review_custody',
                 'capacity_module_sha256', 'capacity_policy_sha256', 'quota_limit_id',
                 'quota_account_sha256', 'timeout_seconds'}
             and config['schema'] == 'uif.ordinary-foo-native-pool/1'
-            and set(projects) == {'UIF', 'OffMenu'}
+            and (set(projects) == {'UIF', 'OffMenu'} or core_route is not None and set(projects) == {'UIF'})
             and os.getresuid() == os.getresgid() == (1000,) * 3,
             'ordinary_foo_native_pool_config')
     try:
@@ -63,6 +64,12 @@ def build_foo_native_pool_owner(*, config, stock, projects):
         require(profile.reviewer_uid == 883 and profile.fingerprint() == pin
                 and type(stock) is StockCodexBinding,
                 'ordinary_foo_native_pool_profile')
+        if core_route is not None:
+            from ..provider_pool import ProviderRoute
+            # As in the stock native writer, this digest identifies the
+            # accountId in account/rateLimits/read, rather than its login.
+            require(type(core_route) is ProviderRoute and core_route.account_sha256 == quota_account,
+                    'ordinary_foo_native_pool_quota_account')
         custody = ReviewCustody(Path(config['review_custody']),
                                 AuthorityIdentity(**config['reviewer']), profile.reviewer_uid, 1000)
         policy = decode(_protected_bytes(_POLICY, config['capacity_policy_sha256']), limit=128_000)
@@ -79,16 +86,25 @@ def build_foo_native_pool_owner(*, config, stock, projects):
         exec(compile(_protected_bytes(module_path, config['capacity_module_sha256']), str(module_path),
                      'exec', dont_inherit=True), capacity.__dict__)
         for directory in (_STAGE, _STAGE / 'operations', _STAGE / 'records'):
-            _private_directory(directory)
+            _private_directory(directory, create=core_route is None)
 
-        def provider():
+        async def provider_proof():
             try:
-                return asyncio.run(stock.pool_provider_proof(
+                return await stock.pool_provider_proof(
                     session_ceiling=symphony['provider_session_ceiling'],
-                    limit_id=config['quota_limit_id'], account_sha256=quota_account))
+                    limit_id=config['quota_limit_id'], account_sha256=quota_account)
             except (TimeoutError, OSError, stock._connection_error):
                 raise Hold('ordinary_foo_native_pool_provider_unavailable') from None
 
+        # The synchronous historical controller runs outside the Core loop.
+        # The current owner awaits the same authenticated quota reader directly.
+        def provider():
+            return asyncio.run(provider_proof())
+
+        current = {} if core_route is None else {
+            'core_profile': profile, 'core_route': core_route, 'core_provider': provider_proof,
+            'core_timeout_seconds': config['timeout_seconds'], 'core_slot_root': _STAGE,
+        }
         owner = OrdinaryPoolReviewOwner(
             custody=custody,
             trust=OrdinaryPoolReviewTrust(
@@ -99,7 +115,7 @@ def build_foo_native_pool_owner(*, config, stock, projects):
             record_root=_STAGE / 'records', pool_class=capacity.Pool,
             prepare_launch=bind_pool_review_launch(
                 profile=profile, allow_review=True, timeout_seconds=config['timeout_seconds']),
-            admission_errors=(capacity.AdmissionError,),
+            admission_errors=(capacity.AdmissionError,), **current,
         )
     except (KeyError, TypeError, OSError) as error:
         raise Hold('ordinary_foo_native_pool_config') from error

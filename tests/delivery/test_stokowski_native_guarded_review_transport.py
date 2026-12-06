@@ -7,7 +7,7 @@ import socket
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from uif.effect_authority import AuthorityIdentity
 from uif.handoff_store import Hold
@@ -73,6 +73,32 @@ class NativeGuardedReviewTransportTests(IsolatedAsyncioTestCase):
             with connection:
                 await receiver(connection)
         return await asyncio.gather(handle(), client_call, return_exceptions=True)
+
+    async def test_current_receiver_uses_only_its_authenticated_guard_for_the_original(self):
+        lookup = Mock(side_effect=[False, True])
+        start = Mock()
+        observed = object()
+        observe = Mock(return_value=observed)
+        endpoint = transport.OwnerEndpoint(self.path, 879)
+        from uif.stokowski_cloudflare import ordinary_review_guard_transport as guard
+        with patch.object(guard, "bind_current_controller_review_guard_client",
+                          return_value=(lookup, start, observe)) as bind, \
+             patch.object(transport, "run_native_guarded_review", new_callable=AsyncMock) as serve:
+            await transport.run_foo_current_guarded_review(
+                self.custody, self.profile, reviewer_account_sha256=self.route.account_sha256,
+                host_runner=object(), guard_endpoint=endpoint, release_sha256="1" * 64, timeout_seconds=30,
+            )
+        callbacks = serve.await_args.kwargs
+        bind.assert_called_once_with(endpoint=endpoint, reviewer_uid=883, control_uid=879,
+                                     release_sha256="1" * 64, profile_sha256=self.profile)
+        self.assertIs(callbacks["core_challenge"], True)
+        with self.assertRaises(Hold):
+            await callbacks["assert_guard_current"](self.request)
+        await callbacks["assert_current"](self.request)
+        await callbacks["evaluate"](self.request, "private sealed prompt")
+        start.assert_called_once_with(self.request)
+        self.assertIs(await callbacks["observe_terminal"](self.request), observed)
+        observe.assert_called_once_with(self.request)
 
     async def test_original_ack_loss_restart_and_exact_report(self):
         pid = os.getpid()

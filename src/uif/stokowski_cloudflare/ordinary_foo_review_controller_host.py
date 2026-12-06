@@ -344,6 +344,24 @@ def build_controller_host(*, assembly, prepared_reader=None, material=None):
     return material, guard, listener
 
 
+def _serve_guard_listener(endpoint, ingress):
+    stop = Event()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, lambda *_: stop.set())
+    with open_enrolled_listener(endpoint=endpoint, group_id=_CONTROLLER_UID,
+                                approved_peer_uid=_REVIEWER_UID) as listener:
+        listener.settimeout(1)
+        while not stop.is_set():
+            try:
+                connection, _ = listener.accept()
+            except TimeoutError:
+                continue
+            try:
+                ingress(connection)
+            except (OSError, Hold, subprocess.SubprocessError):
+                print('Ordinary review request held.', file=sys.stderr, flush=True)
+
+
 def _serve_controller(*, config_path, config_pin_env, recovery):
     """Mount the protected preparation producer under the installed Controller UID."""
     stage = 'invocation'
@@ -361,22 +379,8 @@ def _serve_controller(*, config_path, config_pin_env, recovery):
         assembly = EnrolledAssembly('review-controller', _CONTROLLER_UID, _CONTROLLER_UID,
             material.release_sha256, material.installation_sha256, (('review-guard', material.listener),))
         _, _, ingress = build_controller_host(assembly=assembly, prepared_reader=prepared_reader, material=material)
-        stop = Event()
-        for signum in (signal.SIGINT, signal.SIGTERM):
-            signal.signal(signum, lambda *_: stop.set())
         stage = 'enrolled listener'
-        with open_enrolled_listener(endpoint=material.listener, group_id=_CONTROLLER_UID,
-                                    approved_peer_uid=_REVIEWER_UID) as listener:
-            listener.settimeout(1)
-            while not stop.is_set():
-                try:
-                    connection, _ = listener.accept()
-                except TimeoutError:
-                    continue
-                try:
-                    ingress(connection)
-                except (OSError, Hold, subprocess.SubprocessError):
-                    print('Ordinary review request held.', file=sys.stderr, flush=True)
+        _serve_guard_listener(material.listener, ingress)
     except (OSError, Hold, SyntaxError, TypeError, ValueError):
         print(f'Ordinary review controller startup held at {stage}.', file=sys.stderr, flush=True)
         raise SystemExit(78) from None
@@ -391,3 +395,131 @@ def run_historical_recovery_controller():
     """Mount only the isolated controller for the sealed recovery packet."""
     _serve_controller(config_path=_RECOVERY_CONFIG, config_pin_env=_RECOVERY_PIN_ENV,
                       recovery=True)
+
+
+@dataclass(frozen=True)
+class CurrentControllerReview:
+    """Fixed UID879 operations on reservations admitted by the current Native owner."""
+
+    helper: TypedRoleHelper
+    profile_sha256: str
+    role_policy_sha256: str
+    lookup_pool: object
+    settle_pool: object
+    lookup_active_pool: object
+
+    def __post_init__(self):
+        pinned_sha(self.profile_sha256)
+        pinned_sha(self.role_policy_sha256)
+        require(type(self.helper) is TypedRoleHelper and self.helper.controller_uid == _CONTROLLER_UID
+                and all(callable(item) for item in (self.lookup_pool, self.lookup_active_pool, self.settle_pool)),
+                'current_controller_review_binding')
+
+    def _runner(self, request, *, active=False):
+        from ..stokowski_native_guarded_review import GuardedNativeReviewRequest
+        from .ordinary_pool_review_transport import _core_runner
+
+        require(os.getuid() == os.geteuid() == _CONTROLLER_UID and type(request) is GuardedNativeReviewRequest
+                and request.reviewer_profile_sha256 == self.profile_sha256, 'current_controller_review_role')
+        runner = (self.lookup_active_pool if active else self.lookup_pool)(request)
+        if runner is None:
+            return None
+        require(_core_runner(runner, request)['role_policy_sha256'] == self.role_policy_sha256,
+                'current_controller_review_policy')
+        return runner
+
+    def lookup(self, request):
+        return self._runner(request) is not None
+
+    def start(self, request):
+        runner = self._runner(request, active=True)
+        require(runner is not None, 'current_controller_review_inactive')
+        slot, launch = runner['slot'], runner['launch_sha256']
+        reply = self.helper.call('observe', slot)
+        require(reply.get('request_sha256') == launch and reply.get('schema') == _HELPER_SCHEMA,
+                'current_controller_review_original')
+        if reply.get('state') in ('running', 'exited-clean'):
+            return
+        require(reply == {'schema': _HELPER_SCHEMA, 'request_sha256': launch, 'state': 'absent',
+                          'receipt_sha256': None, 'output_sha256': None, 'exit_code': None},
+                'current_controller_review_start_uncertain')
+        # The broker atomically creates its original before fork, rechecks
+        # the Native lock and Pool row, and only observes a competing start.
+        reply = self.helper.call('start', slot)
+        require(reply.get('request_sha256') == launch and reply.get('schema') == _HELPER_SCHEMA
+                and reply.get('state') in ('running', 'exited-clean'), 'current_controller_review_start_uncertain')
+
+    def observe(self, request):
+        from .ordinary_foo_review_guard import observe_current_typed_native_review
+        from .ordinary_pool_review_transport import _terminal
+
+        runner = self._runner(request)
+        if runner is None:
+            return None
+        reply = self.helper.call('observe', runner['slot'])
+        result = observe_current_typed_native_review(
+            self.helper, native_request=request, slot=runner['slot'], lease_id=runner['lease_id'],
+            role_policy_sha256=runner['role_policy_sha256'], launch_sha256=runner['launch_sha256'], reply=reply,
+        )
+        if reply['state'] in ('exited-clean', 'refused-before-fork'):
+            fields = {'state', 'request_sha256', 'receipt_sha256', 'exit_code', 'terminal'}
+            require(fields <= reply.keys(), 'current_controller_review_terminal')
+            terminal = _terminal({key: reply[key] for key in fields})
+            self.settle_pool(request, terminal)
+        return result
+
+
+def bind_current_controller_host(*, helper, pool_endpoint, release_sha256, profile_sha256, role_policy_sha256):
+    """Assemble the current guard from owner-supplied protected site bindings."""
+    from .ordinary_pool_review_transport import bind_current_native_pool_review_client
+    from .ordinary_review_guard_transport import bind_current_controller_review_guard_ingress
+
+    require(type(pool_endpoint) is OwnerEndpoint and pool_endpoint.uid == _NATIVE_UID
+            and pool_endpoint.path not in (_POOL_SOCKET, _RECOVERY_ROOT / 'native/review-pool.sock'),
+            'current_controller_review_pool_endpoint')
+    lookup, settle, active = bind_current_native_pool_review_client(
+        endpoint=pool_endpoint, controller_uid=_CONTROLLER_UID, native_uid=_NATIVE_UID,
+        release_sha256=release_sha256, profile_sha256=profile_sha256, include_active=True,
+    )
+    guard = CurrentControllerReview(helper, profile_sha256, role_policy_sha256, lookup, settle, active)
+    return bind_current_controller_review_guard_ingress(
+        release_sha256=release_sha256, profile_sha256=profile_sha256,
+        lookup=guard.lookup, start=guard.start, observe=guard.observe,
+    )
+
+
+_CURRENT_CONFIG = Path('/etc/uif-stokowski/current-review-controller.json')
+_CURRENT_PIN_ENV = 'UIF_CURRENT_REVIEW_CONTROLLER_CONFIG_SHA256'
+
+
+def _current_controller_site(config, pin):
+    """Resolve only the independently pinned current-role installer inputs."""
+    require(type(config) is dict and digest(config) == pinned_sha(pin)
+            and set(config) == {'schema', 'release_sha256', 'profile_sha256', 'role_policy_sha256',
+                                'listener_endpoint', 'native_pool_endpoint', 'typed_helper'}
+            and config['schema'] == 'uif.current-review-controller-host/1',
+            'current_controller_review_site')
+    listener = _endpoint(config['listener_endpoint'])
+    pool = _endpoint(config['native_pool_endpoint'])
+    helper = config['typed_helper']
+    require(listener.uid == _CONTROLLER_UID and listener.path != pool.path
+            and listener.path.is_relative_to('/run') and pool.path.is_relative_to('/run')
+            and all(not path.is_relative_to(root) for path in (listener.path, pool.path)
+                    for root in (_RECOVERY_ROOT, _SOCKET.parents[1]))
+            and type(helper) is dict and set(helper) == {'path', 'sha256'},
+            'current_controller_review_site')
+    ingress = bind_current_controller_host(
+        helper=TypedRoleHelper(_path(helper['path']), pinned_sha(helper['sha256']), _CONTROLLER_UID),
+        pool_endpoint=pool, release_sha256=pinned_sha(config['release_sha256']),
+        profile_sha256=pinned_sha(config['profile_sha256']), role_policy_sha256=pinned_sha(config['role_policy_sha256']),
+    )
+    return listener, ingress
+
+
+def run_current_review_controller():
+    """Root-pinned current host entry, running solely as the enrolled guard."""
+    require(not sys.argv[1:] and sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode
+            and os.getresuid() == os.getresgid() == (_CONTROLLER_UID,) * 3, 'current_controller_review_role')
+    config = protected_record(_CURRENT_CONFIG)
+    listener, ingress = _current_controller_site(config, os.environ.get(_CURRENT_PIN_ENV, ''))
+    _serve_guard_listener(listener, ingress)

@@ -80,3 +80,77 @@ class ControllerReviewGuardTransportTest(unittest.TestCase):
         start.assert_not_called()
         self.assertEqual(decode(stream.sendall.call_args.args[0]),
                          {'schema': 'uif.foo-review-guard/1', 'prepared': None, 'projection': None})
+
+
+class CurrentGuardIngressTest(unittest.TestCase):
+    def test_only_enrolled_reviewer_and_zero_caller_supplied_launch_fields(self):
+        from test_ordinary_foo_review_guard import FixedReviewGuardTest
+
+        fixture = FixedReviewGuardTest()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        request, _, _ = fixture._native_proof(current=True)
+        start = MagicMock(return_value=None)
+        endpoint = bridge.bind_current_controller_review_guard_ingress(
+            release_sha256='f'*64, profile_sha256=request.reviewer_profile_sha256,
+            lookup=MagicMock(return_value=True), start=start, observe=MagicMock(return_value=None))
+        packet = {'schema': bridge._CURRENT_SCHEMA, 'action': 'start', 'release_sha256': 'f'*64,
+                  'profile_sha256': request.reviewer_profile_sha256, 'request': asdict(request)}
+        stream = MagicMock()
+        with patch.object(bridge.os, 'getuid', return_value=879), \
+             patch.object(bridge.os, 'geteuid', return_value=879), \
+             patch.object(bridge, '_peer_equals') as peer, patch.object(bridge, '_read_deadline') as read:
+            for invalid in (packet | {'slot': 'c'*64}, packet | {'action': 'prepare'},
+                            packet | {'profile_sha256': 'c'*64}):
+                read.return_value = wire(invalid)
+                with self.assertRaises(Hold):
+                    endpoint(stream)
+            start.assert_not_called()
+            read.return_value = wire(packet)
+            peer.side_effect = Hold('wrong peer')
+            with self.assertRaisesRegex(Hold, 'wrong peer'):
+                endpoint(stream)
+            start.assert_not_called()
+            peer.side_effect = None
+            endpoint(stream)
+            peer.assert_called_with(stream, 883)
+            start.assert_called_once_with(request)
+            self.assertEqual(decode(stream.sendall.call_args.args[0]), {
+                'schema': bridge._CURRENT_SCHEMA, 'action': 'start',
+                'request_sha256': bridge.digest(asdict(request)), 'result': None})
+
+    def test_client_checks_peer_and_same_original_before_returning_report(self):
+        from test_ordinary_foo_review_guard import FixedReviewGuardTest
+
+        fixture = FixedReviewGuardTest()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        request, _, _ = fixture._native_proof(current=True)
+        _, _, observe = bridge.bind_current_controller_review_guard_client(
+            endpoint=OwnerEndpoint(Path('/run/disposable-guard/review.sock'), 879),
+            reviewer_uid=883, control_uid=879, release_sha256='f'*64,
+            profile_sha256=request.reviewer_profile_sha256)
+        report = wire({'verdict': 'blocked', 'summary': 'Unresolved check',
+                       'routing': {'candidate': request.candidate}}).decode()
+        response = {'schema': bridge._CURRENT_SCHEMA, 'action': 'observe',
+                    'request_sha256': bridge.digest(asdict(request)), 'result': {
+                        'session': 'independent-session', 'report': report}}
+        stream = MagicMock()
+        with patch.object(bridge.os, 'getuid', return_value=883), \
+             patch.object(bridge.os, 'geteuid', return_value=883), \
+             patch.object(bridge.socket, 'socket', return_value=stream), \
+             patch.object(bridge, '_peer_equals') as peer, patch.object(bridge, '_read_deadline') as read:
+            read.return_value = wire(response)
+            result = observe(request)
+            self.assertEqual(result.request, request)
+            self.assertEqual(result.report, response['result']['report'])
+            peer.assert_called_once_with(stream.__enter__.return_value, 879)
+            request_packet = decode(stream.__enter__.return_value.sendall.call_args.args[0])
+            self.assertEqual(request_packet['request'], asdict(request))
+            self.assertEqual(set(request_packet), {'action', 'schema', 'request', 'release_sha256', 'profile_sha256'})
+            for damaged in (response | {'request_sha256': 'c'*64}, response | {'action': 'start'},
+                            response | {'result': {'session': request.author_session_id, 'report': report}},
+                            response | {'result': {'session': 'other', 'report': report.replace(request.candidate, 'f'*40)}}):
+                read.return_value = wire(damaged)
+                with self.subTest(reply=damaged), self.assertRaises(Hold):
+                    observe(request)
