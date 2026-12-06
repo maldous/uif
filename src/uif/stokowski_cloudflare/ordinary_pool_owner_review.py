@@ -2,12 +2,14 @@
 
 from dataclasses import asdict, dataclass
 import fcntl
+from hashlib import sha256
 import os
 from pathlib import Path
+import re
 import stat
 
 from ..handoff_store import Hold, decode, digest, require, wire
-from .ordinary_guarded_evaluator import PreparedGuardedEvaluation
+from .ordinary_guarded_evaluator import GuardedEvaluatorProfile, PreparedGuardedEvaluation
 from .native_composition import _handoff_directory, _retain_handoff_original, _retained_handoff_bytes
 from .ordinary_native_source import NativeReviewPreparation
 from .ordinary_review_evidence import ProtectedOrdinaryResult
@@ -15,6 +17,7 @@ from .ordinary_review_journal import ReviewCustody, verified_review_verdict
 from .ordinary_review_worker import ReviewEvaluationRequest
 
 _SCHEMA = 'uif.ordinary-pool-review-preparation/1'
+_CORE_SCHEMA = 'uif.current-core-pool-review/1'
 _LIMIT = 128 * 1024
 
 
@@ -87,7 +90,8 @@ class OrdinaryPoolReviewOwner:
     provide a command, path, Pool identity, policy, or lease.
     """
     def __init__(self, *, custody, trust, record_root, pool_class, prepare_launch,
-                 admission_errors=()):
+                 admission_errors=(), core_profile=None, core_route=None, core_provider=None,
+                 core_timeout_seconds=None, core_slot_root=None):
         require(type(custody) is ReviewCustody and type(trust) is OrdinaryPoolReviewTrust
                 and isinstance(record_root, Path) and record_root.is_absolute() and record_root != Path('/')
                 and callable(pool_class) and callable(prepare_launch)
@@ -98,6 +102,29 @@ class OrdinaryPoolReviewOwner:
         self.custody, self.trust, self.root = custody, trust, record_root
         self.pool_class, self.prepare_launch = pool_class, prepare_launch
         self.admission_errors, self._fences = admission_errors, {}
+        self._core_route = core_route
+        if any(value is not None for value in (core_profile, core_route, core_provider,
+                                                core_timeout_seconds, core_slot_root)):
+            from ..provider_pool import ProviderRoute
+
+            require(type(core_profile) is GuardedEvaluatorProfile
+                    and type(core_route) is ProviderRoute and callable(core_provider)
+                    and core_profile.fingerprint() == trust.profile_sha256
+                    and core_profile.role_policy_sha256 == trust.role_policy_sha256
+                    and core_profile.reviewer_uid == trust.reviewer_uid and custody.native_uid == trust.owner_uid
+                    and (core_route.provider, core_route.client, core_route.repository,
+                         core_route.roles, core_route.model) ==
+                        ('codex', 'codex', 'maldous/uif', frozenset({'review'}), core_profile.model)
+                    and all(type(pin) is str and re.fullmatch(r'[a-f0-9]{64}', pin) for pin in
+                            (core_route.account_sha256, core_route.credential_epoch_sha256,
+                             core_route.client_build_sha256, core_route.adapter_route_sha256))
+                    and type(core_timeout_seconds) is int and 1 <= core_timeout_seconds <= 600
+                    and isinstance(core_slot_root, Path) and core_slot_root.is_absolute()
+                    and core_slot_root != Path('/') and core_slot_root.resolve() == core_slot_root,
+                    'ordinary_core_review_enrollment')
+            self._core_profile, self._core_provider = core_profile, core_provider
+            self._core_timeout, self._core_slots = core_timeout_seconds, core_slot_root
+        self._core_preparing = set()
 
     def _path(self, request):
         require(type(request) is ReviewEvaluationRequest
@@ -105,15 +132,15 @@ class OrdinaryPoolReviewOwner:
                     'signal':asdict(request.signal)}), 'ordinary_pool_review_original')
         return self.root / (request.original_id + '.json')
 
-    def _hold_fence(self, request):
-        prior = self._fences.get(request.original_id)
+    def _hold_fence(self, original):
+        prior = self._fences.get(original)
         if prior is not None:
             return prior
         root = self.trust.operation_root
         info = root.lstat()
         require(stat.S_ISDIR(info.st_mode) and info.st_uid == self.trust.owner_uid
                 and stat.S_IMODE(info.st_mode) == 0o700, 'ordinary_pool_review_fence')
-        path = root / (request.original_id + '.lock')
+        path = root / (original + '.lock')
         fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
         try:
             meta = os.fstat(fd)
@@ -123,11 +150,11 @@ class OrdinaryPoolReviewOwner:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BaseException:
             os.close(fd); raise
-        self._fences[request.original_id] = fd
+        self._fences[original] = fd
         return fd
 
-    def _release_fence(self, request):
-        fd = self._fences.pop(request.original_id, None)
+    def _release_fence(self, original):
+        fd = self._fences.pop(original, None)
         if fd is None:
             return False
         try: fcntl.flock(fd, fcntl.LOCK_UN)
@@ -179,7 +206,7 @@ class OrdinaryPoolReviewOwner:
         saved = self._read(request)
         if saved is not None: return saved[1]
         require(os.getuid() == os.geteuid() == self.trust.owner_uid, 'ordinary_pool_review_owner')
-        self._hold_fence(request)
+        self._hold_fence(request.original_id)
         try:
             self._current(request, current)
             saved = self._read(request)
@@ -214,24 +241,231 @@ class OrdinaryPoolReviewOwner:
         except BaseException:
             # No helper has started until a durable record exists; a failed
             # pre-admission stage cannot retain a Native operation lock.
-            self._release_fence(request)
+            self._release_fence(request.original_id)
             raise
 
     def settle(self, request, terminal):
         saved = self._read(request)
-        require(saved is not None and type(terminal) is dict and set(terminal) == {
+        require(saved is not None, 'ordinary_pool_review_settle')
+        record, prepared = saved
+        outcome = self._terminal_outcome(terminal, prepared.runner_request['launch_sha256'])
+        self.pool_class(self.trust.pool_root, self.trust.capacity).finish(record['lease_id'], True, outcome)
+        self._release_fence(request.original_id)
+
+    @staticmethod
+    def _terminal_outcome(terminal, launch_sha256):
+        require(type(terminal) is dict and set(terminal) == {
             'state', 'request_sha256', 'receipt_sha256', 'exit_code', 'terminal'},
             'ordinary_pool_review_settle')
-        record, prepared = saved
         state, exit_code, observed = terminal['state'], terminal['exit_code'], terminal['terminal']
         require(((state == 'exited-clean' and type(exit_code) is int)
                     or (state == 'refused-before-fork' and exit_code is None))
-                and terminal['request_sha256'] == prepared.runner_request['launch_sha256']
+                and terminal['request_sha256'] == launch_sha256
                 and type(observed) is dict and observed.get('state') == state
                 and observed.get('request') == terminal['request_sha256']
                 and observed.get('exit_code') == exit_code
                 and digest(observed) == terminal['receipt_sha256'],
                 'ordinary_pool_review_settle')
-        outcome = 'succeeded' if state == 'exited-clean' and exit_code == 0 else 'failed'
-        self.pool_class(self.trust.pool_root, self.trust.capacity).finish(record['lease_id'], True, outcome)
-        self._release_fence(request)
+        return 'succeeded' if state == 'exited-clean' and exit_code == 0 else 'failed'
+
+    def _core_original(self, request, route):
+        from ..native_model_adapter import TurnKey
+        from ..provider_pool import ProviderRoute
+        from ..stokowski_native_guarded_review import GuardedNativeReviewRequest
+
+        require(type(route) is ProviderRoute and route == self._core_route
+                and type(request) is GuardedNativeReviewRequest and type(request.turn) is TurnKey
+                and (request.reviewer_account_sha256, request.reviewer_profile_sha256,
+                     request.turn.runner, request.turn.model, request.turn.stage)
+                == (route.account_sha256, self.trust.profile_sha256, route.client, route.model,
+                    'independent-review')
+                and os.getuid() == os.geteuid() == self.trust.owner_uid,
+                'ordinary_core_review_original')
+        return request.original()
+
+    def _core_read(self, original, suffix):
+        try:
+            with _handoff_directory(self.root) as fd:
+                return _retained_handoff_bytes(fd, original + suffix, _LIMIT)
+        except FileNotFoundError:
+            return None
+
+    def _core_record(self, original, request, route):
+        raw = self._core_read(original, '.core-review')
+        if raw is None:
+            return None
+        item = decode(raw, limit=_LIMIT)
+        require(raw == wire(item) and set(item) ==
+                {'schema', 'request', 'route', 'lease_id', 'binding', 'runner_request'}
+                and item['schema'] == _CORE_SCHEMA and item['request'] == asdict(request)
+                and item['route'] == {**asdict(route), 'roles': sorted(route.roles)}
+                and item['lease_id'] == 'ordinary-review-' + original, 'ordinary_core_review_record')
+        runner = item['runner_request']
+        require(type(runner) is dict and set(runner) ==
+                {'lease_id', 'launch_sha256', 'slot', 'workspace_key', 'role_policy_sha256'}
+                and runner['lease_id'] == item['lease_id']
+                and runner['slot'] == digest({'schema': 'uif-role-slot/2', 'lease_id': item['lease_id']})
+                and runner['workspace_key'] == 'ledger-' + digest({'original_id': original})
+                and runner['role_policy_sha256'] == self.trust.role_policy_sha256
+                and type(runner['launch_sha256']) is str and re.fullmatch(r'[a-f0-9]{64}', runner['launch_sha256']),
+                'ordinary_core_review_record')
+        return item
+
+    @staticmethod
+    def _core_lease(pool, lease_id, binding):
+        matches = [row for row in pool.status() if row['id'] == lease_id]
+        if not matches:
+            return None
+        require(len(matches) == 1 and matches[0]['binding'] == binding
+                and matches[0]['fingerprint'] == digest(binding), 'ordinary_core_review_lease')
+        return matches[0]
+
+    def assert_core_review_current(self, call, reservation, request, *, route):
+        """Verify the current Core disk intent after its live reservation check."""
+        from stokowski import publication
+        from ..stokowski_native_guarded_review import bind_current_guarded_review_assertion
+        from ..stokowski_native_provider_runner import _protected_review_records
+
+        self._core_original(request, route)
+        bind_current_guarded_review_assertion(call, reservation, request)
+        selected = {**asdict(route), 'roles': sorted(route.roles)}
+        provider_intent = {'route_id': route.route_id, 'client': route.client, 'model': route.model,
+                           'invocation': request.turn.invocation, 'role': 'review', 'selected_route': selected}
+        # Before sending, Core replaced the posted author's settlement with its
+        # review intent. The retained request seals the captured author bytes.
+        checkpoint_raw, settlement_raw = _protected_review_records(publication, call.stage.workspace)
+        live = decode(settlement_raw, limit=1024 * 1024)
+        require(checkpoint_raw == reservation.checkpoint_json and
+                (live.get('issue_id'), live.get('identifier'), live.get('state'), live.get('run'),
+                 live.get('attempt') or 0, live.get('scope_sha256'), live.get('kind'), live.get('phase'))
+                == (request.turn.issue_id, reservation.issue.identifier, request.turn.stage, request.turn.run,
+                    request.turn.attempt, request.scope_sha256, 'worker', 'report-unknown')
+                and live.get('guarded_review_request') == asdict(request)
+                and live.get('provider_intent') == provider_intent and live.get('report_posted') is not True
+                and not {'provider_receipt', 'provider_outcome', 'expected_report_body',
+                         'guarded_review_report_started'}.intersection(live),
+                'ordinary_core_review_live_intent')
+
+    async def prepare_core_review(self, call, reservation, request, prompt, *, route):
+        """Admit the actual Core reservation and retain its exact guarded slot."""
+        from ..stokowski_native_guarded_review import bind_current_guarded_review_assertion
+        from ..stokowski_native_git_publisher import validated_git_publication_binding
+        from .ordinary_pool_review_launch import prepare_core_review_slot
+
+        original = self._core_original(request, route)
+        assert_current = bind_current_guarded_review_assertion(call, reservation, request)
+
+        async def current():
+            await assert_current(request)
+            self.assert_core_review_current(call, reservation, request, route=route)
+
+        await current()
+        checkpoint = validated_git_publication_binding(decode(reservation.checkpoint_json, limit=_LIMIT))
+        workspace = call.stage.workspace
+        issue_key = call.stage.issue_identifier.lower()
+        require(re.fullmatch(r'uif-[1-9][0-9]*', issue_key)
+                and re.fullmatch(r'stokowski/' + re.escape(issue_key) +
+                                 r'/[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}', checkpoint.branch)
+                and checkpoint.repo == route.repository and checkpoint.candidate == request.candidate
+                and reservation.issue.id == request.turn.issue_id
+                and reservation.issue.identifier == call.stage.issue_identifier
+                and decode(reservation.authority_json, limit=_LIMIT).get('role') == 'review'
+                and isinstance(workspace, Path) and workspace.is_dir()
+                and workspace.resolve(strict=True) == workspace and workspace != Path('/')
+                and type(prompt) is str and 0 < len(prompt.encode()) <= 65536
+                and sha256(prompt.encode()).hexdigest() == request.prompt_sha256,
+                'ordinary_core_review_candidate')
+        lease = 'ordinary-review-' + original
+        binding = {'branch': checkpoint.branch, 'head': checkpoint.candidate, 'owner': 'ordinary-reviewer',
+                   'write_roots': [], 'resources': self.trust.resources, 'task_sha256': digest(asdict(request)),
+                   'mode': 'native-review-read-only', 'read_roots': [str(workspace)],
+                   'source_sha256': request.checkpoint_sha256}
+        # flock fences other owner processes. A second task in this owner must
+        # not reuse our fd while we await a quota or custody observation.
+        require(original not in self._core_preparing, 'ordinary_core_review_preparing')
+        was_held = original in self._fences
+        self._hold_fence(original)
+        self._core_preparing.add(original)
+        try:
+            await current()
+            record = self._core_record(original, request, route)
+            marker = self._core_read(original, '.core-admitted')
+            require(self._core_read(original, '.core-terminal') is None, 'ordinary_core_review_terminal')
+            pool = self.pool_class(self.trust.pool_root, self.trust.capacity)
+            row = self._core_lease(pool, lease, binding)
+            require((row is None or record is not None and row['status'] == 'running')
+                    and (record is None or record['binding'] == binding)
+                    and (marker is None or row is not None and marker == wire(digest(record))),
+                    'ordinary_core_review_admission')
+            if row is None:
+                provider = await self._core_provider()
+                await current()
+            if record is None:
+                runner = prepare_core_review_slot(
+                    request=request, prompt=prompt, workspace=workspace, lease_id=lease,
+                    binding=binding, profile=self._core_profile,
+                    timeout_seconds=self._core_timeout, root=self._core_slots)
+                record = {'schema': _CORE_SCHEMA, 'request': asdict(request),
+                          'route': {**asdict(route), 'roles': sorted(route.roles)}, 'lease_id': lease,
+                          'binding': binding, 'runner_request': runner}
+                _retain_handoff_original(self.root, original + '.core-review', wire(record), _LIMIT)
+            # Pool's durable primary key is the original. Recover a matching
+            # running lease without another admit; a terminal can only settle.
+            await current()
+            if row is None:
+                try:
+                    row = pool.admit(lease, binding, provider, self.trust.host(),
+                                     core_checkpoint_json=reservation.checkpoint_json)
+                except self.admission_errors as error:
+                    raise Hold('ordinary_pool_review_pool_admission') from error
+                require(row.get('id') == lease and row.get('status') == 'running'
+                        and row.get('binding') == binding and row.get('fingerprint') == digest(binding),
+                        'ordinary_core_review_admission')
+            await current()
+            _retain_handoff_original(self.root, original + '.core-admitted', wire(digest(record)), _LIMIT)
+            return record['runner_request']
+        except BaseException:
+            if not was_held:
+                self._release_fence(original)
+            raise
+        finally:
+            self._core_preparing.discard(original)
+
+    def lookup_core_review(self, request, *, route):
+        """Read the admitted original for typed observation, including terminal recovery."""
+        original = self._core_original(request, route)
+        record = self._core_record(original, request, route)
+        marker = self._core_read(original, '.core-admitted')
+        if marker is None:
+            return None
+        require(record is not None and marker == wire(digest(record)), 'ordinary_core_review_record')
+        pool = self.pool_class(self.trust.pool_root, self.trust.capacity)
+        row = self._core_lease(pool, record['lease_id'], record['binding'])
+        require(row is not None, 'ordinary_core_review_lease')
+        return record['runner_request']
+
+    def settle_core_review(self, request, terminal, *, route):
+        """Consume the exact typed terminal from the authenticated guard observer."""
+        original = self._core_original(request, route)
+        require(original not in self._core_preparing, 'ordinary_core_review_preparing')
+        was_held = original in self._fences
+        self._hold_fence(original)
+        try:
+            # A lost acknowledgement after Pool commit can precede the
+            # admitted marker. An authenticated terminal can still finish
+            # precisely that lease; it never grants permission to start it.
+            record = self._core_record(original, request, route)
+            marker = self._core_read(original, '.core-admitted')
+            require(record is not None and (marker is None or marker == wire(digest(record))),
+                    'ordinary_core_review_settle')
+            pool = self.pool_class(self.trust.pool_root, self.trust.capacity)
+            require(self._core_lease(pool, record['lease_id'], record['binding']) is not None,
+                    'ordinary_core_review_lease')
+            outcome = self._terminal_outcome(terminal, record['runner_request']['launch_sha256'])
+            _retain_handoff_original(self.root, original + '.core-terminal', wire(terminal), _LIMIT)
+            pool.finish(record['lease_id'], True, outcome)
+        except BaseException:
+            if not was_held:
+                self._release_fence(original)
+            raise
+        self._release_fence(original)

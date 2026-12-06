@@ -755,14 +755,24 @@ run within the configured review timeout. After restart, Core can observe its
 retained original using the protected recovery reader. The evaluator and its
 full-report reader still require the guard owner's registered helper and slot.
 
-The protected Pool owner can prepare the full report with
-`bind_native_report_launch` when it holds the current Core model call,
-review reservation, and existing guarded lease for the same scope. It checks
-the sealed checkpoint, author settlement, authority, comments, and prompt
-before preparing the slot. The typed broker binds the full report to the
-native request and the existing guarded exit and manifest. Use
-`observe_typed_native_review` for this report. Boolean verdict callers
-continue to use `observe_typed_review`.
+For an ordinary Core review, the Foo site supplies `MixedRoutingRelease.guarded_review`
+from `bind_foo_core_review_port` with the registered review route, managed
+Codex binding and pinned Pool configuration. The site's capacity module comes
+from `render_core_review_capacity` applied to the enrolled source. It admits
+the original checkpoint branch under the existing read-only capacity policy.
+Core captures the posted author settlement before recording its review intent.
+The Native owner checks that intent against the captured request and sealed
+checkpoint before and after reading the included account's current allowance.
+The resulting lease and slot belong to one issue, run and attempt.
+
+The guard obtains the launch pins from the Native owner's
+`lookup_core_review` for that request. Its typed helper observes the slot,
+and `observe_current_typed_native_review` verifies the full candidate-bound
+report and independent evaluator session. The owner consumes the authenticated
+helper terminal through `settle_core_review` to release capacity. The site
+needs those authenticated callbacks and the UID 883 receiver for live use.
+Existing historical review callers retain their original launch and verdict
+interfaces.
 
 For a report-unknown settlement with a retained guarded request, the
 native continuation observes the same attempt. After verifying the current

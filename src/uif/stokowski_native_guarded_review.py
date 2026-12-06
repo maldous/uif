@@ -19,6 +19,7 @@ from .stokowski_cloudflare.ordinary_guarded_evaluator import (
     read_registered_guarded_profile, verify_registered_guarded_runner,
 )
 from .stokowski_cloudflare.ordinary_review_journal import ReviewCustody
+from .stokowski_cloudflare.ordinary_pool_owner_review import OrdinaryPoolReviewOwner
 from .stokowski_local_candidate_review import (
     _full_git_input, _read_binding, _review_prompt, _validate_review_report,
 )
@@ -79,6 +80,9 @@ class GuardedNativeReviewPort:
     # A Core-owned factory may derive a one-attempt client that carries the
     # process-local current assertion to the protected site transport.
     bind_current: Callable | None = None
+    # This owner stays in the Core process. The reviewer receives only the
+    # existing request, prompt and current-reservation challenge.
+    core_pool_owner: OrdinaryPoolReviewOwner | None = None
 
 
 def _bytes_pin(raw):
@@ -148,7 +152,8 @@ def bind_current_guarded_review_assertion(call, review, request):
     return assert_current
 
 
-def bind_guarded_native_review_site_port(route, profile_sha256, *, timeout_seconds, client_factory=None):
+def bind_guarded_native_review_site_port(route, profile_sha256, *, timeout_seconds, client_factory=None,
+                                        core_pool_owner=None):
     """Build the opt-in site port from the protected transport factory.
 
     The base client deliberately has no Core assertion: settlement recovery
@@ -163,6 +168,11 @@ def bind_guarded_native_review_site_port(route, profile_sha256, *, timeout_secon
         client_factory = bind_native_guarded_review_client
     if not callable(client_factory):
         raise ValueError("Expected the guarded-review site client factory")
+    if core_pool_owner is not None and (
+        type(core_pool_owner) is not OrdinaryPoolReviewOwner
+        or core_pool_owner.trust.profile_sha256 != profile_sha256
+    ):
+        raise ValueError("Expected the enrolled Native Pool owner for the review profile")
     base = client_factory(route, profile_sha256, timeout_seconds=timeout_seconds)
     if (type(base) is not GuardedNativeReviewPort or base.route != route
             or base.profile_sha256 != profile_sha256 or base.bind_current is not None):
@@ -179,7 +189,18 @@ def bind_guarded_native_review_site_port(route, profile_sha256, *, timeout_secon
         return active
 
     return GuardedNativeReviewPort(base.route, base.profile_sha256, base.submit, base.observe,
-                                   bind_current)
+                                   bind_current, core_pool_owner)
+
+
+def bind_foo_core_review_port(*, config, stock, projects, route):
+    """Compose the current Native owner and its UID 883 transport on Foo."""
+    from .stokowski_cloudflare.ordinary_foo_native_pool import build_foo_native_pool_owner
+
+    profile, owner = build_foo_native_pool_owner(config=config, stock=stock, projects=projects,
+                                                 core_route=route)
+    return bind_guarded_native_review_site_port(
+        route, profile, timeout_seconds=config["timeout_seconds"], core_pool_owner=owner,
+    )
 
 
 def bind_guarded_native_review_worker(custody, profile_sha256, *, reviewer_account_sha256,
@@ -330,8 +351,14 @@ async def reserve_guarded_native_review(publication, stage, choice, review, port
             )
         except (OSError, KeyError, TypeError, ValueError):
             raise Unavailable("Guarded review candidate evidence is unavailable") from None
-        assert_current = bind_current_guarded_review_assertion(call, review, request)
-        await assert_current(request)
+        assert_reservation = bind_current_guarded_review_assertion(call, review, request)
+        await assert_reservation(request)
+        pool_owner = port.core_pool_owner
+
+        async def assert_current(candidate):
+            await assert_reservation(candidate)
+            if pool_owner is not None:
+                pool_owner.assert_core_review_current(call, review, candidate, route=port.route)
         active_port = port
         if port.bind_current is not None:
             try:
@@ -345,9 +372,20 @@ async def reserve_guarded_native_review(publication, stage, choice, review, port
                 raise Unavailable("Guarded reviewer site returned a different reservation port")
         call.retain_review_request(asdict(request))
         try:
+            prepared_now = False
+            if pool_owner is not None and pool_owner.lookup_core_review(request, route=port.route) is None:
+                # The receiver's first observation challenges the Native owner.
+                # Prepare the genuine reservation before opening that connection.
+                await pool_owner.prepare_core_review(call, review, request, prompt, route=port.route)
+                prepared_now = True
+                await assert_current(request)
             result = await active_port.observe(request)
             if result is None:
                 await assert_current(request)
+                if pool_owner is not None and not prepared_now:
+                    # A retained unsubmitted slot must reacquire its owner fence.
+                    await pool_owner.prepare_core_review(call, review, request, prompt, route=port.route)
+                    await assert_current(request)
                 try:
                     await active_port.submit(request, prompt)
                 except (OSError, UnconfirmedTurn):
@@ -356,6 +394,8 @@ async def reserve_guarded_native_review(publication, stage, choice, review, port
                     pass
                 result = await active_port.observe(request)
             await assert_current(request)
+            if pool_owner is not None and pool_owner.lookup_core_review(request, route=port.route) is None:
+                raise UnconfirmedTurn("Guarded review lacks its original Native Pool admission")
             if (not _matches_result(request, result) or _read_binding(publication, stage.workspace) != binding
                     or await _full_git_input(publication, stage.workspace, authority, binding, _LIMIT) != contents):
                 raise ValueError()
@@ -425,6 +465,10 @@ def install_guarded_review_recovery(orchestrator, publication, port):
             request = _read_original(record, issue, attempt, port)
             workspace = owner._settlement_path(issue)
             if not owns() or attempt.workspace_path not in (None, str(workspace)):
+                return False
+            if port.core_pool_owner is not None and port.core_pool_owner.lookup_core_review(
+                request, route=port.route
+            ) is None:
                 return False
             result = await port.observe(request)
             if not _matches_result(request, result) or not owns():
