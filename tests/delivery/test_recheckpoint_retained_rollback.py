@@ -35,3 +35,12 @@ class RecheckpointTest(TestCase):
         with self.assertRaisesRegex(CheckpointMismatch, "prior exact rollback"):
             recheckpoint_after_rollback(self.arch, **(self.args | {
                 "terminal": {"selection_sha256": "op", "disposition": "uncertain"}}))
+
+    def test_parked_requires_observed_remote_original(self):
+        opts = self.args | {"terminal": {"selection_sha256": "op", "disposition": "local_parked_control_retained"}}
+        with self.assertRaisesRegex(CheckpointMismatch, "Control original not reconciled"):
+            recheckpoint_after_rollback(self.arch, **opts)
+        control = {"outcome": "replacement_bound", "active_request_id": "retained-op",
+                   "ack": {"request_id": "retained-op", "status": "original_acknowledged"}}
+        out, digest = recheckpoint_after_rollback(self.arch, **opts, control_disposition=control)
+        self.assertEqual(sha256(out).hexdigest(), digest)

@@ -17,6 +17,7 @@ if __package__:
     from .plan_retained_unit_configuration import NORMAL, FINAL, plan_unit_configuration, plan_retained_rollback_configuration
     from .verify_retained_cutover_checkpoint import retained_rows
     from .retarget_retained_authority import validate_runtime_authority
+    from .verify_retained_workflow import validate_staged_workflow
 else:
     import guarded_service_upgrade as guard
     import stage_commissioned_normal_runtime as staging
@@ -24,6 +25,7 @@ else:
     from plan_retained_unit_configuration import NORMAL, FINAL, plan_unit_configuration, plan_retained_rollback_configuration
     from verify_retained_cutover_checkpoint import retained_rows
     from retarget_retained_authority import validate_runtime_authority
+    from verify_retained_workflow import validate_staged_workflow
 
 
 ROOT = Path("/var/lib/uif-stokowski/idle-upgrade/retained-cutovers-v1")
@@ -239,6 +241,7 @@ class ProtectedRetainedInputs:
         guard.require(guard.digest(runtime_authority) == selector["authority_config_sha256"],
                       "candidate authority selector pin differs")
         staging.stage_normal_runtime(self.approval, archive)
+        validate_staged_workflow(self.stage)
         expected = {"launch.py": (self.file("rollback-launch.py"), 0o444),
                     "native-read-probe.py": (self.file("probe.py", 512_000), 0o444),
                     "control-activate.py": (self.file("control-activate.py"), 0o444),
@@ -353,6 +356,7 @@ class ProtectedRetainedInputs:
                       "effective Native runtime launch inputs differ")
         receipt = guard.encode({"schema": "uif.foo-normal-runtime-staged/1", **vars(self.approval)})
         staging._verify_directory(self.stage, {**members, staging.RECEIPT: (receipt, 0o400)})
+        validate_staged_workflow(self.stage)
         rollback_script = self.file("rollback-launch.py")
         probe = self.file("probe.py", 512_000)
         staging._verify_directory(self.rollback_stage, {
