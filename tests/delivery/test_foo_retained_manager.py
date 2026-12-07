@@ -38,3 +38,18 @@ class FooRetainedManagerTest(TestCase):
         with self.assertRaisesRegex(ValueError, "changed before start"):
             self.host.start_exact({}, argv=self.argv, expected_pin="wanted")
         self.host._effect.assert_not_called()
+
+    def test_observes_one_failed_start_without_a_second_start(self):
+        prior = dict(BootID="same", ExecMainStartTimestampMonotonic=100,
+                     ControlGroup="/system.slice/stokowski-foo.service")
+        failed = dict(BootID="same", ExecMainStartTimestampMonotonic=101, NRestarts=0,
+                      ActiveState="failed", SubState="failed", Restart="no", ControlGroup="")
+        self.host._current.return_value = failed
+        self.host.effective_pin = Mock(return_value="candidate")
+        self.host.stopped_original = Mock()
+        witness = self.host.observe_failed_start(prior, argv=self.argv, expected_pin="candidate")
+        self.assertEqual(witness["ControlGroup"], prior["ControlGroup"])
+        self.host._effect.assert_not_called()
+        failed["Restart"] = "on-failure"
+        with self.assertRaisesRegex(ValueError, "not reconciled"):
+            self.host.observe_failed_start(prior, argv=self.argv, expected_pin="candidate")

@@ -15,7 +15,7 @@ class RetainedCheckpointTest(unittest.TestCase):
         self.manager = {"ActiveState": "active", "MainPID": "100", "InvocationID": "test"}
         self.id1 = "4d77dd5b-3953-471f-aecc-a0ba78deeef1"
         self.id2 = "4d77dd5b-3953-471f-aecc-a0ba78deeef2"
-        self.state = {"pool": {"projects": [{"paused": True}], "global_running": 0},
+        self.state = {"pool": {"projects": [{"name": "UIF", "paused": True}], "global_running": 0},
             "counts": {"queued": 0}, "queued": [],
             "running": [{"issue_identifier": "UIF-1", "issue_id": self.id1,
                          "status": "settling", "session_id": "a" * 64}],

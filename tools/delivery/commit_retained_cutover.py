@@ -73,7 +73,10 @@ def commit_retained_cutover(owner, *, selection, protected_selection_pin):
                       target_configuration_sha256=candidate,
                       rollback_configuration_sha256=rollback,
                       prior_selector_sha256=chosen["prior_selector_sha256"],
-                      target_selector_sha256=chosen["target_selector_sha256"])
+                      target_selector_sha256=chosen["target_selector_sha256"],
+                      stopped_timeline=owner.predecessor_timeline(),
+                      retained_rows=retained_rows(state),
+                      paused_projects=sorted(p["name"] for p in state["pool"]["projects"]))
 
         def originals_snapshot():
             verify_checkpoint(checkpoint, expected_sha256=proof["checkpoint_sha256"],

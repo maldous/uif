@@ -19,7 +19,8 @@ class RetainedUnitPlanTest(unittest.TestCase):
         out = plan_unit_configuration(self.current, approved_dropin=NEW, stage=STAGE)
         self.assertEqual(out["rollback"], self.current)
         self.assertEqual(out["candidate"][OLD], self.current[OLD])
-        self.assertEqual(out["candidate"][max(out["candidate"])], (0o444, NEW))
+        self.assertEqual(out["candidate"][max(out["candidate"])],
+                         (0o444, NEW.rstrip() + b"\n\n[Service]\nRestart=no\n"))
         self.assertNotEqual(out["prior_configuration_sha256"], out["target_configuration_sha256"])
 
     def test_foreign_or_later_file_is_not_dropped(self):

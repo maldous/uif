@@ -16,7 +16,7 @@ class InstalledRetainedOwnerTest(TestCase):
         self.owner.stage = ("target", ("new-launch",))
         self.owner.recovered = ("recovery", ("old-launch-wrapper",))
         self.owner.forward = {"name": "forward"}
-        self.owner.reverse = {"name": "reverse"}
+        self.owner.reverse = {"name": "reverse", "candidate": {}}
 
     def test_rollback_restores_old_files_before_loading_checkpoint_wrapper(self):
         self.protection.read_intent.return_value = {"schema": "existing"}

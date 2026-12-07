@@ -14,13 +14,13 @@ if __package__:
     from . import guarded_service_upgrade as guard
     from . import stage_commissioned_normal_runtime as staging
     from .install_guarded_idle_bootstrap import _publish_once, _rename_noreplace, _sync_parent
-    from .plan_retained_unit_configuration import plan_unit_configuration, plan_retained_rollback_configuration
+    from .plan_retained_unit_configuration import NORMAL, FINAL, plan_unit_configuration, plan_retained_rollback_configuration
     from .verify_retained_cutover_checkpoint import retained_rows
 else:
     import guarded_service_upgrade as guard
     import stage_commissioned_normal_runtime as staging
     from install_guarded_idle_bootstrap import _publish_once, _rename_noreplace, _sync_parent
-    from plan_retained_unit_configuration import plan_unit_configuration, plan_retained_rollback_configuration
+    from plan_retained_unit_configuration import NORMAL, FINAL, plan_unit_configuration, plan_retained_rollback_configuration
     from verify_retained_cutover_checkpoint import retained_rows
 
 
@@ -34,7 +34,7 @@ SHA = re.compile(r"[0-9a-f]{64}")
 SCHEMA = "uif.foo-retained-owner-packet/1"
 FILES = {"selection.json", "checkpoint.zip", "startup.json", "rollback-preimage.json",
          "runtime.tar", "forward.conf", "rollback.conf", "rollback-launch.py",
-         "probe-request.json", "probe.py", "prior-selector.json", "target-selector.json"}
+         "probe-request.json", "probe.py", "prior-selector.json", "target-selector.json", "prior-normal.conf"}
 LEAF = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.-]{1,85}")
 
 
@@ -108,13 +108,36 @@ class ProtectedRetainedInputs:
 
     def record_terminal_once(self, original, disposition):
         guard.require(original == self.operation and self.read_intent(original) is not None
-                      and disposition in ("installed_paused", "rolled_back"), "retained terminal scope differs")
+                      and disposition in ("installed_paused", "rolled_back", "incumbent_preserved"), "retained terminal scope differs")
         path = self.root / "terminal.json"
         raw = guard.encode({"schema": "uif.foo-retained-cutover-terminal/1",
                             "selection_sha256": original, "disposition": disposition})
         _publish_once(path, 0o400, lambda stream: stream.write(raw))
         _sync_parent(path)
         guard.require(guard.read_record(self.root, path.name) == raw, "retained terminal readback differs")
+
+    def terminal(self):
+        try:
+            return _record(guard.read_record(self.root, "terminal.json"))
+        except FileNotFoundError:
+            return None
+
+    def phase(self, phase):
+        guard.require(phase in ("candidate-start", "rollback-start"), "unknown retained phase")
+        try:
+            raw = guard.read_record(self.root, phase + ".json")
+            guard.require(_record(raw) == {"selection_sha256": self.operation, "phase": phase},
+                          "retained phase differs")
+            return True
+        except FileNotFoundError:
+            return False
+
+    def record_phase_once(self, phase):
+        guard.require(not self.phase(phase), "retained phase already requested")
+        path = self.root / (phase + ".json")
+        raw = guard.encode({"selection_sha256": self.operation, "phase": phase})
+        _publish_once(path, 0o400, lambda stream: stream.write(raw))
+        _sync_parent(path)
 
     def read_checkpoint(self, pin):
         guard.require(pin == self.pins["files"]["checkpoint.zip"], "retained checkpoint pin differs")
@@ -152,17 +175,32 @@ class ProtectedRetainedInputs:
         import json
         return json.loads(raw)
 
-    def verify_paused_scheduler(self, chosen):
-        start = _record(self.file("startup.json"))
-        guard.require(guard.digest(self.file("startup.json")) == chosen["startup_sha256"]
-                      and start["checkpoint_sha256"] == chosen["checkpoint_sha256"],
+    def _startup(self, chosen):
+        raw = self.file("startup.json")
+        startup = _record(raw)
+        guard.require(guard.digest(raw) == chosen["startup_sha256"]
+                      and startup["checkpoint_sha256"] == chosen["checkpoint_sha256"],
                       "retained startup projection differs")
-        snapshot = self.read_scheduler()
+        return startup
+
+    def _paused_state(self, snapshot, wanted, *, allow_cold=False):
+        projects = {p["name"] for p in snapshot["pool"]["projects"]}
+        guard.require(projects <= set(wanted["paused_projects"])
+                      and snapshot["pool"]["global_running"] == 0 and snapshot["counts"]["queued"] == 0,
+                      "unexpected dormant scheduler scope or activity")
+        # HTTP and socket nodes can both exist before the Native owner has
+        # registered. Only this explicitly empty, zero-occupancy state is a
+        # startup observation; an incompatible hold is never retried as cold.
+        if allow_cold and not snapshot["retrying"] and not snapshot["running"]:
+            return False
         rows = retained_rows(snapshot)
-        guard.require(rows["retrying"] == sorted(start["retrying"], key=lambda row: row["issue_identifier"])
-                      and {p["name"] for p in snapshot["pool"]["projects"]} == set(start["paused_projects"]),
+        guard.require(rows["retrying"] == sorted(wanted["retrying"], key=lambda row: row["issue_identifier"])
+                      and projects == set(wanted["paused_projects"]),
                       "paused retry or project readback differs")
         return True
+
+    def verify_paused_scheduler(self, chosen):
+        return self._paused_state(self.read_scheduler(), self._startup(chosen))
 
     def stage_selected_inputs(self):
         """Create exact unselected stages through the normal owner and lock."""
@@ -215,23 +253,25 @@ class ProtectedRetainedInputs:
         finally:
             Path(temporary).unlink(missing_ok=True)
 
-    def wait_for_application(self, still_selected, *, require_listeners):
+    def wait_for_application(self, still_selected, chosen, *, require_listeners):
         """Bounded readiness for this transaction, never replay a manager effect."""
-        deadline = monotonic() + 25
+        wanted = self._startup(chosen)
+        deadline = monotonic() + 30
         while monotonic() < deadline:
             guard.require(still_selected(), "manager changed while application was starting")
             try:
-                self.read_scheduler()
+                observed = self.read_scheduler()
             except OSError:
                 pass
             else:
-                if not require_listeners or all((NATIVE / name).is_socket() for name in (
-                        "guard-source.sock", "review-pool.sock")):
+                if self._paused_state(observed, wanted, allow_cold=True) and (
+                        not require_listeners or all((NATIVE / name).is_socket() for name in (
+                            "guard-source.sock", "review-pool.sock"))):
                     return
             sleep(0.25)
         raise ValueError("retained application readiness deadline")
 
-    def verify_release_closure(self, chosen, live_unit_inputs):
+    def verify_release_closure(self, chosen, live_unit_inputs, *, recovering=False):
         p, pin = self.pins, self.pins["files"]
         guard.require(all(chosen[k] == pin[n] for k, n in (
             ("checkpoint_sha256", "checkpoint.zip"), ("runtime_sha256", "runtime.tar"),
@@ -242,10 +282,20 @@ class ProtectedRetainedInputs:
         baseline = guard.record(self.file("rollback-preimage.json"),
                                 ("authorizes_apply", "checkpoint_sha256", "incumbent",
                                  "kind", "launcher_sha256", "unit_inputs"))
+        old_leaf = baseline["unit_inputs"][NORMAL]
+        original = self.file("prior-normal.conf")
+        guard.require(guard.digest(original) == old_leaf["sha256"], "sealed normal drop-in differs")
+        if recovering:
+            live_unit_inputs = dict(live_unit_inputs)
+            live_unit_inputs.pop(FINAL, None)
+            live_unit_inputs[NORMAL] = (old_leaf["mode"], original)
         projection = {name: {"mode": mode, "sha256": guard.digest(raw)}
                       for name, (mode, raw) in live_unit_inputs.items()}
         guard.require(projection == baseline["unit_inputs"], "sealed incumbent config differs")
-        _read(SELECTOR, guard.MAX_RECORD, pin["prior-selector.json"])
+        observed_selection = guard.bytes_pin(SELECTOR)
+        guard.require(observed_selection == pin["prior-selector.json"] or
+                      recovering and observed_selection == pin["target-selector.json"],
+                      "foreign commissioned selector; do not overwrite")
         target_selector = _record(self.file("target-selector.json"))
         guard.require(target_selector["stage"] == str(self.stage)
                       and target_selector["release_sha256"] == self.approval.members_sha256

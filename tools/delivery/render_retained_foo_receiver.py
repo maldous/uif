@@ -15,8 +15,9 @@ ROOT = "/var/lib/uif-stokowski/idle-upgrade/retained-cutovers-v1"
 _SHA = re.compile(r"[0-9a-f]{64}")
 
 
-def render_retained_foo_receiver(sources, *, selection_sha256, packet_sha256, stage_only):
-    if (type(sources) is not dict or set(sources) != set(SOURCES) or type(stage_only) is not bool
+def render_retained_foo_receiver(sources, *, selection_sha256, packet_sha256, stage_only, recover_only=False):
+    if (type(sources) is not dict or set(sources) != set(SOURCES) or type(stage_only) is not bool or type(recover_only) is not bool
+            or stage_only and recover_only
             or not all(type(pin) is str and _SHA.fullmatch(pin) for pin in (selection_sha256, packet_sha256))):
         raise ValueError("expected exact protected retained release inputs")
     ordered = []
@@ -34,7 +35,7 @@ def render_retained_foo_receiver(sources, *, selection_sha256, packet_sha256, st
     header = ("#!/usr/bin/python3 -ISB\n"
               f"SOURCES = {tuple(ordered)!r}\nMAX_SOURCE = {MAX_SOURCE}\n"
               f"SELECTION_SHA256 = {selection_sha256!r}\nPACKET_SHA256 = {packet_sha256!r}\n"
-              f"STAGE_ONLY = {stage_only!r}\n")
+              f"STAGE_ONLY = {stage_only!r}\nRECOVER_ONLY = {recover_only!r}\n")
     script = (header + loader + _MAIN).encode()
     compile(script, "retained_foo_receiver.py", "exec", dont_inherit=True)
     return script
@@ -54,8 +55,9 @@ def main():
     if STAGE_ONLY:
         inputs.stage_selected_inputs()
         return {"disposition": "staged_not_selected", "selection_sha256": SELECTION_SHA256}
-    return loaded["install_retained_foo_cutover"]._commit_from_trusted_owner(
-        lambda: (inputs, selected, SELECTION_SHA256))
+    owner = loaded["install_retained_foo_cutover"]
+    action = owner._reconcile_from_trusted_owner if RECOVER_ONLY else owner._commit_from_trusted_owner
+    return action(lambda: (inputs, selected, SELECTION_SHA256))
 
 
 if __name__ == "__main__":

@@ -28,7 +28,7 @@ class RetainedFooManager:
         self.custody_held = custody_held
 
     def _capture(self):
-        fields = ("InvocationID", "FragmentPath", "DropInPaths", "ControlGroup")
+        fields = ("InvocationID", "FragmentPath", "DropInPaths", "ControlGroup", "Restart")
         argv = [SYSTEMCTL, "show", "--no-pager", *(f"--property={k}" for k in fields), UNIT]
         boot = Path("/proc/sys/kernel/random/boot_id")
         first = boot.read_text().strip()
@@ -112,3 +112,15 @@ class RetainedFooManager:
         _require(self.effective_pin(argv) == expected_pin and self._current() == after,
                  "effective replacement changed during startup readback")
         return after
+
+    def observe_failed_start(self, before, *, argv, expected_pin):
+        """Reconcile a known failed sole start without issuing another start."""
+        after = self._current()
+        _require(after["BootID"] == before["BootID"] and after["Restart"] == "no"
+                 and (after["ActiveState"], after["SubState"]) in {("failed", "failed"), ("inactive", "dead")}
+                 and after["ExecMainStartTimestampMonotonic"] > before["ExecMainStartTimestampMonotonic"]
+                 and after["NRestarts"] == 0 and self.effective_pin(argv) == expected_pin,
+                 "failed candidate invocation not reconciled")
+        witnessed = after | {"ControlGroup": before["ControlGroup"]}
+        self.stopped_original(witnessed)
+        return witnessed

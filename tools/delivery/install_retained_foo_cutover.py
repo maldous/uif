@@ -1,20 +1,24 @@
 """Bind the retained transaction to Foo's enrolled installer owner seam."""
 from contextlib import contextmanager
 from hashlib import sha256
+import json
 import os
+
 
 if __package__:
     from . import guarded_service_upgrade as guard
     from .apply_retained_unit_configuration import UnitDiskCustody
-    from .commit_retained_cutover import UNIT, commit_retained_cutover
+    from .commit_retained_cutover import SCHEMA, UNIT, commit_retained_cutover
     from .foo_retained_manager import RetainedFooManager
     from .plan_retained_unit_configuration import _pin
+    from .verify_retained_cutover_checkpoint import verify_checkpoint
 else:
     import guarded_service_upgrade as guard
     from apply_retained_unit_configuration import UnitDiskCustody
-    from commit_retained_cutover import UNIT, commit_retained_cutover
+    from commit_retained_cutover import SCHEMA, UNIT, commit_retained_cutover
     from foo_retained_manager import RetainedFooManager
     from plan_retained_unit_configuration import _pin
+    from verify_retained_cutover_checkpoint import verify_checkpoint
 
 
 class InstalledRetainedOwner:
@@ -33,6 +37,7 @@ class InstalledRetainedOwner:
         self.prior = self.stage = self.recovered = None
         self.before = self.started = self.rollback_started = None
         self.requested_start = False
+        self.failed_stage = None
 
     @contextmanager
     def selector_lock(self, unit):
@@ -78,17 +83,27 @@ class InstalledRetainedOwner:
         return {"MainPID": str(now["MainPID"]), "InvocationID": now["InvocationID"],
                 "ActiveState": now["ActiveState"]}
 
-    def verify_plan(self, chosen, before):
-        forward, reverse, old_argv, new_argv, rollback_argv = self.protection.verify_release_closure(chosen, self.disk.snapshot())
-        guard.require(self.before["InvocationID"] == before["InvocationID"]
-                      and forward["rollback"] == reverse["rollback"] == self.disk.snapshot(),
-                      "retained rollback preimage differs")
+    def predecessor_timeline(self):
+        return {k: self.before[k] for k in ("InvocationID", "MainPID", "BootID", "ControlGroup",
+                                            "ExecMainStartTimestampMonotonic", "NRestarts")}
+
+    def _bind_plans(self, plans):
+        forward, reverse, old_argv, new_argv, rollback_argv = plans
         self.forward, self.reverse = forward, reverse
         self.prior = (_pin(forward["rollback"])[1], old_argv)
         self.stage = (_pin(forward["candidate"])[1], new_argv)
         self.recovered = (_pin(reverse["candidate"])[1], rollback_argv)
         self.expected = self.prior
         return self.prior[0], self.stage[0], self.recovered[0]
+
+    def verify_plan(self, chosen, before):
+        disk = self.disk.snapshot()
+        plans = self.protection.verify_release_closure(chosen, disk)
+        forward, reverse, *_ = plans
+        guard.require(self.before["InvocationID"] == before["InvocationID"]
+                      and forward["rollback"] == reverse["rollback"] == disk,
+                      "retained rollback preimage differs")
+        return self._bind_plans(plans)
 
     def effective_configuration(self):
         return self.manager.effective_pin(self.expected[1])
@@ -116,6 +131,7 @@ class InstalledRetainedOwner:
     def start_candidate(self, original, candidate):
         guard.require(candidate == self.stage[0] and self.protection.read_intent(original) is not None,
                       "retained candidate has no matching intent")
+        self.protection.record_phase_once("candidate-start")
         self.requested_start = True
         self.started = self.manager.start_exact(self.before, argv=self.stage[1], expected_pin=candidate)
 
@@ -126,7 +142,7 @@ class InstalledRetainedOwner:
         guard.require(self.manager._current() == manager, "manager moved during paused startup")
 
     def verify_paused_candidate(self, original, selected):
-        self.protection.wait_for_application(lambda: self.manager._current() == self.started,
+        self.protection.wait_for_application(lambda: self.manager._current() == self.started, selected,
                                              require_listeners=True)
         self._read_paused(self.started, selected)
         result = self.protection.read_enrolled_native_listeners(self.started["MainPID"], selected)
@@ -153,27 +169,35 @@ class InstalledRetainedOwner:
         try:
             self.manager.stopped_original(self.before)
         except (ValueError, OSError):
-            return False
+            if not self.requested_start:
+                return False
+            try:
+                self.failed_stage = self.manager.observe_failed_start(self.before, argv=self.stage[1],
+                                                                      expected_pin=self.stage[0])
+            except (ValueError, OSError):
+                return False
         return True
 
     def rollback_configuration(self, original, candidate, prior, recovery):
         guard.require((candidate, prior, recovery) == (self.stage[0], self.prior[0], self.recovered[0])
                       and self.protection.read_intent(original) is not None,
                       "retained rollback original differs")
-        stopped_from = self.started or self.before
+        stopped_from = self.started or self.failed_stage or self.before
         if self.started is not None:
             self.manager.stop_exact(self.started)
         self.manager.stopped_original(stopped_from)
         self.protection.select_commissioned_selector(rollback=True)
-        self.disk.apply(self.forward, prior_pin=prior, target_pin=candidate, rollback=True)
-        self.disk.apply(self.reverse, prior_pin=prior, target_pin=recovery)
+        if self.disk.snapshot() != self.reverse["candidate"]:
+            self.disk.apply(self.forward, prior_pin=prior, target_pin=candidate, rollback=True)
+            self.disk.apply(self.reverse, prior_pin=prior, target_pin=recovery)
         self.manager.reload_stopped(stopped_from, argv=self.recovered[1], expected_pin=recovery)
         self.expected = self.recovered
+        self.protection.record_phase_once("rollback-start")
         self.rollback_started = self.manager.start_exact(stopped_from, argv=self.recovered[1],
                                                          expected_pin=recovery)
 
     def verify_paused_rollback(self, original, selected):
-        self.protection.wait_for_application(lambda: self.manager._current() == self.rollback_started,
+        self.protection.wait_for_application(lambda: self.manager._current() == self.rollback_started, selected,
                                              require_listeners=False)
         self._read_paused(self.rollback_started, selected)
         return True
@@ -188,3 +212,71 @@ def _commit_from_trusted_owner(resolve_protected_original):
                   "unselected retained original")
     return commit_retained_cutover(InstalledRetainedOwner(protection), selection=raw,
                                    protected_selection_pin=pin)
+
+
+def _reconcile_from_trusted_owner(resolve_protected_original):
+    """Same-original, rollback-only recovery after a carrier lost its reply."""
+    guard.require(os.getresuid() == (0, 0, 0), "retained recovery requires enrolled root carrier")
+    protection, raw, pin = resolve_protected_original()
+    guard.require(type(raw) is bytes and 0 < len(raw) <= guard.MAX_RECORD
+                  and guard.hash_pin(pin) and sha256(raw).hexdigest() == pin,
+                  "unselected retained recovery original")
+    owner = InstalledRetainedOwner(protection)
+    with owner.selector_lock(UNIT):
+        guard.require(owner.verify_selection(raw, pin), "retained owner selection not verified")
+        completed = protection.terminal()
+        if completed is not None:
+            guard.require(completed["selection_sha256"] == pin, "different retained terminal")
+            return completed
+        intent = owner.read_intent(pin)
+        plan = json.loads(raw)
+        guard.require(type(intent) is dict and intent.get("schema") == SCHEMA
+                      and intent.get("selection_sha256") == pin
+                      and intent.get("predecessor_invocation") == plan["prior_invocation"]
+                      and intent.get("checkpoint_sha256") == plan["checkpoint_sha256"],
+                      "no matching retained intent for reconciliation")
+        owner.before = intent["stopped_timeline"]
+        guard.require(owner.before["InvocationID"] == plan["prior_invocation"], "retained predecessor differs")
+        receipts = owner._bind_plans(protection.verify_release_closure(plan, owner.disk.snapshot(), recovering=True))
+        guard.require(receipts == (plan["prior_configuration_sha256"], plan["target_configuration_sha256"],
+                                  plan["rollback_configuration_sha256"]),
+                      "recovery configuration differs from protected original")
+        cp = owner.read_checkpoint(plan["checkpoint_sha256"])
+        captured = {"ActiveState": "active", "InvocationID": owner.before["InvocationID"],
+                    "MainPID": str(owner.before["MainPID"])}
+        historic = {**intent["retained_rows"], "pool": {
+            "projects": [{"name": name, "paused": True} for name in intent["paused_projects"]],
+            "global_running": 0}, "counts": {"queued": 0}, "queued": []}
+
+        def verify_originals():
+            verify_checkpoint(cp, expected_sha256=plan["checkpoint_sha256"], manager=captured,
+                              live_state=historic, read_live_original=owner.read_original)
+            guard.require(owner.guard_pool() == {"occupied": 0, "queued": 0},
+                          "Guard Pool not empty during retained recovery")
+
+        verify_originals()
+        now = owner.manager._current()
+        if protection.phase("rollback-start"):
+            # A previous recovery might have started it. Read back only;
+            # an uncertain or failed rollback is never started a second time.
+            owner.expected = owner.recovered
+            owner.rollback_started = owner.manager.observe_started(
+                owner.before, argv=owner.recovered[1], expected_pin=owner.recovered[0])
+            owner.verify_paused_rollback(pin, plan)
+            status = "rolled_back"
+        elif now["ActiveState"] == "active" and now["InvocationID"] == owner.before["InvocationID"]:
+            guard.require(owner.effective_configuration() == owner.prior[0], "live predecessor changed")
+            owner._read_paused(now, plan)
+            status = "incumbent_preserved"
+        else:
+            owner.requested_start = protection.phase("candidate-start")
+            if owner.requested_start:
+                owner.expected = owner.stage
+            guard.require(owner.reconcile_for_rollback(pin, intent),
+                          "same-original effects uncertain; no second start")
+            owner.rollback_configuration(pin, owner.stage[0], owner.prior[0], owner.recovered[0])
+            owner.verify_paused_rollback(pin, plan)
+            status = "rolled_back"
+        verify_originals()
+        owner.record_terminal(pin, status)
+        return {"selection_sha256": pin, "disposition": status}

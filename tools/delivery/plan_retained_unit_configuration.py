@@ -49,7 +49,10 @@ def plan_unit_configuration(current, *, approved_dropin, stage):
                    if re.match(rb"^\s*ExecStart\s*=", line)]
     if assignments != [b"ExecStart=", expected]:
         raise ValueError("candidate launcher is not the approved fixed entrypoint")
-    candidate = {**current, NORMAL: (0o444, approved_dropin), FINAL: (0o444, approved_dropin)}
+    # Keep the normal selector canonical; the final paused override disables
+    # automatic repeat launches during the one original cutover.
+    final = approved_dropin.rstrip() + b"\n\n[Service]\nRestart=no\n"
+    candidate = {**current, NORMAL: (0o444, approved_dropin), FINAL: (0o444, final)}
     preceding, prior = _pin(current)
     target, selected = _pin(candidate)
     return {"prior": preceding, "target": target, "prior_configuration_sha256": prior,
@@ -71,7 +74,7 @@ def plan_retained_rollback_configuration(current, *, approved_dropin, argv):
     command = b"ExecStart=" + " ".join(argv).encode()
     # The prior runtime keeps its original sandbox, service settings and arguments.
     if (FINAL in current or any(p >= FINAL for p in current if p != UNIT_FILE)
-            or approved_dropin.splitlines() != [b"[Service]", b"ExecStart=", command]):
+            or approved_dropin.splitlines() != [b"[Service]", b"ExecStart=", command, b"Restart=no"]):
         raise ValueError("rollback must override only the pinned launch command")
     candidate = {**current, FINAL: (0o444, approved_dropin)}
     preceding, prior = _pin(current)
