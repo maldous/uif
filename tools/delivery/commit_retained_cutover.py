@@ -121,7 +121,12 @@ def commit_retained_cutover(owner, *, selection, protected_selection_pin):
             _require(owner.effective_configuration() == rollback
                      and owner.verify_paused_rollback(original, chosen) is True,
                      "rollback not verified; original remains open")
-            owner.record_terminal(original, "rolled_back")
+            disposition = owner.rollback_disposition()
+            _require(disposition in {"rolled_back", "local_parked_control_retained"},
+                     "rollback outcome unverified")
+            owner.record_terminal(original, disposition)
+            if disposition == "local_parked_control_retained":
+                raise CheckpointMismatch("candidate failed; local paused rollback, Control retained replacement") from failure
             raise CheckpointMismatch("candidate failed; exact paused rollback verified") from failure
 
         owner.record_terminal(original, "installed_paused")

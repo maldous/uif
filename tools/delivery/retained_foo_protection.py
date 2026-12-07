@@ -69,7 +69,8 @@ class ProtectedRetainedInputs:
                                   "candidate_argv", "rollback_argv", "retained_startup_sha256",
                                   "guard_release_sha256", "native_role_sha256", "activation"}
                       and p["schema"] == SCHEMA and isinstance(p["files"], dict)
-                      and set(p["files"]) in (FILES | {"control-activate.py"}, FILES | {"prior-final.conf", "control-activate.py"})
+                      and set(p["files"]) in (FILES | {"control-activate.py", "control-observe.py"},
+                          FILES | {"prior-final.conf", "control-activate.py", "control-observe.py"})
                       and all(guard.hash_pin(v) for v in p["files"].values())
                       and p["files"]["selection.json"] == selection_sha256
                       and all(guard.hash_pin(p[k]) for k in ("retained_startup_sha256",
@@ -81,9 +82,10 @@ class ProtectedRetainedInputs:
         self.stage = guard.STAGES / self.approval.stage_leaf
         self.rollback_stage = guard.STAGES / p["rollback_stage"]
         a = p["activation"]
-        guard.require(type(a) is dict and set(a) == {"config_sha256", "manifest_sha256", "unit"}
+        guard.require(type(a) is dict and set(a) == {"config_sha256", "manifest_sha256", "unit", "observe_unit"}
                       and all(guard.hash_pin(a[k]) for k in ("config_sha256", "manifest_sha256"))
-                      and a["unit"] == "uif1359-retained-control-" + selection_sha256[:16] + ".service",
+                      and a["unit"] == "uif1359-retained-control-" + selection_sha256[:16] + ".service"
+                      and a["observe_unit"] == "uif1359-retained-observe-" + selection_sha256[:16] + ".service",
                       "retained activation owner package differs")
         guard.require(LEAF.fullmatch(self.approval.stage_leaf)
                       and self.approval.stage_leaf.startswith("uif1313-normal-")
@@ -118,7 +120,8 @@ class ProtectedRetainedInputs:
 
     def record_terminal_once(self, original, disposition):
         guard.require(original == self.operation and self.read_intent(original) is not None
-                      and disposition in ("installed_paused", "rolled_back", "incumbent_preserved"), "retained terminal scope differs")
+                      and disposition in ("installed_paused", "rolled_back", "incumbent_preserved",
+                                         "local_parked_control_retained"), "retained terminal scope differs")
         path = self.root / "terminal.json"
         raw = guard.encode({"schema": "uif.foo-retained-cutover-terminal/1",
                             "selection_sha256": original, "disposition": disposition})
@@ -238,7 +241,8 @@ class ProtectedRetainedInputs:
         staging.stage_normal_runtime(self.approval, archive)
         expected = {"launch.py": (self.file("rollback-launch.py"), 0o444),
                     "native-read-probe.py": (self.file("probe.py", 512_000), 0o444),
-                    "control-activate.py": (self.file("control-activate.py"), 0o444)}
+                    "control-activate.py": (self.file("control-activate.py"), 0o444),
+                    "control-observe.py": (self.file("control-observe.py"), 0o444)}
         with guard.selector_lock(shared=False):
             if self.rollback_stage.exists() or self.rollback_stage.is_symlink():
                 staging._verify_directory(self.rollback_stage, expected)
@@ -353,7 +357,8 @@ class ProtectedRetainedInputs:
         probe = self.file("probe.py", 512_000)
         staging._verify_directory(self.rollback_stage, {
             "launch.py": (rollback_script, 0o444), "native-read-probe.py": (probe, 0o444),
-            "control-activate.py": (self.file("control-activate.py"), 0o444)})
+            "control-activate.py": (self.file("control-activate.py"), 0o444),
+                    "control-observe.py": (self.file("control-observe.py"), 0o444)})
         forward = plan_unit_configuration(live_unit_inputs, approved_dropin=self.file("forward.conf"),
                                           stage=str(self.stage),
                                           owned_final_sha256=old_final["sha256"] if old_final else None)
@@ -373,6 +378,8 @@ class ProtectedRetainedInputs:
         _read(Path("/etc/uif/ordinary-uif1348/control-role.json"), guard.MAX_RECORD, activation["manifest_sha256"])
         _read(self.rollback_stage / "control-activate.py", guard.MAX_RECORD,
               self.pins["files"]["control-activate.py"])
+        _read(self.rollback_stage / "control-observe.py", guard.MAX_RECORD,
+              self.pins["files"]["control-observe.py"])
         guard.protected_parents(CONTROL_SECRET)
         info = CONTROL_SECRET.lstat()
         guard.require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
@@ -427,16 +434,13 @@ class ProtectedRetainedInputs:
         _publish_once(path, 0o400, lambda f: f.write(evidence)); _sync_parent(path)
         guard.require(_read(path, guard.MAX_RECORD, guard.digest(evidence)) == evidence,
                       "retained Control evidence differs")
-        activation = self.pins["activation"]
-        launch_args = ["/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
-            "--unit=" + activation["unit"], "--property=User=983", "--property=Group=975",
-            "--property=NoNewPrivileges=yes",
-            "--property=Environment=UIF_FOO_CONTROL_CONFIG_SHA256=" + activation["config_sha256"],
-            "--property=LoadCredential=authority-access.json:" + str(CONTROL_SECRET),
-            "--property=LoadCredential=installer-evidence.json:" + str(path), "/usr/bin/python3.12",
-            "-I", "-S", "-B", str(self.rollback_stage / "control-activate.py")]
-        result = subprocess.run(launch_args, check=True, capture_output=True, timeout=45)
-        reply = _record(result.stdout.rstrip(b"\n"))
+        try:
+            reply = self._control_call(path, observe=False)
+        except (subprocess.SubprocessError, ValueError, OSError):
+            result = self.control_disposition()
+            guard.require(result.get("outcome") == "replacement_bound",
+                          "Control activation outcome unresolved; do not replay")
+            reply = result["ack"]
         guard.require(reply.get("status") == "original_acknowledged"
                       and reply.get("request_id") == "retained-" + original
                       and reply.get("startup", {}).get("stage") == self.approval.stage_leaf,
@@ -446,6 +450,50 @@ class ProtectedRetainedInputs:
         _publish_once(ack, 0o400, lambda f: f.write(raw)); _sync_parent(ack)
         guard.require(_read(ack, guard.MAX_RECORD, guard.digest(raw)) == raw,
                       "retained activation acknowledgement not retained")
+
+    def _control_call(self, evidence, *, observe):
+        activation = self.pins["activation"]
+        unit = activation["observe_unit"] if observe else activation["unit"]
+        helper = "control-observe.py" if observe else "control-activate.py"
+        _read(self.rollback_stage / helper, guard.MAX_RECORD, self.pins["files"][helper])
+        launch_args = ["/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
+            "--unit=" + unit, "--property=User=983", "--property=Group=975",
+            "--property=NoNewPrivileges=yes",
+            "--property=Environment=UIF_FOO_CONTROL_CONFIG_SHA256=" + activation["config_sha256"],
+            "--property=LoadCredential=authority-access.json:" + str(CONTROL_SECRET),
+            "--property=LoadCredential=installer-evidence.json:" + str(evidence), "/usr/bin/python3.12",
+            "-I", "-S", "-B", str(self.rollback_stage / helper)]
+        result = subprocess.run(launch_args, check=True, capture_output=True, timeout=45)
+        return _record(result.stdout.rstrip(b"\n"))
+
+    def control_disposition(self):
+        path = self.root / "control-evidence.json"
+        try:
+            guard.read_record(self.root, path.name)
+        except FileNotFoundError:
+            return {"outcome": "not_attempted"}
+        reply = self._control_call(path, observe=True)
+        if reply.get("outcome") == "prior_without_submission_record":
+            # Protect against a Control process about to persist and submit.
+            unit = self.pins["activation"]["unit"]
+            state = subprocess.check_output(
+                ["/usr/bin/systemctl", "show", unit, "-p", "ActiveState", "-p", "MainPID", "-p", "Job"],
+                text=True, timeout=6)
+            fields = dict(x.split("=", 1) for x in state.splitlines())
+            guard.require(fields.get("ActiveState") in ("inactive", "failed")
+                          and fields.get("MainPID") == "0" and not fields.get("Job"),
+                          "Control activation might still be in flight")
+            winner = CONTROL_ROOT / ("retained-" + self.operation) / "normal-activation.original"
+            guard.require(not winner.exists() and not winner.is_symlink(),
+                          "Control activation original appeared during reconciliation")
+        raw = guard.encode(reply)
+        observation = self.root / ("control-readback-" + guard.digest(raw) + ".json")
+        if not observation.exists():
+            _publish_once(observation, 0o400, lambda f: f.write(raw))
+            _sync_parent(observation)
+        guard.require(_read(observation, guard.MAX_RECORD, guard.digest(raw)) == raw,
+                      "retained Control disposition readback differs")
+        return reply
 
     def read_enrolled_native_listeners(self, pid, chosen):
         # Only the fixed, package-pinned read-only entrypoint, as the enrolled

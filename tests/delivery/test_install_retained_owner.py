@@ -66,3 +66,15 @@ class InstalledRetainedOwnerTest(TestCase):
         with self.assertRaisesRegex(ValueError, "already requested"):
             self.owner.reconcile_rollback_start()
         self.owner.manager.start_exact.assert_called_once()
+
+    def test_unknown_control_binding_blocks_local_rollback(self):
+        intent = {"schema": "existing"}
+        self.protection.read_intent.return_value = intent
+        self.protection.control_disposition.return_value = {"outcome": "prior_with_unresolved_original"}
+        self.assertFalse(self.owner.reconcile_for_rollback("original", intent))
+        self.owner.manager._current.assert_not_called()
+        self.owner.disk.apply.assert_not_called()
+
+    def test_local_parked_with_confirmed_new_control_is_not_paired_rollback(self):
+        self.owner.control_outcome = "replacement_bound"
+        self.assertEqual(self.owner.rollback_disposition(), "local_parked_control_retained")

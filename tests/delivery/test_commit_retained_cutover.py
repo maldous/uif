@@ -51,6 +51,7 @@ class RetainedCutoverTest(unittest.TestCase):
         self.owner.verify_paused_candidate.return_value = "fresh"
         self.owner.reconcile_for_rollback.return_value = True
         self.owner.verify_paused_rollback.return_value = True
+        self.owner.rollback_disposition.return_value = "rolled_back"
 
     def commit(self):
         return commit_retained_cutover(self.owner, selection=self.selection,

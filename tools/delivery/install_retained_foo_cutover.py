@@ -38,6 +38,7 @@ class InstalledRetainedOwner:
         self.before = self.started = self.rollback_started = None
         self.requested_start = False
         self.failed_stage = None
+        self.control_outcome = "not_attempted"
 
     @contextmanager
     def selector_lock(self, unit):
@@ -144,6 +145,8 @@ class InstalledRetainedOwner:
         guard.require(candidate == self.stage[0] and self.protection.read_intent(original) is not None,
                       "retained candidate has no matching intent")
         self.protection.verify_commissioned_selector(rollback=False)
+        guard.require(self.protection.control_disposition()["outcome"] == "replacement_bound",
+                      "new stage not authenticated for Native startup")
         self.protection.record_phase_once("candidate-start")
         self.requested_start = True
         self.started = self.manager.start_exact(self.before, argv=self.stage[1], expected_pin=candidate)
@@ -169,6 +172,10 @@ class InstalledRetainedOwner:
 
     def reconcile_for_rollback(self, original, intent):
         if self.protection.read_intent(original) != intent:
+            return False
+        verdict = self.protection.control_disposition()
+        self.control_outcome = verdict["outcome"]
+        if self.control_outcome not in ("not_attempted", "prior_without_submission_record", "replacement_bound"):
             return False
         now = self.manager._current()
         if self.started is None and self.requested_start and now["ActiveState"] == "active":
@@ -237,6 +244,10 @@ class InstalledRetainedOwner:
         self.rollback_started = self.manager.start_exact(witness, argv=self.recovered[1],
                                                          expected_pin=self.recovered[0])
 
+    def rollback_disposition(self):
+        return ("local_parked_control_retained" if self.control_outcome == "replacement_bound"
+                else "rolled_back")
+
     def verify_paused_rollback(self, original, selected):
         self.protection.wait_for_application(lambda: self.manager._current() == self.rollback_started, selected,
                                              require_listeners=False)
@@ -302,7 +313,11 @@ def _reconcile_from_trusted_owner(resolve_protected_original):
             # an uncertain or failed rollback is never started a second time.
             owner.reconcile_rollback_start()
             owner.verify_paused_rollback(pin, plan)
-            status = "rolled_back"
+            control = protection.control_disposition()
+            owner.control_outcome = control["outcome"]
+            guard.require(owner.control_outcome in ("not_attempted", "prior_without_submission_record",
+                                                    "replacement_bound"), "Control rollback authority unresolved")
+            status = owner.rollback_disposition()
         elif now["ActiveState"] == "active" and now["InvocationID"] == owner.before["InvocationID"]:
             guard.require(owner.effective_configuration() == owner.prior[0], "live predecessor changed")
             owner._read_paused(now, plan)
@@ -315,7 +330,7 @@ def _reconcile_from_trusted_owner(resolve_protected_original):
                           "same-original effects uncertain; no second start")
             owner.rollback_configuration(pin, owner.stage[0], owner.prior[0], owner.recovered[0])
             owner.verify_paused_rollback(pin, plan)
-            status = "rolled_back"
+            status = owner.rollback_disposition()
         verify_originals()
         owner.record_terminal(pin, status)
         return {"selection_sha256": pin, "disposition": status}
