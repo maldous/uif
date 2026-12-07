@@ -11,6 +11,7 @@ import { Authority } from '../authority.mjs';
 import { canonical, digest, digestBytes, models, wire, day, identity } from '../protocol.mjs';
 
 import { prepareChatToolCall, prepareChatToolResult } from '../chat-tool-envelope.mjs';
+import { openRouterCooldown, openRouterCooldownKeys } from '../openrouter-metadata.mjs';
 
 const hex = (n) => n.repeat(64),
   git = (n) => n.repeat(40);
@@ -1668,6 +1669,68 @@ test('disabled OpenRouter tool continuation uses its verified retained first leg
     'https://openrouter.ai/api/v1/generation?id=gen-first',
     'https://openrouter.ai/api/v1/generation?id=gen-second',
   ]);
+});
+
+test('OpenRouter cooldown scopes match exact account and serving route only', async () => {
+  const make429 = (limit_source, headers) =>
+    Response.json({ error: { code: 429, metadata: { limit_source } } }, { status: 429, headers });
+  const route = { account: 'fixture', model: 'vendor/one:free', upstream: 'upstream' };
+  const alternate = { ...route, model: 'vendor/two:free' };
+  const keys = openRouterCooldownKeys(route);
+  assert.equal(keys.account, openRouterCooldownKeys(alternate).account);
+  assert.notEqual(keys.route, openRouterCooldownKeys(alternate).route);
+  assert.notEqual(keys.account, openRouterCooldownKeys({ ...route, account: 'other' }).account);
+  assert.deepEqual(await openRouterCooldown(make429('upstream_provider_shared_pool'), start),
+    { scope: 'route', until: start + 30 });
+  assert.deepEqual(await openRouterCooldown(make429('upstream_provider_shared_pool', { 'Retry-After': '45' }), start),
+    { scope: 'route', until: start + 45 });
+  assert.equal(await openRouterCooldown(make429('unrecognised'), start), null);
+  assert.equal(await openRouterCooldown(Response.json({}), start), null);
+});
+
+test('OpenRouter caps excessive retry hints for either cooldown scope', async () => {
+  for (const [limit_source, headers, scope] of [
+    ['openrouter_free_tier_per_minute', { 'Retry-After': '9999999999' }, 'account'],
+    ['upstream_provider_shared_pool', {
+      'Retry-After': new Date((start + 86400) * 1000).toUTCString(),
+    }, 'route'],
+    ['openrouter_free_tier_per_minute', {
+      'X-RateLimit-Reset': String((start + 86400) * 1000),
+    }, 'account'],
+  ]) {
+    const response = Response.json({ error: { code: 429, metadata: { limit_source } } },
+      { status: 429, headers });
+    assert.deepEqual(await openRouterCooldown(response, start), { scope, until: start + 300 });
+  }
+});
+
+test('OpenRouter account 429 holds another claim across restart without settling the first original', async () => {
+  const { x, route, input, operation, send } = await openRouterFixture();
+  x.respond = () => Response.json({ error: { code: 429, metadata: {
+    limit_source: 'openrouter_free_tier_per_minute',
+    headers: { 'X-RateLimit-Reset': String((start + 18) * 1000) },
+  } } }, { status: 429, headers: { 'Retry-After': '12' } });
+  await assert.rejects(send(), /openrouter_original_requires_verified_settlement/);
+  x.a = x.restart();
+  const keys = openRouterCooldownKeys(route);
+  assert.equal(x.a.row('SELECT body FROM facts WHERE id=?', keys.account).body, String(start + 18));
+  assert.equal(x.a.row('SELECT body FROM facts WHERE id=?', keys.route), undefined);
+  await assert.rejects(x.call('native', 'provider/receipt', { operation }), /original_provider_result_unresolved/);
+
+  const nextScope = { ...scope, key: { ...scope.key, issue_id: crypto.randomUUID() } };
+  const secondInput = { ...input, attempt: 'another-openrouter', originalId: hex('7') };
+  const { lease } = await x.call('native', 'claim', await x.addGrant(nextScope, secondInput.attempt));
+  const sealed = await prepareChatToolCall(secondInput);
+  const secondOp = { fence: lease.fence, original_id: sealed.originalId, payload_sha256: sealed.payloadSHA256 };
+  await assert.rejects(send({ input: secondInput, operation: secondOp }), /openrouter_route_cooling_down/);
+  assert.equal(x.calls.length, 1);
+  assert.equal(x.a.row('SELECT state FROM effects WHERE id=?', secondOp.original_id), undefined);
+  x.setTime(start + 18);
+  x.respond = () => Response.json({ id: 'gen-after-cooldown', model: route.model,
+    choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Fixture' } }] });
+  await send({ input: secondInput, operation: secondOp });
+  assert.equal(x.calls.length, 2);
+  assert.equal(x.a.accountReservationDebt('openrouter-free:' + route.account, start + 86400), 1);
 });
 
 test('OpenRouter complete day bound conservatively covers the first rolling-minute request', async () => {
