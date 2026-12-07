@@ -58,3 +58,17 @@ class UnitFileCutoverTest(unittest.TestCase):
         with self.assertRaises(OSError):
             self.custody.apply(self.plan, **self.pins)
         self.assertEqual(self.held.read_bytes(), b"protected original")
+
+    def test_successor_restores_exact_old_retained_final(self):
+        from hashlib import sha256
+        p = self.root / FINAL.lstrip("/")
+        old_final = b"[Service]\nExecStart=\nRestart=no\n"
+        p.write_bytes(old_final); p.chmod(0o444)
+        old_files = self.custody.snapshot()
+        plan = plan_unit_configuration(old_files, approved_dropin=NEW, stage=STAGE,
+                                       owned_final_sha256=sha256(old_final).hexdigest())
+        pins = dict(prior_pin=plan["prior_configuration_sha256"], target_pin=plan["target_configuration_sha256"])
+        self.custody.apply(plan, **pins)
+        self.assertNotEqual(p.read_bytes(), old_final)
+        self.custody.apply(plan, rollback=True, **pins)
+        self.assertEqual(self.custody.snapshot(), old_files)

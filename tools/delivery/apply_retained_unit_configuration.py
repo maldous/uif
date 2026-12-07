@@ -106,7 +106,7 @@ class UnitDiskCustody:
         _require(_pin(prior)[1] == prior_pin and _pin(target)[1] == target_pin
                  and prior_pin != target_pin and NORMAL in prior
                  and set(target) == set(prior) | {FINAL}
-                 and all(prior[k] == target[k] for k in prior if k != NORMAL),
+                 and all(prior[k] == target[k] for k in prior if k not in (NORMAL, FINAL)),
                  "unit file closure does not match protected selection")
         middle = {**prior, NORMAL: target[NORMAL]}
         transition = (target, middle, prior) if rollback else (prior, middle, target)
