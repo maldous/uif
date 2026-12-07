@@ -22,14 +22,18 @@ class RetainedCutoverTest(unittest.TestCase):
         archive = fixture.archive()
         checkpoint = sha256(archive).hexdigest()
         self.before = fixture.manager["InvocationID"]
-        self.selection = json.dumps(dict(schema="uif.retained-cutover-selection/3", unit=UNIT,
+        self.selection = json.dumps(dict(schema="uif.retained-cutover-selection/4", unit=UNIT,
                                    checkpoint_sha256=checkpoint, launcher_sha256="1" * 64,
                                    runtime_sha256="2" * 64, rollback_sha256="3" * 64,
                                    startup_sha256="4" * 64, prior_invocation=self.before,
                                    intake_after_start="paused",
                                    prior_configuration_sha256="5" * 64,
                                    target_configuration_sha256="6" * 64,
-                                   rollback_configuration_sha256="8" * 64)).encode()
+                                   rollback_configuration_sha256="8" * 64,
+                                   prior_selector_sha256="9" * 64,
+                                   target_selector_sha256="a" * 64,
+                                   rollback_launcher_sha256="b" * 64,
+                                   native_read_request_sha256="c" * 64)).encode()
         self.pin = sha256(self.selection).hexdigest()
         self.files = fixture.files
         self.owner = Mock()

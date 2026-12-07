@@ -38,8 +38,8 @@ class InstalledRetainedOwnerTest(TestCase):
         owner.started = {"MainPID": 200, "InvocationID": "candidate"}
         owner.manager._current.return_value = owner.started
         self.protection.read_enrolled_native_listeners.return_value = {
-            "guard_source": "exact_absent", "review_pool": "exact_retained_preparation", "native_pid": 200}
-        self.assertEqual(owner.verify_paused_candidate("original", {}), "candidate")
+            "guard_source": "exact_absent", "review_pool": "exact_retained_preparation", "native_pid": 200, "request_sha256": "pin"}
+        self.assertEqual(owner.verify_paused_candidate("original", {"native_read_request_sha256": "pin"}), "candidate")
         self.protection.read_enrolled_native_listeners.return_value["native_pid"] = 199
         with self.assertRaisesRegex(ValueError, "listeners unverified"):
-            owner.verify_paused_candidate("original", {})
+            owner.verify_paused_candidate("original", {"native_read_request_sha256": "pin"})

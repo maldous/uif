@@ -32,6 +32,7 @@ class InstalledRetainedOwner:
         self.manager = RetainedFooManager(self.disk, custody_held=lambda: self._locked)
         self.prior = self.stage = self.recovered = None
         self.before = self.started = self.rollback_started = None
+        self.requested_start = False
 
     @contextmanager
     def selector_lock(self, unit):
@@ -78,7 +79,7 @@ class InstalledRetainedOwner:
                 "ActiveState": now["ActiveState"]}
 
     def verify_plan(self, chosen, before):
-        forward, reverse, old_argv, new_argv, rollback_argv = self.protection.verify_release_closure(chosen)
+        forward, reverse, old_argv, new_argv, rollback_argv = self.protection.verify_release_closure(chosen, self.disk.snapshot())
         guard.require(self.before["InvocationID"] == before["InvocationID"]
                       and forward["rollback"] == reverse["rollback"] == self.disk.snapshot(),
                       "retained rollback preimage differs")
@@ -108,12 +109,14 @@ class InstalledRetainedOwner:
                       "retained selection has no matching intent")
         self.manager.stopped_original(self.before)
         self.disk.apply(self.forward, prior_pin=prior, target_pin=candidate)
+        self.protection.select_commissioned_selector(rollback=False)
         self.manager.reload_stopped(self.before, argv=self.stage[1], expected_pin=candidate)
         self.expected = self.stage
 
     def start_candidate(self, original, candidate):
         guard.require(candidate == self.stage[0] and self.protection.read_intent(original) is not None,
                       "retained candidate has no matching intent")
+        self.requested_start = True
         self.started = self.manager.start_exact(self.before, argv=self.stage[1], expected_pin=candidate)
 
     def _read_paused(self, manager, selected):
@@ -123,11 +126,14 @@ class InstalledRetainedOwner:
         guard.require(self.manager._current() == manager, "manager moved during paused startup")
 
     def verify_paused_candidate(self, original, selected):
+        self.protection.wait_for_application(lambda: self.manager._current() == self.started,
+                                             require_listeners=True)
         self._read_paused(self.started, selected)
         result = self.protection.read_enrolled_native_listeners(self.started["MainPID"], selected)
         guard.require(type(result) is dict and result["native_pid"] == self.started["MainPID"]
                       and result["guard_source"] in ("result", "exact_absent")
-                      and result["review_pool"] == "exact_retained_preparation",
+                      and result["review_pool"] == "exact_retained_preparation"
+                      and result["request_sha256"] == selected["native_read_request_sha256"],
                       "enrolled Native listeners unverified")
         self._read_paused(self.started, selected)
         return self.started["InvocationID"]
@@ -136,8 +142,14 @@ class InstalledRetainedOwner:
         if self.protection.read_intent(original) != intent:
             return False
         now = self.manager._current()
-        if self.started is not None and now == self.started:
-            return self.effective_configuration() == self.stage[0]
+        if self.started is None and self.requested_start and now["ActiveState"] == "active":
+            try:
+                self.started = self.manager.observe_started(self.before, argv=self.stage[1],
+                                                            expected_pin=self.stage[0])
+            except (ValueError, OSError):
+                return False
+        if self.started is not None:
+            return now == self.started and self.effective_configuration() == self.stage[0]
         try:
             self.manager.stopped_original(self.before)
         except (ValueError, OSError):
@@ -152,6 +164,7 @@ class InstalledRetainedOwner:
         if self.started is not None:
             self.manager.stop_exact(self.started)
         self.manager.stopped_original(stopped_from)
+        self.protection.select_commissioned_selector(rollback=True)
         self.disk.apply(self.forward, prior_pin=prior, target_pin=candidate, rollback=True)
         self.disk.apply(self.reverse, prior_pin=prior, target_pin=recovery)
         self.manager.reload_stopped(stopped_from, argv=self.recovered[1], expected_pin=recovery)
@@ -160,6 +173,8 @@ class InstalledRetainedOwner:
                                                          expected_pin=recovery)
 
     def verify_paused_rollback(self, original, selected):
+        self.protection.wait_for_application(lambda: self.manager._current() == self.rollback_started,
+                                             require_listeners=False)
         self._read_paused(self.rollback_started, selected)
         return True
 

@@ -45,7 +45,7 @@ def commit_retained_cutover(owner, *, selection, protected_selection_pin):
                  "enrolled installer selection unavailable")
         _require(_digest(selection) == protected_selection_pin, "selection pin differs")
         chosen = json.loads(selection)
-        _require(type(chosen) is dict and chosen.get("schema") == "uif.retained-cutover-selection/3",
+        _require(type(chosen) is dict and chosen.get("schema") == "uif.retained-cutover-selection/4",
                  "checkpoint-aware installer requires protected effective configuration pins")
         original = protected_selection_pin
         _require(owner.read_intent(original) is None,
@@ -71,7 +71,9 @@ def commit_retained_cutover(owner, *, selection, protected_selection_pin):
                       checkpoint_sha256=proof["checkpoint_sha256"],
                       prior_configuration_sha256=predecessor,
                       target_configuration_sha256=candidate,
-                      rollback_configuration_sha256=rollback)
+                      rollback_configuration_sha256=rollback,
+                      prior_selector_sha256=chosen["prior_selector_sha256"],
+                      target_selector_sha256=chosen["target_selector_sha256"])
 
         def originals_snapshot():
             verify_checkpoint(checkpoint, expected_sha256=proof["checkpoint_sha256"],

@@ -99,6 +99,10 @@ class RetainedFooManager:
         self.stopped_original(before)
         _require(self.effective_pin(argv) == expected_pin, "loaded selection changed before start")
         self._effect("start")
+        return self.observe_started(before, argv=argv, expected_pin=expected_pin)
+
+    def observe_started(self, before, *, argv, expected_pin):
+        """Reconcile the same start if the acknowledgement was lost; never start here."""
         after = self._current()
         _require(after["BootID"] == before["BootID"] and after["ActiveState"] == "active"
                  and after["SubState"] == "running" and after["MainPID"] > 0
