@@ -144,11 +144,14 @@ def _bind_ordinary_ports(prefix, startup, stage, pin):
 
 
 def _native_role_options(value):
-    if type(value) is not dict or value.keys() - {'config_sha256'} != {
+    if type(value) is not dict or value.keys() - {'config_sha256', 'retained_startup', 'retained_startup_sha256'} != {
         'schema', 'manifest', 'manifest_sha256', 'site', 'site_sha256', 'recovery_interval'
     } or value['schema'] != 'uif.selected-native-role/1':
         raise ValueError('expected reviewed selected Native role binding')
-    for name in ('manifest', 'site'):
+    retained = 'retained_startup' in value
+    if retained != ('retained_startup_sha256' in value):
+        raise ValueError('expected complete retained startup binding')
+    for name in ('manifest', 'site', *(['retained_startup'] if retained else [])):
         raw = value[name]
         if type(raw) is not str:
             raise ValueError('expected protected selected Native input path')
@@ -164,7 +167,7 @@ def _native_role_options(value):
     if 'config_sha256' in value and (type(config_pin) is not str
                                     or not re.fullmatch(r'[a-f0-9]{64}', config_pin)):
         raise ValueError('expected reviewed selected Native config digest')
-    return {name: item for name, item in value.items() if name not in ('schema', 'config_sha256')}
+    return {name: item for name, item in value.items() if name not in ('schema', 'config_sha256', 'retained_startup', 'retained_startup_sha256')}
 
 
 def _bind_selected_native_role(prefix, binding):
@@ -198,6 +201,16 @@ def _bind_selected_native_role(prefix, binding):
         finally:
             owner._load_workflow = _ordinary_load_workflow
 ''')
+    if 'retained_startup' in binding:
+        config += ("        from uif.stokowski_cloudflare.retained_retry_holds import bind_retained_startup\n"
+                   f"        _restore_retained_startup = bind_retained_startup({binding['retained_startup']!r}, "
+                   f"{binding['retained_startup_sha256']!r})\n")
+        # The launcher defines its owner wrapper outside this execution block,
+        # so it reads the validated binder from the enclosing launcher scope.
+        registered = registered.replace(
+            "                _RemoteComposition.register_ordinary_native_owner(owner)\n",
+            "                _restore_retained_startup(owner)\n"
+            "                _RemoteComposition.register_ordinary_native_owner(owner)\n", 1)
     return registered.replace(entry, f'''{config}        from uif.stokowski_cloudflare.ordinary_role_launch import serve_selected_native_role
         with serve_selected_native_role(composition=_RemoteComposition, **{options!r}):
             runpy.run_module("stokowski",run_name="__main__")

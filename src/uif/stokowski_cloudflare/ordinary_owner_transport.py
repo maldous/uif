@@ -38,10 +38,11 @@ def _uid(value):
     return value
 
 
-def _peer_equals(connection, uid):
-    _, peer_uid, _ = struct.unpack('iII', connection.getsockopt(
+def _peer_equals(connection, uid, pid=None):
+    peer_pid, peer_uid, _ = struct.unpack('iII', connection.getsockopt(
         socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize('iII')))
-    require(peer_uid == uid, 'ordinary_owner_transport_peer')
+    require(peer_uid == uid and (pid is None or type(pid) is int and pid > 0 and peer_pid == pid),
+            'ordinary_owner_transport_peer')
 
 
 def _read_deadline(connection, timeout, *, limit=_LIMIT):

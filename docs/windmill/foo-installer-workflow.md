@@ -743,6 +743,37 @@ protected execution path; this source adapter does not mount it.
 
 
 
+### Select a replacement while carrying a retained checkpoint
+
+Use the existing planned-stop procedure when the enrolled owner has a pinned
+retained-originals checkpoint rather than an empty scheduler. A settling row
+or paused retry is not permission to start work and must not be removed to
+satisfy the ordinary installer. The ordinary zero-row receiver is unchanged.
+The checkpoint-aware selection binds the exact checkpoint, startup projection,
+launcher and archive, plus both independently pinned full unit configurations.
+The enrolled owner uses the same exclusive writer and protected original
+custody. The receipt remains distinct from successful Native startup.
+
+The receiver must compare every observed systemd unit input against the
+rollback inventory, including drop-ins loaded after the normal selector. The
+unit closure planner keeps the old overrides and places the authorised launch
+command after them. The guarded disk writer can reverse an exact partial
+selection, but never overwrites an unexplained file or a foreign selection.
+Use a create-only intent before stopping the predecessor; after an ambiguous
+outcome reconcile that same original rather than retrying stop or start.
+After the stopped manager readback, read the same held files again. Then
+verify the loaded manager's complete effective command and unit-input set
+before starting the replacement, not merely that a new drop-in exists.
+
+Candidate success means the enrolled Native listeners answer through their
+actual peer identities, checkpoints retain every original, the paused retry
+rows reappear with no timers or claims, and the original intake pauses remain
+in effect. A rollback must preserve the same holds and pauses, as well as
+restore the old unit bytes; a rollback interpreter smoke test alone cannot
+establish this. If the installed owner adapter cannot prove these results,
+leave the incumbent running and carry the precise missing effect or readback
+on the existing release record.
+
 ### Fix forward from an existing normal selection
 
 The first selection receiver verifies the guarded predecessor. To change

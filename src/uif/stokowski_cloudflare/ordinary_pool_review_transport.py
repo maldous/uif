@@ -173,7 +173,7 @@ def bind_native_pool_review_ingress(*, native_uid, controller_uid, release_sha25
 
 
 def _bind_review_pool_client(*, endpoint, controller_uid, native_uid, release_sha256,
-                             profile_sha256, timeout):
+                             profile_sha256, timeout, expected_pid=None):
     require(type(endpoint) is OwnerEndpoint and endpoint.uid == native_uid
             and (native_uid, controller_uid) == (1000, 879)
             and pinned_sha(release_sha256) == release_sha256
@@ -184,7 +184,12 @@ def _bind_review_pool_client(*, endpoint, controller_uid, native_uid, release_sh
         sent = wire({'schema':_SCHEMA, 'release_sha256':release_sha256, 'profile_sha256':profile_sha256,
                      'action':action, 'request':request, 'terminal':terminal})
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-            connection.settimeout(timeout); connection.connect(str(endpoint.path)); _peer_equals(connection, native_uid)
+            connection.settimeout(timeout)
+            connection.connect(str(endpoint.path))
+            if expected_pid is None:
+                _peer_equals(connection, native_uid)
+            else:
+                _peer_equals(connection, native_uid, expected_pid)
             connection.sendall(sent); connection.shutdown(socket.SHUT_WR)
             raw = _read_deadline(connection, timeout, limit=_LIMIT)
         reply = decode(raw, limit=_LIMIT)
@@ -195,9 +200,10 @@ def _bind_review_pool_client(*, endpoint, controller_uid, native_uid, release_sh
 
 
 def bind_native_pool_review_client(*, endpoint, controller_uid, native_uid, release_sha256,
-                                   profile_sha256, timeout=10):
+                                   profile_sha256, timeout=10, expected_pid=None):
     send = _bind_review_pool_client(endpoint=endpoint, controller_uid=controller_uid, native_uid=native_uid,
-                                    release_sha256=release_sha256, profile_sha256=profile_sha256, timeout=timeout)
+                                    release_sha256=release_sha256, profile_sha256=profile_sha256, timeout=timeout,
+                                    expected_pid=expected_pid)
 
     def call(action, request, terminal=None):
         require(type(request) is ReviewEvaluationRequest and request.evaluator_profile_sha256 == profile_sha256,

@@ -444,7 +444,13 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     authorized = ContextVar('native_workers_ai_authorized', default=None)
     original_worker = orchestration.Orchestrator._run_worker
     original_dispatch = orchestration.Orchestrator._dispatch
-    original_eligible = orchestration.Orchestrator._is_eligible
+    _native_eligible = orchestration.Orchestrator._is_eligible
+
+    def original_eligible(owner, issue, *args, **kwargs):
+        # Bootstrap holds have no retry timer or shared claim: fence the
+        # first-admission callbacks as well as the eventual dispatch.
+        return (issue.id not in getattr(owner, "_retained_startup_retry_ids", ())
+                and _native_eligible(owner, issue, *args, **kwargs))
     original_start = orchestration.MultiOrchestrator.start
     logger = orchestration.logger
     recipient = ContextVar('native_recipient_dispatch', default=None)
