@@ -10,14 +10,14 @@ if __package__:
     from .apply_retained_unit_configuration import UnitDiskCustody
     from .commit_retained_cutover import SCHEMA, UNIT, commit_retained_cutover
     from .foo_retained_manager import RetainedFooManager
-    from .plan_retained_unit_configuration import _pin
+    from .plan_retained_unit_configuration import NORMAL, _pin
     from .verify_retained_cutover_checkpoint import verify_checkpoint
 else:
     import guarded_service_upgrade as guard
     from apply_retained_unit_configuration import UnitDiskCustody
     from commit_retained_cutover import SCHEMA, UNIT, commit_retained_cutover
     from foo_retained_manager import RetainedFooManager
-    from plan_retained_unit_configuration import _pin
+    from plan_retained_unit_configuration import NORMAL, _pin
     from verify_retained_cutover_checkpoint import verify_checkpoint
 
 
@@ -131,6 +131,7 @@ class InstalledRetainedOwner:
     def start_candidate(self, original, candidate):
         guard.require(candidate == self.stage[0] and self.protection.read_intent(original) is not None,
                       "retained candidate has no matching intent")
+        self.protection.assert_commissioned_selector(rollback=False)
         self.protection.record_phase_once("candidate-start")
         self.requested_start = True
         self.started = self.manager.start_exact(self.before, argv=self.stage[1], expected_pin=candidate)
@@ -186,15 +187,43 @@ class InstalledRetainedOwner:
         if self.started is not None:
             self.manager.stop_exact(self.started)
         self.manager.stopped_original(stopped_from)
+        disk = self.disk.snapshot()
+        before = self.forward["rollback"]
+        intermediate = {**before, NORMAL: self.forward["candidate"][NORMAL]}
+        guard.require(disk in (before, intermediate, self.forward["candidate"], self.reverse["candidate"]),
+                      "foreign unit files; do not reverse selector")
         self.protection.select_commissioned_selector(rollback=True)
-        if self.disk.snapshot() != self.reverse["candidate"]:
+        if disk != self.reverse["candidate"]:
             self.disk.apply(self.forward, prior_pin=prior, target_pin=candidate, rollback=True)
             self.disk.apply(self.reverse, prior_pin=prior, target_pin=recovery)
         self.manager.reload_stopped(stopped_from, argv=self.recovered[1], expected_pin=recovery)
         self.expected = self.recovered
-        self.protection.record_phase_once("rollback-start")
+        self.protection.assert_commissioned_selector(rollback=True)
+        self.protection.record_phase_once("rollback-start", witness={k: stopped_from[k] for k in (
+            "InvocationID", "MainPID", "BootID", "ControlGroup", "ExecMainStartTimestampMonotonic", "NRestarts")})
         self.rollback_started = self.manager.start_exact(stopped_from, argv=self.recovered[1],
                                                          expected_pin=recovery)
+
+    def reconcile_rollback_start(self):
+        self.protection.assert_commissioned_selector(rollback=True)
+        self.expected = self.recovered
+        record = self.protection.phase_record("rollback-start")
+        witness = record["witness"]
+        now = self.manager._current()
+        if now["ActiveState"] == "active":
+            self.rollback_started = self.manager.observe_started(
+                witness, argv=self.recovered[1], expected_pin=self.recovered[0])
+            return
+        # No replay after an actual start. Under the exclusive lock require
+        # the previous stopped manager history and job-idle witness to match
+        # exactly, which also rejects a quick fail-before-observation.
+        guard.require(not self.protection.phase("rollback-resume"),
+                      "rollback recovery already requested")
+        self.manager.stopped_original(witness)
+        guard.require(self.effective_configuration() == self.recovered[0], "rollback config differs")
+        self.protection.record_phase_once("rollback-resume", witness=witness)
+        self.rollback_started = self.manager.start_exact(witness, argv=self.recovered[1],
+                                                         expected_pin=self.recovered[0])
 
     def verify_paused_rollback(self, original, selected):
         self.protection.wait_for_application(lambda: self.manager._current() == self.rollback_started, selected,
@@ -259,9 +288,7 @@ def _reconcile_from_trusted_owner(resolve_protected_original):
         if protection.phase("rollback-start"):
             # A previous recovery might have started it. Read back only;
             # an uncertain or failed rollback is never started a second time.
-            owner.expected = owner.recovered
-            owner.rollback_started = owner.manager.observe_started(
-                owner.before, argv=owner.recovered[1], expected_pin=owner.recovered[0])
+            owner.reconcile_rollback_start()
             owner.verify_paused_rollback(pin, plan)
             status = "rolled_back"
         elif now["ActiveState"] == "active" and now["InvocationID"] == owner.before["InvocationID"]:

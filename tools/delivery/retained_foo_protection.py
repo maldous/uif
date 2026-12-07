@@ -122,22 +122,31 @@ class ProtectedRetainedInputs:
         except FileNotFoundError:
             return None
 
-    def phase(self, phase):
-        guard.require(phase in ("candidate-start", "rollback-start"), "unknown retained phase")
+    def phase_record(self, phase):
+        guard.require(phase in ("candidate-start", "rollback-start", "rollback-resume"),
+                      "unknown retained phase")
         try:
             raw = guard.read_record(self.root, phase + ".json")
-            guard.require(_record(raw) == {"selection_sha256": self.operation, "phase": phase},
-                          "retained phase differs")
-            return True
+            receipt = _record(raw)
         except FileNotFoundError:
-            return False
+            return None
+        guard.require(set(receipt) == {"selection_sha256", "phase", "witness"}
+                      and receipt["selection_sha256"] == self.operation and receipt["phase"] == phase
+                      and (phase == "candidate-start" and receipt["witness"] is None
+                           or phase != "candidate-start" and type(receipt["witness"]) is dict),
+                      "retained phase differs")
+        return receipt
 
-    def record_phase_once(self, phase):
+    def phase(self, phase):
+        return self.phase_record(phase) is not None
+
+    def record_phase_once(self, phase, *, witness=None):
         guard.require(not self.phase(phase), "retained phase already requested")
         path = self.root / (phase + ".json")
-        raw = guard.encode({"selection_sha256": self.operation, "phase": phase})
+        raw = guard.encode({"selection_sha256": self.operation, "phase": phase, "witness": witness})
         _publish_once(path, 0o400, lambda stream: stream.write(raw))
         _sync_parent(path)
+        guard.require(self.phase_record(phase) == _record(raw), "retained phase readback differs")
 
     def read_checkpoint(self, pin):
         guard.require(pin == self.pins["files"]["checkpoint.zip"], "retained checkpoint pin differs")
@@ -231,6 +240,10 @@ class ProtectedRetainedInputs:
                 if temporary.exists():
                     shutil.rmtree(temporary)
             staging._verify_directory(self.rollback_stage, expected)
+
+    def assert_commissioned_selector(self, *, rollback):
+        name = "prior-selector.json" if rollback else "target-selector.json"
+        _read(SELECTOR, guard.MAX_RECORD, self.pins["files"][name])
 
     def select_commissioned_selector(self, *, rollback):
         old_name, new_name = ("target-selector.json", "prior-selector.json") if rollback else (
