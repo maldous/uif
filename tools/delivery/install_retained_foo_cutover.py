@@ -128,6 +128,18 @@ class InstalledRetainedOwner:
         self.manager.reload_stopped(self.before, argv=self.stage[1], expected_pin=candidate)
         self.expected = self.stage
 
+    def prepare_control_activation(self, selected):
+        self.protection.verify_control_mount(selected)
+
+    def activate_control_startup(self, original, selected):
+        stopped = self.manager.stopped_original(self.before)
+        guard.require(self.effective_configuration() == self.stage[0],
+                      "Control handoff manager selection differs")
+        self.protection.activate_selected(original, stopped, selected)
+        guard.require(self.manager._current() == stopped
+                      and self.effective_configuration() == self.stage[0],
+                      "Control handoff changed paused manager")
+
     def start_candidate(self, original, candidate):
         guard.require(candidate == self.stage[0] and self.protection.read_intent(original) is not None,
                       "retained candidate has no matching intent")

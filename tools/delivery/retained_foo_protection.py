@@ -32,6 +32,8 @@ GUARD_DATABASE = "file:/var/lib/uif-stokowski/runtime/pool/state.sqlite?mode=ro"
 SELECTOR = Path("/var/lib/uif-stokowski/commissioned-normal/selection.json")
 NATIVE = Path("/run/uif-1348-7cf1f8ae/native")
 DASHBOARD = "http://127.0.0.1:4213/api/v1/state"
+CONTROL_ROOT = Path("/var/lib/uif-stokowski/ordinary-uif1348/control")
+CONTROL_SECRET = Path("/var/lib/uif-stokowski/idle-upgrade/commissioned-control-v1/authority-access.json")
 SHA = re.compile(r"[0-9a-f]{64}")
 SCHEMA = "uif.foo-retained-owner-packet/1"
 FILES = {"selection.json", "checkpoint.zip", "startup.json", "rollback-preimage.json",
@@ -65,9 +67,9 @@ class ProtectedRetainedInputs:
         self.pins = p = _record(packet)
         guard.require(set(p) == {"schema", "files", "stage", "rollback_stage", "existing_argv",
                                   "candidate_argv", "rollback_argv", "retained_startup_sha256",
-                                  "guard_release_sha256", "native_role_sha256"}
+                                  "guard_release_sha256", "native_role_sha256", "activation"}
                       and p["schema"] == SCHEMA and isinstance(p["files"], dict)
-                      and set(p["files"]) in (FILES, FILES | {"prior-final.conf"})
+                      and set(p["files"]) in (FILES | {"control-activate.py"}, FILES | {"prior-final.conf", "control-activate.py"})
                       and all(guard.hash_pin(v) for v in p["files"].values())
                       and p["files"]["selection.json"] == selection_sha256
                       and all(guard.hash_pin(p[k]) for k in ("retained_startup_sha256",
@@ -78,6 +80,11 @@ class ProtectedRetainedInputs:
         self.approval = staging.NormalRuntimeStageApproval(**p["stage"])
         self.stage = guard.STAGES / self.approval.stage_leaf
         self.rollback_stage = guard.STAGES / p["rollback_stage"]
+        a = p["activation"]
+        guard.require(type(a) is dict and set(a) == {"config_sha256", "manifest_sha256", "unit"}
+                      and all(guard.hash_pin(a[k]) for k in ("config_sha256", "manifest_sha256"))
+                      and a["unit"] == "uif1359-retained-control-" + selection_sha256[:16] + ".service",
+                      "retained activation owner package differs")
         guard.require(LEAF.fullmatch(self.approval.stage_leaf)
                       and self.approval.stage_leaf.startswith("uif1313-normal-")
                       and self.stage != self.rollback_stage
@@ -230,7 +237,8 @@ class ProtectedRetainedInputs:
                       "candidate authority selector pin differs")
         staging.stage_normal_runtime(self.approval, archive)
         expected = {"launch.py": (self.file("rollback-launch.py"), 0o444),
-                    "native-read-probe.py": (self.file("probe.py", 512_000), 0o444)}
+                    "native-read-probe.py": (self.file("probe.py", 512_000), 0o444),
+                    "control-activate.py": (self.file("control-activate.py"), 0o444)}
         with guard.selector_lock(shared=False):
             if self.rollback_stage.exists() or self.rollback_stage.is_symlink():
                 staging._verify_directory(self.rollback_stage, expected)
@@ -344,7 +352,8 @@ class ProtectedRetainedInputs:
         rollback_script = self.file("rollback-launch.py")
         probe = self.file("probe.py", 512_000)
         staging._verify_directory(self.rollback_stage, {
-            "launch.py": (rollback_script, 0o444), "native-read-probe.py": (probe, 0o444)})
+            "launch.py": (rollback_script, 0o444), "native-read-probe.py": (probe, 0o444),
+            "control-activate.py": (self.file("control-activate.py"), 0o444)})
         forward = plan_unit_configuration(live_unit_inputs, approved_dropin=self.file("forward.conf"),
                                           stage=str(self.stage),
                                           owned_final_sha256=old_final["sha256"] if old_final else None)
@@ -357,6 +366,86 @@ class ProtectedRetainedInputs:
                                                        argv=rollback,
                                                        owned_final_sha256=old_final["sha256"] if old_final else None)
         return forward, reverse, old, new, rollback
+
+    def verify_control_mount(self, chosen):
+        activation = self.pins["activation"]
+        _read(Path("/etc/uif/ordinary-uif1348/control.json"), guard.MAX_RECORD, activation["config_sha256"])
+        _read(Path("/etc/uif/ordinary-uif1348/control-role.json"), guard.MAX_RECORD, activation["manifest_sha256"])
+        _read(self.rollback_stage / "control-activate.py", guard.MAX_RECORD,
+              self.pins["files"]["control-activate.py"])
+        guard.protected_parents(CONTROL_SECRET)
+        info = CONTROL_SECRET.lstat()
+        guard.require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                      and not info.st_mode & 0o022, "enrolled Control credential custody differs")
+        guard.protected_parents(CONTROL_ROOT)
+        handle = os.open(CONTROL_ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            parent = os.fstat(handle)
+            guard.require((parent.st_uid, parent.st_gid, stat.S_IMODE(parent.st_mode)) == (983, 975, 0o700),
+                          "enrolled Control parent directory differs")
+            leaf = "retained-" + self.operation
+            try:
+                os.mkdir(leaf, mode=0o700, dir_fd=handle)
+            except FileExistsError:
+                pass
+            else:
+                os.chown(leaf, 983, 975, dir_fd=handle, follow_symlinks=False)
+                os.fsync(handle)
+            metadata = os.stat(leaf, dir_fd=handle, follow_symlinks=False)
+            guard.require(stat.S_ISDIR(metadata.st_mode) and metadata.st_uid == 983
+                          and metadata.st_gid == 975 and stat.S_IMODE(metadata.st_mode) == 0o700,
+                          "Control activation original custody differs")
+        finally:
+            os.close(handle)
+
+    def activate_selected(self, original, stopped, chosen):
+        guard.require(original == self.operation and self.read_intent(original) is not None
+                      and (stopped["MainPID"], stopped["ControlPID"], stopped["Job"]) == (0, 0, [0, "/"]),
+                      "retained Control handoff requires verified stopped manager")
+        guard.require(self.verify_independent_selection(self.file("selection.json"), original),
+                      "selected original lost protected authority")
+        self.verify_commissioned_selector(rollback=False)
+        staging_receipt = guard.bytes_pin(self.stage / staging.RECEIPT)
+        target = _record(self.file("target-selector.json"))
+        record = guard.encode({"schema": "uif.foo-retained-disk-selection/1", "operation_id": original,
+                   "selection_sha256": original, "effective_configuration_sha256":
+                   chosen["target_configuration_sha256"], "commissioned_selector_sha256":
+                   chosen["target_selector_sha256"]})
+        disk = self.root / "selected-disk.json"
+        _publish_once(disk, 0o400, lambda f: f.write(record)); _sync_parent(disk)
+        guard.require(_read(disk, guard.MAX_RECORD, guard.digest(record)) == record,
+                      "retained disk selection receipt differs")
+        manager_status = "effective_normal_stopped_same_original_observation"
+        evidence = guard.encode({
+            "installation": {"status": "normal_pair_committed_on_disk", "operation_id": original,
+                "release_sha256": target["release_sha256"], "staging_receipt_sha256": staging_receipt,
+                "selection_receipt_sha256": guard.digest(record), "manager_status": manager_status,
+                "installation_accepted": False, "native_startup_verified": False},
+            "manager": {"status": manager_status, "unit": "stokowski-foo.service",
+                        "installation_accepted": False, "native_startup_verified": False}})
+        path = self.root / "control-evidence.json"
+        _publish_once(path, 0o400, lambda f: f.write(evidence)); _sync_parent(path)
+        guard.require(_read(path, guard.MAX_RECORD, guard.digest(evidence)) == evidence,
+                      "retained Control evidence differs")
+        activation = self.pins["activation"]
+        launch_args = ["/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
+            "--unit=" + activation["unit"], "--property=User=983", "--property=Group=975",
+            "--property=NoNewPrivileges=yes",
+            "--property=Environment=UIF_FOO_CONTROL_CONFIG_SHA256=" + activation["config_sha256"],
+            "--property=LoadCredential=authority-access.json:" + str(CONTROL_SECRET),
+            "--property=LoadCredential=installer-evidence.json:" + str(path), "/usr/bin/python3.12",
+            "-I", "-S", "-B", str(self.rollback_stage / "control-activate.py")]
+        result = subprocess.run(launch_args, check=True, capture_output=True, timeout=45)
+        reply = _record(result.stdout.rstrip(b"\n"))
+        guard.require(reply.get("status") == "original_acknowledged"
+                      and reply.get("request_id") == "retained-" + original
+                      and reply.get("startup", {}).get("stage") == self.approval.stage_leaf,
+                      "retained activation acknowledgement differs")
+        raw = guard.encode(reply)
+        ack = self.root / "control-activation-ack.json"
+        _publish_once(ack, 0o400, lambda f: f.write(raw)); _sync_parent(ack)
+        guard.require(_read(ack, guard.MAX_RECORD, guard.digest(raw)) == raw,
+                      "retained activation acknowledgement not retained")
 
     def read_enrolled_native_listeners(self, pid, chosen):
         # Only the fixed, package-pinned read-only entrypoint, as the enrolled

@@ -86,6 +86,7 @@ def commit_retained_cutover(owner, *, selection, protected_selection_pin):
             _require(pool == {"occupied": 0, "queued": 0},
                      "Guard Pool changed during cutover")
 
+        owner.prepare_control_activation(chosen)
         originals_snapshot()
         _require(owner.running_predecessor() == before
                  and retained_rows(owner.scheduler_snapshot()) == retained_rows(state),
@@ -102,6 +103,7 @@ def commit_retained_cutover(owner, *, selection, protected_selection_pin):
             owner.select_configuration(original, predecessor, candidate)
             _require(owner.effective_configuration() == candidate,
                      "candidate shadowed or manager readback differs")
+            owner.activate_control_startup(original, chosen)
             owner.start_candidate(original, candidate)
             live = owner.verify_paused_candidate(original, chosen)
             _require(type(live) is str and live and live != before["InvocationID"],
