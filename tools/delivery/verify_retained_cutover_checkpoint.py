@@ -69,17 +69,25 @@ def verify_checkpoint(raw, *, expected_sha256, manager, live_state, read_live_or
                 and all(0 < item.file_size <= _MAX_MEMBER for item in info),
                 "checkpoint archive bounds")
             manifest = _json(z.read("manifest.json"))
-            _require(set(manifest) == {"version", "purpose", "captured_at", "manager",
-                      "rows", "occupancy", "queued", "paused", "files"}
-                and type(manifest["version"]) is int and manifest["version"] == 1
+            base = {"version", "purpose", "captured_at", "manager",
+                    "rows", "occupancy", "queued", "paused", "files"}
+            lineage = {"prior_checkpoint_sha256", "historical_running"}
+            version = manifest.get("version")
+            _require(type(version) is int and ((version == 1 and set(manifest) == base)
+                or (version == 2 and set(manifest) == base | lineage
+                    and isinstance(manifest["prior_checkpoint_sha256"], str)
+                    and _SHA.fullmatch(manifest["prior_checkpoint_sha256"])
+                    and type(manifest["historical_running"]) is list))
                 and manifest["purpose"] == "retained-originals-checkpoint-not-install-admission"
                 and manifest["manager"] == manager and manager["ActiveState"] == "active"
                 and manifest["occupancy"] == manifest["queued"] == 0
                 and manifest["paused"] is True, "checkpoint predecessor differs")
             rows = retained_rows(live_state)
             _require(manifest["rows"] == rows, "held row set changed")
+            historical = manifest.get("historical_running", [])
+            source_rows = {**rows, "running": rows["running"] + historical}
             original = {}
-            for kind, entries in rows.items():
+            for kind, entries in source_rows.items():
                 for row in entries:
                     key = row["issue_identifier"]
                     _require(_ISSUE.fullmatch(key) and key not in original
@@ -127,7 +135,7 @@ def verify_checkpoint(raw, *, expected_sha256, manager, live_state, read_live_or
         if isinstance(exc, CheckpointMismatch):
             raise
         raise CheckpointMismatch("checkpoint could not be verified") from exc
-    return {"checkpoint_sha256": expected_sha256, "settling": len(rows["running"]),
+    return {"checkpoint_sha256": expected_sha256, "settling": len(source_rows["running"]),
             "held_retries": len(rows["retrying"]), "files": len(files), "install_admission": False}
 
 

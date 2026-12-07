@@ -16,12 +16,14 @@ if __package__:
     from .install_guarded_idle_bootstrap import _publish_once, _rename_noreplace, _sync_parent
     from .plan_retained_unit_configuration import NORMAL, FINAL, plan_unit_configuration, plan_retained_rollback_configuration
     from .verify_retained_cutover_checkpoint import retained_rows
+    from .retarget_retained_authority import validate_runtime_authority
 else:
     import guarded_service_upgrade as guard
     import stage_commissioned_normal_runtime as staging
     from install_guarded_idle_bootstrap import _publish_once, _rename_noreplace, _sync_parent
     from plan_retained_unit_configuration import NORMAL, FINAL, plan_unit_configuration, plan_retained_rollback_configuration
     from verify_retained_cutover_checkpoint import retained_rows
+    from retarget_retained_authority import validate_runtime_authority
 
 
 ROOT = Path("/var/lib/uif-stokowski/idle-upgrade/retained-cutovers-v1")
@@ -65,7 +67,8 @@ class ProtectedRetainedInputs:
                                   "candidate_argv", "rollback_argv", "retained_startup_sha256",
                                   "guard_release_sha256", "native_role_sha256"}
                       and p["schema"] == SCHEMA and isinstance(p["files"], dict)
-                      and set(p["files"]) == FILES and all(guard.hash_pin(v) for v in p["files"].values())
+                      and set(p["files"]) in (FILES, FILES | {"prior-final.conf"})
+                      and all(guard.hash_pin(v) for v in p["files"].values())
                       and p["files"]["selection.json"] == selection_sha256
                       and all(guard.hash_pin(p[k]) for k in ("retained_startup_sha256",
                                                            "guard_release_sha256", "native_role_sha256"))
@@ -83,7 +86,7 @@ class ProtectedRetainedInputs:
                       "retained owner stage scope differs")
 
     def file(self, name, limit=guard.MAX_RECORD):
-        guard.require(name in FILES, "no such retained owner operand")
+        guard.require(name in self.pins["files"], "no such retained owner operand")
         return _read(self.root / name, limit, self.pins["files"][name])
 
     def verify_independent_selection(self, selection, pin):
@@ -219,6 +222,12 @@ class ProtectedRetainedInputs:
                       and selected["rollback_launcher_sha256"] == self.pins["files"]["rollback-launch.py"],
                       "retained package not selected for staging")
         archive = self.file("runtime.tar", staging.MAX_ARCHIVE)
+        members = staging._members(archive, self.approval)
+        runtime_authority = members["selector-v1/remote-authority.json"][0]
+        selector = _record(self.file("target-selector.json"))
+        validate_runtime_authority(runtime_authority, self.approval.stage_leaf)
+        guard.require(guard.digest(runtime_authority) == selector["authority_config_sha256"],
+                      "candidate authority selector pin differs")
         staging.stage_normal_runtime(self.approval, archive)
         expected = {"launch.py": (self.file("rollback-launch.py"), 0o444),
                     "native-read-probe.py": (self.file("probe.py", 512_000), 0o444)}
@@ -298,9 +307,17 @@ class ProtectedRetainedInputs:
         old_leaf = baseline["unit_inputs"][NORMAL]
         original = self.file("prior-normal.conf")
         guard.require(guard.digest(original) == old_leaf["sha256"], "sealed normal drop-in differs")
+        old_final = baseline["unit_inputs"].get(FINAL)
+        guard.require((old_final is not None) == ("prior-final.conf" in pin),
+                      "retained predecessor override custody differs")
+        if old_final is not None:
+            final_raw = self.file("prior-final.conf")
+            guard.require(guard.digest(final_raw) == old_final["sha256"], "retained override preimage differs")
         if recovering:
             live_unit_inputs = dict(live_unit_inputs)
             live_unit_inputs.pop(FINAL, None)
+            if old_final is not None:
+                live_unit_inputs[FINAL] = (old_final["mode"], final_raw)
             live_unit_inputs[NORMAL] = (old_leaf["mode"], original)
         projection = {name: {"mode": mode, "sha256": guard.digest(raw)}
                       for name, (mode, raw) in live_unit_inputs.items()}
@@ -316,7 +333,10 @@ class ProtectedRetainedInputs:
                       "retained commissioned selector differs from runtime")
         archive = self.file("runtime.tar", staging.MAX_ARCHIVE)
         members = staging._members(archive, self.approval)
-        guard.require(guard.digest(members["launch.py"][0]) == chosen["launcher_sha256"]
+        runtime_authority = members["selector-v1/remote-authority.json"][0]
+        validate_runtime_authority(runtime_authority, self.approval.stage_leaf)
+        guard.require(guard.digest(runtime_authority) == target_selector["authority_config_sha256"]
+                      and guard.digest(members["launch.py"][0]) == chosen["launcher_sha256"]
                       and members["retained-startup.json"][0] == self.file("startup.json"),
                       "effective Native runtime launch inputs differ")
         receipt = guard.encode({"schema": "uif.foo-normal-runtime-staged/1", **vars(self.approval)})
@@ -326,14 +346,16 @@ class ProtectedRetainedInputs:
         staging._verify_directory(self.rollback_stage, {
             "launch.py": (rollback_script, 0o444), "native-read-probe.py": (probe, 0o444)})
         forward = plan_unit_configuration(live_unit_inputs, approved_dropin=self.file("forward.conf"),
-                                          stage=str(self.stage))
+                                          stage=str(self.stage),
+                                          owned_final_sha256=old_final["sha256"] if old_final else None)
         old, new, rollback = (tuple(p[k]) for k in ("existing_argv", "candidate_argv", "rollback_argv"))
         guard.require(len(old) >= 5 and new == (str(self.stage / "venv/bin/python3.12"), "-I", "-S", "-B",
                                                 str(self.stage / "launch.py"))
                       and rollback == (*old[:4], str(self.rollback_stage / "launch.py"), *old[5:]),
                       "retained owner fixed command differs")
         reverse = plan_retained_rollback_configuration(live_unit_inputs, approved_dropin=self.file("rollback.conf"),
-                                                       argv=rollback)
+                                                       argv=rollback,
+                                                       owned_final_sha256=old_final["sha256"] if old_final else None)
         return forward, reverse, old, new, rollback
 
     def read_enrolled_native_listeners(self, pid, chosen):

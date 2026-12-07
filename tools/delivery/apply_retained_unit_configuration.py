@@ -104,7 +104,7 @@ class UnitDiskCustody:
         """
         prior, target = plan["rollback"], plan["candidate"]
         _require(_pin(prior)[1] == prior_pin and _pin(target)[1] == target_pin
-                 and prior_pin != target_pin and NORMAL in prior and FINAL not in prior
+                 and prior_pin != target_pin and NORMAL in prior
                  and set(target) == set(prior) | {FINAL}
                  and all(prior[k] == target[k] for k in prior if k != NORMAL),
                  "unit file closure does not match protected selection")

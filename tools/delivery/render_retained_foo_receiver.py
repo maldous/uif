@@ -10,7 +10,7 @@ else:
 
 SOURCES = (*BASE, "verify_retained_cutover_checkpoint", "commit_retained_cutover",
            "plan_retained_unit_configuration", "apply_retained_unit_configuration",
-           "foo_retained_manager", "retained_foo_protection", "install_retained_foo_cutover")
+           "foo_retained_manager", "retarget_retained_authority", "retained_foo_protection", "install_retained_foo_cutover")
 ROOT = "/var/lib/uif-stokowski/idle-upgrade/retained-cutovers-v1"
 _SHA = re.compile(r"[0-9a-f]{64}")
 

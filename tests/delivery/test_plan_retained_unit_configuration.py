@@ -33,3 +33,13 @@ class RetainedUnitPlanTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "entrypoint"):
             plan_unit_configuration(self.current, approved_dropin=NEW.replace(b" -I ", b" "),
                                     stage=STAGE)
+
+    def test_carry_existing_checkpoint_override_only_by_exact_preimage(self):
+        from hashlib import sha256
+        raw = b"previous known checkpoint override"
+        live = self.current | {FINAL: (0o444, raw)}
+        with self.assertRaises(ValueError):
+            plan_unit_configuration(live, approved_dropin=NEW, stage=STAGE)
+        accepted = plan_unit_configuration(live, approved_dropin=NEW, stage=STAGE,
+                                           owned_final_sha256=sha256(raw).hexdigest())
+        self.assertEqual(accepted["rollback"][FINAL], (0o444, raw))

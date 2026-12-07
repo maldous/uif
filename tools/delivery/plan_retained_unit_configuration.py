@@ -27,7 +27,7 @@ def _verify_leaf(path, mode, raw):
         raise ValueError("unexpected unit input; do not omit from the closure")
 
 
-def plan_unit_configuration(current, *, approved_dropin, stage):
+def plan_unit_configuration(current, *, approved_dropin, stage, owned_final_sha256=None):
     """Keep immutable rollback bytes and explicitly override every late launcher.
 
     Use only when the enrolled owner has observed this exact ordered input set
@@ -41,7 +41,9 @@ def plan_unit_configuration(current, *, approved_dropin, stage):
     for p, (mode, raw) in current.items():
         _verify_leaf(p, mode, raw)
     _verify_leaf(FINAL, 0o444, approved_dropin)
-    if (FINAL in current or any(p >= FINAL for p in current if p != UNIT_FILE)):
+    if ((FINAL in current and sha256(current[FINAL][1]).hexdigest() != owned_final_sha256)
+            or (FINAL not in current and owned_final_sha256 is not None)
+            or any(p > FINAL for p in current if p != UNIT_FILE)):
         raise ValueError("retained selector would be shadowed or is already owned")
     exe = stage + "/venv/bin/python3.12"
     expected = f"ExecStart={exe} -I -S -B {stage}/launch.py".encode()
@@ -60,7 +62,7 @@ def plan_unit_configuration(current, *, approved_dropin, stage):
             "candidate": candidate, "rollback": dict(current)}
 
 
-def plan_retained_rollback_configuration(current, *, approved_dropin, argv):
+def plan_retained_rollback_configuration(current, *, approved_dropin, argv, owned_final_sha256=None):
     """Restore prior bytes first, then layer the separately reviewed old launcher wrapper."""
     if type(argv) is not tuple or not argv or not all(
             type(a) is str and re.fullmatch(r"[/a-zA-Z0-9_.-]+", a) for a in argv):
@@ -73,7 +75,9 @@ def plan_retained_rollback_configuration(current, *, approved_dropin, argv):
     _verify_leaf(FINAL, 0o444, approved_dropin)
     command = b"ExecStart=" + " ".join(argv).encode()
     # The prior runtime keeps its original sandbox, service settings and arguments.
-    if (FINAL in current or any(p >= FINAL for p in current if p != UNIT_FILE)
+    if ((FINAL in current and sha256(current[FINAL][1]).hexdigest() != owned_final_sha256)
+            or (FINAL not in current and owned_final_sha256 is not None)
+            or any(p > FINAL for p in current if p != UNIT_FILE)
             or approved_dropin.splitlines() != [b"[Service]", b"ExecStart=", command, b"Restart=no"]):
         raise ValueError("rollback must override only the pinned launch command")
     candidate = {**current, FINAL: (0o444, approved_dropin)}
