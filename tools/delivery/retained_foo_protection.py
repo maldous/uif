@@ -241,7 +241,7 @@ class ProtectedRetainedInputs:
                     shutil.rmtree(temporary)
             staging._verify_directory(self.rollback_stage, expected)
 
-    def assert_commissioned_selector(self, *, rollback):
+    def verify_commissioned_selector(self, *, rollback):
         name = "prior-selector.json" if rollback else "target-selector.json"
         _read(SELECTOR, guard.MAX_RECORD, self.pins["files"][name])
 

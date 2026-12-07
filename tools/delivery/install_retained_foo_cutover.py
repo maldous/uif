@@ -131,7 +131,7 @@ class InstalledRetainedOwner:
     def start_candidate(self, original, candidate):
         guard.require(candidate == self.stage[0] and self.protection.read_intent(original) is not None,
                       "retained candidate has no matching intent")
-        self.protection.assert_commissioned_selector(rollback=False)
+        self.protection.verify_commissioned_selector(rollback=False)
         self.protection.record_phase_once("candidate-start")
         self.requested_start = True
         self.started = self.manager.start_exact(self.before, argv=self.stage[1], expected_pin=candidate)
@@ -198,14 +198,14 @@ class InstalledRetainedOwner:
             self.disk.apply(self.reverse, prior_pin=prior, target_pin=recovery)
         self.manager.reload_stopped(stopped_from, argv=self.recovered[1], expected_pin=recovery)
         self.expected = self.recovered
-        self.protection.assert_commissioned_selector(rollback=True)
+        self.protection.verify_commissioned_selector(rollback=True)
         self.protection.record_phase_once("rollback-start", witness={k: stopped_from[k] for k in (
             "InvocationID", "MainPID", "BootID", "ControlGroup", "ExecMainStartTimestampMonotonic", "NRestarts")})
         self.rollback_started = self.manager.start_exact(stopped_from, argv=self.recovered[1],
                                                          expected_pin=recovery)
 
     def reconcile_rollback_start(self):
-        self.protection.assert_commissioned_selector(rollback=True)
+        self.protection.verify_commissioned_selector(rollback=True)
         self.expected = self.recovered
         record = self.protection.phase_record("rollback-start")
         witness = record["witness"]
