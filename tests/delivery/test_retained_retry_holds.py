@@ -1,9 +1,12 @@
 import asyncio
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
+import sys
+from uif.handoff_store import digest
 
 from uif.handoff_store import Hold
-from uif.stokowski_cloudflare.retained_retry_holds import restore_detached_retry_holds
+from uif.stokowski_cloudflare.retained_retry_holds import restore_detached_retry_holds, bind_retained_startup
 
 
 class RetainedRetryTests(unittest.TestCase):
@@ -54,3 +57,26 @@ class RetainedRetryTests(unittest.TestCase):
         self.owner._running = True
         with self.assertRaisesRegex(Hold, "not_cold"):
             self.restore()
+
+
+    def test_startup_restores_holds_and_does_not_delete_checkpoint(self):
+        self.owner.pool = SimpleNamespace(total_running=lambda: 0,
+            pause=lambda name: self.calls.append(("paused", name)))
+
+        async def cleanup():
+            self.calls.append("ordinary cleanup")
+
+        self.owner._startup_cleanup = cleanup
+        record = {"schema": "uif.native-retained-startup/1", "project": "UIF",
+                  "checkpoint_sha256": "b" * 64, "paused_projects": ["UIF", "OffMenu"],
+                  "retrying": [self.row]}
+        with patch("uif.stokowski_cloudflare.remote_authority.protected_record", return_value=record):
+            with self.assertRaisesRegex(Hold, "binding"):
+                bind_retained_startup("/etc/uif/recovery.json", "f" * 64)
+            bind = bind_retained_startup("/etc/uif/recovery.json", digest(record))
+        with patch.dict(sys.modules, {"stokowski.models": SimpleNamespace(RetryEntry=SimpleNamespace)}):
+            bind(self.owner)
+        self.assertIn(self.row["issue_id"], self.owner.retry_attempts)
+        asyncio.run(self.owner._startup_cleanup())
+        self.assertEqual(self.calls, [("paused", "UIF"), ("paused", "OffMenu")])
+        self.assertIs(self.owner._startup_cleanup, cleanup)

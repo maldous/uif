@@ -221,6 +221,17 @@ def boot():
             'recovery_interval': 30,
         }
         rendered = forward._bind_selected_native_role(prefix, binding)
+        with self.assertRaisesRegex(ValueError, "complete retained startup"):
+            forward._bind_selected_native_role(prefix, {
+                **binding, "retained_startup": "/etc/uif/retained-startup.json"})
+        recovery = forward._bind_selected_native_role(prefix, {
+            **binding, "retained_startup": "/etc/uif/retained-startup.json",
+            "retained_startup_sha256": "c" * 64})
+        compile(recovery, "reviewed-replacement-launcher", "exec")
+        self.assertLess(recovery.index("_restore_retained_startup(owner)"),
+                        recovery.index("_RemoteComposition.register_ordinary_native_owner(owner)"))
+        self.assertIn("bind_retained_startup('/etc/uif/retained-startup.json'", recovery)
+        self.assertIn("with serve_selected_native_role(", recovery)
         events = []
 
         class Owner:
