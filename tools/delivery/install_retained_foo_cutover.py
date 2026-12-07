@@ -311,12 +311,12 @@ def _reconcile_from_trusted_owner(resolve_protected_original):
         if protection.phase("rollback-start"):
             # A previous recovery might have started it. Read back only;
             # an uncertain or failed rollback is never started a second time.
-            owner.reconcile_rollback_start()
-            owner.verify_paused_rollback(pin, plan)
             control = protection.control_disposition()
             owner.control_outcome = control["outcome"]
             guard.require(owner.control_outcome in ("not_attempted", "prior_without_submission_record",
                                                     "replacement_bound"), "Control rollback authority unresolved")
+            owner.reconcile_rollback_start()
+            owner.verify_paused_rollback(pin, plan)
             status = owner.rollback_disposition()
         elif now["ActiveState"] == "active" and now["InvocationID"] == owner.before["InvocationID"]:
             guard.require(owner.effective_configuration() == owner.prior[0], "live predecessor changed")
