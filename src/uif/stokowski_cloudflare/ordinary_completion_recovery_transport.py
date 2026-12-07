@@ -163,7 +163,7 @@ def bind_native_completion_page_client(*, endpoint, owner_uid, release_sha256, t
     return read
 
 
-def bind_native_completion_result_client(*, endpoint, owner_uid, release_sha256, timeout=5):
+def bind_native_completion_result_client(*, endpoint, owner_uid, release_sha256, timeout=5, expected_pid=None):
     """Read the exact retained result from the enrolled Native peer."""
     release = pinned_sha(release_sha256)
     require(type(endpoint) is OwnerEndpoint and endpoint.uid != _uid(owner_uid)
@@ -175,7 +175,10 @@ def bind_native_completion_result_client(*, endpoint, owner_uid, release_sha256,
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
             sock.settimeout(timeout)
             sock.connect(str(endpoint.path))
-            _peer_equals(sock, endpoint.uid)
+            if expected_pid is None:
+                _peer_equals(sock, endpoint.uid)
+            else:
+                _peer_equals(sock, endpoint.uid, expected_pid)
             sock.sendall(sent)
             sock.shutdown(socket.SHUT_WR)
             raw = _read_deadline(sock, timeout, limit=_RESULT_LIMIT)

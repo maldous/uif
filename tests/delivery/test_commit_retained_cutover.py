@@ -22,13 +22,14 @@ class RetainedCutoverTest(unittest.TestCase):
         archive = fixture.archive()
         checkpoint = sha256(archive).hexdigest()
         self.before = fixture.manager["InvocationID"]
-        self.selection = json.dumps(dict(schema="uif.retained-cutover-selection/2", unit=UNIT,
+        self.selection = json.dumps(dict(schema="uif.retained-cutover-selection/3", unit=UNIT,
                                    checkpoint_sha256=checkpoint, launcher_sha256="1" * 64,
                                    runtime_sha256="2" * 64, rollback_sha256="3" * 64,
                                    startup_sha256="4" * 64, prior_invocation=self.before,
                                    intake_after_start="paused",
                                    prior_configuration_sha256="5" * 64,
-                                   target_configuration_sha256="6" * 64)).encode()
+                                   target_configuration_sha256="6" * 64,
+                                   rollback_configuration_sha256="8" * 64)).encode()
         self.pin = sha256(self.selection).hexdigest()
         self.files = fixture.files
         self.owner = Mock()
@@ -40,7 +41,7 @@ class RetainedCutoverTest(unittest.TestCase):
         self.owner.scheduler_snapshot.return_value = fixture.state
         self.owner.read_original.side_effect = self.files.__getitem__
         self.owner.guard_pool.return_value = {"occupied": 0, "queued": 0}
-        self.owner.verify_plan.return_value = ("5" * 64, "6" * 64)
+        self.owner.verify_plan.return_value = ("5" * 64, "6" * 64, "8" * 64)
         self.owner.effective_configuration.side_effect = ["5" * 64, "6" * 64, "6" * 64]
         self.owner.stopped_predecessor.return_value = True
         self.owner.verify_paused_candidate.return_value = "fresh"
@@ -64,11 +65,11 @@ class RetainedCutoverTest(unittest.TestCase):
         self.owner.record_terminal.assert_called_once_with(self.pin, "installed_paused")
 
     def test_shadowed_launcher_rolls_back_without_starting_candidate(self):
-        self.owner.effective_configuration.side_effect = ["5" * 64] * 3
+        self.owner.effective_configuration.side_effect = ["5" * 64, "5" * 64, "8" * 64]
         with self.assertRaisesRegex(CheckpointMismatch, "exact paused rollback verified"):
             self.commit()
         self.owner.start_candidate.assert_not_called()
-        self.owner.rollback_configuration.assert_called_once_with(self.pin, "6" * 64, "5" * 64)
+        self.owner.rollback_configuration.assert_called_once_with(self.pin, "6" * 64, "5" * 64, "8" * 64)
         self.owner.record_terminal.assert_called_once_with(self.pin, "rolled_back")
 
     def test_lost_start_ack_does_not_replay_uncertain_effects(self):
@@ -104,7 +105,7 @@ class RetainedCutoverTest(unittest.TestCase):
         self.owner.create_intent.assert_not_called()
 
     def test_different_effective_target_is_not_selected(self):
-        self.owner.verify_plan.return_value = ("5" * 64, "7" * 64)
+        self.owner.verify_plan.return_value = ("5" * 64, "7" * 64, "8" * 64)
         with self.assertRaisesRegex(CheckpointMismatch, "configuration differs"):
             self.commit()
         self.owner.stop_predecessor.assert_not_called()

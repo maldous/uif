@@ -150,11 +150,15 @@ def retained_installer_preflight(*, checkpoint, checkpoint_pin, live_before,
         "rollback_sha256", "startup_sha256", "prior_invocation", "intake_after_start",
     }
     closures = {"prior_configuration_sha256", "target_configuration_sha256"}
+    recovery = closures | {"rollback_configuration_sha256"}
     schema = value.get("schema")
     _require(((schema == "uif.retained-cutover-selection/1" and set(value) == common)
               or (schema == "uif.retained-cutover-selection/2" and set(value) == common | closures
                   and all(isinstance(value[k], str) and _SHA.fullmatch(value[k]) for k in closures)
-                  and value["prior_configuration_sha256"] != value["target_configuration_sha256"]))
+                  and value["prior_configuration_sha256"] != value["target_configuration_sha256"])
+              or (schema == "uif.retained-cutover-selection/3" and set(value) == common | recovery
+                  and all(isinstance(value[k], str) and _SHA.fullmatch(value[k]) for k in recovery)
+                  and len({value[k] for k in recovery}) == 3))
         and value["unit"] == "stokowski-foo.service"
         and value["checkpoint_sha256"] == checkpoint_pin
         and value["prior_invocation"] == manager_before["InvocationID"]

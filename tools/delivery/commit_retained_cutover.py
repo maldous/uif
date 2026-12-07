@@ -45,7 +45,7 @@ def commit_retained_cutover(owner, *, selection, protected_selection_pin):
                  "enrolled installer selection unavailable")
         _require(_digest(selection) == protected_selection_pin, "selection pin differs")
         chosen = json.loads(selection)
-        _require(type(chosen) is dict and chosen.get("schema") == "uif.retained-cutover-selection/2",
+        _require(type(chosen) is dict and chosen.get("schema") == "uif.retained-cutover-selection/3",
                  "checkpoint-aware installer requires protected effective configuration pins")
         original = protected_selection_pin
         _require(owner.read_intent(original) is None,
@@ -61,16 +61,17 @@ def commit_retained_cutover(owner, *, selection, protected_selection_pin):
         )
         # Verify protected exact runtime/launcher/startup bytes and both
         # independently reviewed effective configuration closures together.
-        predecessor, candidate = owner.verify_plan(chosen, before)
-        _require((predecessor, candidate) == (chosen["prior_configuration_sha256"],
-                                             chosen["target_configuration_sha256"])
+        predecessor, candidate, rollback = owner.verify_plan(chosen, before)
+        _require((predecessor, candidate, rollback) == (chosen["prior_configuration_sha256"],
+                  chosen["target_configuration_sha256"], chosen["rollback_configuration_sha256"])
                  and owner.effective_configuration() == predecessor,
                  "effective predecessor configuration differs")
         intent = dict(schema=SCHEMA, selection_sha256=original,
                       predecessor_invocation=before["InvocationID"],
                       checkpoint_sha256=proof["checkpoint_sha256"],
                       prior_configuration_sha256=predecessor,
-                      target_configuration_sha256=candidate)
+                      target_configuration_sha256=candidate,
+                      rollback_configuration_sha256=rollback)
 
         def originals_snapshot():
             verify_checkpoint(checkpoint, expected_sha256=proof["checkpoint_sha256"],
@@ -108,9 +109,9 @@ def commit_retained_cutover(owner, *, selection, protected_selection_pin):
             # invocation or unexplained file is found, leave the intent open.
             if owner.reconcile_for_rollback(original, intent) is not True:
                 raise CheckpointMismatch("original cutover effects uncertain; reconcile") from failure
-            owner.rollback_configuration(original, candidate, predecessor)
+            owner.rollback_configuration(original, candidate, predecessor, rollback)
             originals_snapshot()
-            _require(owner.effective_configuration() == predecessor
+            _require(owner.effective_configuration() == rollback
                      and owner.verify_paused_rollback(original, chosen) is True,
                      "rollback not verified; original remains open")
             owner.record_terminal(original, "rolled_back")

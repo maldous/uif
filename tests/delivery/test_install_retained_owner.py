@@ -1,0 +1,45 @@
+from unittest import TestCase
+from unittest.mock import Mock
+
+from tools.delivery.install_retained_foo_cutover import InstalledRetainedOwner
+
+
+class InstalledRetainedOwnerTest(TestCase):
+    def setUp(self):
+        self.protection = Mock()
+        self.protection.verify_paused_scheduler.return_value = True
+        self.owner = InstalledRetainedOwner(self.protection)
+        self.owner.manager = Mock()
+        self.owner.disk = Mock()
+        self.owner.before = {"InvocationID": "incumbent"}
+        self.owner.prior = ("prior", ("old-launch",))
+        self.owner.stage = ("target", ("new-launch",))
+        self.owner.recovered = ("recovery", ("old-launch-wrapper",))
+        self.owner.forward = {"name": "forward"}
+        self.owner.reverse = {"name": "reverse"}
+
+    def test_rollback_restores_old_files_before_loading_checkpoint_wrapper(self):
+        self.protection.read_intent.return_value = {"schema": "existing"}
+        owner = self.owner
+        owner.started = {"InvocationID": "candidate"}
+        log = Mock()
+        log.attach_mock(owner.disk.apply, "apply")
+        log.attach_mock(owner.manager.stop_exact, "stop")
+        log.attach_mock(owner.manager.reload_stopped, "reload")
+        log.attach_mock(owner.manager.start_exact, "start")
+        owner.rollback_configuration("original", "target", "prior", "recovery")
+        self.assertEqual([x[0] for x in log.mock_calls], ["stop", "apply", "apply", "reload", "start"])
+        self.assertEqual(owner.disk.apply.call_args_list[0].kwargs,
+                         {"prior_pin": "prior", "target_pin": "target", "rollback": True})
+        self.assertEqual(owner.manager.start_exact.call_args.kwargs["expected_pin"], "recovery")
+
+    def test_guard_pool_and_guard_source_must_both_answer_for_fresh_pid(self):
+        owner = self.owner
+        owner.started = {"MainPID": 200, "InvocationID": "candidate"}
+        owner.manager._current.return_value = owner.started
+        self.protection.read_enrolled_native_listeners.return_value = {
+            "guard_source": "exact_absent", "review_pool": "exact_retained_preparation", "native_pid": 200}
+        self.assertEqual(owner.verify_paused_candidate("original", {}), "candidate")
+        self.protection.read_enrolled_native_listeners.return_value["native_pid"] = 199
+        with self.assertRaisesRegex(ValueError, "listeners unverified"):
+            owner.verify_paused_candidate("original", {})

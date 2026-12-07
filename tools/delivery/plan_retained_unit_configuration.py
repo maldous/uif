@@ -55,3 +55,27 @@ def plan_unit_configuration(current, *, approved_dropin, stage):
     return {"prior": preceding, "target": target, "prior_configuration_sha256": prior,
             "target_configuration_sha256": selected,
             "candidate": candidate, "rollback": dict(current)}
+
+
+def plan_retained_rollback_configuration(current, *, approved_dropin, argv):
+    """Restore prior bytes first, then layer the separately reviewed old launcher wrapper."""
+    if type(argv) is not tuple or not argv or not all(
+            type(a) is str and re.fullmatch(r"[/a-zA-Z0-9_.-]+", a) for a in argv):
+        raise ValueError("rollback command is not a fixed argument vector")
+    if (type(current) is not dict or not 2 <= len(current) <= 64
+            or not {UNIT_FILE, NORMAL}.issubset(current)):
+        raise ValueError("unexpected effective systemd unit input set")
+    for p, (mode, raw) in current.items():
+        _verify_leaf(p, mode, raw)
+    _verify_leaf(FINAL, 0o444, approved_dropin)
+    command = b"ExecStart=" + " ".join(argv).encode()
+    # The prior runtime keeps its original sandbox, service settings and arguments.
+    if (FINAL in current or any(p >= FINAL for p in current if p != UNIT_FILE)
+            or approved_dropin.splitlines() != [b"[Service]", b"ExecStart=", command]):
+        raise ValueError("rollback must override only the pinned launch command")
+    candidate = {**current, FINAL: (0o444, approved_dropin)}
+    preceding, prior = _pin(current)
+    target, selected = _pin(candidate)
+    return {"prior": preceding, "target": target, "prior_configuration_sha256": prior,
+            "target_configuration_sha256": selected,
+            "candidate": candidate, "rollback": dict(current)}
