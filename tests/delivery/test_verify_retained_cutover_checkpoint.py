@@ -6,7 +6,7 @@ import unittest
 from zipfile import ZipFile
 
 from tools.delivery.verify_retained_cutover_checkpoint import (
-    CheckpointMismatch, retained_rows, verify_checkpoint,
+    CheckpointMismatch, retained_rows, verify_checkpoint, retained_installer_preflight,
 )
 
 
@@ -80,3 +80,29 @@ class RetainedCheckpointTest(unittest.TestCase):
     def test_pinned_archive_refuses_corruption(self):
         with self.assertRaisesRegex(CheckpointMismatch, "pin differs"):
             self.verify(self.archive(), expected_sha256="0" * 64)
+
+
+    def test_retained_selection_distinguishes_holds_from_guard_work(self):
+        raw = self.archive()
+        pin = sha256(raw).hexdigest()
+        selector = dict(schema="uif.retained-cutover-selection/1", unit="stokowski-foo.service",
+                        checkpoint_sha256=pin, launcher_sha256="b" * 64,
+                        runtime_sha256="c" * 64, rollback_sha256="d" * 64,
+                        startup_sha256="e" * 64, prior_invocation=self.manager["InvocationID"],
+                        intake_after_start="paused")
+        selection = json.dumps(selector).encode()
+        opts = dict(checkpoint=raw, checkpoint_pin=pin, live_before=self.state,
+                    manager_before=self.manager, original_read=self.files.__getitem__,
+                    selection=selection, expected_selection_pin=sha256(selection).hexdigest(),
+                    guard_pool={"occupied": 0, "queued": 0})
+        result = retained_installer_preflight(**opts)
+        self.assertEqual(result["preflight"], "retained_checkpoint_matches")
+        self.assertFalse(result["install_admission"])
+        with self.assertRaisesRegex(CheckpointMismatch, "Guard Pool"):
+            retained_installer_preflight(**(opts | {"guard_pool": {"occupied": 1, "queued": 0}}))
+        with self.assertRaisesRegex(CheckpointMismatch, "selection pin"):
+            retained_installer_preflight(**(opts | {"selection": selection + b" "}))
+        other = json.dumps(selector | {"intake_after_start": "enabled"}).encode()
+        with self.assertRaisesRegex(CheckpointMismatch, "selection scope"):
+            retained_installer_preflight(**(opts | {"selection": other,
+                                                   "expected_selection_pin": sha256(other).hexdigest()}))

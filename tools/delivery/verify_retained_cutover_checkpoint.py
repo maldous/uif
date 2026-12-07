@@ -129,3 +129,38 @@ def verify_checkpoint(raw, *, expected_sha256, manager, live_state, read_live_or
         raise CheckpointMismatch("checkpoint could not be verified") from exc
     return {"checkpoint_sha256": expected_sha256, "settling": len(rows["running"]),
             "held_retries": len(rows["retrying"]), "files": len(files), "install_admission": False}
+
+
+def retained_installer_preflight(*, checkpoint, checkpoint_pin, live_before,
+                                 manager_before, original_read, guard_pool,
+                                 selection, expected_selection_pin):
+    """Validate a planned-stop selection without invoking the live installer.
+
+    Both the ordinary zero-row path and its stored witnesses remain unchanged.
+    This separate path returns a preflight observation, never stop/start authority.
+    The manager, Guard Pool and originals are independently observed inputs.
+    """
+    _require(isinstance(expected_selection_pin, str) and _SHA.fullmatch(expected_selection_pin)
+             and type(selection) is bytes and _hash(selection) == expected_selection_pin,
+             "retained selection pin differs")
+    value = _json(selection)
+    _require(type(value) is dict and set(value) == {
+        "schema", "unit", "checkpoint_sha256", "launcher_sha256", "runtime_sha256",
+        "rollback_sha256", "startup_sha256", "prior_invocation", "intake_after_start",
+    } and value["schema"] == "uif.retained-cutover-selection/1"
+        and value["unit"] == "stokowski-foo.service"
+        and value["checkpoint_sha256"] == checkpoint_pin
+        and value["prior_invocation"] == manager_before["InvocationID"]
+        and value["intake_after_start"] == "paused"
+        and all(isinstance(value[k], str) and _SHA.fullmatch(value[k]) for k in (
+            "launcher_sha256", "runtime_sha256", "rollback_sha256", "startup_sha256")),
+        "retained selection scope or predecessor differs")
+    _require(type(guard_pool) is dict and set(guard_pool) == {"occupied", "queued"}
+        and type(guard_pool["occupied"]) is int and type(guard_pool["queued"]) is int
+        and guard_pool["occupied"] == guard_pool["queued"] == 0,
+        "independent Guard Pool must be empty")
+    result = verify_checkpoint(checkpoint, expected_sha256=checkpoint_pin,
+                               manager=manager_before, live_state=live_before,
+                               read_live_original=original_read)
+    return {**result, "preflight": "retained_checkpoint_matches",
+            "selection_sha256": expected_selection_pin}
