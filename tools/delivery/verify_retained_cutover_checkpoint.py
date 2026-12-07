@@ -144,10 +144,17 @@ def retained_installer_preflight(*, checkpoint, checkpoint_pin, live_before,
              and type(selection) is bytes and _hash(selection) == expected_selection_pin,
              "retained selection pin differs")
     value = _json(selection)
-    _require(type(value) is dict and set(value) == {
+    _require(type(value) is dict, "retained selection is not an object")
+    common = {
         "schema", "unit", "checkpoint_sha256", "launcher_sha256", "runtime_sha256",
         "rollback_sha256", "startup_sha256", "prior_invocation", "intake_after_start",
-    } and value["schema"] == "uif.retained-cutover-selection/1"
+    }
+    closures = {"prior_configuration_sha256", "target_configuration_sha256"}
+    schema = value.get("schema")
+    _require(((schema == "uif.retained-cutover-selection/1" and set(value) == common)
+              or (schema == "uif.retained-cutover-selection/2" and set(value) == common | closures
+                  and all(isinstance(value[k], str) and _SHA.fullmatch(value[k]) for k in closures)
+                  and value["prior_configuration_sha256"] != value["target_configuration_sha256"]))
         and value["unit"] == "stokowski-foo.service"
         and value["checkpoint_sha256"] == checkpoint_pin
         and value["prior_invocation"] == manager_before["InvocationID"]
