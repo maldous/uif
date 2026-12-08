@@ -49,6 +49,7 @@ class ProviderEnrollment:
 class QualifiedModel:
     route: ProviderRoute
     evidence: object
+    expires_at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -110,7 +111,10 @@ class QualifiedModelRoster:
             for row in rows:
                 if (type(row) is not QualifiedModel or not binding.permits(row.route)
                         or row.evidence is None or type(row.route.route_id) is not str
-                        or not TOKEN.fullmatch(row.route.route_id) or row.route.route_id in result):
+                        or not TOKEN.fullmatch(row.route.route_id) or row.route.route_id in result
+                        or (row.expires_at is not None and (
+                            not _time(row.expires_at) or not now < row.expires_at <= expires_at
+                        ))):
                     raise ValueError("Qualified model differs from its enrolled provider")
                 result[row.route.route_id] = row
             self._snapshots[binding] = observed_at, expires_at, result
@@ -133,6 +137,8 @@ class QualifiedModelRoster:
                 continue
             source = self._sources[binding]
             for key, row in rows.items():
+                if row.expires_at is not None and now >= row.expires_at:
+                    continue
                 if key in results:
                     collisions.add(key)
                 results[key] = source, row
