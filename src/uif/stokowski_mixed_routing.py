@@ -19,6 +19,7 @@ from .stokowski_ordinary_hosted_ports import (
 )
 from .stokowski_trial_activation import TrialPublisherCustody, bind_trial_publisher_custody
 from .stokowski_trial_author_transport import OrdinaryAuthorEndpoint
+from .stokowski_dynamic_roster import QualifiedModelRoster
 from .stokowski_native_provider_runner import (
     NativeReviewReservation, NativeRunner, NativeStage, ReservedSender, install_provider_roster,
 )
@@ -62,6 +63,11 @@ class MixedRoutingRelease:
     stock_assessment: StockNativeAssessmentPort | None = None
     ordinary_hosted_reviews: tuple[OrdinaryStockReviewerPort, ...] = ()
     ordinary_author_port: OpenRouterAuthorPort | None = None
+    model_roster: QualifiedModelRoster | None = None
+    # Owner of exact per-stage sender enrollment; may only narrow dynamic routes.
+    authorize_dynamic_routes: Callable[
+        [object, NativeStage, tuple[ProviderRoute, ...]], Awaitable[tuple[ProviderRoute, ...]],
+    ] | None = None
 
 
 def enroll_foo_openrouter_author(base, *, scope, port):
@@ -104,6 +110,16 @@ def bind_mixed_routing(release: MixedRoutingRelease):
     if type(release) is not MixedRoutingRelease:
         raise ValueError("Expected enrolled mixed routing configuration")
     discovery = release.discovery
+    dynamic_roster = release.model_roster
+    if (
+        (dynamic_roster is None) != (release.authorize_dynamic_routes is None)
+        or (dynamic_roster is not None and (
+            type(dynamic_roster) is not QualifiedModelRoster
+            or type(release.observe_owner) is not OrdinaryRouteOwner
+            or not callable(release.authorize_dynamic_routes)
+        ))
+    ):
+        raise ValueError("Dynamic model discovery requires an enrolled Native route owner")
     ports = dict(release.hosted)
     stock_author = release.stock_author
     scoped_author = release.ordinary_author_port
@@ -221,19 +237,53 @@ def bind_mixed_routing(release: MixedRoutingRelease):
 
     def install(orchestrator, publication):
         owner = release.observe_owner
+        observe_options = {}
+        if type(owner) is OrdinaryRouteOwner and scope is not None:
+            scoped = release.composition
+            observe_options = {
+                "scoped_routes": ((scope.route,) if scoped_author is not None else
+                                  (scoped.author.route, scoped.reviewer.route, scoped.publisher.route,
+                                   scoped.source_free_publisher)),
+                "issue_scope": (scope.issue_id, scope.scope_sha256, scope.workspace),
+            }
         if type(owner) is OrdinaryRouteOwner:
-            if scope is None:
-                owner = owner.bind(publication)
-            else:
-                scoped = release.composition
-                owner = owner.bind(
-                    publication,
-                    scoped_routes=((scope.route,) if scoped_author is not None else
-                                   (scoped.author.route, scoped.reviewer.route, scoped.publisher.route,
-                                    scoped.source_free_publisher)),
-                    issue_scope=(scope.issue_id, scope.scope_sha256, scope.workspace),
-                )
-        observe = bind_provider_observer(discovery, owner)
+            bound_owner = owner.bind(publication, **observe_options)
+        else:
+            bound_owner = owner
+        observe = bind_provider_observer(discovery, bound_owner)
+        observe_dynamic = None
+        if dynamic_roster is not None:
+            owner_key = (owner.workspace_id, owner.project_id, owner.repository)
+            owner_scope = dict(workspace_id=owner_key[0], project_id=owner_key[1], repository=owner_key[2])
+
+            async def observe_dynamic(stage, routes):
+                enrolled = dynamic_roster.enrolled_roles(**owner_scope)
+                if stage.role not in enrolled:
+                    return await bound_owner(stage)
+                fixed_ids = {adapter.route.route_id for adapter in discovery.adapters}
+                fixed_ids.update(route.route_id for route in owner.routes)
+                candidates = tuple(route for route in routes
+                                   if route.route_id not in fixed_ids and stage.role in route.roles
+                                   and (route.workspace_id, route.project_id, route.repository) == owner_key)
+                admitted = ()
+                if candidates:
+                    try:
+                        supplied = await release.authorize_dynamic_routes(publication, stage, candidates)
+                    except (OSError, ValueError, TypeError, Unavailable):
+                        supplied = None
+                    if (type(supplied) is tuple and all(type(route) is ProviderRoute
+                                                       and route in candidates for route in supplied)
+                            and len({route.route_id for route in supplied}) == len(supplied)):
+                        admitted = supplied
+                delegated = (frozenset({"assess", "author", "review", "publish"})
+                             if owner.native_roles is None else owner.native_roles)
+                # No available model must not re-enable the old runner for a
+                # dynamic-owned role. Other roles preserve existing delegation.
+                scoped_owner = replace(owner, routes=owner.routes + admitted,
+                                       native_roles=delegated - enrolled
+                                       - {role for route in owner.routes for role in route.roles})
+                return await scoped_owner.bind(publication, **observe_options)(stage)
+
         composition = release.composition
         author_port = scoped_author
         if scope is not None:
@@ -269,7 +319,12 @@ def bind_mixed_routing(release: MixedRoutingRelease):
             )
 
         async def configured(stage):
-            result = await observe(stage)
+            if observe_dynamic is not None:
+                # The installed roster handles ordinary pooled roles. Preserve
+                # native-only effect preflight for other explicitly delegated roles.
+                result = await observe_dynamic(stage, ())
+            else:
+                result = await observe(stage)
             return NativeRunner.CONFIGURED if result is NativeRunner.CONFIGURED else None
 
         async def reserve(stage, choice, review=None):
@@ -358,10 +413,16 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 )
             return None
 
-        install_provider_roster(
-            orchestrator, publication, discovery, observe, reserve, configured,
-            pooled_lifecycle_roles=("assess", "publish"),
-        )
+        if dynamic_roster is None:
+            install_provider_roster(
+                orchestrator, publication, discovery, observe, reserve, configured,
+                pooled_lifecycle_roles=("assess", "publish"),
+            )
+        else:
+            dynamic_roster.install(
+                orchestrator, publication, discovery, observe_dynamic, reserve, configured,
+                pooled_lifecycle_roles=("assess", "publish"),
+            )
         if guarded is not None:
             install_guarded_review_recovery(orchestrator, publication, guarded)
         if reviewers:
@@ -373,7 +434,12 @@ def bind_mixed_routing(release: MixedRoutingRelease):
         if type(release.observe_owner) is OrdinaryRouteOwner and release.observe_owner.repository == "maldous/uif":
             install_prepared_author(
                 orchestrator, publication, project="UIF",
-                admits_source=release.observe_owner.admits_prepared_source,
+                admits_source=(
+                    replace(owner, native_roles=(owner.native_roles or frozenset()) | {"author"})
+                    .admits_prepared_source if dynamic_roster is not None
+                    and "author" in dynamic_roster.enrolled_roles(**owner_scope)
+                    else owner.admits_prepared_source
+                ),
             )
 
     return install

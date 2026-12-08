@@ -5,6 +5,7 @@ supplies exact qualified entries backed by its authenticated account, sender
 and current observations; this module exposes a changing set to Native Core.
 No authentication, credential handling, raw catalogue parsing or I/O lives here.
 """
+from contextvars import ContextVar
 from dataclasses import dataclass
 from math import isfinite
 from typing import Callable
@@ -13,7 +14,7 @@ from .native_model_adapter import Unavailable
 from .provider_discovery import NormalProviderDiscovery
 from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability, select_route
 from .quota_handoff import FRESH_SECONDS, TOKEN
-from .stokowski_native_provider_runner import NativeRunner, NativeStage, install_provider_roster
+from .stokowski_native_provider_runner import NativeRunner, NativeStage, ProviderSnapshot, install_provider_roster
 from .stokowski_provider_observer import (
     OwnerProviderRequest, observe_provider_request,
 )
@@ -116,6 +117,12 @@ class QualifiedModelRoster:
 
         return accept
 
+    def enrolled_roles(self, *, workspace_id, project_id, repository):
+        """Roles are policy enrollment, independent of current model availability."""
+        return frozenset(role for source in self._sources
+                         if (source.workspace_id, source.project_id, source.repository)
+                         == (workspace_id, project_id, repository) for role in source.roles)
+
     def _current(self):
         now = self.clock()
         if not _time(now):
@@ -163,7 +170,7 @@ class QualifiedModelRoster:
             return None
         return await source.reserve(stage, choice, review)
 
-    def bind_observer(self, observe_owner, *, installed_discovery=None):
+    def bind_observer(self, observe_owner, *, installed_discovery=None, _installed_ids=None):
         """The current Native owner explicitly admits the refreshed route set.
 
         Owner signature: (stage, advertised_qualified_routes) -> OwnerProviderRequest.
@@ -174,13 +181,18 @@ class QualifiedModelRoster:
             raise ValueError("The dynamic roster requires the current Native owner")
         if installed_discovery is not None and type(installed_discovery) is not NormalProviderDiscovery:
             raise ValueError("Expected existing Native discovery")
-        installed = () if installed_discovery is None else installed_discovery.adapters
-        installed_ids = {adapter.route.route_id for adapter in installed}
+        reserved_ids = set() if _installed_ids is None else _installed_ids
+
+        def installed_adapters():
+            adapters = () if installed_discovery is None else installed_discovery.adapters
+            reserved_ids.update(adapter.route.route_id for adapter in adapters)
+            return adapters
 
         async def observe(stage):
             if type(stage) is not NativeStage:
                 raise Unavailable("Provider observer requires a native stage")
-            snapshot = {key: value for key, value in self._current().items() if key not in installed_ids}
+            installed = installed_adapters()
+            snapshot = {key: value for key, value in self._current().items() if key not in reserved_ids}
             routes = tuple(a.route for a in installed) + tuple(row.route for _, row in snapshot.values())
             owner = await observe_owner(stage, routes)
             if owner is None or owner is NativeRunner.CONFIGURED:
@@ -188,8 +200,13 @@ class QualifiedModelRoster:
             if type(owner) is not OwnerProviderRequest:
                 return observe_provider_request(stage, owner, (), lambda _: None, self.clock)
             current = self._current()
+            current_installed = installed_adapters()
+            installed = tuple(adapter for adapter in installed
+                              if any(other is adapter for other in current_installed))
+            installed_ids = {adapter.route.route_id for adapter in installed}
             snapshot = {key: pair for key, pair in snapshot.items()
-                        if key in current and current[key][0] is pair[0] and current[key][1] is pair[1]}
+                        if key not in reserved_ids and key in current
+                        and current[key][0] is pair[0] and current[key][1] is pair[1]}
             adapters = installed + tuple(_Adapter(row.route, source.project, source.capabilities)
                                          for source, row in snapshot.values())
 
@@ -211,17 +228,40 @@ class QualifiedModelRoster:
         """
         if type(discovery) is not NormalProviderDiscovery or not callable(reserve_installed):
             raise ValueError("Expected existing Native discovery and reservation")
-        fixed = {adapter.route.route_id: adapter.route for adapter in discovery.adapters}
-        observe = self.bind_observer(observe_owner, installed_discovery=discovery)
+        reserved_ids = {adapter.route.route_id for adapter in discovery.adapters}
+        observe_roster = self.bind_observer(observe_owner, installed_discovery=discovery,
+                                            _installed_ids=reserved_ids)
+        # Core observes and reserves a stage in the same native task. Retain
+        # exact sender ownership without a global cache or cross-task state.
+        observed_ports = ContextVar("uif_dynamic_provider_ports", default=None)
+
+        async def observe(stage):
+            observed_ports.set(None)
+            snapshot = await observe_roster(stage)
+            if type(snapshot) is ProviderSnapshot:
+                fixed = {adapter.route.route_id: adapter for adapter in discovery.adapters}
+                observed_ports.set((stage, snapshot.request, {
+                    route.route_id: fixed.get(route.route_id) for route in snapshot.routes
+                }))
+            return snapshot
 
         async def reserve(stage, choice, review=None):
-            configured = fixed.get(choice.route.route_id)
-            if configured is not None:
-                if choice.route != configured:
+            observation = observed_ports.get()
+            if (observation is None or observation[0] != stage
+                    or observation[1] != choice.observation.request
+                    or choice.route.route_id not in observation[2]):
+                return None
+            original = observation[2][choice.route.route_id]
+            fixed = {adapter.route.route_id: adapter for adapter in discovery.adapters}
+            reserved_ids.update(fixed)
+            if original is not None:
+                if original is not fixed.get(choice.route.route_id) or original.route != choice.route:
                     return None
                 if review is None:
                     return await reserve_installed(stage, choice)
                 return await reserve_installed(stage, choice, review)
+            if choice.route.route_id in reserved_ids:
+                return None
             return await self.reserve(stage, choice, review)
 
         return install_provider_roster(

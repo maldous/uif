@@ -152,4 +152,19 @@ class DynamicRosterTest(unittest.IsolatedAsyncioTestCase):
                 await reserve(self.stage, choice)
                 sender.assert_awaited_once()
 
+            fixed_choice = select_route(authority, routes=(static,), observations=snapshot.observations,
+                                        now=self.time, owner_paused=False, pending_original=False,
+                                        registered_clients={"groq": "opencode"})
+            # Live implementations may atomically replace .adapters on a
+            # qualified catalogue event. A removed fixed reservation isn't
+            # rerouted, and new catalogue adapters are visible immediately.
+            new_route = replace(static, route_id="new-fixed", model="new-fixed-generation")
+            new_adapter = replace(adapter, route=new_route, project=lambda ev, request:
+                                  RouteAvailability(new_route, request, "available", 105, 125,
+                                                    "b"*64, True, True, True))
+            discovery.adapters = (new_adapter,)
+            self.assertIsNone(await reserve(self.stage, fixed_choice))
+            self.assertEqual(set((await observe(self.stage)).routes), {new_route, fresh})
+            fixed_sender.assert_awaited_once()
+
         await discovery.run(run)
