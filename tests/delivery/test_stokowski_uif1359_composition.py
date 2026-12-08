@@ -157,12 +157,16 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
         )
         clock = lambda: self.now.timestamp()
         owner = OrdinaryRouteOwner(root, route.workspace_id, route.project_id, route.repository,
-                                   "a" * 40, (route,), frozenset({"assess", "review", "publish"}))
-        release = mixed.MixedRoutingRelease(
+                                   "a" * 40, (), frozenset({"assess", "author", "review", "publish"}))
+        existing = mixed.MixedRoutingRelease(
             NormalProviderDiscovery((), clock=clock, interval=30, timeout=5), owner,
-            ordinary_author=scope, ordinary_author_port=port,
             openrouter_catalogue=OpenRouterCatalogueReader(clock=clock, planner=ProviderCatalogueRefresh("openrouter", 1800)),
         )
+        release = mixed.enroll_foo_openrouter_author(existing, scope=scope, port=port)
+        self.assertEqual(existing.observe_owner.routes, ())
+        self.assertIs(release.openrouter_catalogue, existing.openrouter_catalogue)
+        self.assertIs(release.discovery, existing.discovery)
+        self.assertEqual(release.observe_owner.native_roles, frozenset({"assess", "review", "publish"}))
         publication = Mock()
         orchestrator = Mock()
         with patch.object(mixed, "install_provider_roster") as roster, \

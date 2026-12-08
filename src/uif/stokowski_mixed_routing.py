@@ -54,7 +54,6 @@ class MixedRoutingRelease:
     ]], ...] = ()
     composition: UIF1359CompositionPorts | None = None
     ordinary_author: OrdinaryCoreAuthorScope | None = None
-    ordinary_author_port: OpenRouterAuthorPort | None = None
     ordinary_publisher: GitHubPublisherExecutionBinding | None = None
     check_requirements: UIFCheckRequirementsSource | None = None
     openrouter_catalogue: OpenRouterCatalogueReader | None = None
@@ -62,6 +61,42 @@ class MixedRoutingRelease:
     stock_author: StockNativeAuthorPort | None = None
     stock_assessment: StockNativeAssessmentPort | None = None
     ordinary_hosted_reviews: tuple[OrdinaryStockReviewerPort, ...] = ()
+    ordinary_author_port: OpenRouterAuthorPort | None = None
+
+
+def enroll_foo_openrouter_author(base, *, scope, port):
+    """Append the scoped protected adapter without changing the existing roster.
+
+    This is release composition, not installer approval, authority issuance or
+    service activation. Callers must supply the independently enrolled scope
+    and port; current model eligibility still comes from the normal roster.
+    """
+    if (type(base) is not MixedRoutingRelease or type(base.observe_owner) is not OrdinaryRouteOwner
+            or type(scope) is not OrdinaryCoreAuthorScope or type(port) is not OpenRouterAuthorPort
+            or scope.route != port.route or base.ordinary_author is not None
+            or base.ordinary_author_port is not None or base.openrouter_catalogue is None):
+        raise ValueError("Expected an exact enrolled Foo OpenRouter author")
+    owner = base.observe_owner
+    route = scope.route
+    if (
+        scope.workspace.parent != owner.workspace_root
+        or (route.workspace_id, route.project_id, route.repository)
+        != (owner.workspace_id, owner.project_id, owner.repository)
+        or any(existing.route_id == route.route_id for existing in owner.routes)
+        or any(adapter.route.route_id == route.route_id for adapter in base.discovery.adapters)
+        or any(existing.route_id == route.route_id for existing, _ in base.hosted)
+    ):
+        raise ValueError("Enrolled Foo OpenRouter author conflicts with the existing roster")
+    roles = (frozenset({"assess", "review", "publish"}) if owner.native_roles is None
+             else owner.native_roles - {"author"})
+    enrolled = replace(owner, routes=(*owner.routes, route), native_roles=roles)
+    assessment = base.stock_assessment
+    if assessment is not None:
+        if assessment.owner is not owner:
+            raise ValueError("Existing stock assessment owner differs from the shared roster")
+        assessment = replace(assessment, owner=enrolled)
+    return replace(base, observe_owner=enrolled, stock_assessment=assessment,
+                   ordinary_author=scope, ordinary_author_port=port)
 
 
 def bind_mixed_routing(release: MixedRoutingRelease):
