@@ -1,0 +1,101 @@
+from contextlib import nullcontext
+from dataclasses import asdict, replace
+from pathlib import Path
+import unittest
+from unittest.mock import Mock, patch
+
+from uif.effect_authority import Scope, SourcePin
+from uif.handoff_store import Hold, digest
+from uif.quota_handoff import LinearKey
+from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+from uif.stokowski_cloudflare.ordinary_admission_evidence import ApprovedOrdinaryAdmission, CurrentOrdinarySource
+from uif.stokowski_cloudflare.ordinary_grant_caller import FirstOrdinaryGrant
+from uif.stokowski_cloudflare.ordinary_provisioning import OrdinaryPlan
+from uif.stokowski_cloudflare.ordinary_provisioning_caller import ReviewedOrdinaryWorkspace
+from uif.stokowski_cloudflare.remote_authority import NativeAssignment
+from uif.stokowski_control_writable_provision import ReviewedWritableControlPlan
+from uif.stokowski_foo_writable_policy import (
+    bind_foo_writable_policy_reader, bind_foo_writable_admission_leaves,
+)
+from uif.stokowski_writable_native_admission import WritableNativeAuthorAdmission
+
+_MOD = "uif.stokowski_foo_writable_policy"
+
+
+class FooWritablePolicyTest(unittest.TestCase):
+    def setUp(self):
+        key = LinearKey("670a0a00-5534-469a-86d8-ed1077cd0000",
+                        "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0", "00000000-0000-4000-8000-000000000042")
+        scope = Scope("1447590493", key)
+        source = SourcePin("maldous/uif", "develop", "a" * 40, "a" * 40, "b" * 40)
+        self.installation = "c" * 64
+        self.root = Path("/var/lib/native/uif")
+        self.leaf_root = Path("/var/lib/native/admissions")
+        self.assignment = NativeAssignment(scope, source, "d" * 64, "e" * 64, 4, ("native-attempt",))
+        self.hint = OrdinaryAdmissionCandidate("UIF", key.issue_id, self.assignment.scope_sha256)
+        plan = OrdinaryPlan("UIF", "UIF-42", "investigate", self.assignment)
+        checkout = ReviewedOrdinaryWorkspace(plan, Path("/protected/uif.bundle"), "f" * 64, "0" * 64)
+        checkout = replace(checkout, approved_workspace_sha256=digest(checkout.preimage()))
+        grant = FirstOrdinaryGrant("original", scope, source, "native-session", "native-attempt",
+                                   self.assignment.reconstruction_sha256, 2000, "1" * 64, 4096)
+        self.approved = ReviewedWritableControlPlan(checkout, grant, ("src/owned.py",))
+        raw = ApprovedOrdinaryAdmission(plan, grant, self.root, checkout.approved_workspace_sha256,
+                                        self.installation)
+        self.envelope = {"schema": "uif.foo-writable-author-policy/1",
+            "installation_sha256": self.installation, "entries": [
+                {"ordinary": asdict(raw) | {"workspace_root": str(self.root)},
+                 "approved_paths": ["src/owned.py"], "decision_sha256": digest(self.approved.proof())},
+            ]}
+        self.source = Mock(return_value=CurrentOrdinarySource(source, source.base,
+                                                            checkout.bundle, checkout.bundle_sha256))
+        self.policy = bind_foo_writable_policy_reader(policy_path=Path("/etc/uif/writable.json"),
+            policy_sha256=digest(self.envelope), installation_sha256=self.installation,
+            workspace_root=self.root, observe_source=self.source)
+        self.admission = WritableNativeAuthorAdmission("UIF", plan.issue_identifier, replace(self.assignment,
+            expected_grant_sha256=digest(grant.body()["grant"])), self.root / plan.issue_identifier,
+            (1, 2), self.approved.approved_paths, "a" * 64)
+        self.read_control = Mock(return_value=self.admission)
+        self.observe_placement = Mock(return_value={})
+        self.leaf = bind_foo_writable_admission_leaves(root=self.leaf_root,
+            installation_sha256=self.installation, workspace_root=self.root, native_uid=1000,
+            policy=self.policy, read_control_original=self.read_control,
+            observe_native_placement=self.observe_placement)
+
+    def read_leaf(self):
+        return self.leaf.read(self.hint.project, self.hint.issue_id, self.hint.scope_sha256)
+
+    def test_policy_proves_exact_plan_and_returns_separately_pinned_digest(self):
+        with patch(_MOD + ".protected_record", return_value=self.envelope):
+            self.assertEqual(self.policy.read_plan(self.hint), self.approved)
+            self.assertEqual(self.policy.read_pin(self.hint), digest(self.approved.proof()))
+
+    def test_ordinary_policy_or_unpinned_path_decision_never_authorizes(self):
+        for values in ({"schema": "uif.ordinary-approved-plans/1"}, {"entries": []}):
+            with patch(_MOD + ".protected_record", return_value=self.envelope | values):
+                with self.assertRaises(Hold):
+                    self.policy.read_plan(self.hint)
+        self.source.assert_not_called()
+
+    def test_leaf_publication_and_read_use_exact_control_and_native_observations(self):
+        with patch(_MOD + ".protected_record", return_value=self.envelope):
+            with patch(_MOD + "._protected_directory", return_value=nullcontext(10)):
+                with patch(_MOD + ".os.getresuid", return_value=(0, 0, 0)):
+                    with patch(_MOD + "._placement") as placement:
+                        with patch(_MOD + "._publish_at") as publish:
+                            self.assertEqual(self.leaf.publish(self.hint), self.admission)
+                placement.assert_called_once_with(self.admission, self.root, 1000, {})
+                fd, name, raw, uid = publish.call_args.args
+                self.assertEqual((fd, name, uid), (10, self.hint.issue_id + ".json", 0))
+                with patch(_MOD + "._read_record_at", return_value=raw) as read:
+                    self.assertEqual(self.read_leaf(), self.admission)
+                read.assert_called_once_with(10, self.hint.issue_id + ".json", 0)
+
+    def test_root_cannot_publish_without_current_enrolled_control_original(self):
+        self.read_control.return_value = None
+        with patch(_MOD + ".protected_record", return_value=self.envelope):
+            with patch(_MOD + ".os.getresuid", return_value=(0, 0, 0)):
+                with patch(_MOD + "._publish_at") as write:
+                    with self.assertRaises(Hold):
+                        self.leaf.publish(self.hint)
+        write.assert_not_called()
+        self.observe_placement.assert_not_called()
