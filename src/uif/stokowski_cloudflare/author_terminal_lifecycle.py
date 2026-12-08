@@ -7,6 +7,7 @@ import subprocess
 from threading import Thread
 
 from ..handoff_store import Hold, require
+from ..native_model_adapter import Unavailable
 from ..stokowski_writable_author_runtime import WritableAuthorRuntime
 from .assess_observer_lifecycle import _serve
 from .author_terminal_transport import (
@@ -26,11 +27,16 @@ _AUTHORITY_CONTROL = Path("/run/uif-local-authority-candidate/control.sock")
 
 
 def _unit_pid(unit):
-    result = subprocess.check_output(
-        ("/usr/bin/systemctl", "show", "-p", "MainPID", "--value", unit),
-        stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={"LC_ALL": "C"},
-        timeout=3, text=True)
-    return int(result.strip())
+    try:
+        result = subprocess.check_output(
+            ("/usr/bin/systemctl", "show", "-p", "MainPID", "--value", unit),
+            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={"LC_ALL": "C"},
+            timeout=3, text=True)
+        pid = int(result.strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise Hold("foo_author_enrolled_pid_unavailable") from None
+    require(pid > 0, "foo_author_enrolled_pid_unavailable")
+    return pid
 
 
 def _native_pid():
@@ -64,7 +70,7 @@ def _serve_control_observer(handler):
                     with listener.accept()[0] as conn:
                         try:
                             handler(conn)
-                        except (Hold, OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
+                        except (Unavailable, Hold, OSError, KeyError, TypeError, ValueError):
                             continue
 
             thread = Thread(target=serve, daemon=True, name="native-author-control-observer")
