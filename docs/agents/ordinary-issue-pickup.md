@@ -798,6 +798,15 @@ owner supplies the private socket, account epoch, tool-policy readback and
 per-attempt capture authority. Verify the socket peer and daemon working
 directory on that private unit before selecting it.
 
+When the pinned site already composes live assessment and its provider limits,
+call `install_foo_writer_on_roster` once with that final mixed release and the
+writer's protected inputs. This appends the enrolled writer before installing
+the shared provider runner; it does not relabel any Assess adapter or alter the
+current reviewer or publisher. Leave live dispatch disabled for Author until
+Native has a distinct writable admission, a prepared workspace and the
+owner's matching file grant. An ordinary no-write grant, an open writer
+listener, or the assembled roster alone does not prove any of these.
+
 When the same site enrolls both the private writer and the current guarded
 reviewer, call `prepare_foo_writer_release` with the writer's protected inputs.
 Inside the site's single `install_model_runner(orchestrator, publication)` callback,

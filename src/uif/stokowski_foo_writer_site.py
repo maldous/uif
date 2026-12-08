@@ -164,6 +164,23 @@ def prepare_foo_writer_release(base, *, release, route, stock, owner_pid, creden
     return finalize
 
 
+def install_foo_writer_on_roster(base, orchestrator, publication, *, writer_inputs=None):
+    """Mount a complete existing roster, optionally with its enrolled Foo writer.
+
+    The pinned production caller passes the assessed release *after* constructing
+    the existing hosted readers, diagnostics and caps. Never install a second
+    native runner around that release. Supplying writer inputs requests the
+    protected writer; failures propagate instead of silently switching to a
+    configured writer or reconstructing the grant from a checkout.
+    """
+    if writer_inputs is not None:
+        if type(writer_inputs) is not dict:
+            raise ValueError("Expected the protected Foo writer site inputs")
+        base = prepare_foo_writer_release(base, **writer_inputs)(publication)
+    bind_mixed_routing(base)(orchestrator, publication)
+    return base
+
+
 def bind_foo_writer_site(base, *, release, route, stock, owner_pid, credential_epoch,
                          verify_enrolled_policy, limit_id, max_turn_seconds, capture_authority=None,
                          author_adapter=None, read_author_grant=None, thread_tool_policy=None):

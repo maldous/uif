@@ -70,6 +70,35 @@ class FooWriterSiteTests(TestCase):
         self.inputs["verify_enrolled_policy"].assert_not_awaited()
         self.inputs["capture_authority"].assert_not_awaited()
 
+    def test_assessment_site_mounts_existing_roster_and_enrolled_author_once(self):
+        orchestrator, publication = object(), object()
+        with patch.object(site, "bind_mixed_routing", wraps=mixed.bind_mixed_routing) as mixed_binding, patch(
+            "uif.stokowski_mixed_routing.install_provider_roster"
+        ) as roster, patch("uif.stokowski_mixed_routing.install_prepared_author"):
+            authored = site.install_foo_writer_on_roster(
+                self.base, orchestrator, publication,
+                writer_inputs={**self.inputs, "author_adapter": self.author_adapter},
+            )
+        mixed_binding.assert_called_once_with(authored)
+        roster.assert_called_once()
+        self.assertEqual(roster.call_args.args[2].adapters, (self.assessment_adapter, self.author_adapter))
+        self.assertIs(roster.call_args.args[0], orchestrator)
+        self.assertIs(roster.call_args.args[1], publication)
+        self.assertIsNone(self.base.stock_author)
+        self.assertIsInstance(authored.stock_author, StockNativeAuthorPort)
+
+    def test_assessment_site_does_not_fall_back_after_invalid_writer_inputs(self):
+        orchestrator, publication = object(), object()
+        with patch.object(site, "bind_mixed_routing") as mixed_binding:
+            with self.assertRaisesRegex(ValueError, "enrolled author discovery"):
+                site.install_foo_writer_on_roster(
+                    self.base, orchestrator, publication, writer_inputs=self.inputs,
+                )
+            mixed_binding.assert_not_called()
+            self.assertIs(site.install_foo_writer_on_roster(self.base, orchestrator, publication), self.base)
+        mixed_binding.assert_called_once_with(self.base)
+        mixed_binding.return_value.assert_called_once_with(orchestrator, publication)
+
     def test_no_ambient_listener_or_unenrolled_writer(self):
         with self.assertRaisesRegex(ValueError, "enrolled author discovery"):
             site.bind_foo_writer_site(self.base, **self.inputs)
