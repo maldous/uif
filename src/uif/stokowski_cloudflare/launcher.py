@@ -309,13 +309,15 @@ class OrdinaryAdmissionCandidate:
 def configure(runner, orchestration, publication, *, policy: Path, database: Path,
               read_account_recovery=None, read_account_usage=None,
               open_fenced_connection=None, allows_native_dispatch=None, authority_lifecycle=None,
-              provider_discovery=None, ordinary_owner_admission=None):
+              provider_discovery=None, ordinary_owner_admission=None, assess_only=False):
     """Bind existing native ports from the protected launch composition.
 
     The optional asynchronous ordinary-admission port selects the enrolled
     owner action out of process; it must honor its original journal and
     transport deadline. The worker has no owner credentials and consumes
     only the protected native admission record, never the port's response.
+    In explicit Assess-only mode, Native still owns pause and capacity. New
+    ordinary dispatch is masked and existing retry timers retain their rows.
     """
     if provider_discovery is not None and type(provider_discovery) is not NormalProviderDiscovery:
         raise ValueError('Expected installed normal provider discovery')
@@ -326,6 +328,9 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     if mode not in {'cloudflare', 'codex', 'both'}:
         raise ValueError('Unknown Stokowski provider mode')
     managed_only = authority_lifecycle is not None and mode == 'codex'
+    if (type(assess_only) is not bool or (assess_only and (
+            not managed_only or not callable(getattr(authority_lifecycle, 'assess_only_admission', None))))):
+        raise ValueError('Assess-only mode requires the protected Native admission reader')
     owner_admit_batch = getattr(ordinary_owner_admission, 'batch', None)
     if ordinary_owner_admission is not None:
         from .stock_codex import StockCodexBinding
@@ -450,6 +455,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     recipient = ContextVar('native_recipient_dispatch', default=None)
     openrouter_selection = ContextVar('native_openrouter_selection', default=None)
     polling = ContextVar('ordinary_owner_candidate_poll', default=None)
+    admin_assessment = ContextVar('native_admin_assessment', default=None)
     recipient_prologue = None
     if (authority_lifecycle is not None and not managed_only
             and 'prepare_turn_thread' in NativeTurnBinding.__dataclass_fields__
@@ -938,7 +944,40 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             pass
         return False, None
 
+    def select_admin_assessment(owner, issue):
+        """Only the enrolled Native reader can choose an Assess-only original."""
+        if (owner.project_name != 'UIF'
+                or orchestration.state_key(issue.state) not in READY_STATES
+                or issue.id in owner.retry_attempts or issue.id in owner._input_hold_repairs
+                or owner._issue_state_runs.get(issue.id, 1) != 1
+                or owner._issue_current_state.get(issue.id) not in (None, 'investigate', 'assess')
+                or not original_eligible(owner, issue)):
+            return None
+        stage = owner._states_for(issue).get('assess')
+        if (stage is None or stage.type != 'agent' or not stage.admission_review
+                or stage.permission_mode != 'plan' or stage.session != 'fresh' or stage.publication
+                or getattr(stage.hooks, 'on_stage_enter', None)
+                or stage.runner not in {'codex', 'cloudflare'}):
+            return None
+        # Never consume a caller-supplied static admissions row here.
+        scope = publication.scope(issue)
+        try:
+            record = authority_lifecycle.assess_only_admission(owner.project_name, issue.id, scope)
+        except (OSError, ValueError, KeyError, RuntimeError):
+            return None
+        if (type(record) is not dict or set(record) != {
+                'project', 'scope_sha256', 'attempt', 'read_paths', 'write_roots'}
+                or record['project'] != owner.project_name or record['scope_sha256'] != scope
+                or type(record['attempt']) is not str or not record['attempt']
+                or record['read_paths'] != [] or record['write_roots'] != []):
+            return None
+        return record
+
     def eligible(owner, issue, **kwargs):
+        if assess_only:
+            return (kwargs.get('retry_entry') is None and owner.project_name in projects
+                    and native_allowed(owner, issue, selecting=True)
+                    and select_admin_assessment(owner, issue) is not None)
         scan = polling.get()
         if (scan is not None and scan[0] is owner and scan[1] is asyncio.current_task()
                 and scan[3].get(issue.id) is issue):
@@ -984,11 +1023,56 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                                                       'source_candidate_sha256', 'review_of'))
                 and not record['read_paths'] and not record['write_roots'])
 
+    def dispatch_admin_assessment(owner, issue, attempt_num):
+        # A stale dispatch invocation must not release a different worker's slot.
+        if issue.id in owner.running:
+            return None
+        if ((attempt_num is not None and (type(attempt_num) is not int or attempt_num != 0))
+                or issue.id not in owner._slot_held):
+            owner._release_slot(issue.id)
+            return None
+        task = owner._tasks.get(issue.id)
+        if task is not None and not task.done():
+            return None
+        record = select_admin_assessment(owner, issue)
+        if record is None:
+            owner._release_slot(issue.id)
+            return None
+        previous_state = owner._issue_current_state.get(issue.id)
+        selected = (owner, issue.id, record)
+        marker = admin_assessment.set(selected)
+        try:
+            # Skip the legacy Codex/Workers AI capacity and reservations.
+            # The installed mixed runner selects only its enrolled Assess
+            # routes after Native binds the exact claim and workspace.
+            with authority_lifecycle.bind_dispatch(
+                    owner, issue, record['scope_sha256'], record, stage='assess'):
+                owner._issue_current_state[issue.id] = 'assess'
+                return original_dispatch(owner, issue, attempt_num)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            if issue.id in owner.running:
+                raise
+            logger.warning('Native Assess-only admission held for %s (%s)',
+                           issue.identifier, type(error).__name__)
+            return None
+        finally:
+            admin_assessment.reset(marker)
+            if issue.id not in owner.running:
+                if previous_state is None:
+                    owner._issue_current_state.pop(issue.id, None)
+                else:
+                    owner._issue_current_state[issue.id] = previous_state
+                owner._release_slot(issue.id)
+
     def dispatch(owner, issue, attempt_num=None):
+        if assess_only and issue.id in owner.running:
+            return None
         if (owner.project_name not in projects or owner.pool is None
                 or owner.pool.is_paused(owner.project_name) or not native_allowed(owner, issue, selecting=True)):
             owner._release_slot(issue.id)
             return None
+        if assess_only:
+            return dispatch_admin_assessment(owner, issue, attempt_num)
         stages = admissions(owner, issue)
         if not stages:
             owner._release_slot(issue.id)
@@ -1262,6 +1346,10 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
 
     def authorize(issue, attempt, workspace):
         owner = context.get()
+        if admin_assessment.get() is not None:
+            # An unavailable or missing mixed roster must not send this
+            # request through the generic configured Codex/Workers AI path.
+            raise BudgetRefused('Assess-only dispatch requires the enrolled Assess roster')
         if not native_allowed(owner, issue):
             raise BudgetRefused('Exclusive native Workers AI dispatch is unavailable')
         stages = admissions(owner, issue)
@@ -1455,6 +1543,19 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     orchestration.Orchestrator._is_eligible = eligible
     orchestration.Orchestrator._run_worker = worker
 
+    if assess_only:
+        original_retry = orchestration.Orchestrator._handle_retry
+
+        async def handle_retry(owner, issue_id, expected=None):
+            if owner.project_name == 'UIF':
+                # The original handler reads Linear and can retire/replace a
+                # retry before it checks pool pause or dispatch eligibility.
+                # Assess-only admits fresh originals, not existing retries.
+                return None
+            return await original_retry(owner, issue_id, expected)
+
+        orchestration.Orchestrator._handle_retry = handle_retry
+
     if ordinary_owner_admission is not None:
         from .ordinary_owner_transport import ADMISSION_BATCH_LIMIT
 
@@ -1563,7 +1664,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             tick_locks.pop(owner, None)
 
         def fresh_ordinary_candidate(owner, issue):
-            if (owner.project_name not in projects or owner.pool is None
+            if (assess_only or owner.project_name not in projects or owner.pool is None
                     or owner.pool.is_paused(owner.project_name)
                     or not owner._has_slot()[0] or not native_allowed(owner, issue, selecting=True)
                     or not original_eligible(owner, issue)
@@ -1656,7 +1757,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 # A Backlog observation can cache the assessment entry without
                 # starting a run. Use the current Todo snapshot to replace only
                 # that provisional state. Keep every tracked or retained run.
-                if (managed_only and orchestration.state_key(issue.state) in {'todo', 'ready'}
+                if (managed_only and not assess_only
+                        and orchestration.state_key(issue.state) in {'todo', 'ready'}
                         and owner._intake_snapshot_custody(issue.id)
                             == (None, None, False, None, 'assess', 1, None)
                         and issue.id not in owner.retry_attempts

@@ -477,6 +477,7 @@ class NativeComposition:
         self._slot = ContextVar('native_original_linear_effect', default=None)
         self._recipient_execution = ContextVar('native_recipient_first_entry', default=None)
         self._fresh_assessment = ContextVar('native_fresh_assessment_result', default=None)
+        self._admin_assessment = ContextVar('native_admin_assessment', default=None)
         self._verified_assessment_report_sink = None
         self._successor_native_worker_qualified = False
         self._successor_stage_qualification = None
@@ -559,6 +560,27 @@ class NativeComposition:
                 or selected['assignment']['scope_sha256'] != scope_sha):
             return {}
         return selected['admissions']
+
+    def assess_only_admission(self, project, issue_id, scope_sha):
+        """Select only the protected, non-standing UIF admin admission."""
+        if project != 'UIF':
+            return None
+        stages = self.ordinary_admissions(project, issue_id, scope_sha)
+        record = stages.get('assess') if set(stages) == {'assess'} else None
+        if not record or record.get('read_paths') or record.get('write_roots'):
+            return None
+        return record
+
+    def bound_assess_only(self, owner, issue, attempt):
+        pair = self._running.get()
+        if (pair is None or owner.project_name != 'UIF' or attempt is None
+                or attempt.state_name != 'assess' or owner.running.get(issue.id) is not attempt):
+            return None
+        grant, original = pair
+        if grant.scope.key.issue_id != issue.id or grant.attempts != (original.attempt_id,):
+            return None
+        record = self.assess_only_admission(owner.project_name, issue.id, grant.scope_sha256)
+        return pair if record and record['attempt'] == original.attempt_id else None
 
     def retained_ordinary_claim_hold_probe(self, project, issue_id, scope_sha):
         """Return the exact retained-claim observer only for a local dynamic leaf.
@@ -1234,6 +1256,7 @@ class NativeComposition:
                 record['attempt'] == fresh['attempt_id'].removesuffix('-assess') + '-investigate'):
             raise Hold('authority_marked_successor_first_entry_required')
         marked = fresh is not None and fresh['attempt_id'] == record['attempt']
+        admin = False
         if marked:
             require(stage == 'assess' and owner.project_name == 'OffMenu' and 'project_intake' in record
                     and grant.first_intent_sha256 == fresh['first_intent_sha256']
@@ -1275,9 +1298,18 @@ class NativeComposition:
             if owner.project_name == 'OffMenu':
                 claim = self.remote.acquire(grant, record['attempt'])
             else:
-                require(stage not in {'assess', 'independent-review', 'publish'}
+                admin = stage == 'assess' and record == self.assess_only_admission(
+                    owner.project_name, issue.id, scope_sha)
+                require((admin or stage not in {'assess', 'independent-review', 'publish'})
                         and not record.get('write_roots') and not record.get('project_intake'),
                         'authority_native_codex_only_project')
+                if admin:
+                    require(prior is None, 'authority_assess_only_original_already_claimed')
+                    cfg = owner._states_for(issue).get('assess')
+                    require(cfg is not None and cfg.type == 'agent' and cfg.admission_review
+                            and cfg.permission_mode == 'plan' and cfg.session == 'fresh'
+                            and not cfg.publication and not getattr(cfg.hooks, 'on_stage_enter', None),
+                            'authority_assess_only_native_stage')
                 claim = self.remote.acquire(grant, record['attempt'], project=owner.project_name)
         @contextmanager
         def bound_claim():
@@ -1285,9 +1317,11 @@ class NativeComposition:
             self._private_postimages[issue.id] = workspace_recovery_digest(path)
             binding = self._running.set((grant, claim))
             checkpoint_context = self._review_checkpoint_context.set((owner, issue, record))
+            marker = self._admin_assessment.set(issue.id if admin else None)
             try:
                 yield
             finally:
+                self._admin_assessment.reset(marker)
                 self._review_checkpoint_context.reset(checkpoint_context)
                 self._running.reset(binding)
 
@@ -3934,10 +3968,29 @@ def install_sinks(orchestration, composition, *, ordinary_completion_signal=None
                         return await announce_fresh(native, execution, *args, **kwargs)
                 if name == '_announce_state' and len(args) == 4 and not kwargs:
                     native_owner, issue, state, run = args
+                    if state == 'assess' and composition._admin_assessment.get() == issue.id:
+                        return None  # An admin assessment has no Linear tracking side effect.
                     if await composition.announce_protected_ordinary_start(native_owner, issue, state, run):
                         return None
                 if name == '_publish_run_report' and len(args) == 5 and not kwargs:
                     owner, issue, attempt, workspace, state = args
+                    if state == 'assess' and composition._admin_assessment.get() == issue.id:
+                        admin_pair = composition.bound_assess_only(owner, issue, attempt)
+                        require(admin_pair is not None, 'authority_assess_only_claim_changed')
+                        if attempt.status == 'succeeded':
+                            grant, original = admin_pair
+                            record = attempt.settlement_record
+                            require(record.get('assessment_result_sha256') is not None
+                                    and type(record.get('provider_receipt')) is dict
+                                    and record['provider_receipt'].get('role') == 'assess'
+                                    and record['provider_receipt'].get('session_id') == attempt.session_id,
+                                    'authority_assess_only_provider_result')
+                            record['assess_only'] = True
+                            # Provider session is already captured in its receipt.
+                            attempt.session_id = original.attempt_id
+                            record['session_id'] = attempt.session_id
+                            owner._save_settlement(issue, record)
+                        return None  # The dedicated local disposition owns the report.
                     context = composition.ordinary_read_only_context(owner, issue, attempt)
                     if context is not None and state == attempt.state_name and attempt.status == 'succeeded':
                         grant, original = context
@@ -4379,6 +4432,71 @@ def install_sinks(orchestration, composition, *, ordinary_completion_signal=None
                     orchestration.logger.warning('Ordinary refill awaits the current owner for %s', issue.identifier)
         return True
 
+    async def settle_admin_assess(owner, issue, attempt, grant, original):
+        from .read_only_settlement import accepted_completion
+
+        record = attempt.settlement_record
+        run = owner._issue_state_runs.get(issue.id, 1)
+        text = record.get('result_text')
+        raw = text.encode('utf-8') if type(text) is str else b''
+        intent, receipt = record.get('provider_intent'), record.get('provider_receipt')
+        require(record.get('assess_only') is True and record.get('phase') == 'report-unknown'
+                and record.get('state') == 'assess' and record.get('run') == run
+                and record.get('scope_sha256') == grant.scope_sha256
+                and record.get('session_id') == original.attempt_id
+                and record.get('original_status') == 'succeeded'
+                and record.get('report_posted') is False and not record.get('attempted')
+                and record.get('expected_report_body') is None
+                and not record.get('publication_event')
+                and 0 < len(raw) <= 256 * 1024
+                and sha256(raw).hexdigest() == record.get('assessment_result_sha256')
+                and type(intent) is dict and type(receipt) is dict and intent.get('role') == 'assess'
+                and bool(receipt.get('session_id'))
+                and receipt == dict(intent, session_id=receipt['session_id']),
+                'authority_assess_only_retained_result')
+        path = composition.verify_workspace(owner, issue, grant)
+        require(await asyncio.to_thread(composition.current_no_write, original)
+                and composition.bound_assess_only(owner, issue, attempt) is not None,
+                'authority_assess_only_claim_changed')
+        key = grant.claim(composition.remote.identity).request_id
+        args = {'fence': asdict(original.lease.fence), 'attempt_id': original.attempt_id,
+                'run': run, 'intent_sha256': digest(intent), 'result_sha256': sha256(raw).hexdigest()}
+        expected = digest({'schema': 'uif.assess-only-no-write-completion/1', **args,
+                           'report': {'kind': 'suppressed'}})
+        request = dict(args, claim_request_id=key, grant_sha256=grant.expected_grant_sha256)
+        request['request_id'] = digest({'schema': 'uif.assess-only-attestation/1', **request})
+        directory = path / '.git/uif-original-effects'
+        _retain_handoff_original(directory, key + '.assess-only-result',
+            wire({'schema': 'uif.assess-only-result/1', 'control_request': request,
+                  'intent': intent, 'provider_receipt': receipt, 'result_text': text}), 512 * 1024)
+        try:
+            observed = await asyncio.to_thread(composition.remote.transport.request,
+                '/v1/completion/read', {'current': asdict(original.lease)}, allow_absent=True)
+        except Hold:
+            observed = None
+        if not accepted_completion(observed, original.lease.fence, expected):
+            attempt.error = 'Assess-only result retained; awaits enrolled Control attestation'
+            return False
+        require(owner.running.get(issue.id) is attempt and attempt.settlement_record is record,
+                'authority_assess_only_owner_changed')
+        composition.retain_settled(grant, original, path)
+        record.update(phase='complete', target=None, event=None, assess_only_completion_sha256=expected)
+        try:
+            owner._save_settlement(issue, record)
+        except Exception:
+            record['phase'] = 'report-unknown'
+            record.pop('assess_only_completion_sha256', None)
+            raise
+        attempt.error = None
+        attempt.status = 'succeeded'
+        owner._finish_worker_bookkeeping(issue, attempt)
+        owner.claimed.discard(issue.id)
+        try:
+            await asyncio.to_thread(composition.try_release, grant, path)
+        except Hold:
+            orchestration.logger.warning('Assess-only result settled; exact release pending for %s', issue.identifier)
+        return True
+
     async def settle_bound(native_owner, issue, attempt):
         terminal = await terminal_recovery.resume(native_owner, issue, attempt)
         if terminal is not None:
@@ -4396,6 +4514,11 @@ def install_sinks(orchestration, composition, *, ordinary_completion_signal=None
             if mark is not None and mark['attempt_id'] == attempt.session_id:
                 return await settle_approved_successor(native_owner, issue, attempt, attempt.settlement_record)
         with composition.settlement_context(native_owner, issue, attempt) as (grant, original):
+            if (composition._admin_assessment.get() == issue.id
+                    or attempt.settlement_record.get('assess_only') is True):
+                require(composition.bound_assess_only(native_owner, issue, attempt) is not None,
+                        'authority_assess_only_claim_changed')
+                return await settle_admin_assess(native_owner, issue, attempt, grant, original)
             if composition.ordinary_read_only_context(native_owner, issue, attempt) is not None:
                 result = await settle_read_only(native_owner, issue, attempt, grant, original)
                 if result is not None:
