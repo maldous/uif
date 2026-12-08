@@ -19,6 +19,22 @@ PROVISIONING_LIMIT = 64 * 1024
 _UUID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}')
 
 
+def is_ordinary_no_write_stage(project, scope, source, stage):
+    """Accept the existing path or the exact UIF Assess-only plan type.
+
+    This predicate confers no authority. The approved plan, enrolled Control
+    grant, prepared workspace, and Native execution checks are still required.
+    Standing intake continues to construct investigate plans only.
+    """
+    return stage == 'investigate' or (
+        stage == 'assess' and project == 'UIF'
+        and scope.key.project_id == 'ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0'
+        and scope.repository_id == '1447590493'
+        and source.repository == 'maldous/uif'
+        and source.branch == 'develop'
+    )
+
+
 @dataclass(frozen=True)
 class OrdinaryPlan:
     """Owner-approved workflow and work identity, not untrusted Linear instructions."""
@@ -37,7 +53,9 @@ class OrdinaryPlan:
                 and len(self.attempt.attempts) == 1 and self.attempt.previous is None
                 and self.attempt.first_intent_sha256 is None,
                 'ordinary_provisioning_candidate')
-        require(type(self.stage) is str and self.stage == 'investigate'
+        require(type(self.stage) is str
+                and is_ordinary_no_write_stage(self.project, self.attempt.scope,
+                                              self.attempt.source, self.stage)
                 and type(self.read_paths) is tuple and self.read_paths == (),
                 'ordinary_provisioning_plan')
 

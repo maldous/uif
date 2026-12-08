@@ -9,6 +9,7 @@ from uuid import UUID
 from ..effect_authority import Scope, SourcePin, pinned_sha
 from ..handoff_store import decode, require, wire
 from ..quota_handoff import LinearKey
+from .ordinary_provisioning import is_ordinary_no_write_stage
 from .remote_authority import NativeAssignment
 
 
@@ -80,7 +81,8 @@ def verify_record(raw, issue_id, *, schema, limit, identity, epoch, workspace_id
     admissions = record['admissions']
     require(type(admissions) is dict and len(admissions) == 1, 'ordinary_provisioning_admissions')
     state, admission = next(iter(admissions.items()))
-    require(state == 'investigate' and type(admission) is dict and admission == {
+    require(is_ordinary_no_write_stage(record['project'], typed, source, state)
+            and type(admission) is dict and admission == {
         'project': record['project'], 'scope_sha256': data['scope_sha256'],
         'attempt': data['attempts'][0], 'read_paths': [], 'write_roots': []},
         'ordinary_provisioning_admissions')
