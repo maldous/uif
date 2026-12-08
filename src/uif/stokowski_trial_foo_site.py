@@ -33,7 +33,7 @@ class OrdinaryAuthorOwner:
 
     scope: OrdinaryCoreAuthorScope
     launch: object
-    read_account: object
+    read_account: object | None = None
 
 
 @dataclass(frozen=True)
@@ -69,7 +69,8 @@ def bind_foo_trial_site(site, publication):
             type(site.ordinary_owner) is not OrdinaryAuthorOwner
             or site.ordinary_owner.scope != site.workspace
             or not callable(site.ordinary_owner.launch)
-            or not callable(site.ordinary_owner.read_account)
+            or (site.ordinary_owner.read_account is not None
+                and not callable(site.ordinary_owner.read_account))
             or site.systemd is not None or site.snapshot_directory is not None
             or (site.endpoint.issue_id, site.endpoint.scope_sha256, site.endpoint.client_uid)
             != (site.workspace.issue_id, site.workspace.scope_sha256, site.workspace.publisher_uid)

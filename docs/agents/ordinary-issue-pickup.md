@@ -351,8 +351,10 @@ an exact tool-capable free model endpoint, and current free-account evidence.
 The protected relay retains the current original and verifies its generations.
 This registration neither grants writable intake nor starts a receiver. A fixed receiver's pinned configuration must
 supply `FooTrialSite(ordinary_owner=OrdinaryAuthorOwner(...), systemd=None)`
-with matching approved Native scope and the isolated owner launch and
-readback callbacks. The isolated launcher supplies its own child root and
+with matching approved Native scope and the isolated owner launch callback.
+Omit a receiver-side account readback unless separately enrolled: Core can
+reuse its protected redacted account observer for the same credential epoch
+without copying a key to the child. The isolated launcher supplies its own child root and
 does not take a legacy snapshot directory. The ordinary receiver will not
 substitute the trial worker, relay, account reader or unit.
 
