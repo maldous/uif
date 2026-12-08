@@ -154,6 +154,7 @@ class ControlLaunchBinding:
     prepare_candidate: object = None
     prepare_candidates: object = None
     assess_wake_ingress: object = None
+    author_settlement_ingress: object = None
 
     def __post_init__(self):
         release = pinned_sha(self.release_binding_sha256)
@@ -336,7 +337,7 @@ def build_control_role_ports(*, assembly, binding):
     custodian.  This composition keeps their input authority explicit and does
     not merge them with admission or use a synthetic replacement callback.
     """
-    from .ordinary_role_assembly import EnrolledAssembly
+    from .ordinary_role_assembly import AUTHOR_SETTLEMENT_SCHEMA, EnrolledAssembly
 
     require(type(assembly) is EnrolledAssembly and assembly.role == 'control'
             and assembly.uid == binding.control_uid
@@ -345,13 +346,20 @@ def build_control_role_ports(*, assembly, binding):
             'ordinary_control_launch_assembly')
     peers = dict(assembly.peer_uids)
     old = {'admission': binding.native_uid, 'completion': binding.native_uid}
-    assess_wake = assembly.schema == 'uif.ordinary-role-assembly/7'
-    review_ready = assembly.schema in ('uif.ordinary-role-assembly/6', 'uif.ordinary-role-assembly/7')
+    author_settlement = assembly.schema == AUTHOR_SETTLEMENT_SCHEMA
+    assess_wake = author_settlement or assembly.schema == 'uif.ordinary-role-assembly/7'
+    review_ready = assess_wake or assembly.schema == 'uif.ordinary-role-assembly/6'
     if review_ready:
         expected = {**old, 'review-ready': binding.reviewer_uid}
         if assess_wake:
             require(callable(binding.assess_wake_ingress), 'assess_wake_control_binding')
             expected['assess-wake'] = binding.native_uid
+        if author_settlement:
+            from .author_terminal_lifecycle import CONTROL_AUTHOR_SETTLEMENT
+            require(dict(assembly.endpoints).get('author-settlement') ==
+                    OwnerEndpoint(CONTROL_AUTHOR_SETTLEMENT, binding.control_uid)
+                    and callable(binding.author_settlement_ingress), 'author_settlement_control_binding')
+            expected['author-settlement'] = binding.native_uid
         require(peers == expected
                 and callable(binding.review_ready_ingress),
                 'ordinary_control_launch_review_ready_assembly')
@@ -366,4 +374,6 @@ def build_control_role_ports(*, assembly, binding):
         ports['review-ready'] = binding.review_ready_ingress
     if assess_wake:
         ports['assess-wake'] = binding.assess_wake_ingress
+    if author_settlement:
+        ports['author-settlement'] = binding.author_settlement_ingress
     return ports, binding.recovery_tick

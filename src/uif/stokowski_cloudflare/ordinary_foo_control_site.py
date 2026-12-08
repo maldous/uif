@@ -308,8 +308,13 @@ def get_inputs(*, assembly, stop):
 
     material, sources = load_control_host_binding(assembly=assembly)
     binding = build_control_binding(material=material, sources=sources)
-    if assembly.schema == 'uif.ordinary-role-assembly/7':
+    from .ordinary_role_assembly import AUTHOR_SETTLEMENT_SCHEMA
+    if assembly.schema in ('uif.ordinary-role-assembly/7', AUTHOR_SETTLEMENT_SCHEMA):
         from dataclasses import replace
         from .assess_only_completion import bind_foo_assess_control_wake
         binding = replace(binding, assess_wake_ingress=bind_foo_assess_control_wake(material=material))
+    if assembly.schema == AUTHOR_SETTLEMENT_SCHEMA:
+        from .author_terminal_lifecycle import build_foo_author_settlement_lane
+        binding = replace(binding, author_settlement_ingress=build_foo_author_settlement_lane(
+            material=material, transport=binding.transport))
     return {'binding': binding}
