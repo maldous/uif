@@ -1,0 +1,129 @@
+from contextvars import ContextVar
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+from uif.effect_authority import AuthorityIdentity, ClaimFence, Completion, Lease, ReleaseReceipt, Scope, SourcePin
+from uif.handoff_store import Hold, decode, digest
+from uif.provider_pool import ProviderRoute
+from uif.quota_handoff import LinearKey
+from uif.stokowski_cloudflare.remote_authority import NativeAssignment
+from uif.stokowski_cloudflare.shared_admission import NativeClaim
+from uif.stokowski_writable_native_admission import WritableNativeAuthorAdmission
+from uif.stokowski_writable_author_runtime import AuthorControlCompletion, bind_writable_author_runtime
+
+_MODULE = "uif.stokowski_writable_author_runtime"
+
+
+class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.workspace = self.root / "UIF-42"
+        self.workspace.mkdir(mode=0o700)
+        (self.workspace / ".git").mkdir(mode=0o700)
+        self.issue = SimpleNamespace(id="00000000-0000-4000-8000-000000000042", identifier="UIF-42")
+        identity = AuthorityIdentity("authority", "a" * 64, "b" * 64, "native")
+        key = LinearKey("670a0a00-5534-469a-86d8-ed1077cd0000",
+                        "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0", self.issue.id)
+        scope = Scope("1447590493", key)
+        source = SourcePin("maldous/uif", "develop", "a" * 40, "b" * 40, "c" * 40)
+        fence = ClaimFence(scope, source, identity.session_id, 4, 1, "lease", identity.authority_id,
+                           identity.deployment_sha256, identity.policy_sha256)
+        self.claim = NativeClaim("UIF", "opaque-attempt", Lease(fence, 1100))
+        self.assignment = NativeAssignment(scope, source, "c" * 64, "d" * 64, 4,
+                                           (self.claim.attempt_id,), expected_grant_sha256="e" * 64)
+        st = self.workspace.stat()
+        inode = st.st_dev, st.st_ino
+        self.admission = WritableNativeAuthorAdmission("UIF", self.issue.identifier, self.assignment,
+                                                        self.workspace, inode, ("src/owned.py",), "f" * 64)
+        self.route = ProviderRoute("exact", "codex", "codex", "writer", "1" * 64, "2" * 64, "3" * 64,
+                    "4" * 64, key.workspace_id, key.project_id, source.repository, frozenset({"author"}))
+        self.remote = SimpleNamespace(
+            identity=identity, read_claim=Mock(return_value=self.claim), acquire=Mock(return_value=self.claim),
+            verify_claim=Mock(return_value=True), clock=Mock(return_value=datetime.fromtimestamp(1000, timezone.utc)),
+            release=Mock(), transport=SimpleNamespace(request=Mock()))
+        self.composition = SimpleNamespace(remote=self.remote, _running=ContextVar("running", default=None),
+                                           _private_postimages={}, _seen_fences={})
+        self.owner = SimpleNamespace(project_name="UIF", running={}, retry_attempts={}, claimed=set(),
+            _issue_state_runs={self.issue.id: 3}, _finish_worker_bookkeeping=Mock(),
+            cfg=SimpleNamespace(workspace=SimpleNamespace(resolved_root=lambda: self.root)),
+            pool=SimpleNamespace(is_paused=Mock(return_value=False)))
+        self.read_admission = Mock(return_value=self.admission)
+        self.observe_workspace = Mock()
+        self.read_control = AsyncMock(return_value=None)
+        self.callbacks = bind_writable_author_runtime(composition=self.composition, native_uid=1000,
+            read_admission=self.read_admission, observe_workspace=self.observe_workspace,
+            resolve_terminal_route=lambda admission, provider: self.route, read_control_completion=self.read_control)
+        self.provider = {"route_id": self.route.route_id, "client": self.route.client, "model": self.route.model,
+                         "role": "author", "invocation": "0" * 32, "session_id": "provider-session",
+                         "author_workspace_receipt": "{}"}
+        self.attempt = SimpleNamespace(attempt=0, status="succeeded", state_name="investigate",
+            workspace_path=str(self.workspace), native_provider_receipt=self.provider,
+            settlement_record={"provider_receipt": self.provider})
+        self.receipt = SimpleNamespace(issue_id=self.issue.id, identifier=self.issue.identifier,
+            scope_sha256=self.assignment.scope_sha256, stage="investigate", role="author", run=3, attempt=0,
+            base_commit=source.head, workspace_directory=inode, preimage=(SimpleNamespace(path="src/owned.py"),))
+        self.evidence = self.workspace / ".git/uif-original-effects"
+
+    async def settle(self):
+        self.owner.running[self.issue.id] = self.attempt
+        self.owner.claimed.add(self.issue.id)
+        with patch(_MODULE + ".restore_native_author_receipt", return_value=self.receipt):
+            return await self.callbacks.settle_author_dispatch(self.owner, self.issue, self.attempt, self.admission)
+
+    async def test_bind_acquires_exact_original_and_restores_core_context(self):
+        self.remote.read_claim.side_effect = (None, self.claim)
+        with patch(_MODULE + "._placement") as placement:
+            with patch(_MODULE + ".workspace_recovery_digest", return_value="abc"):
+                with self.callbacks.bind_author_dispatch(self.owner, self.issue, self.admission):
+                    self.assertEqual(self.composition._running.get(), (self.assignment, self.claim))
+        self.remote.acquire.assert_called_once_with(self.assignment, self.claim.attempt_id, project="UIF")
+        self.assertEqual(placement.call_count, 2)
+        self.assertIsNone(self.composition._running.get())
+
+    async def test_bad_admission_or_prior_claim_inhibits_acquisition(self):
+        self.read_admission.return_value = None
+        with self.assertRaises(Hold):
+            with self.callbacks.bind_author_dispatch(self.owner, self.issue, self.admission):
+                self.fail("unexpected dispatch")
+        self.read_admission.return_value = self.admission
+        with patch(_MODULE + "._placement"):
+            with self.assertRaises(Hold):
+                with self.callbacks.bind_author_dispatch(self.owner, self.issue, self.admission):
+                    self.fail("unexpected dispatch")
+        self.remote.acquire.assert_not_called()
+
+    async def test_unknown_control_retains_terminal_without_release_or_transition(self):
+        self.assertFalse(await self.settle())
+        saved, = self.evidence.glob("*.author-only-terminal")
+        self.assertIsNone(decode(saved.read_bytes())["successor"])
+        self.assertEqual(self.attempt.status, "settling")
+        self.remote.release.assert_not_called()
+        self.owner._finish_worker_bookkeeping.assert_not_called()
+
+    async def test_acceptance_without_exact_shared_receipt_does_not_release(self):
+        completion = Completion(self.claim.lease.fence, True, "9" * 64)
+        self.read_control.side_effect = lambda _, sha: AuthorControlCompletion(completion, sha)
+        self.remote.transport.request.return_value = None
+        self.assertFalse(await self.settle())
+        self.remote.release.assert_not_called()
+
+    async def test_exact_control_and_verified_shared_completion_release_original(self):
+        completion = Completion(self.claim.lease.fence, True, "9" * 64)
+        self.read_control.side_effect = lambda _, sha: AuthorControlCompletion(completion, sha)
+        self.remote.transport.request.return_value = {
+            "fence": asdict(self.claim.lease.fence), "accepted": True, "receipt_sha256": "9" * 64}
+        self.remote.release.return_value = ReleaseReceipt("uif.shared-lease.release/3", "original", "8" * 64, completion)
+        self.assertTrue(await self.settle())
+        self.remote.release.assert_called_once_with(completion)
+        released, = self.evidence.glob("*.author-only-release")
+        self.assertEqual(decode(released.read_bytes())["completion"], asdict(completion))
+        self.owner._finish_worker_bookkeeping.assert_called_once_with(self.issue, self.attempt)
+        self.assertEqual(self.attempt.status, "controller-settled")
+        self.assertNotIn(self.issue.id, self.owner.claimed)
