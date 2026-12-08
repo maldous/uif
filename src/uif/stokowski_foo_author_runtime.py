@@ -143,3 +143,62 @@ class FooAuthorStartup:
                 yield
             finally:
                 self._owner_running = False
+
+
+def build_enrolled_foo_author_ports(*, composition, installation_sha256, release_sha256,
+                                    read_control_decision, observe_workspace, resolve_terminal_route,
+                                    prepare_release):
+    """Compose the selected Foo role using only enrolled readers and senders.
+
+    Called by the pinned outer owner site. The three site readers/factories are
+    not sourced from a tracker issue, environment variable or public catalogue.
+    This binds no listeners and performs no claims, filesystem preparation or
+    provider calls until its callers enter the existing Native lifecycle.
+    """
+    from pathlib import Path
+
+    from .effect_authority import pinned_sha
+    from .stokowski_cloudflare.author_terminal_lifecycle import (
+        bind_foo_native_author_completion_reader, mount_foo_native_author_observers,
+    )
+    from .stokowski_cloudflare.native_composition import NativeComposition
+    from .stokowski_cloudflare.remote_authority import RemoteAuthority, UnixAuthorityTransport
+    from .stokowski_writable_author_runtime import bind_writable_author_runtime
+    from .stokowski_writable_native_admission import bind_native_author_admission
+
+    installation = pinned_sha(installation_sha256)
+    release = pinned_sha(release_sha256)
+    if (type(composition) is not NativeComposition
+            or not all(callable(callback) and not _async(callback) for callback in (
+                read_control_decision, observe_workspace, resolve_terminal_route, prepare_release,
+            ))):
+        raise ValueError("Expected the enrolled local Author owner and exact site readers")
+    remote = composition.remote
+    if (type(remote) is not RemoteAuthority or type(remote.transport) is not UnixAuthorityTransport
+            or (remote.transport._unix_path, remote.transport._unix_uid, remote.transport._unix_dir_uid)
+            != (Path("/run/uif-local-authority-candidate/native.sock"), 0, 0)):
+        raise ValueError("Expected the enrolled Foo Native authority socket")
+
+    read_admission = bind_native_author_admission(
+        workspace_root=Path("/var/lib/uif-stokowski/native-core-workspaces/uif"), native_uid=1000,
+        native_identity=remote.identity, installation_sha256=installation,
+        read_control_decision=read_control_decision, observe_grant=remote.observe_native_assignment,
+        observe_workspace=observe_workspace,
+    )
+    read_completion = bind_foo_native_author_completion_reader(release_sha256=release)
+    runtime = bind_writable_author_runtime(
+        composition=composition, native_uid=1000, read_admission=read_admission,
+        observe_workspace=observe_workspace, resolve_terminal_route=resolve_terminal_route,
+        read_control_completion=read_completion,
+    )
+
+    def owner_lifecycle(owner):
+        return mount_foo_native_author_observers(
+            composition=composition, owner=owner, author_runtime=runtime,
+            resolve_terminal_route=resolve_terminal_route, release_sha256=release,
+        )
+
+    return FooAuthorRuntimePorts(
+        read_admission, runtime.bind_author_dispatch, runtime.settle_author_dispatch,
+        prepare_release, owner_lifecycle,
+    )

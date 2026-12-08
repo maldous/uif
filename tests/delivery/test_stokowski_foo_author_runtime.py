@@ -85,3 +85,77 @@ class FooAuthorRuntimeTests(unittest.TestCase):
             self.runtime.prepare_roster(self.base, object())
         with self.assertRaises(ValueError):
             FooAuthorRuntimePorts(self.admission, self.bind, Mock(), self.prepare, self.lifecycle)
+
+
+class EnrolledFooAuthorFactoryTests(unittest.TestCase):
+    def setup_composition(self):
+        from uif.stokowski_cloudflare.native_composition import NativeComposition
+        from uif.stokowski_cloudflare.remote_authority import RemoteAuthority, UnixAuthorityTransport
+
+        remote = object.__new__(RemoteAuthority)
+        remote.identity = object()
+        remote.transport = UnixAuthorityTransport(
+            "/run/uif-local-authority-candidate/native.sock", peer_uid=0, directory_uid=0,
+        )
+        return NativeComposition(remote, Path("/opt/uif-stokowski/enrolled-foo/native.json"))
+
+    def test_real_factory_uses_one_release_pin_and_exact_readers_without_starting(self):
+        from uif.stokowski_foo_author_runtime import build_enrolled_foo_author_ports
+
+        composition = self.setup_composition()
+        decision, workspace, terminal, prepare = (Mock() for _ in range(4))
+        release, installation = "a" * 64, "b" * 64
+        mount_name = "uif.stokowski_cloudflare.author_terminal_lifecycle.mount_foo_native_author_observers"
+        reader_name = "uif.stokowski_cloudflare.author_terminal_lifecycle.bind_foo_native_author_completion_reader"
+        runtime_name = "uif.stokowski_writable_author_runtime.bind_writable_author_runtime"
+        admission_name = "uif.stokowski_writable_native_admission.bind_native_author_admission"
+        with (
+            patch(mount_name) as mount,
+            patch(reader_name) as reader,
+            patch(runtime_name, return_value=SimpleNamespace(
+                bind_author_dispatch=Mock(), settle_author_dispatch=AsyncMock(),
+            )) as runtime,
+            patch(admission_name) as preclaim,
+        ):
+            ports = build_enrolled_foo_author_ports(
+                composition=composition, installation_sha256=installation,
+                release_sha256=release, read_control_decision=decision,
+                observe_workspace=workspace, resolve_terminal_route=terminal, prepare_release=prepare,
+            )
+            self.assertIsInstance(ports, FooAuthorRuntimePorts)
+            preclaim.assert_called_once_with(
+                workspace_root=Path("/var/lib/uif-stokowski/native-core-workspaces/uif"),
+                native_uid=1000, native_identity=composition.remote.identity,
+                installation_sha256=installation, read_control_decision=decision,
+                observe_grant=composition.remote.observe_native_assignment, observe_workspace=workspace,
+            )
+            reader.assert_called_once_with(release_sha256=release)
+            runtime.assert_called_once_with(
+                composition=composition, native_uid=1000, read_admission=preclaim.return_value,
+                observe_workspace=workspace, resolve_terminal_route=terminal,
+                read_control_completion=reader.return_value,
+            )
+            self.assertIs(ports.prepare_release, prepare)
+            self.assertIs(ports.bind_dispatch, runtime.return_value.bind_author_dispatch)
+            self.assertIs(ports.settle_dispatch, runtime.return_value.settle_author_dispatch)
+            mount.assert_not_called()
+            for callback in (decision, workspace, terminal, prepare):
+                callback.assert_not_called()
+            owner = object()
+            self.assertIs(ports.owner_lifecycle(owner), mount.return_value)
+            mount.assert_called_once_with(
+                composition=composition, owner=owner, author_runtime=runtime.return_value,
+                resolve_terminal_route=terminal, release_sha256=release,
+            )
+
+    def test_refuses_foreign_transport_or_missing_protected_reader(self):
+        from uif.stokowski_foo_author_runtime import build_enrolled_foo_author_ports
+
+        args = dict(composition=self.setup_composition(), installation_sha256="b" * 64,
+                    release_sha256="a" * 64, read_control_decision=Mock(),
+                    observe_workspace=Mock(), resolve_terminal_route=Mock(), prepare_release=Mock())
+        with self.assertRaisesRegex(ValueError, "exact site readers"):
+            build_enrolled_foo_author_ports(**{**args, "observe_workspace": None})
+        args["composition"].remote.transport._unix_path = Path("/run/different/native.sock")
+        with self.assertRaisesRegex(ValueError, "Native authority socket"):
+            build_enrolled_foo_author_ports(**args)
