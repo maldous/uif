@@ -22,7 +22,7 @@ from .ordinary_completion_recovery import CompletionRecoveryPage
 from .ordinary_owner_transport import AssessAdmissionHint, OwnerEndpoint
 from .ordinary_owner_runtime import bind_split_control_admission
 from .native_composition import OrdinaryCompletionSignal
-from .remote_authority import AccessTransport
+from .remote_authority import AccessTransport, UnixAuthorityTransport, is_authority_transport
 from .standing_policy_store import bind_standing_policy_snapshot
 
 
@@ -133,7 +133,7 @@ class ControlLaunchBinding:
     control_uid: int
     identity: AuthorityIdentity
     control_identity: AuthorityIdentity
-    transport: AccessTransport
+    transport: AccessTransport | UnixAuthorityTransport
     workspace_roots: dict
     native_endpoint: OwnerEndpoint
     writer_endpoint: OwnerEndpoint
@@ -169,7 +169,7 @@ class ControlLaunchBinding:
                 and self.native_uid != self.control_uid
                 and type(self.identity) is AuthorityIdentity
                 and type(self.control_identity) is AuthorityIdentity
-                and type(self.transport) is AccessTransport
+                and is_authority_transport(self.transport)
                 and type(self.native_endpoint) is OwnerEndpoint
                 and self.native_endpoint.uid == self.native_uid
                 and type(self.writer_endpoint) is OwnerEndpoint

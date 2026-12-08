@@ -12,7 +12,7 @@ from ..effect_authority import Scope, SourcePin, pinned_sha
 from ..handoff_store import Hold, require
 from ..quota_handoff import LinearKey
 from .launcher import OrdinaryAdmissionCandidate
-from .remote_authority import AccessTransport
+from .remote_authority import is_authority_transport
 
 
 _ROUTE = '/v1/candidate/read'
@@ -98,7 +98,7 @@ class OrdinaryCandidateAuthorityBatch:
     """One exact bounded advisory call over the already enrolled native transport."""
 
     def __init__(self, transport, *, installation_sha256, coordinator_epoch):
-        require(type(transport) is AccessTransport, 'ordinary_candidate_batch_transport')
+        require(is_authority_transport(transport), 'ordinary_candidate_batch_transport')
         self._transport = transport
         self._installation = pinned_sha(installation_sha256)
         self._epoch = _epoch(coordinator_epoch, 'ordinary_candidate_batch_epoch')

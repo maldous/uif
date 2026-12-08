@@ -9,7 +9,7 @@ from ..quota_handoff import token
 from .native_composition import (
     _handoff_directory, _publish_private_original, _retained_handoff_bytes,
 )
-from .remote_authority import AccessTransport, AuthorityUnavailable
+from .remote_authority import AuthorityUnavailable, is_authority_transport
 
 _NAME = 'ordinary-grant.original'
 _LIMIT = 16_384
@@ -63,7 +63,7 @@ class FixedOrdinaryGrantCaller:
     """
 
     def __init__(self, transport, *, control_identity, installation_sha256, original_directory):
-        require(type(transport) is AccessTransport and type(control_identity) is AuthorityIdentity,
+        require(is_authority_transport(transport) and type(control_identity) is AuthorityIdentity,
                 'ordinary_grant_owner_binding')
         self._transport = transport
         self._control = control_identity

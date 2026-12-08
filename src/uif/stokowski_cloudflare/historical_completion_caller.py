@@ -10,7 +10,7 @@ from .native_composition import (
     _handoff_directory, _publish_private_original, _retained_handoff_bytes,
 )
 from .read_only_settlement import accepted_completion, completion_digest, verified_native_result
-from .remote_authority import AccessTransport, AuthorityUnavailable
+from .remote_authority import AuthorityUnavailable, is_authority_transport
 
 _NAME = 'historical-completion.original'
 _LIMIT = 16_384
@@ -77,7 +77,7 @@ class FixedHistoricalCompletionCaller:
 
     def __init__(self, transport, *, control_identity, installation_sha256, original_directory,
                  resolve_reviewed_original):
-        require(type(transport) is AccessTransport and type(control_identity) is AuthorityIdentity
+        require(is_authority_transport(transport) and type(control_identity) is AuthorityIdentity
                 and callable(resolve_reviewed_original), 'historical_completion_owner_binding')
         self._transport = transport
         self._control = control_identity
