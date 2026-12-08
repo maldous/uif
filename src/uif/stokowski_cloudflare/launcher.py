@@ -309,7 +309,8 @@ class OrdinaryAdmissionCandidate:
 def configure(runner, orchestration, publication, *, policy: Path, database: Path,
               read_account_recovery=None, read_account_usage=None,
               open_fenced_connection=None, allows_native_dispatch=None, authority_lifecycle=None,
-              provider_discovery=None, ordinary_owner_admission=None, assess_only=False):
+              provider_discovery=None, ordinary_owner_admission=None, assess_only=False,
+              author_admission=None, bind_author_dispatch=None, settle_author_dispatch=None):
     """Bind existing native ports from the protected launch composition.
 
     The optional asynchronous ordinary-admission port selects the enrolled
@@ -331,6 +332,16 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     if (type(assess_only) is not bool or (assess_only and (
             not managed_only or not callable(getattr(authority_lifecycle, 'assess_only_admission', None))))):
         raise ValueError('Assess-only mode requires the protected Native admission reader')
+    author_ports = (author_admission, bind_author_dispatch, settle_author_dispatch)
+    if any(port is not None for port in author_ports):
+        if (not assess_only or not all(callable(port) for port in author_ports)
+                or not (iscoroutinefunction(settle_author_dispatch)
+                        or iscoroutinefunction(getattr(settle_author_dispatch, '__call__', None)))):
+            raise ValueError('Scoped Author dispatch requires the enrolled Native claim and settlement ports')
+        from ..stokowski_writable_native_admission import WritableNativeAuthorAdmission
+        if not all(iscoroutinefunction(getattr(orchestration.Orchestrator, name, None)) for name in (
+                '_announce_state', '_publish_run_report', '_on_worker_exit')):
+            raise ValueError('Scoped Author dispatch requires the existing Native worker entry and exit hooks')
     owner_admit_batch = getattr(ordinary_owner_admission, 'batch', None)
     if ordinary_owner_admission is not None:
         from .stock_codex import StockCodexBinding
@@ -456,6 +467,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     openrouter_selection = ContextVar('native_openrouter_selection', default=None)
     polling = ContextVar('ordinary_owner_candidate_poll', default=None)
     admin_assessment = ContextVar('native_admin_assessment', default=None)
+    admin_author = ContextVar('native_admin_author', default=None)
     recipient_prologue = None
     if (authority_lifecycle is not None and not managed_only
             and 'prepare_turn_thread' in NativeTurnBinding.__dataclass_fields__
@@ -973,11 +985,45 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             return None
         return record
 
+    def select_admin_author(owner, issue):
+        """Before taking a claim, re-read exact enrolled writable source."""
+        if (author_admission is None or owner.project_name != 'UIF'
+                or owner.pool is None or owner.pool.is_paused(owner.project_name)
+                or orchestration.state_key(issue.state) != orchestration.state_key(owner.cfg.linear_states.active)
+                or issue.id in owner.retry_attempts or issue.id in owner._input_hold_repairs
+                or owner._issue_current_state.get(issue.id) not in (None, 'investigate')
+                or not original_eligible(owner, issue)):
+            return None
+        terminal = {orchestration.state_key(state) for state in owner.cfg.terminal_linear_states()}
+        if any(not blocker.state or orchestration.state_key(blocker.state) not in terminal
+               for blocker in issue.blocked_by):
+            return None
+        stage = owner._states_for(issue).get('investigate')
+        if (stage is None or stage.type != 'agent' or stage.permission_mode not in ('plan', 'workspace-write', 'auto')
+                or stage.session != 'fresh' or stage.publication or stage.runner != 'codex'
+                or getattr(stage.hooks, 'on_stage_enter', None) or getattr(owner.cfg.hooks, 'before_run', None)):
+            return None
+        scope = publication.scope(issue)
+        try:
+            admission = author_admission(owner.project_name, issue.id, scope)
+            if (type(admission) is WritableNativeAuthorAdmission
+                    and (admission.project, admission.issue_identifier, admission.assignment.scope.key.issue_id,
+                         admission.assignment.scope_sha256, admission.workspace)
+                    == (owner.project_name, issue.identifier, issue.id, scope,
+                        owner.cfg.workspace.resolved_root().resolve() / issue.identifier)
+                    and len(admission.assignment.attempts) == 1
+                    and admission.approved_paths):
+                return admission
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError):
+            pass
+        return None
+
     def eligible(owner, issue, **kwargs):
         if assess_only:
             return (kwargs.get('retry_entry') is None and owner.project_name in projects
                     and native_allowed(owner, issue, selecting=True)
-                    and select_admin_assessment(owner, issue) is not None)
+                    and (select_admin_assessment(owner, issue) is not None
+                         or select_admin_author(owner, issue) is not None))
         scan = polling.get()
         if (scan is not None and scan[0] is owner and scan[1] is asyncio.current_task()
                 and scan[3].get(issue.id) is issue):
@@ -1064,6 +1110,39 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     owner._issue_current_state[issue.id] = previous_state
                 owner._release_slot(issue.id)
 
+    def dispatch_admin_author(owner, issue, attempt_num, admission):
+        if issue.id in owner.running:
+            return None
+        if ((attempt_num is not None and (type(attempt_num) is not int or attempt_num != 0))
+                or issue.id not in owner._slot_held):
+            owner._release_slot(issue.id)
+            return None
+        task = owner._tasks.get(issue.id)
+        if task is not None and not task.done():
+            return None
+        previous = owner._issue_current_state.get(issue.id)
+        marker = admin_author.set((owner, issue.id, admission))
+        try:
+            # Only the authority can accept a matching current claim and
+            # workspace. The same bound original is inherited by this task.
+            with bind_author_dispatch(owner, issue, admission):
+                owner._issue_current_state[issue.id] = 'investigate'
+                return original_dispatch(owner, issue, attempt_num)
+        except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+            if issue.id in owner.running:
+                raise
+            logger.warning('Native scoped Author admission held for %s (%s)',
+                           issue.identifier, type(error).__name__)
+            return None
+        finally:
+            admin_author.reset(marker)
+            if issue.id not in owner.running:
+                if previous is None:
+                    owner._issue_current_state.pop(issue.id, None)
+                else:
+                    owner._issue_current_state[issue.id] = previous
+                owner._release_slot(issue.id)
+
     def dispatch(owner, issue, attempt_num=None):
         if assess_only and issue.id in owner.running:
             return None
@@ -1072,6 +1151,9 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             owner._release_slot(issue.id)
             return None
         if assess_only:
+            admission = select_admin_author(owner, issue)
+            if admission is not None:
+                return dispatch_admin_author(owner, issue, attempt_num, admission)
             return dispatch_admin_assessment(owner, issue, attempt_num)
         stages = admissions(owner, issue)
         if not stages:
@@ -1346,6 +1428,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
 
     def authorize(issue, attempt, workspace):
         owner = context.get()
+        if admin_author.get() is not None:
+            raise BudgetRefused('Scoped Author dispatch requires an enrolled Author roster sender')
         if admin_assessment.get() is not None:
             # An unavailable or missing mixed roster must not send this
             # request through the generic configured Codex/Workers AI path.
@@ -1542,6 +1626,42 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     orchestration.Orchestrator._dispatch = dispatch
     orchestration.Orchestrator._is_eligible = eligible
     orchestration.Orchestrator._run_worker = worker
+
+    if author_admission is not None:
+        owner_type = orchestration.Orchestrator
+        native_announce = owner_type._announce_state
+        native_report = owner_type._publish_run_report
+        native_exit = owner_type._on_worker_exit
+
+        def selected_author(owner, issue):
+            selection = admin_author.get()
+            return selection is not None and selection[0] is owner and selection[1] == issue.id
+
+        async def announce_state(owner, issue, state, run, *args, **kwargs):
+            if selected_author(owner, issue):
+                return None
+            return await native_announce(owner, issue, state, run, *args, **kwargs)
+
+        async def publish_run_report(owner, issue, attempt, workspace, state, *args, **kwargs):
+            if selected_author(owner, issue):
+                return None  # Result is retained by the exact scoped exit port.
+            return await native_report(owner, issue, attempt, workspace, state, *args, **kwargs)
+
+        async def on_worker_exit(owner, issue, attempt):
+            if not selected_author(owner, issue):
+                return await native_exit(owner, issue, attempt)
+            if (owner.running.get(issue.id) is not attempt
+                    or owner._tasks.get(issue.id) is not asyncio.current_task()
+                    or attempt.state_name != 'investigate'):
+                return None
+            # Never let a scoped Author terminal enter normal Review/Publish
+            # transitions or the unbounded retry handler. The protected
+            # settlement port owns terminal/no-start custody and reconciliation.
+            return await settle_author_dispatch(owner, issue, attempt, admin_author.get()[2])
+
+        owner_type._announce_state = announce_state
+        owner_type._publish_run_report = publish_run_report
+        owner_type._on_worker_exit = on_worker_exit
 
     if assess_only:
         original_retry = orchestration.Orchestrator._handle_retry

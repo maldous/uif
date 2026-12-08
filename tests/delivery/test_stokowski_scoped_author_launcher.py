@@ -1,0 +1,178 @@
+import asyncio
+from contextlib import contextmanager
+from dataclasses import replace
+from tempfile import TemporaryDirectory
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock, Mock, patch
+
+from uif.effect_authority import Scope, SourcePin
+from uif.quota_handoff import LinearKey
+from uif.stokowski_cloudflare.budget import BudgetRefused
+from uif.stokowski_cloudflare.launcher import configure
+from uif.stokowski_cloudflare.native_composition import NativeComposition
+from uif.stokowski_cloudflare.remote_authority import NativeAssignment
+from uif.stokowski_writable_native_admission import WritableNativeAuthorAdmission
+
+
+class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.root = Path("/var/lib/uif/scoped-workspaces")
+        self.key = LinearKey(*(f"00000000-0000-4000-8000-{i:012}" for i in range(1, 4)))
+        self.issue = SimpleNamespace(id=self.key.issue_id, identifier="UIF-3", state="In Progress", blocked_by=[])
+        assignment = NativeAssignment(
+            Scope("1447590493", self.key), SourcePin("maldous/uif", "develop", "a"*40, "b"*40, "c"*40),
+            "d"*64, "e"*64, 4, ("author-attempt",), expected_grant_sha256="f"*64)
+        self.author = WritableNativeAuthorAdmission("UIF", "UIF-3", assignment,
+                     self.root / "UIF-3", (2, 4), ("src/owned.py",), "9"*64)
+        self.admit = Mock(return_value=self.author)
+        self.terminal = AsyncMock()
+        self.events = []
+        self.publication = SimpleNamespace(scope=lambda issue: assignment.scope_sha256)
+        remote = SimpleNamespace(routes={})
+        self.lifecycle = NativeComposition(remote, '/unused', managed_codex=None)
+        self.lifecycle.managed_codex = object()
+        self.lifecycle.assess_only_admission = Mock(return_value=None)
+        self.lifecycle.current = Mock(return_value=None)
+
+        @contextmanager
+        def bind(owner, issue, decision):
+            self.assertIs(decision, self.author)
+            self.events.append("enrolled-binding")
+            self.lifecycle.current.return_value = object()
+            yield
+
+        self.bind = Mock(side_effect=bind)
+        test = self
+
+        class Owner:
+            project_name = "UIF"
+            pool = SimpleNamespace(is_paused=lambda _: False)
+            cfg = SimpleNamespace(
+                linear_states=SimpleNamespace(active="In Progress"),
+                hooks=SimpleNamespace(before_run=None),
+                terminal_linear_states=lambda: ["Done"],
+                workspace=SimpleNamespace(resolved_root=lambda: test.root))
+            _release_slot = Mock()
+            _announce_state = AsyncMock()
+            _publish_run_report = AsyncMock()
+            _on_worker_exit = AsyncMock()
+            _handle_retry = AsyncMock()
+
+            def __init__(self):
+                self.running = {}
+                self._tasks = {}
+                self._pending_gates = {}
+                self._issue_current_state = {}
+                self._issue_state_runs = {}
+                self.retry_attempts = {}
+                self._input_hold_repairs = {}
+                self._slot_held = {test.issue.id}
+
+            def _is_eligible(self, issue, **kwargs):
+                return issue.id == test.issue.id and issue.state in {"In Progress", "Todo"}
+
+            def _states_for(self, issue):
+                return {"investigate": SimpleNamespace(
+                    type="agent", permission_mode="plan", hooks=None, session="fresh",
+                    publication=None, runner="codex"),
+                    "assess": SimpleNamespace(type="agent", permission_mode="plan",
+                    hooks=None, session="fresh", publication=None, runner="codex", admission_review=True)}
+
+            def _dispatch(self, issue, attempt_num):
+                test.events.append("native-dispatch")
+                attempt = SimpleNamespace(state_name=self._issue_current_state[issue.id])
+                self.running[issue.id] = attempt
+                self._tasks[issue.id] = asyncio.create_task(self._run_worker(issue, attempt))
+                return "registered"
+
+            async def _run_worker(self, issue, attempt):
+                test.events.append(attempt.state_name)
+                if attempt.state_name == "investigate":
+                    with test.assertRaises(BudgetRefused):
+                        test.authorize(issue, attempt, test.author.workspace)
+                await self._announce_state(issue, attempt.state_name, 1)
+                await self._publish_run_report(issue, attempt, test.author.workspace, attempt.state_name)
+                await self._on_worker_exit(issue, attempt)
+
+        self.cfg = dict(provider_mode="codex", accounts=dict(zip(
+            ('UIF', 'OffMenu', 'ANQR', 'CIX', 'CQ'), (x * 32 for x in 'abcde'))),
+            projects=["UIF"], admissions={})
+        self.orchestration = SimpleNamespace(Orchestrator=Owner,
+            MultiOrchestrator=type("Multi", (), {"start": AsyncMock()}), logger=Mock(), state_key=str.lower)
+        self.defaults = (Owner._announce_state, Owner._publish_run_report, Owner._on_worker_exit)
+        self.owner = Owner()
+
+    def mount(self):
+        protected = patch("uif.stokowski_cloudflare.launcher._protected_json", return_value=self.cfg)
+        protected.start()
+        self.addCleanup(protected.stop)
+        scratch = TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        with patch("uif.stokowski_cloudflare.launcher.install_native_runner") as runner:
+            configure(SimpleNamespace(), self.orchestration, self.publication,
+                      policy=Path("/unused"), database=Path(scratch.name)/"fixture.sqlite",
+                      authority_lifecycle=self.lifecycle, assess_only=True,
+                      author_admission=self.admit, bind_author_dispatch=self.bind,
+                      settle_author_dispatch=self.terminal)
+        return runner.call_args.kwargs["authorize_turn"]
+
+    async def test_author_requires_exact_enrolled_binding_and_no_successor(self):
+        self.authorize = self.mount()
+        self.assertTrue(self.owner._is_eligible(self.issue))
+        self.assertEqual(self.owner._dispatch(self.issue), "registered")
+        await self.owner._tasks[self.issue.id]
+        self.assertEqual(self.events, ["enrolled-binding", "native-dispatch", "investigate"])
+        self.terminal.assert_awaited_once_with(self.owner, self.issue,
+                                              self.owner.running[self.issue.id], self.author)
+        for hook in self.defaults:
+            hook.assert_not_called()
+
+    async def test_invalid_mismatched_or_retained_author_never_enters(self):
+        self.mount()
+        for value in (None, replace(self.author, workspace=Path("/another/path")), {"attempt": "author"}):
+            self.admit.return_value = value
+            self.assertFalse(self.owner._is_eligible(self.issue))
+            self.assertIsNone(self.owner._dispatch(self.issue))
+        self.admit.return_value = self.author
+        self.owner.retry_attempts[self.issue.id] = object()
+        self.assertFalse(self.owner._is_eligible(self.issue))
+        self.bind.assert_not_called()
+        self.assertEqual(self.events, [])
+        self.terminal.assert_not_called()
+
+    async def test_paused_pool_and_stale_claim_do_not_dispatch(self):
+        self.mount()
+        self.owner.pool = SimpleNamespace(is_paused=lambda _: True)
+        self.assertIsNone(self.owner._dispatch(self.issue))
+        self.bind.assert_not_called()
+        self.owner.pool = SimpleNamespace(is_paused=lambda _: False)
+        self.bind.side_effect = ValueError("stale authority")
+        self.assertIsNone(self.owner._dispatch(self.issue))
+        self.assertEqual(self.owner._issue_current_state, {})
+        self.assertEqual(self.events, [])
+
+    async def test_assess_stays_on_existing_native_admission_and_exit(self):
+        self.mount()
+        self.issue.state = "Todo"
+        record = {"project": "UIF", "scope_sha256": self.author.assignment.scope_sha256,
+                  "attempt": "approved-assess", "read_paths": [], "write_roots": []}
+        self.lifecycle.assess_only_admission.return_value = record
+
+        @contextmanager
+        def assess_binding(owner, issue, scope, approved, **kwargs):
+            self.assertEqual(approved, record)
+            self.assertEqual(kwargs["stage"], "assess")
+            self.lifecycle.current.return_value = object()
+            yield
+
+        self.lifecycle.bind_dispatch = assess_binding
+        self.assertTrue(self.owner._is_eligible(self.issue))
+        self.assertEqual(self.owner._dispatch(self.issue), "registered")
+        await self.owner._tasks[self.issue.id]
+        self.admit.assert_not_called()
+        self.bind.assert_not_called()
+        self.terminal.assert_not_called()
+        self.assertEqual(self.events, ["native-dispatch", "assess"])
+        self.defaults[2].assert_awaited_once()
