@@ -36,7 +36,7 @@ def _pinned(path, expected, maximum=4 * 1024 * 1024):
 
 
 def render(launcher, assess_site, selection, *, author_site_sha256=None,
-           author_bridge_sha256=None):
+           author_bridge_sha256=None, authority_transport_pins=None):
     """Use byte-exact passed preimages; unarmed when no enrolled site is pinned."""
     if (author_site_sha256 is None) != (author_bridge_sha256 is None) or any(
         type(pin) is not str or not re.fullmatch(r"[0-9a-f]{64}", pin)
@@ -64,6 +64,13 @@ def render(launcher, assess_site, selection, *, author_site_sha256=None,
         "        author_runtime.install_roster(release, orchestrator, publication, preserve_assess=True)\n",
     )
     launcher_text = launcher.decode("utf-8")
+    if authority_transport_pins is not None:
+        prior, successor = authority_transport_pins
+        if any(type(v) is not str or re.fullmatch(r"[0-9a-f]{64}", v) is None
+               for v in (prior, successor)):
+            raise ValueError("Exact transport pins required")
+        launcher_text = _replace(launcher_text, f"(\"remote_authority\", '{prior}')",
+                                 f"(\"remote_authority\", '{successor}')")
     site_pin = _digest(site.encode("utf-8"))
     old_site_pin = _digest(assess_site)
     # Keep the launcher, closure and installer pin for the existing site mutually bound.
@@ -150,11 +157,13 @@ def main():
         parser.add_argument("--" + key + "-sha256", required=True)
     parser.add_argument("--author-site-sha256")
     parser.add_argument("--author-bridge-sha256")
+    parser.add_argument("--authority-transport-pins", nargs=2, metavar=("CURRENT", "REPLACEMENT"))
     args = parser.parse_args()
     output = render(
         _pinned(args.launcher, args.launcher_sha256), _pinned(args.assess_site, args.assess_site_sha256),
         _pinned(args.selection, args.selection_sha256),
         author_site_sha256=args.author_site_sha256, author_bridge_sha256=args.author_bridge_sha256,
+        authority_transport_pins=args.authority_transport_pins,
     )
     data = io.BytesIO()
     with ZipFile(data, "w") as archive:
