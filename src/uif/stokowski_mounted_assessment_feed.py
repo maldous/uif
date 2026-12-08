@@ -7,6 +7,7 @@ query provider catalogues, mount credentials, enable authoring, change caps,
 or submit inference. An unmounted or unqualified model is never admitted.
 """
 from dataclasses import dataclass, replace
+import logging
 from math import isfinite
 
 from .provider_discovery import Adapter, MetadataAdapter, NormalProviderDiscovery
@@ -72,6 +73,7 @@ def _bind_family(roster, enrollment, pairs):
 
     accept = roster.bind_source(EnrolledModelSource(enrollment, project, capabilities, reserve))
     qualified, last_tick = {}, -1
+    last_status = {}
 
     def publish(adapter, status):
         nonlocal last_tick
@@ -94,6 +96,15 @@ def _bind_family(roster, enrollment, pairs):
         accept(rows, observed_at=now, expires_at=max((row.expires_at for row in rows),
                                                      default=now + FRESH_SECONDS))
         last_tick = now
+        for bound_adapter, _ in pairs:
+            bound = bound_adapter.route
+            ready = bound.route_id in qualified
+            if last_status.get(bound.route_id) != ready:
+                logging.getLogger(__name__).info(
+                    "Authenticated roster feed: %s %s %s",
+                    bound.provider, bound.model, "qualified" if ready else "held",
+                )
+                last_status[bound.route_id] = ready
 
     def reader(adapter):
         async def read():
