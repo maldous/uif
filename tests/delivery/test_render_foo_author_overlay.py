@@ -73,3 +73,18 @@ class AuthorOverlayTests(unittest.TestCase):
         launch, site, selection = self.inputs()
         with self.assertRaises(ValueError):
             MODULE.render(launch + b"\n", site, selection)
+
+    def test_arm_existing_pins_only_exact_unarmed_overlay(self):
+        parked = MODULE.render(*self.inputs())
+        inputs = (parked["launch.py"], parked[MODULE._SITE], parked["selection.json"])
+        pins = dict(author_site_sha256="a"*64, author_bridge_sha256="b"*64)
+        active = MODULE.arm_existing(*inputs, **pins)
+        self.assertEqual(active[MODULE._SITE], parked[MODULE._SITE])
+        self.assertEqual(active["launch.py"], MODULE.render(*self.inputs(), **pins)["launch.py"])
+        self.assertEqual(json.loads(active["selection.json"])["launcher_sha256"],
+                         hashlib.sha256(active["launch.py"]).hexdigest())
+        with self.assertRaises(ValueError):
+            MODULE.arm_existing(inputs[0], inputs[1]+b"\n", inputs[2], **pins)
+        with self.assertRaises(ValueError):
+            MODULE.arm_existing(active["launch.py"], active[MODULE._SITE],
+                                active["selection.json"], **pins)

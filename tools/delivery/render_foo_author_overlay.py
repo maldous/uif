@@ -150,6 +150,39 @@ def render(launcher, assess_site, selection, *, author_site_sha256=None,
     return output
 
 
+def arm_existing(launcher, assess_site, selection, *, author_site_sha256, author_bridge_sha256):
+    """Pin one real owner against the already deployed, unarmed overlay."""
+    for pin in (author_site_sha256, author_bridge_sha256):
+        if type(pin) is not str or re.fullmatch(r"[0-9a-f]{64}", pin) is None:
+            raise ValueError("Both enrolled Author pins are required")
+    selector = json.loads(selection)
+    if (type(selector) is not dict or selector.get("schema") != "uif.stokowski-commissioned-normal/1"
+            or selector.get("unit") != "stokowski-foo.service" or selector.get("mode") != "normal"
+            or selector.get("launcher_sha256") != _digest(launcher)):
+        raise ValueError("Selected Foo launcher differs from its original receipt")
+    text = launcher.decode("utf-8")
+    if (text.count(f"'{_SITE}', '{_digest(assess_site)}'") != 1
+            or b"author_runtime.install_roster" not in assess_site):
+        raise ValueError("The live Assess overlay does not match its exact pin")
+    text = _replace(text, "_author_site_pin = None\n",
+                    f"_author_site_pin = {author_site_sha256!r}\n")
+    text = _replace(text, "_CHash.sha256(_CRaw(_bridge_path, 131072)).hexdigest() != None:",
+                    f"_CHash.sha256(_CRaw(_bridge_path, 131072)).hexdigest() != {author_bridge_sha256!r}:")
+    compile(text, "launch.py", "exec")
+    launcher_out = text.encode("utf-8")
+    selector["launcher_sha256"] = _digest(launcher_out)
+    output = {"launch.py": launcher_out, _SITE: assess_site,
+              _SELECT: json.dumps(selector, sort_keys=True, separators=(",", ":")).encode("utf-8")}
+    manifest = {
+        "schema": "uif.foo-author-outer-overlay/1",
+        "author_site_sha256": author_site_sha256, "author_bridge_sha256": author_bridge_sha256,
+        "preimages": {"launch.py": _digest(launcher), _SITE: _digest(assess_site), _SELECT: _digest(selection)},
+        "postimages": {name: _digest(body) for name, body in output.items()},
+    }
+    output["manifest.json"] = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return output
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     for key in ("launcher", "assess-site", "selection"):
@@ -158,13 +191,19 @@ def main():
     parser.add_argument("--author-site-sha256")
     parser.add_argument("--author-bridge-sha256")
     parser.add_argument("--authority-transport-pins", nargs=2, metavar=("CURRENT", "REPLACEMENT"))
+    parser.add_argument("--arm-existing", action="store_true")
+    # Parse here, after defining both initial-install and activation options.
     args = parser.parse_args()
-    output = render(
-        _pinned(args.launcher, args.launcher_sha256), _pinned(args.assess_site, args.assess_site_sha256),
-        _pinned(args.selection, args.selection_sha256),
-        author_site_sha256=args.author_site_sha256, author_bridge_sha256=args.author_bridge_sha256,
-        authority_transport_pins=args.authority_transport_pins,
-    )
+    preimages = (_pinned(args.launcher, args.launcher_sha256),
+                 _pinned(args.assess_site, args.assess_site_sha256),
+                 _pinned(args.selection, args.selection_sha256))
+    pins = dict(author_site_sha256=args.author_site_sha256, author_bridge_sha256=args.author_bridge_sha256)
+    if args.arm_existing:
+        if args.authority_transport_pins is not None:
+            parser.error("transport replacement is a separate transaction from arming Author")
+        output = arm_existing(*preimages, **pins)
+    else:
+        output = render(*preimages, **pins, authority_transport_pins=args.authority_transport_pins)
     data = io.BytesIO()
     with ZipFile(data, "w") as archive:
         for name, body in sorted(output.items()):
