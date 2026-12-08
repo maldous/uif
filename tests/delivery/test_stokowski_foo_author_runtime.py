@@ -1,5 +1,7 @@
+from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -22,8 +24,9 @@ class FooAuthorRuntimeTests(unittest.TestCase):
         self.bind = Mock()
         self.settle = AsyncMock()
         self.prepare = Mock(return_value=self.bound)
+        self.lifecycle = Mock(side_effect=lambda owner: nullcontext())
         self.runtime = FooAuthorStartup(FooAuthorRuntimePorts(
-            self.admission, self.bind, self.settle, self.prepare,
+            self.admission, self.bind, self.settle, self.prepare, self.lifecycle,
         ))
 
     def test_mount_joins_same_release_and_native_callback_only_after_install(self):
@@ -40,7 +43,12 @@ class FooAuthorRuntimeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.runtime.install_roster(self.base, orchestrator, publication)
         self.prepare.assert_called_once_with(self.base, publication)
-        self.assertIs(ports["author_admission"]("UIF", "issue", "scope"), self.admission.return_value)
+        self.assertIsNone(ports["author_admission"]("UIF", "issue", "scope"))
+        owner = SimpleNamespace(project_name="UIF")
+        with self.runtime.owner_running(owner):
+            self.assertIs(ports["author_admission"]("UIF", "issue", "scope"), self.admission.return_value)
+        self.assertIsNone(ports["author_admission"]("UIF", "issue", "scope"))
+        self.lifecycle.assert_called_once_with(owner)
         self.admission.assert_called_once_with("UIF", "issue", "scope")
         self.settle.assert_not_awaited()
 
@@ -48,6 +56,18 @@ class FooAuthorRuntimeTests(unittest.TestCase):
         with patch("uif.stokowski_foo_author_runtime.bind_mixed_routing", side_effect=ValueError):
             with self.assertRaises(ValueError):
                 self.runtime.install_roster(self.base, object(), object())
+        self.assertIsNone(self.runtime.launcher_ports()["author_admission"]("UIF", "issue", "scope"))
+        self.admission.assert_not_called()
+
+    def test_invalid_author_preparation_preserves_existing_assess_without_new_admission(self):
+        self.prepare.return_value = self.base
+        orchestrator, publication = object(), object()
+        with patch("uif.stokowski_foo_author_runtime.bind_mixed_routing") as binder:
+            self.assertIs(self.runtime.install_roster(
+                self.base, orchestrator, publication, preserve_assess=True,
+            ), self.base)
+            binder.assert_called_once_with(self.base)
+            binder.return_value.assert_called_once_with(orchestrator, publication)
         self.assertIsNone(self.runtime.launcher_ports()["author_admission"]("UIF", "issue", "scope"))
         self.admission.assert_not_called()
 
@@ -64,4 +84,4 @@ class FooAuthorRuntimeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.runtime.prepare_roster(self.base, object())
         with self.assertRaises(ValueError):
-            FooAuthorRuntimePorts(self.admission, self.bind, Mock(), self.prepare)
+            FooAuthorRuntimePorts(self.admission, self.bind, Mock(), self.prepare, self.lifecycle)

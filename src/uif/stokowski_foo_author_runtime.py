@@ -1,5 +1,6 @@
 """Join an enrolled Foo Author site to the existing Native launcher and roster."""
 
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from inspect import iscoroutinefunction
 
@@ -23,12 +24,14 @@ class FooAuthorRuntimePorts:
     bind_dispatch: object
     settle_dispatch: object
     prepare_release: object
+    owner_lifecycle: object
 
     def __post_init__(self):
         if (not callable(self.read_admission) or _async(self.read_admission)
                 or not callable(self.bind_dispatch) or _async(self.bind_dispatch)
                 or not callable(self.settle_dispatch) or not _async(self.settle_dispatch)
-                or not callable(self.prepare_release) or _async(self.prepare_release)):
+                or not callable(self.prepare_release) or _async(self.prepare_release)
+                or not callable(self.owner_lifecycle) or _async(self.owner_lifecycle)):
             raise ValueError("Author requires its existing scoped Native and sender owner callbacks")
 
 
@@ -40,11 +43,12 @@ class FooAuthorStartup:
             raise ValueError("Expected the protected Foo Author site")
         self._ports = ports
         self._roster_mounted = False
+        self._owner_running = False
 
     def launcher_ports(self):
         """Provide callbacks for configure(..., assess_only=True); never unpause."""
         def admitted(project, issue_id, scope_sha256):
-            if self._roster_mounted:
+            if self._roster_mounted and self._owner_running:
                 return self._ports.read_admission(project, issue_id, scope_sha256)
             return None
 
@@ -99,9 +103,43 @@ class FooAuthorStartup:
             or any(row not in before.hosted and row[0].roles == frozenset({"author"}) for row in after.hosted)
         )
 
-    def install_roster(self, base, orchestrator, publication):
+    def install_roster(self, base, orchestrator, publication, *, preserve_assess=False):
         """Install one roster; only success exposes scoped Author admissions."""
-        prepared = self.prepare_roster(base, publication)
-        bind_mixed_routing(prepared)(orchestrator, publication)
+        if self._roster_mounted:
+            raise ValueError("Use the final existing Foo roster exactly once")
+        try:
+            prepared = self.prepare_roster(base, publication)
+            install = bind_mixed_routing(prepared)
+        except (OSError, ValueError, TypeError, ImportError, KeyError) as exc:
+            if not preserve_assess:
+                raise
+            # Only fall back before any Native hooks have been installed.
+            # A partially applied hook chain cannot safely be installed again.
+            print("UIF Author sender not enrolled; Assess remains mounted: " + type(exc).__name__, flush=True)
+            bind_mixed_routing(base)(orchestrator, publication)
+            return base
+        install(orchestrator, publication)
         self._roster_mounted = True
         return prepared
+
+    @contextmanager
+    def owner_running(self, owner):
+        """Serve the enrolled lifecycle only around the existing UIF owner."""
+        if not self._roster_mounted or getattr(owner, "project_name", None) != "UIF":
+            yield
+            return
+        if self._owner_running:
+            raise ValueError("A different Author owner must not share this runtime")
+        with ExitStack() as stack:
+            try:
+                stack.enter_context(self._ports.owner_lifecycle(owner))
+            except (OSError, ValueError, TypeError, ImportError, KeyError, RuntimeError) as exc:
+                print("UIF Author observer not enrolled; Assess remains mounted: "
+                      + type(exc).__name__, flush=True)
+                yield
+                return
+            self._owner_running = True
+            try:
+                yield
+            finally:
+                self._owner_running = False
