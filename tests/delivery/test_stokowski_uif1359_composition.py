@@ -137,6 +137,69 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
             ProtectedPublisherPort(self.publisher_route, AsyncMock()), self.source_free_route,
         )
 
+    async def test_ordinary_author_only_mount_uses_exact_protected_relay_without_other_roles(self):
+        from unittest.mock import Mock
+        from uif import stokowski_mixed_routing as mixed
+        from uif.openrouter_catalogue import OpenRouterCatalogueReader
+        from uif.provider_discovery import NormalProviderDiscovery
+        from uif.provider_catalogue_refresh import ProviderCatalogueRefresh
+        from uif.stokowski_ordinary_openrouter import ExactOpenRouterOffer
+        from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
+        from uif.stokowski_trial_core_binding import OrdinaryCoreAuthorScope
+        from uif.stokowski_trial_openrouter_readback import KEY_SHA256
+
+        root = Path("/var/lib/uif-stokowski/native-core-workspaces/uif")
+        route = replace(self.author_route, credential_epoch_sha256=KEY_SHA256)
+        port = replace(self._ports(AsyncMock(side_effect=AssertionError("Ambient author sender"))).author, route=route)
+        scope = OrdinaryCoreAuthorScope(
+            root / "UIF-1359", self.issue_id, "UIF-1359", self.scope,
+            route.route_id, ("src/file.py",), 1000, route,
+        )
+        clock = lambda: self.now.timestamp()
+        owner = OrdinaryRouteOwner(root, route.workspace_id, route.project_id, route.repository,
+                                   "a" * 40, (route,), frozenset({"assess", "review", "publish"}))
+        release = mixed.MixedRoutingRelease(
+            NormalProviderDiscovery((), clock=clock, interval=30, timeout=5), owner,
+            ordinary_author=scope, ordinary_author_port=port,
+            openrouter_catalogue=OpenRouterCatalogueReader(clock=clock, planner=ProviderCatalogueRefresh("openrouter", 1800)),
+        )
+        publication = Mock()
+        orchestrator = Mock()
+        with patch.object(mixed, "install_provider_roster") as roster, \
+             patch.object(mixed, "retain_trial_original") as retain, \
+             patch.object(mixed, "bind_trial_publisher_custody") as publish, \
+             patch.object(mixed, "bind_ordinary_reviewer_port") as review, \
+             patch.object(mixed, "install_prepared_author") as prepare:
+            mixed.bind_mixed_routing(release)(orchestrator, publication)
+            roster.assert_called_once()
+            _, _, discovery, _, reserve, _ = roster.call_args.args
+            self.assertEqual(tuple(adapter.route for adapter in discovery.adapters), (route,))
+            retain.assert_called_once_with(orchestrator, publication, issue_id=self.issue_id,
+                                           workspace=scope.workspace, scope=self.scope, route=route, ordinary=True)
+            prepare.assert_called_once()
+            publish.assert_not_called()
+            review.assert_not_called()
+
+        stage = replace(self._stage("investigate", "author", "workspace-write"), workspace=scope.workspace)
+        offer = ExactOpenRouterOffer(
+            route.model, route.model.removesuffix(":free"), "baidu", "baidu", "baidu-free", "author",
+            "a" * 64, clock(), clock() + 10,
+        )
+        choice = self._choice(route, "author")
+        choice = replace(choice, observation=replace(choice.observation, openrouter_offer=offer))
+        for invalid in (
+            replace(stage, permission_mode="plan"), replace(stage, scope_sha256="c" * 64),
+            replace(stage, workspace=root / "UIF-1360"),
+        ):
+            self.assertIsNone(await reserve(invalid, choice))
+        wrong = replace(choice, observation=replace(choice.observation, openrouter_offer=replace(offer, provider_slug="another")))
+        self.assertIsNone(await reserve(stage, wrong))
+        port.evidence_for.assert_not_awaited()
+        sender = await reserve(stage, choice)
+        self.assertEqual(sender.stage, stage)
+        self.assertIsNotNone(sender.invoke)
+        port.execute.assert_not_awaited()
+
     async def test_exact_baidu_author_uses_one_injected_opencode_turn(self):
         stage = self._stage("investigate", "author", "plan")
         execute = AsyncMock(return_value=_opencode_receipt("exact result", session="session"))

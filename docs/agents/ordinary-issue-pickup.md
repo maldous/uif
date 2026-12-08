@@ -339,6 +339,18 @@ the author process, and bounded handling of the CLI's streaming tool requests.
 Verify the joined path with the actual CLI and a stub provider first. Source
 tests of the journal alone do not prove an enrolled worker.
 
+The protected mixed-launcher site can enroll that Author sender without also
+enrolling new Review or Publish components. Supply both `ordinary_author`
+(the enrolled exact `OrdinaryCoreAuthorScope`) and `ordinary_author_port`
+(the matching port) in the final `MixedRoutingRelease`. Preserve the existing
+assessment and other role configuration. The existing receiver renderer and
+unit renderer use `/run/uif-ordinary-author/<issue UUID>/owner.sock` for that
+exact scope; the UIF-1374 trial receiver is not a substitute. The author
+reservation requires the same prepared Native stage, scope and workspace,
+an exact tool-capable free model endpoint, and current free-account evidence.
+The protected relay retains the current original and verifies its generations.
+This registration neither grants writable intake nor starts a receiver.
+
 ### Current UIF-1348 evidence checkpoint
 
 The current Foo selection is

@@ -38,7 +38,8 @@ from .stokowski_provider_observer import OwnerProviderRequest, bind_provider_obs
 from .stokowski_trial_core_binding import OrdinaryCoreAuthorScope
 from .stokowski_trial_original import retain_trial_original
 from .stokowski_uif1359_composition import (
-    UIF1359CompositionPorts, _recorded_author_route, reserve_uif1359_sender,
+    OpenRouterAuthorPort, UIF1359CompositionPorts, _recorded_author_route,
+    reserve_openrouter_author_sender, reserve_uif1359_sender,
 )
 
 
@@ -53,6 +54,7 @@ class MixedRoutingRelease:
     ]], ...] = ()
     composition: UIF1359CompositionPorts | None = None
     ordinary_author: OrdinaryCoreAuthorScope | None = None
+    ordinary_author_port: OpenRouterAuthorPort | None = None
     ordinary_publisher: GitHubPublisherExecutionBinding | None = None
     check_requirements: UIFCheckRequirementsSource | None = None
     openrouter_catalogue: OpenRouterCatalogueReader | None = None
@@ -69,6 +71,15 @@ def bind_mixed_routing(release: MixedRoutingRelease):
     discovery = release.discovery
     ports = dict(release.hosted)
     stock_author = release.stock_author
+    scoped_author = release.ordinary_author_port
+    if scoped_author is not None and (
+        type(scoped_author) is not OpenRouterAuthorPort or release.composition is not None
+        or type(release.ordinary_author) is not OrdinaryCoreAuthorScope
+        or release.openrouter_catalogue is None
+        or scoped_author.route != release.ordinary_author.route
+        or scoped_author.route in ports
+    ):
+        raise ValueError("Standalone ordinary author requires the exact protected free relay")
     owner = release.observe_owner
     configured_reviewers = release.ordinary_hosted_reviews
     if type(configured_reviewers) is not tuple or any(type(port) is not OrdinaryStockReviewerPort
@@ -115,7 +126,8 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 reader_reviewers += (composed_reviewer,)
         discovery = with_ordinary_openrouter_readers(
             discovery, release.openrouter_catalogue, release.observe_owner.routes,
-            author_port=release.composition.author if release.ordinary_author is not None and release.composition else None,
+            author_port=(release.composition.author
+                         if release.ordinary_author is not None and release.composition else scoped_author),
             reviewer_ports=reader_reviewers, allowed_review_routes=allowed_review_routes,
         )
     observed = tuple(adapter.route for adapter in discovery.adapters)
@@ -163,10 +175,12 @@ def bind_mixed_routing(release: MixedRoutingRelease):
         type(scope) is not OrdinaryCoreAuthorScope
         or type(release.observe_owner) is not OrdinaryRouteOwner
         or scope.workspace.parent != release.observe_owner.workspace_root
-        or release.composition is None or release.composition.author.route != scope.route
         or scope.route not in release.observe_owner.routes
-        or type(release.ordinary_publisher) is not GitHubPublisherExecutionBinding
-        or type(release.check_requirements) is not UIFCheckRequirementsSource
+        or (scoped_author is None and (
+            release.composition is None or release.composition.author.route != scope.route
+            or type(release.ordinary_publisher) is not GitHubPublisherExecutionBinding
+            or type(release.check_requirements) is not UIFCheckRequirementsSource
+        ))
     ):
         raise ValueError("Ordinary hosted author scope is not enrolled in this release")
 
@@ -179,36 +193,41 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 scoped = release.composition
                 owner = owner.bind(
                     publication,
-                    scoped_routes=(scoped.author.route, scoped.reviewer.route, scoped.publisher.route,
-                                   scoped.source_free_publisher),
+                    scoped_routes=((scope.route,) if scoped_author is not None else
+                                   (scoped.author.route, scoped.reviewer.route, scoped.publisher.route,
+                                    scoped.source_free_publisher)),
                     issue_scope=(scope.issue_id, scope.scope_sha256, scope.workspace),
                 )
         observe = bind_provider_observer(discovery, owner)
         composition = release.composition
+        author_port = scoped_author
         if scope is not None:
             endpoint = OrdinaryAuthorEndpoint(
                 Path("/run/uif-ordinary-author") / scope.issue_id / "owner.sock",
                 0, scope.publisher_uid, scope.issue_id, scope.scope_sha256,
             )
-            custody = bind_trial_publisher_custody(
-                TrialPublisherCustody(endpoint, scope.workspace, scope.route, release.ordinary_publisher),
-                publication, ordinary=True,
-            )
-            composition = replace(
-                composition,
-                author=bind_ordinary_author_port(composition.author, scope, endpoint, publication),
-                reviewer=bind_ordinary_reviewer_port(
-                    composition.reviewer.route, shared_key_author=scope.route,
-                    max_prompt_bytes=composition.reviewer.max_prompt_bytes,
-                    enrollment=composition.reviewer.enrollment,
-                ),
-                publisher=replace(
-                    composition.publisher,
-                    publish=build_native_uif_github_publisher(
-                        release.ordinary_publisher, release.check_requirements, custody,
+            if author_port is not None:
+                author_port = bind_ordinary_author_port(author_port, scope, endpoint, publication)
+            else:
+                custody = bind_trial_publisher_custody(
+                    TrialPublisherCustody(endpoint, scope.workspace, scope.route, release.ordinary_publisher),
+                    publication, ordinary=True,
+                )
+                composition = replace(
+                    composition,
+                    author=bind_ordinary_author_port(composition.author, scope, endpoint, publication),
+                    reviewer=bind_ordinary_reviewer_port(
+                        composition.reviewer.route, shared_key_author=scope.route,
+                        max_prompt_bytes=composition.reviewer.max_prompt_bytes,
+                        enrollment=composition.reviewer.enrollment,
                     ),
-                ),
-            )
+                    publisher=replace(
+                        composition.publisher,
+                        publish=build_native_uif_github_publisher(
+                            release.ordinary_publisher, release.check_requirements, custody,
+                        ),
+                    ),
+                )
             retain_trial_original(
                 orchestrator, publication, issue_id=scope.issue_id, workspace=scope.workspace,
                 scope=scope.scope_sha256, route=scope.route, ordinary=True,
@@ -279,6 +298,19 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 if sender is not None and (type(sender) is not ReservedSender or sender.invoke is None):
                     raise ValueError("Protected hosted port must reserve its exact sender")
                 return sender
+            if author_port is not None and route == scope.route:
+                offer = choice.observation.openrouter_offer
+                if (
+                    (stage.issue_id, stage.issue_identifier, stage.scope_sha256, stage.workspace)
+                    != (scope.issue_id, scope.identifier, scope.scope_sha256, scope.workspace)
+                    or (stage.stage, stage.role) != ("investigate", "author")
+                    or stage.permission_mode not in {"auto", "workspace-write"}
+                    or type(offer) is not ExactOpenRouterOffer
+                    or (offer.model, offer.role, offer.provider_slug)
+                    != (route.model, "author", author_port.admission_route.upstream)
+                ):
+                    return None
+                return await reserve_openrouter_author_sender(stage, choice, port=author_port)
             if composition is not None:
                 if scope is not None and route == scope.route:
                     offer = choice.observation.openrouter_offer
