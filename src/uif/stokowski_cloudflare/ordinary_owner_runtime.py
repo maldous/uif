@@ -188,7 +188,8 @@ def bind_reconciling_admission(*, release_binding_sha256, native_uid, evidence,
                                observe_workspace, prepare_workspace, workspace_roots,
                                identity, transport, control_identity, installation_sha256,
                                root=None, workspace_uid=None, publish_owner=None,
-                               prepare_candidate=None, prepare_candidates=None):
+                               prepare_candidate=None, prepare_candidates=None,
+                               assess_scope=None):
     """Standing Control action; its native custodian ports stay authenticated and distinct."""
     from .ordinary_admission_reconcile import reconcile_ordinary_admission
     require(type(evidence) is OrdinaryAdmissionEvidence and callable(observe_workspace)
@@ -230,9 +231,16 @@ def bind_reconciling_admission(*, release_binding_sha256, native_uid, evidence,
         return tuple(None if item is None else reconcile(hint)
                      for hint, item in zip(hints, prepared))
 
+    require(assess_scope is None or callable(assess_scope), 'ordinary_admin_assess_scope')
+
+    def consume_assess(hint):
+        with assess_scope(hint) as candidate:
+            return reconcile(candidate)
+
     return owner_ingress(kind=_ADMISSION, native_uid=native_uid,
                          release_sha256=release_binding_sha256, receive=receive,
-                         batch_consume=batch_consume if prepare_candidates is not None else None)
+                         batch_consume=batch_consume if prepare_candidates is not None else None,
+                         assess_consume=consume_assess if assess_scope is not None else None)
 
 
 def bind_enrolled_reconciling_admission(*, evidence, observe_native, read_policy_approval,
