@@ -62,7 +62,7 @@ class AuthorTerminalProofTest(unittest.TestCase):
                                            3, 0, "0" * 32, self.route.route_id, self.route.client,
                                            self.route.model, "session", self.route, "0" * 32, head,
                                            directory, (before,), (after,), 1024, True, True)
-        self.request_id = digest({"test": "request"})
+        self.request_id = grant.claim(identity).request_id
         self.file = self.workspace / ".git/uif-original-effects"
 
     def snapshot(self):
@@ -118,8 +118,23 @@ class AuthorTerminalProofTest(unittest.TestCase):
         with self.assertRaisesRegex(Hold, "index_flags"):
             self.snapshot()
 
+    def test_worktree_ignores_only_the_untracked_native_settlement_sidecar(self):
+        before = self.snapshot()
+        sidecar = self.workspace / ".stokowski"
+        sidecar.mkdir()
+        (sidecar / "settlement.json").write_text("{}")
+        self.assertEqual(self.snapshot(), before)
+        (sidecar / "scratch").write_text("unapproved")
+        with self.assertRaisesRegex(Hold, "unapproved"):
+            self.snapshot()
+
     def test_wrong_original_link_and_changed_fence_fail(self):
         original = self.retain()
+        with self.assertRaisesRegex(Hold, "claim_request"):
+            read_author_terminal_proof(
+                self.admission, self.claim, "d" * 64, digest(original),
+                resolve_terminal_route=lambda *_: self.route, read_current_claim=lambda _: self.claim,
+            )
         with self.assertRaisesRegex(Hold, "original_binding"):
             self.read({**original, "successor": "review"})
         claims = iter((self.claim, None))

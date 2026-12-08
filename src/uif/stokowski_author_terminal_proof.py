@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import stat
 
-from .effect_authority import pinned_sha
+from .effect_authority import AuthorityIdentity, pinned_sha
 from .handoff_store import decode, digest, require, wire
 from .provider_pool import ProviderRoute
 from .stokowski_cloudflare.shared_admission import NativeClaim
@@ -110,8 +110,9 @@ def read_author_terminal_proof(admission, claim, claim_request_id, original_sha2
                                resolve_terminal_route, read_current_claim):
     """Independently re-read Native's exact retained terminal; return fingerprint.
 
-    The enrolled caller supplies the exact derived request id and authenticated,
-    unexpired Native claim reader, plus the enrolled Author route resolver.
+    The enrolled caller supplies an authenticated, unexpired Native claim reader
+    and the enrolled Author route resolver. The original request ID must match
+    the canonical request derived from the authenticated current fence.
     No approval, workspace mutation, release, or Review is performed here.
     """
     pinned_sha(claim_request_id)
@@ -126,6 +127,10 @@ def read_author_terminal_proof(admission, claim, claim_request_id, original_sha2
                 (grant.scope, grant.source, grant.expected_coordinator_epoch)
             and read_current_claim(admission) == claim,
             "author_terminal_current_fence")
+    identity = AuthorityIdentity(fence.authority_id, fence.deployment_sha256,
+                                 fence.policy_sha256, fence.owner_session)
+    require(grant.claim(identity).request_id == claim_request_id,
+            "author_terminal_claim_request")
     name = claim_request_id + ".author-only-terminal"
     def read():
         return _read_original(admission.workspace, admission.workspace_directory, name)
