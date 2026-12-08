@@ -28,6 +28,7 @@ from .stokowski_native_guarded_review import (
     GuardedNativeReviewPort, install_guarded_review_recovery, reserve_guarded_native_review,
 )
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
+from .stokowski_dynamic_openrouter_author import bind_dynamic_openrouter_author
 from .stokowski_native_stock_assessment import (
     StockNativeAssessmentPort, reserve_stock_native_assessment, stock_native_assessment_adapter,
 )
@@ -68,6 +69,7 @@ class MixedRoutingRelease:
     authorize_dynamic_routes: Callable[
         [object, NativeStage, tuple[ProviderRoute, ...]], Awaitable[tuple[ProviderRoute, ...]],
     ] | None = None
+    ordinary_author_resolver: Callable | None = None
 
 
 def enroll_foo_openrouter_author(base, *, scope, port):
@@ -123,6 +125,13 @@ def bind_mixed_routing(release: MixedRoutingRelease):
     ports = dict(release.hosted)
     stock_author = release.stock_author
     scoped_author = release.ordinary_author_port
+    dynamic_author = release.ordinary_author_resolver
+    if dynamic_author is not None and (
+        not callable(dynamic_author) or type(release.observe_owner) is not OrdinaryRouteOwner
+        or scoped_author is not None or release.ordinary_author is not None
+        or release.observe_owner.repository != "maldous/uif"
+    ):
+        raise ValueError("Expected the protected dynamic Foo Author owner resolver")
     if scoped_author is not None and (
         type(scoped_author) is not OpenRouterAuthorPort or release.composition is not None
         or type(release.ordinary_author) is not OrdinaryCoreAuthorScope
@@ -218,7 +227,8 @@ def bind_mixed_routing(release: MixedRoutingRelease):
 
     scope = release.ordinary_author
     if type(release.observe_owner) is OrdinaryRouteOwner and scope is None and any(
-        route.provider == "openrouter" and "author" in route.roles
+        route.provider == "openrouter" and "author" in route.roles and route not in ports
+        and dynamic_author is None
         for route in release.observe_owner.routes
     ):
         raise ValueError("Ordinary OpenRouter author transport is not enrolled")
@@ -286,6 +296,8 @@ def bind_mixed_routing(release: MixedRoutingRelease):
 
         composition = release.composition
         author_port = scoped_author
+        reserve_dynamic_author = (bind_dynamic_openrouter_author(orchestrator, publication, dynamic_author)
+                                  if dynamic_author is not None else None)
         if scope is not None:
             endpoint = OrdinaryAuthorEndpoint(
                 Path("/run/uif-ordinary-author") / scope.issue_id / "owner.sock",
@@ -388,6 +400,8 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 if sender is not None and (type(sender) is not ReservedSender or sender.invoke is None):
                     raise ValueError("Protected hosted port must reserve its exact sender")
                 return sender
+            if reserve_dynamic_author is not None and (stage.role, route.provider) == ("author", "openrouter"):
+                return await reserve_dynamic_author(stage, choice)
             if author_port is not None and route == scope.route:
                 offer = choice.observation.openrouter_offer
                 if (
