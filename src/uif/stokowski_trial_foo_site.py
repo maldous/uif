@@ -28,12 +28,22 @@ _MAX_RECEIPT = 3 * 1024 * 1024
 
 
 @dataclass(frozen=True)
+class OrdinaryAuthorOwner:
+    """Only the pinned Foo site supplies this exact isolated owner."""
+
+    scope: OrdinaryCoreAuthorScope
+    launch: object
+    read_account: object
+
+
+@dataclass(frozen=True)
 class FooTrialSite:
     endpoint: TrialAuthorEndpoint
-    workspace: CoreAuthorWorkspace
-    systemd: TrialAuthorSystemd
+    workspace: CoreAuthorWorkspace | CoreAuthorScope | OrdinaryCoreAuthorScope
+    systemd: TrialAuthorSystemd | None
     receipt_directory: Path
     snapshot_directory: Path | None = None
+    ordinary_owner: OrdinaryAuthorOwner | None = None
 
 
 def _protected_directory(path, *, private=True):
@@ -55,18 +65,30 @@ def bind_foo_trial_site(site, publication):
         or type(site.endpoint) is not (OrdinaryAuthorEndpoint if ordinary else TrialAuthorEndpoint)
         or site.endpoint.owner_uid != 0
         or type(site.workspace) not in {CoreAuthorScope, CoreAuthorWorkspace, OrdinaryCoreAuthorScope}
-        or (type(site.workspace) in {CoreAuthorScope, OrdinaryCoreAuthorScope}
-            and not isinstance(site.snapshot_directory, Path))
         or (ordinary and (
-            site.receipt_directory != Path("/var/lib/uif-ordinary-author") / site.workspace.issue_id / "receipts"
-            or site.snapshot_directory != Path("/opt/uif-stokowski/ordinary-author") / site.workspace.issue_id / "snapshot"
+            type(site.ordinary_owner) is not OrdinaryAuthorOwner
+            or site.ordinary_owner.scope != site.workspace
+            or not callable(site.ordinary_owner.launch)
+            or not callable(site.ordinary_owner.read_account)
+            or site.systemd is not None or site.snapshot_directory is not None
+            or (site.endpoint.issue_id, site.endpoint.scope_sha256, site.endpoint.client_uid)
+            != (site.workspace.issue_id, site.workspace.scope_sha256, site.workspace.publisher_uid)
+            or site.receipt_directory != Path("/var/lib/uif-ordinary-author") / site.workspace.issue_id / "receipts"
         ))
-        or type(site.systemd) is not TrialAuthorSystemd
-        or len(site.systemd.release_artifacts) != 2
+        or (not ordinary and (
+            site.ordinary_owner is not None or type(site.systemd) is not TrialAuthorSystemd
+            or len(site.systemd.release_artifacts) != 2
+            or (type(site.workspace) is CoreAuthorScope and not isinstance(site.snapshot_directory, Path))
+        ))
     ):
         raise ValueError("Foo trial site lacks exact protected bindings")
     _protected_directory(site.receipt_directory)
-    launch = bind_trial_author_systemd(site.systemd)
+    if ordinary:
+        launch = site.ordinary_owner.launch
+        read_account = site.ordinary_owner.read_account
+    else:
+        launch = bind_trial_author_systemd(site.systemd)
+        read_account = bind_trial_account_systemd(site.systemd)
     if site.snapshot_directory is not None:
         _protected_directory(site.snapshot_directory.parent, private=False)
 
@@ -106,8 +128,13 @@ def bind_foo_trial_site(site, publication):
                     material.rename(snapshot)
         if ordinary:
             intent = read_settlement(publication, site.workspace.workspace)["provider_intent"]
-            if intent["invocation"] != original.invocation:
+            if (intent["invocation"], intent["route_id"], intent["role"]) != (
+                original.invocation, site.workspace.route_id, "author",
+            ):
                 raise UnconfirmedTurn("Ordinary author original changed before launch")
+            offer = ExactOpenRouterOffer(**intent["openrouter_offer"])
+            if (offer.model, offer.role) != (site.workspace.route.model, "author"):
+                raise UnconfirmedTurn("Ordinary author offer differs from its enrolled route")
             return launch(original, source, prompt, offer=intent["openrouter_offer"])
         return launch(original, source, prompt)
 
@@ -203,7 +230,7 @@ def bind_foo_trial_site(site, publication):
     owner = TrialAuthorOwner(site.endpoint.client_uid, reserve, launch_selected, adopt, status, no_start)
     receive = bind_core_trial_receiver(
         site.endpoint, site.workspace, publication, owner,
-        read_account=bind_trial_account_systemd(site.systemd),
+        read_account=read_account,
         verify_before_adopt=verify_generations if ordinary else None,
     )
 
