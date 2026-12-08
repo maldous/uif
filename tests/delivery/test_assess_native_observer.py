@@ -2,6 +2,8 @@ from contextlib import nullcontext
 from dataclasses import asdict, replace
 from hashlib import sha256
 from pathlib import Path
+import socket
+import struct
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -10,7 +12,7 @@ from uif.effect_authority import AuthorityIdentity, ClaimFence, Lease, Scope, So
 from uif.handoff_store import Hold, digest, wire
 from uif.quota_handoff import LinearKey
 from uif.stokowski_cloudflare.assess_native_observer import (
-    bind_native_assess_original, _request,
+    bind_native_assess_ingress, bind_native_assess_original, _peer, _request,
 )
 from uif.stokowski_cloudflare.shared_admission import NativeClaim
 
@@ -84,3 +86,25 @@ class NativeAssessObservationTests(TestCase):
     def test_no_arbitrary_claim_member(self):
         with self.assertRaises(Hold):
             _request('attempt', '../different')
+
+
+    def test_receiver_rejects_wrong_endpoint_before_reading(self):
+        sock = Mock(family=socket.AF_UNIX, type=socket.SOCK_STREAM)
+        sock.__enter__ = Mock(return_value=sock)
+        sock.__exit__ = Mock(return_value=None)
+        sock.getsockname.return_value = '/tmp/other'
+        observe = Mock()
+        serve = bind_native_assess_ingress(caller_uid=983, caller_pid=lambda: 20,
+                endpoint=Path('/protected/assess.sock'), observe=observe)
+        with patch('uif.stokowski_cloudflare.assess_native_observer.os.geteuid', return_value=1000):
+            with self.assertRaises(Hold):
+                serve(sock)
+        observe.assert_not_called()
+        sock.recv.assert_not_called()
+
+    def test_peer_requires_exact_current_pid_even_for_same_uid(self):
+        sock = Mock()
+        sock.getsockopt.return_value = struct.pack('iII', 19, 983, 4)
+        with self.assertRaises(Hold):
+            _peer(sock, 983, lambda: 20)
+        self.assertEqual(_peer(sock, 983, lambda: 19), 19)
