@@ -21,7 +21,7 @@ from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
 
 
 _WORKERS = ("cloudflare", "workers-ai")
-_RESPONSES = ("openai-responses", "responses")
+_RESPONSES = ("openai-responses-capped", "responses")
 
 
 @dataclass(frozen=True)

@@ -23,7 +23,7 @@ class FeedTests(IsolatedAsyncioTestCase):
         self.worker = ProviderRoute("worker", "cloudflare", "workers-ai", "@cf/model1",
             *("a"*64,)*4, self.key.workspace_id, self.key.project_id, "owner/repo", frozenset({"assess"}))
         self.worker2 = replace(self.worker, route_id="worker2", model="@cf/model2")
-        self.openai = replace(self.worker, route_id="response", provider="openai-responses",
+        self.openai = replace(self.worker, route_id="response", provider="openai-responses-capped",
                               client="responses", model="qualified-openai")
         self.codex = replace(self.worker, route_id="static", provider="codex", client="codex", model="included")
         self.routes = (self.worker, self.worker2, self.openai)
