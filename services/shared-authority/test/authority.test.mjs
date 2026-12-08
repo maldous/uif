@@ -4340,3 +4340,80 @@ test('ordinary no-write attestation rejects expiry, replacement, and ambiguous o
     assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
   }
 });
+
+async function assessOnlyCompletionFixture({ project = 'UIF', repository = 'maldous/uif',
+  branch = 'develop', permissions = {}, protectedClaim = true } = {}) {
+  const ctx = fixture();
+  await ctx.resume();
+  const { binding, issue, pin } = projectFixture(project, repository);
+  const selected = { ...pin, branch };
+  await ctx.call('control', 'project/enroll', projectEnrollment(binding));
+  const attemptId = 'uif-assess-only';
+  const request = await ctx.addGrant(issue, attemptId, start + 500, {}, undefined, undefined,
+    selected, { allow_comments: false, allow_uploads: false, attempt_ids: [attemptId],
+      sessions: [ctx.peers.native.session_id], ...permissions });
+  const grant = ctx.a.grant(issue, selected, ctx.peers.native);
+  const grantSha = await digest(grant);
+  const original = await ctx.call('native', 'claim',
+    protectedClaim ? { ...request, expected_grant_sha256: grantSha } : request);
+  const body = { request_id: 'uif-assess-only-completion', fence: original.lease.fence,
+    attempt_id: attemptId, claim_request_id: original.request_id, grant_sha256: grantSha,
+    run: 1, intent_sha256: hex('2'), result_sha256: hex('3') };
+  const reportId = await digest({ attempt: attemptId, issue: issue.key.issue_id,
+    slot: '_publish_run_report', kind: 'comment' });
+  const attest = (overrides = {}) => ctx.call('control', 'completion/assess-only/attest', { ...body, ...overrides });
+  return { ctx, issue, original, body, attest, reportId };
+}
+
+test('UIF Assess-only completion is Control-only, exact, and releases without another attempt or effect', async () => {
+  const { ctx, original, body, attest } = await assessOnlyCompletionFixture();
+  await assert.rejects(ctx.call('native', 'completion/assess-only/attest', body), /peer_role_not_granted/);
+  await assert.rejects(ctx.a.handle('/v1/completion/assess-only/attest', body, {
+    ...ctx.peers.control, session_id: 'unenrolled-control',
+  }), /peer_role_not_granted/);
+  await assert.rejects(attest({ claim_request_id: 'wrong-original' }), /assess_only_completion_original_changed/);
+  await assert.rejects(attest({ attempt_id: 'wrong-attempt' }), /assess_only_completion_original_changed/);
+  await assert.rejects(attest({ grant_sha256: hex('f') }), /assess_only_completion_original_changed/);
+  await assert.rejects(attest({ report_operation: null }), /invalid_fields/);
+  const completion = { fence: body.fence, accepted: true, receipt_sha256: await digest({
+    schema: 'uif.assess-only-no-write-completion/1', fence: body.fence,
+    attempt_id: body.attempt_id, run: body.run, intent_sha256: body.intent_sha256,
+    result_sha256: body.result_sha256, report: { kind: 'suppressed' },
+  }) };
+  assert.deepEqual(await attest(), { completion });
+  assert.equal(ctx.a.row('SELECT state FROM claims').state, 'active');
+  await assert.rejects(attest({ request_id: 'uif-other-result', result_sha256: hex('4') }),
+    /completion_already_bound/);
+  ctx.a = ctx.restart();
+  assert.deepEqual(await ctx.call('native', 'completion/read', { current: original.lease }), completion);
+  const release = { request_id: await digest({ release: completion }), completion };
+  const released = await ctx.call('native', 'release', release);
+  assert.deepEqual(await ctx.call('native', 'release', release), released);
+  assert.deepEqual(await attest(), { completion });
+  await assert.rejects(attest({ result_sha256: hex('4') }), /original_request_changed/);
+  assert.equal(ctx.a.row('SELECT state FROM claims').state, 'released');
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM attempts').n, 1);
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM effects').n, 0);
+  assert.equal(ctx.calls.length, 0);
+});
+
+test('Assess-only attestation refuses other scopes, writable or multi-attempt grants, and external report evidence', async () => {
+  for (const scopeOptions of [{ project: 'Third-Project' }, { repository: 'maldous/not-uif' },
+    { branch: 'feature' }]) {
+    const { ctx, attest } = await assessOnlyCompletionFixture(scopeOptions);
+    await assert.rejects(attest(), /assess_only_completion_scope/);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
+  }
+  for (const permissions of [{ allow_comments: true }, { allow_uploads: true },
+    { allow_provider: false }, { sessions: ['native-session', 'morgan-session'] },
+    { attempt_ids: ['uif-assess-only', 'another-attempt'] }]) {
+    const { ctx, attest } = await assessOnlyCompletionFixture({ permissions, protectedClaim: false });
+    await assert.rejects(attest(), /assess_only_completion_no_write_unverified/);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
+  }
+  const { ctx, attest, reportId } = await assessOnlyCompletionFixture();
+  ctx.a.put('INSERT INTO destination_results VALUES (?,?)', reportId, '{}');
+  await assert.rejects(attest(), /assess_only_report_outcome_not_absent/);
+  assert.equal(ctx.a.row('SELECT state FROM claims').state, 'active');
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
+});
