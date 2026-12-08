@@ -540,6 +540,14 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
                 issue, attempt, core = self.case(issue_id, state="assess")
                 await core._run_worker(issue, attempt)
                 self.assertEqual(attempt.session_id, "protected-stock-session")
+                early = [row for row in core.records
+                         if row.get("phase") == "report-unknown" and row.get("result_text")]
+                self.assertEqual(len(early), 1)
+                self.assertEqual(early[0]["result_text"], "native assessment")
+                self.assertIs(early[0]["report_posted"], False)
+                self.assertEqual(attempt.settlement_record["result_text"], "native assessment")
+                self.assertEqual(attempt.settlement_record["assessment_result_sha256"],
+                                 sha256(b"native assessment").hexdigest())
                 self.stock.assert_not_called()
                 reservation.assert_awaited_once()
                 self.assertEqual(attempt.native_provider_receipt["selected_route"]["route_id"],

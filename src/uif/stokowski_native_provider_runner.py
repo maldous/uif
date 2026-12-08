@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from enum import Enum
 from functools import wraps
+from hashlib import sha256
 from itertools import count
 import json
 import logging
@@ -673,7 +674,6 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                         raise UnconfirmedTurn("Native author workspace receipt could not be retained") from exc
                 if result.stock_author_proof is not None:
                     from .stokowski_native_stock_author import stock_author_proof_matches
-                    from hashlib import sha256
 
                     proof = result.stock_author_proof
                     if (role != "author" or author_workspace_receipt is None
@@ -720,6 +720,16 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
         # is not guaranteed to be created after a provider has started.
         intent["provider_receipt"] = attempt.native_provider_receipt
         intent["session_id"] = attempt.session_id
+        if stage.role == "assess" and stage.permission_mode == "plan":
+            # Keep the provider terminal alongside its original intent before
+            # Core's reporting/transition callbacks run. This is local evidence,
+            # not an authority completion or permission to release the claim.
+            text = attempt.result_text
+            raw = text.encode("utf-8") if isinstance(text, str) else b""
+            if not raw or len(raw) > 256 * 1024:
+                raise UnconfirmedTurn("Assessment result is empty or exceeds its evidence bound")
+            intent.update(original_status="succeeded", result_text=text, report_posted=False,
+                          assessment_result_sha256=sha256(raw).hexdigest())
         try:
             owner._save_settlement(issue, intent)
         except Exception as exc:
@@ -730,7 +740,13 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
 
     @wraps(native_settlement)
     def settlement(owner, issue, attempt, *args, **kwargs):
+        previous = getattr(attempt, "settlement_record", None)
         record = native_settlement(owner, issue, attempt, *args, **kwargs)
+        if (attempt.state_name == "assess" and isinstance(previous, dict)
+                and previous.get("assessment_result_sha256") is not None
+                and previous.get("result_text") == attempt.result_text):
+            record.update(result_text=previous["result_text"],
+                          assessment_result_sha256=previous["assessment_result_sha256"])
         receipt = getattr(attempt, "native_provider_receipt", None)
         if receipt is not None:
             record["provider_receipt"] = receipt
