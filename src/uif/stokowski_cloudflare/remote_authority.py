@@ -275,7 +275,9 @@ class AccessTransport:
         return self._request(path, data, timeout=timeout, allow_absent=allow_absent, provider=provider)
 
     def _request(self, path, data=None, *, timeout=4, allow_absent=False, provider=False):
-        require(path == '/v1/claim/no-write' or re.fullmatch(r'/v1/[a-z/]+', path),
+        require(path in ('/v1/claim/no-write', '/v1/completion/assess-only/attest',
+                         '/v1/completion/assess-only/register')
+                or re.fullmatch(r'/v1/[a-z/]+', path),
                 'authority_route')
         if self._systemd_credential_unit is None:
             record = protected_record(self._credential_file, secret=True)
