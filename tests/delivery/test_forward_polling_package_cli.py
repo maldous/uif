@@ -1,6 +1,6 @@
 """Exact, detached protected workflow package CLI; no host or provider access."""
 import asyncio
-from contextlib import redirect_stderr
+from contextlib import nullcontext, redirect_stderr
 from hashlib import sha256
 from io import StringIO
 import json
@@ -244,11 +244,18 @@ def boot():
             def register_ordinary_native_owner(owner):
                 events.append(('registered', owner.cfg.tracker.project_slug))
 
-        scope = {'events': events, '_RemoteComposition': Composition, 'runpy': SimpleNamespace()}
+        scope = {'events': events, '_RemoteComposition': Composition,
+                 'runpy': SimpleNamespace(), 'publication': object()}
+        mount = patch('uif.stokowski_cloudflare.assess_observer_lifecycle.mount_native_assess_observers',
+                      return_value=nullcontext())
+        mounted = mount.start()
+        self.addCleanup(mount.stop)
         exec(compile(rendered, 'selected-native-wrapper', 'exec'), scope)
         owner = Owner()
         self.assertEqual(asyncio.run(scope['_bound_owner_start'](owner)), 'uif')
         self.assertEqual(events, ['load', ('registered', 'uif'), ('native', 'uif')])
+        self.assertIs(mounted.call_args.kwargs['owner'], owner)
+        self.assertIs(mounted.call_args.kwargs['publication'], scope['publication'])
         self.assertIs(owner._load_workflow.__func__, Owner._load_workflow)
 
         class InvalidOwner(Owner):

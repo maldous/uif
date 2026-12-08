@@ -198,6 +198,27 @@ def _bind_selected_native_role(prefix, binding):
         finally:
             owner._load_workflow = _ordinary_load_workflow
 ''')
+    if binding['manifest'] == '/etc/uif/ordinary-uif1348/native-role.json':
+        ready = "        try:\n            return await _native_owner_start(owner)\n"
+        if registered.count(ready) != 1:
+            raise ValueError('unrecognized UIF Native lifecycle')
+        registered = registered.replace(ready, '''        try:
+            if owner.project_name != 'UIF':
+                return await _native_owner_start(owner)
+            from uif.stokowski_cloudflare.assess_observer_lifecycle import mount_native_assess_observers
+            import subprocess as _observer_process
+
+            def _owner_pid(service):
+                return int(_observer_process.check_output(
+                    ('/usr/bin/systemctl', 'show', '-p', 'MainPID', '--value', service),
+                    text=True, timeout=3).strip())
+
+            with mount_native_assess_observers(
+                    composition=_RemoteComposition, publication=publication, owner=owner,
+                    control_pid=lambda: _owner_pid('uif1348-control.service'),
+                    broker_pid=lambda: _owner_pid('uif-local-authority-candidate.service')):
+                return await _native_owner_start(owner)
+''')
     return registered.replace(entry, f'''{config}        from uif.stokowski_cloudflare.ordinary_role_launch import serve_selected_native_role
         with serve_selected_native_role(composition=_RemoteComposition, **{options!r}):
             runpy.run_module("stokowski",run_name="__main__")

@@ -4470,6 +4470,15 @@ def install_sinks(orchestration, composition, *, ordinary_completion_signal=None
             wire({'schema': 'uif.assess-only-result/1', 'control_request': request,
                   'intent': intent, 'provider_receipt': receipt, 'result_text': text}), 512 * 1024)
         try:
+            from .assess_only_completion import bind_assess_control_wake_sender
+            from .ordinary_owner_transport import OwnerEndpoint
+            wake = bind_assess_control_wake_sender(
+                endpoint=OwnerEndpoint(Path('/run/uif-1348-7cf1f8ae/control/assess-wake.sock'),983),
+                release_sha256='4f8391e0f79888112ca018ec0a04bf2dd4a157c73cda36c916a775e235d36491')
+            await asyncio.to_thread(wake, original.attempt_id, key)
+        except (Hold, OSError, ValueError, TimeoutError):
+            pass  # Retained result is authoritative; observe before any retry.
+        try:
             observed = await asyncio.to_thread(composition.remote.transport.request,
                 '/v1/completion/read', {'current': asdict(original.lease)}, allow_absent=True)
         except Hold:
