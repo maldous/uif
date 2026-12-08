@@ -1,0 +1,107 @@
+"""Join an enrolled Foo Author site to the existing Native launcher and roster."""
+
+from dataclasses import dataclass
+from inspect import iscoroutinefunction
+
+from .stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
+
+
+def _async(callable_):
+    return iscoroutinefunction(callable_) or iscoroutinefunction(getattr(callable_, "__call__", None))
+
+
+@dataclass(frozen=True)
+class FooAuthorRuntimePorts:
+    """Supplied only by the independently pinned Foo Author site.
+
+    No credential, claim or provider catalogue is inferred from a profile.
+    The selector supplies the real Native admission/binding implementations
+    and the protected completion sink, plus the same-release sender factory.
+    """
+
+    read_admission: object
+    bind_dispatch: object
+    settle_dispatch: object
+    prepare_release: object
+
+    def __post_init__(self):
+        if (not callable(self.read_admission) or _async(self.read_admission)
+                or not callable(self.bind_dispatch) or _async(self.bind_dispatch)
+                or not callable(self.settle_dispatch) or not _async(self.settle_dispatch)
+                or not callable(self.prepare_release) or _async(self.prepare_release)):
+            raise ValueError("Author requires its existing scoped Native and sender owner callbacks")
+
+
+class FooAuthorStartup:
+    """Expose new Author admission only through the same mounted Native runtime."""
+
+    def __init__(self, ports):
+        if type(ports) is not FooAuthorRuntimePorts:
+            raise ValueError("Expected the protected Foo Author site")
+        self._ports = ports
+        self._roster_mounted = False
+
+    def launcher_ports(self):
+        """Provide callbacks for configure(..., assess_only=True); never unpause."""
+        def admitted(project, issue_id, scope_sha256):
+            if self._roster_mounted:
+                return self._ports.read_admission(project, issue_id, scope_sha256)
+            return None
+
+        return {
+            "author_admission": admitted,
+            "bind_author_dispatch": self._ports.bind_dispatch,
+            "settle_author_dispatch": self._ports.settle_dispatch,
+        }
+
+    def prepare_roster(self, base, publication):
+        """Attach Authority's sender to the final existing mixed release."""
+        if type(base) is not MixedRoutingRelease or self._roster_mounted:
+            raise ValueError("Use the final existing Foo roster exactly once")
+        completed = self._ports.prepare_release(base, publication)
+        if type(completed) is not MixedRoutingRelease:
+            raise ValueError("Author did not return a protected mixed release")
+        for field in (
+            "guarded_review", "ordinary_hosted_reviews", "ordinary_publisher", "check_requirements",
+            "openrouter_catalogue", "composition", "model_roster", "authorize_dynamic_routes",
+        ):
+            if getattr(completed, field) is not getattr(base, field):
+                raise ValueError("Author composition changed an existing non-Author binding")
+        for field in ("refresh_ordinary_assessment", "ordinary_assessment_authority"):
+            if getattr(completed, field, None) is not getattr(base, field, None):
+                raise ValueError("Author composition replaced dynamic Assess evidence")
+        if (not all(adapter in completed.discovery.adapters for adapter in base.discovery.adapters)
+                or not all(diagnostic in completed.discovery.diagnostics for diagnostic in base.discovery.diagnostics)
+                or not all(sender in completed.hosted for sender in base.hosted)
+                or not all(route in completed.observe_owner.routes for route in base.observe_owner.routes)
+                or (completed.observe_owner.workspace_root, completed.observe_owner.workspace_id,
+                    completed.observe_owner.project_id, completed.observe_owner.repository)
+                != (base.observe_owner.workspace_root, base.observe_owner.workspace_id,
+                    base.observe_owner.project_id, base.observe_owner.repository)
+                or not self._has_added_sender(base, completed)):
+            raise ValueError("Author changed existing roster ownership or has no protected sender")
+        old_assess, new_assess = base.stock_assessment, completed.stock_assessment
+        if (old_assess is None) != (new_assess is None) or (
+            old_assess is not None
+            and (new_assess.route, new_assess.stock, new_assess.owner)
+            != (old_assess.route, old_assess.stock, completed.observe_owner)
+        ):
+            raise ValueError("Author composition replaced the existing private assessor")
+        return completed
+
+    @staticmethod
+    def _has_added_sender(before, after):
+        return (
+            after.stock_author is not None and after.stock_author is not before.stock_author
+            or getattr(after, "ordinary_author_resolver", None) is not None
+               and after.ordinary_author_resolver is not getattr(before, "ordinary_author_resolver", None)
+            or after.ordinary_author_port is not None and after.ordinary_author_port is not before.ordinary_author_port
+            or any(row not in before.hosted and row[0].roles == frozenset({"author"}) for row in after.hosted)
+        )
+
+    def install_roster(self, base, orchestrator, publication):
+        """Install one roster; only success exposes scoped Author admissions."""
+        prepared = self.prepare_roster(base, publication)
+        bind_mixed_routing(prepared)(orchestrator, publication)
+        self._roster_mounted = True
+        return prepared
