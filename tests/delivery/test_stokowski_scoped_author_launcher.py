@@ -58,6 +58,8 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
             _announce_state = AsyncMock()
             _publish_run_report = AsyncMock()
             _on_worker_exit = AsyncMock()
+            _resume_settlement = AsyncMock()
+            _save_settlement = Mock()
             _handle_retry = AsyncMock()
 
             def __init__(self):
@@ -90,6 +92,9 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
             async def _run_worker(self, issue, attempt):
                 test.events.append(attempt.state_name)
                 if attempt.state_name == "investigate":
+                    attempt.settlement_record = {"state": "investigate", "issue_id": issue.id,
+                        "scope_sha256": assignment.scope_sha256}
+                    self._save_settlement(issue, attempt.settlement_record)
                     with test.assertRaises(BudgetRefused):
                         test.authorize(issue, attempt, test.author.workspace)
                 await self._announce_state(issue, attempt.state_name, 1)
@@ -101,7 +106,8 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
             projects=["UIF"], admissions={})
         self.orchestration = SimpleNamespace(Orchestrator=Owner,
             MultiOrchestrator=type("Multi", (), {"start": AsyncMock()}), logger=Mock(), state_key=str.lower)
-        self.defaults = (Owner._announce_state, Owner._publish_run_report, Owner._on_worker_exit)
+        self.defaults = (Owner._announce_state, Owner._publish_run_report, Owner._on_worker_exit,
+                         Owner._resume_settlement)
         self.owner = Owner()
 
     def mount(self):
@@ -176,3 +182,19 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
         self.terminal.assert_not_called()
         self.assertEqual(self.events, ["native-dispatch", "assess"])
         self.defaults[2].assert_awaited_once()
+
+    async def test_cold_result_does_not_replay_or_advance(self):
+        self.authorize = self.mount()
+        self.owner._dispatch(self.issue)
+        await self.owner._tasks[self.issue.id]
+        attempt = self.owner.running[self.issue.id]
+        self.assertEqual(attempt.settlement_record["scoped_author_original"],
+            {"attempt_id": "author-attempt", "scope_sha256": self.author.assignment.scope_sha256,
+             "workspace_sha256": self.author.placement_sha256})
+        self.assertIsNone(await self.owner._publish_run_report(
+            self.issue, attempt, self.author.workspace, "investigate"))
+        self.assertFalse(await self.owner._resume_settlement(self.issue, attempt))
+        self.assertFalse(await self.owner._on_worker_exit(self.issue, attempt))
+        for hook in self.defaults:
+            hook.assert_not_called()
+        self.terminal.assert_awaited_once()

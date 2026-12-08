@@ -340,8 +340,10 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             raise ValueError('Scoped Author dispatch requires the enrolled Native claim and settlement ports')
         from ..stokowski_writable_native_admission import WritableNativeAuthorAdmission
         if not all(iscoroutinefunction(getattr(orchestration.Orchestrator, name, None)) for name in (
-                '_announce_state', '_publish_run_report', '_on_worker_exit')):
+                '_announce_state', '_publish_run_report', '_on_worker_exit', '_resume_settlement')):
             raise ValueError('Scoped Author dispatch requires the existing Native worker entry and exit hooks')
+        if not callable(getattr(orchestration.Orchestrator, '_save_settlement', None)):
+            raise ValueError('Scoped Author dispatch requires Native durable settlement storage')
     owner_admit_batch = getattr(ordinary_owner_admission, 'batch', None)
     if ordinary_owner_admission is not None:
         from .stock_codex import StockCodexBinding
@@ -1632,10 +1634,38 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         native_announce = owner_type._announce_state
         native_report = owner_type._publish_run_report
         native_exit = owner_type._on_worker_exit
+        native_save = owner_type._save_settlement
+        native_resume = owner_type._resume_settlement
 
         def selected_author(owner, issue):
             selection = admin_author.get()
             return selection is not None and selection[0] is owner and selection[1] == issue.id
+
+        def marked_author(attempt):
+            record = getattr(attempt, 'settlement_record', None)
+            return type(record) is dict and 'scoped_author_original' in record
+
+        def save_author_settlement(owner, issue, record):
+            if selected_author(owner, issue):
+                selection = admin_author.get()[2]
+                marker = {'attempt_id': selection.assignment.attempts[0],
+                          'scope_sha256': selection.assignment.scope_sha256,
+                          'workspace_sha256': selection.placement_sha256}
+                require(type(record) is dict and record.get('state') == 'investigate'
+                        and record.get('issue_id') == issue.id
+                        and record.get('scope_sha256') == marker['scope_sha256']
+                        and record.get('scoped_author_original', marker) == marker,
+                        'scoped_author_settlement_binding_changed')
+                record['scoped_author_original'] = marker
+            return native_save(owner, issue, record)
+
+        async def resume_author_settlement(owner, issue, attempt):
+            if marked_author(attempt):
+                # Cold recovery must never post a report or move the workflow.
+                # The enrolled Author owner reconciles this same retained
+                # original; the protected marker is not a release receipt.
+                return False
+            return await native_resume(owner, issue, attempt)
 
         async def announce_state(owner, issue, state, run, *args, **kwargs):
             if selected_author(owner, issue):
@@ -1643,12 +1673,14 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             return await native_announce(owner, issue, state, run, *args, **kwargs)
 
         async def publish_run_report(owner, issue, attempt, workspace, state, *args, **kwargs):
-            if selected_author(owner, issue):
+            if selected_author(owner, issue) or marked_author(attempt):
                 return None  # Result is retained by the exact scoped exit port.
             return await native_report(owner, issue, attempt, workspace, state, *args, **kwargs)
 
         async def on_worker_exit(owner, issue, attempt):
             if not selected_author(owner, issue):
+                if marked_author(attempt):
+                    return False
                 return await native_exit(owner, issue, attempt)
             if (owner.running.get(issue.id) is not attempt
                     or owner._tasks.get(issue.id) is not asyncio.current_task()
@@ -1662,6 +1694,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         owner_type._announce_state = announce_state
         owner_type._publish_run_report = publish_run_report
         owner_type._on_worker_exit = on_worker_exit
+        owner_type._save_settlement = save_author_settlement
+        owner_type._resume_settlement = resume_author_settlement
 
     if assess_only:
         original_retry = orchestration.Orchestrator._handle_retry
