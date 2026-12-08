@@ -110,13 +110,18 @@ def render(launcher, assess_site, selection, *, author_site_sha256=None,
         '        if _author_runtime is not None:\n'
         '            _assessment_options["author_runtime"] = _author_runtime\n',
     )
-    launcher_text = _replace(
-        launcher_text, "            return await _native_owner_start(owner)\n",
-        "            if _author_runtime is None:\n"
-        "                return await _native_owner_start(owner)\n"
-        "            with _author_runtime.owner_running(owner):\n"
-        "                return await _native_owner_start(owner)\n",
+    start_owner = r"^(?P<indent> +)return await _native_owner_start\(owner\)\n"
+    receiver_lines = (
+        "if _author_runtime is None:\n",
+        "    return await _native_owner_start(owner)\n",
+        "with _author_runtime.owner_running(owner):\n",
+        "    return await _native_owner_start(owner)\n",
     )
+    launcher_text, count = re.subn(start_owner,
+        lambda hit: "".join(hit["indent"] + line for line in receiver_lines),
+        launcher_text, flags=re.MULTILINE)
+    if count != 1:
+        raise ValueError("Exact Foo owner-loop overlay anchor does not match")
     launcher_out = launcher_text.encode("utf-8")
     site_out = site.encode("utf-8")
     compile(launcher_out, "launch.py", "exec")
