@@ -49,82 +49,90 @@ def bind_provider_observer(
         owner = await observe_owner(stage)
         if owner is None or owner is NativeRunner.CONFIGURED:
             return owner
-        if type(owner) is not OwnerProviderRequest:
-            raise Unavailable("Provider observer requires current owner inputs")
-        if type(owner.stage) is not NativeStage or owner.stage != stage:
-            raise Unavailable("Provider owner observation does not bind this native run and attempt")
-        request = owner.request
-        if (
-            type(request) is not PoolRequest
-            or type(request.key) is not LinearKey
-            or request.key.issue_id != stage.issue_id
-            or request.role != stage.role
-            or request.scope_sha256 != stage.scope_sha256
-            or type(request.route_ids) is not tuple
-        ):
-            raise Unavailable("Provider request does not bind the native stage")
-        if (
-            type(owner.enrolled_routes) is not tuple
-            or any(type(route) is not ProviderRoute for route in owner.enrolled_routes)
-            or not _capabilities_valid(owner.required_capabilities)
-        ):
-            raise Unavailable("Provider enrollment or stage capabilities are invalid")
-        paused = owner.owner_paused is not False
-        pending = owner.pending_original is not False
-        if paused or pending:
-            return ProviderSnapshot(request, (), (), {}, discovery.clock(), paused, pending)
-
-        adapters = tuple(
-            adapter for adapter in discovery.adapters
-            if adapter.route.route_id in request.route_ids
-            and adapter.route in owner.enrolled_routes
-            and adapter.route.workspace_id == request.key.workspace_id
-            and adapter.route.project_id == request.key.project_id
-            and adapter.route.repository == request.repository
-            and type(adapter.route.roles) is frozenset
-            and request.role in adapter.route.roles
-            and type(adapter.route.provider) is str
-            and type(adapter.route.client) is str
-        )
-        routes = tuple(adapter.route for adapter in adapters)
-        clients = {}
-        conflicts = set()
-        for route in routes:
-            previous = clients.setdefault(route.provider, route.client)
-            if previous != route.client:
-                conflicts.add(route.provider)
-        for provider in conflicts:
-            clients.pop(provider)
-
-        # Reuse the selector's request and route policy before projecting.
-        scoped = select_route(
-            request, routes=routes, observations=(), now=discovery.clock(),
-            owner_paused=False, pending_original=False, registered_clients=clients,
-        )
-        eligible = {route_id for route_id, reason in scoped.rejected if reason == "evidence-missing"}
-        observations = []
-        for adapter in adapters:
-            if adapter.route.route_id not in eligible:
-                continue
-            evidence = discovery.observed(adapter.route.route_id)
-            if evidence is None:
-                continue
-            try:
-                row = adapter.project(evidence, request)
-                if (type(row) is not RouteAvailability or row.route != adapter.route
-                        or row.request != request):
-                    continue
-                if owner.required_capabilities and row.classification == "available":
-                    proven = (adapter.capabilities(evidence, request)
-                              if adapter.capabilities is not None else None)
-                    if not _capabilities_valid(proven) or not owner.required_capabilities <= proven:
-                        continue
-            except Exception:
-                # Only this route's cached evidence is unusable.
-                continue
-            observations.append(row)
-        return ProviderSnapshot(
-            request, routes, tuple(observations), clients, discovery.clock(), False, False,
-        )
+        return observe_provider_request(stage, owner, discovery.adapters,
+                                        discovery.observed, discovery.clock)
 
     return observe
+
+
+def observe_provider_request(stage, owner, adapters, lookup, clock):
+    """Project scoped installed or dynamically qualified evidence identically."""
+    if type(stage) is not NativeStage:
+        raise Unavailable("Provider observer requires a native stage")
+    if type(owner) is not OwnerProviderRequest:
+        raise Unavailable("Provider observer requires current owner inputs")
+    if type(owner.stage) is not NativeStage or owner.stage != stage:
+        raise Unavailable("Provider owner observation does not bind this native run and attempt")
+    request = owner.request
+    if (
+        type(request) is not PoolRequest
+        or type(request.key) is not LinearKey
+        or request.key.issue_id != stage.issue_id
+        or request.role != stage.role
+        or request.scope_sha256 != stage.scope_sha256
+        or type(request.route_ids) is not tuple
+    ):
+        raise Unavailable("Provider request does not bind the native stage")
+    if (
+        type(owner.enrolled_routes) is not tuple
+        or any(type(route) is not ProviderRoute for route in owner.enrolled_routes)
+        or not _capabilities_valid(owner.required_capabilities)
+    ):
+        raise Unavailable("Provider enrollment or stage capabilities are invalid")
+    paused = owner.owner_paused is not False
+    pending = owner.pending_original is not False
+    if paused or pending:
+        return ProviderSnapshot(request, (), (), {}, clock(), paused, pending)
+
+    adapters = tuple(
+        adapter for adapter in adapters
+        if adapter.route.route_id in request.route_ids
+        and adapter.route in owner.enrolled_routes
+        and adapter.route.workspace_id == request.key.workspace_id
+        and adapter.route.project_id == request.key.project_id
+        and adapter.route.repository == request.repository
+        and type(adapter.route.roles) is frozenset
+        and request.role in adapter.route.roles
+        and type(adapter.route.provider) is str
+        and type(adapter.route.client) is str
+    )
+    routes = tuple(adapter.route for adapter in adapters)
+    clients = {}
+    conflicts = set()
+    for route in routes:
+        previous = clients.setdefault(route.provider, route.client)
+        if previous != route.client:
+            conflicts.add(route.provider)
+    for provider in conflicts:
+        clients.pop(provider)
+
+    # Reuse the selector's request and route policy before projecting.
+    scoped = select_route(
+        request, routes=routes, observations=(), now=clock(),
+        owner_paused=False, pending_original=False, registered_clients=clients,
+    )
+    eligible = {route_id for route_id, reason in scoped.rejected if reason == "evidence-missing"}
+    observations = []
+    for adapter in adapters:
+        if adapter.route.route_id not in eligible:
+            continue
+        evidence = lookup(adapter.route.route_id)
+        if evidence is None:
+            continue
+        try:
+            row = adapter.project(evidence, request)
+            if (type(row) is not RouteAvailability or row.route != adapter.route
+                    or row.request != request):
+                continue
+            if owner.required_capabilities and row.classification == "available":
+                proven = (adapter.capabilities(evidence, request)
+                          if adapter.capabilities is not None else None)
+                if not _capabilities_valid(proven) or not owner.required_capabilities <= proven:
+                    continue
+        except Exception:
+            # Only this route's cached evidence is unusable.
+            continue
+        observations.append(row)
+    return ProviderSnapshot(
+        request, routes, tuple(observations), clients, clock(), False, False,
+    )

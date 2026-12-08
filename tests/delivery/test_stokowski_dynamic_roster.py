@@ -1,0 +1,155 @@
+from dataclasses import replace
+from pathlib import Path
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from uif.provider_discovery import Adapter, NormalProviderDiscovery
+from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability, select_route
+from uif.quota_handoff import LinearKey
+from uif.stokowski_dynamic_roster import EnrolledModelSource, ProviderEnrollment, QualifiedModel, QualifiedModelRoster
+from uif.stokowski_native_provider_runner import NativeStage, ReservedSender, provider_pool_reserver
+from uif.stokowski_provider_observer import OwnerProviderRequest
+
+
+class DynamicRosterTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.time = 110
+        self.key = LinearKey(*(f"00000000-0000-4000-8000-{i:012}" for i in range(1, 4)))
+        self.stage = NativeStage(self.key.issue_id, "UIF-fixture", "investigate", "author",
+                                 1, 0, "a" * 64, "workspace-write", Path("/unused"))
+        self.route = ProviderRoute("model-1", "groq", "opencode", "generation-1",
+                                   "1"*64, "2"*64, "3"*64, "4"*64, self.key.workspace_id,
+                                   self.key.project_id, "maldous/uif", frozenset({"author"}))
+        self.roster = QualifiedModelRoster(clock=lambda: self.time)
+        self.accept, self.sender = self.bind(self.route)
+        self.owner = AsyncMock(side_effect=self.owner_request)
+        self.observe = self.roster.bind_observer(self.owner)
+
+    def bind(self, route):
+        enrolled = ProviderEnrollment(route.provider, route.client, route.client_build_sha256,
+                                       route.account_sha256, route.credential_epoch_sha256,
+                                       route.workspace_id, route.project_id, route.repository, route.roles)
+        def project(evidence, request):
+            current, paid, receipt = evidence
+            return RouteAvailability(current, request, "available", 105, 125,
+                                     receipt, not paid, not paid, True)
+
+        async def send(stage, choice, review):
+            route = choice.route
+            return ReservedSender(stage, route.route_id, route.client, route.model,
+                                  choice.observation.request.operation_id, None)
+        sender = AsyncMock(side_effect=send)
+        return self.roster.bind_source(EnrolledModelSource(
+            enrolled, project, lambda *_: frozenset({"tools"}), sender)), sender
+
+    @staticmethod
+    def row(route, *, paid=False, receipt="b"*64):
+        return QualifiedModel(route, (route, paid, receipt))
+
+    def owner_request(self, stage, routes, *, paused=False, pending=False, original=None):
+        request = PoolRequest(self.key, "maldous/uif", "c"*64, stage.scope_sha256,
+                              "operation", "ordinary-software", stage.role,
+                              "new" if original is None else "continuation",
+                              tuple(route.route_id for route in routes) if original is None
+                              else (original.route_id,), original_route=original)
+        return OwnerProviderRequest(stage, request, routes, paused, pending, frozenset({"tools"}))
+
+    @staticmethod
+    def select(snapshot):
+        return select_route(snapshot.request, routes=snapshot.routes,
+                            observations=snapshot.observations, now=snapshot.now,
+                            owner_paused=snapshot.owner_paused,
+                            pending_original=snapshot.pending_original,
+                            registered_clients=snapshot.registered_clients)
+
+    async def test_new_qualified_model_replaces_old_without_rebuild(self):
+        self.accept((self.row(self.route),), observed_at=105, expires_at=125)
+        stale_choice = self.select(await self.observe(self.stage))
+        self.assertEqual(stale_choice.route, self.route)
+        fresh = replace(self.route, route_id="model-2", model="generation-2")
+        self.accept((self.row(fresh),), observed_at=108, expires_at=125)
+        self.assertIsNone(await self.roster.reserve(self.stage, stale_choice))
+        dispatch = provider_pool_reserver(self.observe, self.roster.reserve, AsyncMock())
+        selected = await dispatch(self.stage)
+        self.assertEqual(selected.selected_route, fresh)
+        self.sender.assert_awaited_once()
+
+    async def test_disappeared_original_cannot_switch_to_new_model(self):
+        self.accept((self.row(self.route),), observed_at=105, expires_at=125)
+        self.owner.side_effect = lambda stage, routes: self.owner_request(stage, routes, original=self.route)
+        fresh = replace(self.route, route_id="model-2", model="generation-2")
+        self.accept((self.row(fresh),), observed_at=108, expires_at=125)
+        self.assertIsNone(self.select(await self.observe(self.stage)).route)
+        self.sender.assert_not_called()
+
+    async def test_sources_withdraw_independently_and_expire(self):
+        independent = replace(self.route, route_id="codex-author", provider="codex", client="codex")
+        accept, _ = self.bind(independent)
+        accept((self.row(independent),), observed_at=105, expires_at=120)
+        self.accept((self.row(self.route),), observed_at=105, expires_at=115)
+        self.assertEqual(set((await self.observe(self.stage)).routes), {self.route, independent})
+        self.accept((), observed_at=108, expires_at=115)
+        self.assertEqual((await self.observe(self.stage)).routes, (independent,))
+        self.time = 120
+        self.assertEqual((await self.observe(self.stage)).routes, ())
+
+    async def test_raw_unbound_paid_and_foreign_rows_cannot_reserve(self):
+        for row in (self.route, self.row(replace(self.route, credential_epoch_sha256="5"*64)),
+                    self.row(replace(self.route, roles=frozenset({"review"})))):
+            with self.assertRaises(ValueError):
+                self.accept((row,), observed_at=105, expires_at=125)
+        self.accept((self.row(self.route, paid=True),), observed_at=105, expires_at=125)
+        self.assertIsNone(self.select(await self.observe(self.stage)).route)
+        self.sender.assert_not_called()
+
+    async def test_pending_and_paused_owner_cannot_dispatch(self):
+        self.accept((self.row(self.route),), observed_at=105, expires_at=125)
+        for kwargs in ({"paused": True}, {"pending": True}):
+            self.owner.side_effect = lambda stage, routes: self.owner_request(stage, routes, **kwargs)
+            self.assertIsNone(self.select(await self.observe(self.stage)).route)
+        self.sender.assert_not_called()
+
+    async def test_bad_update_is_atomic_and_new_observation_invalidates_stale_selection(self):
+        self.accept((self.row(self.route),), observed_at=105, expires_at=125)
+        stale = self.select(await self.observe(self.stage))
+        self.assertEqual(stale.route, self.route)
+        with self.assertRaises(ValueError):
+            self.accept((self.row(self.route), self.row(self.route)), observed_at=108, expires_at=125)
+        self.assertEqual(self.select(await self.observe(self.stage)), stale)
+        self.accept((self.row(self.route, receipt="d"*64),), observed_at=108, expires_at=125)
+        self.assertIsNone(await self.roster.reserve(self.stage, stale))
+        self.sender.assert_not_called()
+
+    async def test_runtime_install_preserves_fixed_identity_and_native_entrypoint(self):
+        static = replace(self.route, route_id="stable", model="fixed")
+        # A dynamic source may never replace a route already installed at startup.
+        impostor = replace(static, model="different-model")
+        fresh = replace(self.route, route_id="fresh", model="new-generation")
+        self.accept((self.row(impostor), self.row(fresh)), observed_at=105, expires_at=125)
+        evidence = object()
+        adapter = Adapter(static, AsyncMock(return_value=evidence), lambda ev, request:
+                          RouteAvailability(static, request, "available", 105, 125,
+                                            "b"*64, True, True, True), lambda *_: frozenset({"tools"}))
+        discovery = NormalProviderDiscovery((adapter,), clock=self.roster.clock, interval=20, timeout=10)
+        fixed_sender = AsyncMock()
+        with patch("uif.stokowski_dynamic_roster.install_provider_roster") as install:
+            self.roster.install(object(), object(), discovery, self.owner, fixed_sender, AsyncMock())
+        _, _, installed, observe, reserve, _ = install.call_args.args
+        self.assertIs(installed, discovery)
+
+        async def run():
+            import asyncio
+            while discovery.observed("stable") is None:
+                await asyncio.sleep(0)
+            snapshot = await observe(self.stage)
+            self.assertEqual(set(snapshot.routes), {static, fresh})
+            authority = snapshot.request
+            for route, sender in ((static, fixed_sender), (fresh, self.sender)):
+                choice = select_route(authority, routes=(route,), observations=snapshot.observations,
+                                      now=self.time, owner_paused=False, pending_original=False,
+                                      registered_clients={"groq": "opencode"})
+                self.assertEqual(choice.route, route)
+                await reserve(self.stage, choice)
+                sender.assert_awaited_once()
+
+        await discovery.run(run)
