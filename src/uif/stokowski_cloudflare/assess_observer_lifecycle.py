@@ -11,9 +11,9 @@ from threading import Thread
 from ..handoff_store import require
 from .assess_native_observer import bind_native_assess_ingress, bind_native_assess_original
 
-DIRECTORY = Path('/run/uif-native-assess-observer')
-CONTROL_ENDPOINT = DIRECTORY / 'control.sock'
-BROKER_ENDPOINT = DIRECTORY / 'broker.sock'
+DIRECTORY = Path('/run/uif-1348-7cf1f8ae/native')
+CONTROL_ENDPOINT = DIRECTORY / 'assess-original-control.sock'
+BROKER_ENDPOINT = DIRECTORY / 'assess-original-broker.sock'
 
 
 @contextmanager
@@ -69,9 +69,12 @@ def mount_native_assess_observers(*, composition, publication, owner,
                                  control_pid, broker_pid):
     """Call inside the active UIF owner's async lifecycle; no request at mount."""
     directory = DIRECTORY.lstat()
+    parent = DIRECTORY.parent.lstat()
     require(os.geteuid() == 1000 and owner.project_name == 'UIF'
             and stat.S_ISDIR(directory.st_mode) and directory.st_uid == 1000
-            and directory.st_gid == 975 and stat.S_IMODE(directory.st_mode) == 0o710,
+            and stat.S_ISDIR(parent.st_mode) and parent.st_uid == 0
+            and not stat.S_IMODE(directory.st_mode) & 0o027
+            and not stat.S_IMODE(parent.st_mode) & 0o027,
             'native_assess_runtime_directory')
     loop = asyncio.get_running_loop()
 
