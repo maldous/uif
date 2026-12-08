@@ -19,6 +19,7 @@ from .stokowski_cloudflare.native_composition import _preserve, workspace_recove
 from .stokowski_cloudflare.shared_admission import NativeClaim
 from .stokowski_native_author_receipt import _directory_identity, restore_native_author_receipt
 from .stokowski_writable_native_admission import WritableNativeAuthorAdmission, _placement
+from .stokowski_author_terminal_proof import observe_author_candidate
 
 
 @dataclass(frozen=True)
@@ -140,10 +141,12 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
                 and tuple(state.path for state in receipt.preimage) == admission.approved_paths,
                 "writable_author_terminal_scope",
             )
+            candidate = await asyncio.to_thread(observe_author_candidate,
+                admission.workspace, receipt, expected_tree=grant.source.tree)
             original = {
                 "schema": "uif.native-author-only-terminal/1", "attempt_id": claim.attempt_id,
                 "fence": asdict(claim.lease.fence), "provider_receipt": provider,
-                "workspace": str(admission.workspace), "successor": None,
+                "workspace": str(admission.workspace), "candidate_sha256": candidate, "successor": None,
             }
             original_sha = digest(original)
             key = grant.claim(remote.identity).request_id
@@ -151,12 +154,17 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
             await asyncio.to_thread(_preserve, evidence, key + ".author-only-terminal", wire(original))
             # Preserve the owner and slot if no independently observed receipt.
             attempt.status = "settling"
+            accepted_sha = digest({"schema": "uif.author-only-completion/1",
+                "fence": original["fence"], "attempt_id": claim.attempt_id,
+                "claim_request_id": key, "grant_sha256": grant.expected_grant_sha256,
+                "original_sha256": original_sha, "candidate_sha256": candidate, "successor": None})
             approved = await read_control_completion(claim, original_sha)
             if approved is None:
                 return False
             require(type(approved) is AuthorControlCompletion and type(approved.completion) is Completion
                     and approved.successor is None and approved.retained_original_sha256 == original_sha
-                    and approved.completion.fence == claim.lease.fence and approved.completion.accepted is True,
+                    and approved.completion.fence == claim.lease.fence and approved.completion.accepted is True
+                    and approved.completion.receipt_sha256 == accepted_sha,
                     "writable_author_completion_binding")
             pinned_sha(approved.completion.receipt_sha256)
             fresh = await asyncio.to_thread(current, admission)
@@ -168,6 +176,9 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
             observed = await asyncio.to_thread(remote.transport.request, "/v1/completion/read",
                                                {"current": asdict(fresh.lease)}, allow_absent=True)
             require(observed == expected, "writable_author_shared_completion")
+            require(await asyncio.to_thread(observe_author_candidate,
+                admission.workspace, receipt, expected_tree=grant.source.tree) == candidate,
+                "writable_author_candidate_changed_before_release")
             released = await asyncio.to_thread(remote.release, approved.completion)
             require(type(released) is ReleaseReceipt and released.completion == approved.completion,
                     "writable_author_release_receipt")

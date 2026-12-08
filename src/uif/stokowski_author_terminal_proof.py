@@ -51,7 +51,7 @@ def observe_author_candidate(workspace, receipt, *, expected_tree):
         # Native writes this exact operational sidecar during settlement;
         # it cannot mask a tracked change or an unapproved sibling.
         paths = tuple(filter(None, tracked.split("\0"))) + tuple(
-            item for item in untracked.split("\0") if item and item != ".stokowski/settlement.json"
+            item for item in untracked.split("\0") if item and item not in {".stokowski/settlement.json", ".stokowski/working-source.json"}
         )
         require(len(paths) == len(set(path.casefold() for path in paths))
                 and set(paths) == {state.path for state in receipt.changed},

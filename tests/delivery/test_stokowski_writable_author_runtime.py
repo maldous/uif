@@ -74,7 +74,8 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
     async def settle(self):
         self.owner.running[self.issue.id] = self.attempt
         self.owner.claimed.add(self.issue.id)
-        with patch(_MODULE + ".restore_native_author_receipt", return_value=self.receipt):
+        with patch(_MODULE + ".restore_native_author_receipt", return_value=self.receipt), patch(
+                _MODULE + ".observe_author_candidate", return_value="b" * 64):
             return await self.callbacks.settle_author_dispatch(self.owner, self.issue, self.attempt, self.admission)
 
     async def test_bind_acquires_exact_original_and_restores_core_context(self):
@@ -115,12 +116,22 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.remote.release.assert_not_called()
 
     async def test_exact_control_and_verified_shared_completion_release_original(self):
-        completion = Completion(self.claim.lease.fence, True, "9" * 64)
-        self.read_control.side_effect = lambda _, sha: AuthorControlCompletion(completion, sha)
-        self.remote.transport.request.return_value = {
-            "fence": asdict(self.claim.lease.fence), "accepted": True, "receipt_sha256": "9" * 64}
-        self.remote.release.return_value = ReleaseReceipt("uif.shared-lease.release/3", "original", "8" * 64, completion)
+        completed = []
+        def approve(claim, original_sha):
+            candidate_sha = digest({"schema": "uif.author-only-completion/1",
+                "fence": asdict(claim.lease.fence), "attempt_id": claim.attempt_id,
+                "claim_request_id": self.assignment.claim(self.remote.identity).request_id,
+                "grant_sha256": self.assignment.expected_grant_sha256,
+                "original_sha256": original_sha, "candidate_sha256": "b" * 64, "successor": None})
+            completion = Completion(claim.lease.fence, True, candidate_sha)
+            completed.append(completion)
+            self.remote.transport.request.return_value = asdict(completion)
+            self.remote.release.return_value = ReleaseReceipt(
+                "uif.shared-lease.release/3", "original", "8" * 64, completion)
+            return AuthorControlCompletion(completion, original_sha)
+        self.read_control.side_effect = approve
         self.assertTrue(await self.settle())
+        completion, = completed
         self.remote.release.assert_called_once_with(completion)
         released, = self.evidence.glob("*.author-only-release")
         self.assertEqual(decode(released.read_bytes())["completion"], asdict(completion))
