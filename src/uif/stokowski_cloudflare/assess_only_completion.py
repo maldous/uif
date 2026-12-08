@@ -7,6 +7,7 @@ from time import time
 
 from ..effect_authority import AuthorityIdentity, pinned_sha
 from ..handoff_store import decode, digest, require, wire
+from ..quota_handoff import TOKEN
 from .native_composition import _retain_handoff_original
 
 
@@ -80,6 +81,8 @@ def bind_control_assess_only(*, root, transport, identity, installation_sha256,
     pinned_sha(installation_sha256)
 
     def packet_for(attempt_id, claim_request_id):
+        require(all(type(value) is str and TOKEN.fullmatch(value)
+                    for value in (attempt_id, claim_request_id)), 'assess_control_original')
         evidence = observe_native(attempt_id, claim_request_id)
         if evidence is None:
             return None
