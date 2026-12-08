@@ -10,6 +10,7 @@ import asyncio
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from threading import Lock
 
 from .effect_authority import Completion, ReleaseReceipt, pinned_sha
 from .handoff_store import Hold, digest, require, wire
@@ -35,6 +36,7 @@ class AuthorControlCompletion:
 class WritableAuthorRuntime:
     bind_author_dispatch: object
     settle_author_dispatch: object
+    resolve_author_admission: object
 
 
 def bind_writable_author_runtime(*, composition, native_uid, read_admission, observe_workspace,
@@ -56,6 +58,24 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
         raise ValueError("Expected enrolled Writable Native Author inputs")
 
     remote = composition.remote
+    # Exactly one entry per live scoped Author, retained until authoritative
+    # release. A cold start has no such custody: its protected original is
+    # held for Native reconciliation, never looked up via ordinary admission.
+    retained = {}
+    retained_lock = Lock()
+
+    def resolve_author_admission(claim):
+        if type(claim) is not NativeClaim or claim.project != "UIF":
+            return None
+        with retained_lock:
+            captured = retained.get(claim.lease.fence.scope.key.issue_id)
+            if captured is None:
+                return None
+            original, admission = captured
+            if (claim.project, claim.attempt_id, claim.lease.fence) != (
+                    original.project, original.attempt_id, original.lease.fence):
+                return None
+            return admission
 
     def exact_admission(owner, issue, admission):
         require(
@@ -90,6 +110,8 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
             and composition._running.get() is None,
             "writable_author_existing_native_original",
         )
+        with retained_lock:
+            require(issue.id not in retained, "writable_author_existing_native_original")
         require(read_admission("UIF", issue.id, grant.scope_sha256) == admission,
                 "writable_author_admission_changed")
         _placement(admission, admission.workspace.parent, native_uid, observe_workspace(admission))
@@ -98,6 +120,9 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
         claim = current(admission)
         require(claim.lease.fence == acquired.lease.fence, "writable_author_claim_changed")
         _placement(admission, admission.workspace.parent, native_uid, observe_workspace(admission))
+        with retained_lock:
+            require(issue.id not in retained, "writable_author_existing_native_original")
+            retained[issue.id] = (claim, admission)
         composition._seen_fences[issue.id] = claim.lease.fence
         composition._private_postimages[issue.id] = workspace_recovery_digest(admission.workspace)
         token = composition._running.set((grant, claim))
@@ -183,6 +208,11 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
             require(type(released) is ReleaseReceipt and released.completion == approved.completion,
                     "writable_author_release_receipt")
             await asyncio.to_thread(_preserve, evidence, key + ".author-only-release", wire(asdict(released)))
+            with retained_lock:
+                captured = retained.get(issue.id)
+                if (captured is not None and captured[0].lease.fence == fresh.lease.fence
+                        and captured[1] == admission):
+                    del retained[issue.id]
             attempt.status = "controller-settled"
             owner._finish_worker_bookkeeping(issue, attempt)
             owner.claimed.discard(issue.id)
@@ -191,4 +221,4 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
             # No normal retry, report, UI transition, or mark-Done on this path.
             return False
 
-    return WritableAuthorRuntime(bind_author_dispatch, settle_author_dispatch)
+    return WritableAuthorRuntime(bind_author_dispatch, settle_author_dispatch, resolve_author_admission)

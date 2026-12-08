@@ -1,5 +1,5 @@
 from contextvars import ContextVar
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -79,6 +79,7 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
             return await self.callbacks.settle_author_dispatch(self.owner, self.issue, self.attempt, self.admission)
 
     async def test_bind_acquires_exact_original_and_restores_core_context(self):
+        self.assertIsNone(self.callbacks.resolve_author_admission(self.claim))
         self.remote.read_claim.side_effect = (None, self.claim)
         with patch(_MODULE + "._placement") as placement:
             with patch(_MODULE + ".workspace_recovery_digest", return_value="abc"):
@@ -87,6 +88,12 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.remote.acquire.assert_called_once_with(self.assignment, self.claim.attempt_id, project="UIF")
         self.assertEqual(placement.call_count, 2)
         self.assertIsNone(self.composition._running.get())
+        self.assertEqual(self.callbacks.resolve_author_admission(self.claim), self.admission)
+        self.assertIsNone(self.callbacks.resolve_author_admission(
+            replace(self.claim, attempt_id="wrong-attempt")))
+        self.assertIsNone(self.callbacks.resolve_author_admission(
+            replace(self.claim, lease=replace(self.claim.lease,
+                fence=replace(self.claim.lease.fence, generation=2)))))
 
     async def test_bad_admission_or_prior_claim_inhibits_acquisition(self):
         self.read_admission.return_value = None
@@ -116,6 +123,11 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.remote.release.assert_not_called()
 
     async def test_exact_control_and_verified_shared_completion_release_original(self):
+        self.remote.read_claim.side_effect = (None, self.claim)
+        with patch(_MODULE + "._placement"), patch(_MODULE + ".workspace_recovery_digest", return_value="abc"):
+            with self.callbacks.bind_author_dispatch(self.owner, self.issue, self.admission):
+                pass
+        self.remote.read_claim.side_effect = None
         completed = []
         def approve(claim, original_sha):
             candidate_sha = digest({"schema": "uif.author-only-completion/1",
@@ -137,4 +149,5 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(decode(released.read_bytes())["completion"], asdict(completion))
         self.owner._finish_worker_bookkeeping.assert_called_once_with(self.issue, self.attempt)
         self.assertEqual(self.attempt.status, "controller-settled")
+        self.assertIsNone(self.callbacks.resolve_author_admission(self.claim))
         self.assertNotIn(self.issue.id, self.owner.claimed)
