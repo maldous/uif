@@ -291,4 +291,9 @@ def get_inputs(*, assembly, stop):
     from .ordinary_foo_control_host_binding import load_control_host_binding
 
     material, sources = load_control_host_binding(assembly=assembly)
-    return {'binding': build_control_binding(material=material, sources=sources)}
+    binding = build_control_binding(material=material, sources=sources)
+    if assembly.schema == 'uif.ordinary-role-assembly/7':
+        from dataclasses import replace
+        from .assess_only_completion import bind_foo_assess_control_wake
+        binding = replace(binding, assess_wake_ingress=bind_foo_assess_control_wake(material=material))
+    return {'binding': binding}

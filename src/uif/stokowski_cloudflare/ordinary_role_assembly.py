@@ -18,6 +18,7 @@ _ACL_SCHEMA = 'uif.ordinary-role-assembly/3'
 _GUARD_SCHEMA = 'uif.ordinary-role-assembly/4'
 _NATIVE_POOL_SCHEMA = 'uif.ordinary-role-assembly/5'
 _SETTLEMENT_WAKE_SCHEMA = 'uif.ordinary-role-assembly/6'
+_ASSESS_WAKE_SCHEMA = 'uif.ordinary-role-assembly/7'
 HISTORICAL_NATIVE_SCHEMA = 'uif.ordinary-native-review-recovery/1'
 _PORTS = {
     'native': {'workspace', 'workspace-read', 'review-read', 'control-read'},
@@ -38,16 +39,18 @@ _HISTORICAL_NATIVE_PORTS = {'native': {'review-read', 'control-read', 'guard-sou
 _PROFILES = {_SCHEMA: _PORTS, _SPLIT_SCHEMA: _SPLIT_PORTS, _ACL_SCHEMA: _SPLIT_PORTS,
              _GUARD_SCHEMA: _GUARD_PORTS, _NATIVE_POOL_SCHEMA: _NATIVE_POOL_PORTS,
              _SETTLEMENT_WAKE_SCHEMA: _SETTLEMENT_WAKE_PORTS,
+             _ASSESS_WAKE_SCHEMA: {'control': _SETTLEMENT_WAKE_PORTS['control'] | {'assess-wake'}},
              HISTORICAL_NATIVE_SCHEMA: _HISTORICAL_NATIVE_PORTS}
 _ACL_SCHEMAS = (_ACL_SCHEMA, _GUARD_SCHEMA, _NATIVE_POOL_SCHEMA, _SETTLEMENT_WAKE_SCHEMA,
-                HISTORICAL_NATIVE_SCHEMA)
+                _ASSESS_WAKE_SCHEMA, HISTORICAL_NATIVE_SCHEMA)
 _ESTABLISHED_ROLE_UIDS = {'native': 1000, 'control': 983, 'reviewer': 883,
                            'writer': 0, 'controller': 879}
 _PORT_PEER_ROLES = {
     'native': {'workspace': 'control', 'workspace-read': 'control', 'review-read': 'reviewer',
                'control-read': 'control', 'guard-source': 'controller', 'review-pool': 'controller',
                'completion-ready': 'control'},
-    'control': {'admission': 'native', 'completion': 'native', 'review-ready': 'reviewer'},
+    'control': {'admission': 'native', 'completion': 'native', 'review-ready': 'reviewer',
+                'assess-wake': 'native'},
     'reviewer': {'review': 'native', 'terminal-receipt': 'reviewer', 'verdict-read': 'control'},
     'writer': {'assignment': 'control'},
 }
@@ -129,7 +132,7 @@ def activate_enrolled_assembly(assembly, *, make_ports):
             and (tick is None if assembly.role in ('native','writer') else callable(tick)),
             'ordinary_role_assembly_ports')
     wake_event = None
-    if assembly.schema == _SETTLEMENT_WAKE_SCHEMA and assembly.role == 'control':
+    if assembly.schema in (_SETTLEMENT_WAKE_SCHEMA, _ASSESS_WAKE_SCHEMA) and assembly.role == 'control':
         wake_event = getattr(tick, 'wake_event', None)
         require(type(wake_event) is Event, 'ordinary_role_assembly_wake_event')
     peers = dict(assembly.peer_uids)

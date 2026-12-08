@@ -136,7 +136,7 @@ def load_control_host_binding(*, assembly, broker=None):
             and assembly.installation_sha256 == material.installation_sha256,
             'ordinary_foo_control_host_assembly')
     ready = material.native_completion_ready_endpoint
-    require((ready is not None) == (assembly.schema == 'uif.ordinary-role-assembly/6')
+    require((ready is not None) == (assembly.schema in ('uif.ordinary-role-assembly/6', 'uif.ordinary-role-assembly/7'))
             and (ready is None or ready.path == material.native_completion_endpoint.path.with_name(
                 'completion-ready.sock')), 'ordinary_foo_control_host_settlement_wake')
     if broker is None:

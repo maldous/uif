@@ -151,6 +151,7 @@ class ControlLaunchBinding:
     resolve_approved: object = None
     prepare_candidate: object = None
     prepare_candidates: object = None
+    assess_wake_ingress: object = None
 
     def __post_init__(self):
         release = pinned_sha(self.release_binding_sha256)
@@ -292,8 +293,14 @@ def build_control_role_ports(*, assembly, binding):
             'ordinary_control_launch_assembly')
     peers = dict(assembly.peer_uids)
     old = {'admission': binding.native_uid, 'completion': binding.native_uid}
-    if assembly.schema == 'uif.ordinary-role-assembly/6':
-        require(peers == {**old, 'review-ready': binding.reviewer_uid}
+    assess_wake = assembly.schema == 'uif.ordinary-role-assembly/7'
+    review_ready = assembly.schema in ('uif.ordinary-role-assembly/6', 'uif.ordinary-role-assembly/7')
+    if review_ready:
+        expected = {**old, 'review-ready': binding.reviewer_uid}
+        if assess_wake:
+            require(callable(binding.assess_wake_ingress), 'assess_wake_control_binding')
+            expected['assess-wake'] = binding.native_uid
+        require(peers == expected
                 and callable(binding.review_ready_ingress),
                 'ordinary_control_launch_review_ready_assembly')
     else:
@@ -303,6 +310,8 @@ def build_control_role_ports(*, assembly, binding):
         require(peers == old, 'ordinary_control_launch_assembly')
     admission = build_control_admission(binding)
     ports = {'admission': admission, 'completion': binding.completion_ingress}
-    if assembly.schema == 'uif.ordinary-role-assembly/6':
+    if review_ready:
         ports['review-ready'] = binding.review_ready_ingress
+    if assess_wake:
+        ports['assess-wake'] = binding.assess_wake_ingress
     return ports, binding.recovery_tick

@@ -150,3 +150,79 @@ def bind_foo_control_assess_only(*, root, identity, installation_sha256, observe
         transport=UnixAuthorityTransport('/run/uif-local-authority-candidate/control.sock',
                                          peer_uid=0, directory_uid=0),
     )
+
+
+WAKE_KIND = 'assess-only-retained'
+WAKE_LIMIT = 1024
+
+
+def _wake_packet(release, attempt_id, claim_request_id):
+    from ..quota_handoff import token
+    return wire({'kind': WAKE_KIND, 'release_sha256': pinned_sha(release),
+                 'attempt_id': token(attempt_id), 'claim_request_id': pinned_sha(claim_request_id)})
+
+
+def bind_assess_control_wake_sender(*, endpoint, release_sha256, timeout=3):
+    """Notify only; a retained Native original stays authoritative on failure."""
+    import socket
+    from .ordinary_owner_transport import OwnerEndpoint, _peer_equals
+    require(type(endpoint) is OwnerEndpoint and endpoint.uid == 983
+            and type(timeout) is int and 1 <= timeout <= 5, 'assess_wake_binding')
+    release = pinned_sha(release_sha256)
+
+    def wake(attempt_id, claim_request_id):
+        require(os.getuid() == os.geteuid() == 1000, 'assess_wake_native_uid')
+        body = _wake_packet(release, attempt_id, claim_request_id)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(timeout)
+            client.connect(str(endpoint.path))
+            _peer_equals(client, endpoint.uid)
+            client.sendall(body)
+            client.shutdown(socket.SHUT_WR)
+        # Do not wait for Control: it independently calls the Native observer.
+    return wake
+
+
+def bind_assess_control_wake_ingress(*, release_sha256, process, timeout=3):
+    """Consume a bounded original locator only from the enrolled Native UID."""
+    import socket
+    from .ordinary_owner_transport import _peer_equals, _read_deadline
+    release = pinned_sha(release_sha256)
+    require(callable(process) and type(timeout) is int and 1 <= timeout <= 5,
+            'assess_wake_binding')
+
+    def serve(conn):
+        with conn:
+            require(os.getuid() == os.geteuid() == 983 and conn.family == socket.AF_UNIX
+                    and conn.type == socket.SOCK_STREAM, 'assess_wake_control_uid')
+            _peer_equals(conn, 1000)
+            body = _read_deadline(conn, timeout, limit=WAKE_LIMIT)
+            value = decode(body, limit=WAKE_LIMIT)
+            require(type(value) is dict and value.keys() == {
+                        'kind', 'release_sha256', 'attempt_id', 'claim_request_id'
+                    } and body == _wake_packet(release, value['attempt_id'], value['claim_request_id']),
+                    'assess_wake_shape')
+        process(value['attempt_id'], value['claim_request_id'])
+    return serve
+
+
+def bind_foo_assess_control_wake(*, material):
+    """Compose the installed Control lane using fixed Foo local identities."""
+    import subprocess
+    from .assess_native_observer import bind_native_assess_client
+
+    def native_pid():
+        output = subprocess.check_output(
+            ['/usr/bin/systemctl', 'show', '--property=MainPID', '--value', 'stokowski-foo.service'],
+            env={'LC_ALL': 'C'}, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=3)
+        return int(output)
+
+    observe = bind_native_assess_client(
+        endpoint=Path('/run/uif-1348-7cf1f8ae/native/assess-original-control.sock'),
+        caller_uid=material.control_uid, native_pid=native_pid)
+    process = bind_foo_control_assess_only(
+        root=material.completion_root, identity=material.control_identity,
+        installation_sha256=material.installation_sha256, observe_native=observe)
+    return bind_assess_control_wake_ingress(release_sha256=material.release_binding_sha256,
+                                          process=process)
