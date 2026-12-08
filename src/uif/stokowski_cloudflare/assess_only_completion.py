@@ -162,12 +162,12 @@ def _wake_packet(release, attempt_id, claim_request_id):
                  'attempt_id': token(attempt_id), 'claim_request_id': pinned_sha(claim_request_id)})
 
 
-def bind_assess_control_wake_sender(*, endpoint, release_sha256, timeout=3):
-    """Notify only; a retained Native original stays authoritative on failure."""
+def bind_assess_control_wake_sender(*, endpoint, release_sha256, timeout=15):
+    """Wait for Control to close off-loop; Native must still read the receipt."""
     import socket
     from .ordinary_owner_transport import OwnerEndpoint, _peer_equals
     require(type(endpoint) is OwnerEndpoint and endpoint.uid == 983
-            and type(timeout) is int and 1 <= timeout <= 5, 'assess_wake_binding')
+            and type(timeout) is int and 1 <= timeout <= 20, 'assess_wake_binding')
     release = pinned_sha(release_sha256)
 
     def wake(attempt_id, claim_request_id):
@@ -179,13 +179,16 @@ def bind_assess_control_wake_sender(*, endpoint, release_sha256, timeout=3):
             _peer_equals(client, endpoint.uid)
             client.sendall(body)
             client.shutdown(socket.SHUT_WR)
-        # Do not wait for Control: it independently calls the Native observer.
+            # Native runs this call off its event loop. EOF is not a receipt;
+            # it only avoids racing the exact authoritative completion read.
+            require(client.recv(1) == b'', 'assess_wake_unexpected_reply')
     return wake
 
 
-def bind_assess_control_wake_ingress(*, release_sha256, process, timeout=3):
+def bind_assess_control_wake_ingress(*, release_sha256, process, native_pid=None, timeout=3):
     """Consume a bounded original locator only from the enrolled Native UID."""
     import socket
+    import struct
     from .ordinary_owner_transport import _peer_equals, _read_deadline
     release = pinned_sha(release_sha256)
     require(callable(process) and type(timeout) is int and 1 <= timeout <= 5,
@@ -196,13 +199,16 @@ def bind_assess_control_wake_ingress(*, release_sha256, process, timeout=3):
             require(os.getuid() == os.geteuid() == 983 and conn.family == socket.AF_UNIX
                     and conn.type == socket.SOCK_STREAM, 'assess_wake_control_uid')
             _peer_equals(conn, 1000)
+            if native_pid is not None:
+                pid = struct.unpack('3i', conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[0]
+                require(pid > 0 and pid == native_pid(), 'assess_wake_native_peer')
             body = _read_deadline(conn, timeout, limit=WAKE_LIMIT)
             value = decode(body, limit=WAKE_LIMIT)
             require(type(value) is dict and value.keys() == {
                         'kind', 'release_sha256', 'attempt_id', 'claim_request_id'
                     } and body == _wake_packet(release, value['attempt_id'], value['claim_request_id']),
                     'assess_wake_shape')
-        process(value['attempt_id'], value['claim_request_id'])
+            process(value['attempt_id'], value['claim_request_id'])
     return serve
 
 
@@ -225,4 +231,4 @@ def bind_foo_assess_control_wake(*, material):
         root=material.completion_root, identity=material.control_identity,
         installation_sha256=material.installation_sha256, observe_native=observe)
     return bind_assess_control_wake_ingress(release_sha256=material.release_binding_sha256,
-                                          process=process)
+                                          process=process, native_pid=native_pid)
