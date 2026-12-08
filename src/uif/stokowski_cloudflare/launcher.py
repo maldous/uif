@@ -333,17 +333,18 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             not managed_only or not callable(getattr(authority_lifecycle, 'assess_only_admission', None))))):
         raise ValueError('Assess-only mode requires the protected Native admission reader')
     author_ports = (author_admission, bind_author_dispatch, settle_author_dispatch)
+    protect_author_settlement = assess_only and all(
+        iscoroutinefunction(getattr(orchestration.Orchestrator, name, None))
+        for name in ('_announce_state', '_publish_run_report', '_on_worker_exit', '_resume_settlement')
+    ) and callable(getattr(orchestration.Orchestrator, '_save_settlement', None))
     if any(port is not None for port in author_ports):
         if (not assess_only or not all(callable(port) for port in author_ports)
                 or not (iscoroutinefunction(settle_author_dispatch)
                         or iscoroutinefunction(getattr(settle_author_dispatch, '__call__', None)))):
             raise ValueError('Scoped Author dispatch requires the enrolled Native claim and settlement ports')
         from ..stokowski_writable_native_admission import WritableNativeAuthorAdmission
-        if not all(iscoroutinefunction(getattr(orchestration.Orchestrator, name, None)) for name in (
-                '_announce_state', '_publish_run_report', '_on_worker_exit', '_resume_settlement')):
-            raise ValueError('Scoped Author dispatch requires the existing Native worker entry and exit hooks')
-        if not callable(getattr(orchestration.Orchestrator, '_save_settlement', None)):
-            raise ValueError('Scoped Author dispatch requires Native durable settlement storage')
+        if not protect_author_settlement:
+            raise ValueError('Scoped Author dispatch requires Native durable worker and settlement hooks')
     owner_admit_batch = getattr(ordinary_owner_admission, 'batch', None)
     if ordinary_owner_admission is not None:
         from .stock_codex import StockCodexBinding
@@ -1629,7 +1630,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     orchestration.Orchestrator._is_eligible = eligible
     orchestration.Orchestrator._run_worker = worker
 
-    if author_admission is not None:
+    if protect_author_settlement:
         owner_type = orchestration.Orchestrator
         native_announce = owner_type._announce_state
         native_report = owner_type._publish_run_report

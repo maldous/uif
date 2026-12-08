@@ -110,18 +110,18 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
                          Owner._resume_settlement)
         self.owner = Owner()
 
-    def mount(self):
+    def mount(self, *, enable_author=True):
         protected = patch("uif.stokowski_cloudflare.launcher._protected_json", return_value=self.cfg)
         protected.start()
         self.addCleanup(protected.stop)
         scratch = TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
+        author_ports = dict(author_admission=self.admit, bind_author_dispatch=self.bind,
+                            settle_author_dispatch=self.terminal) if enable_author else {}
         with patch("uif.stokowski_cloudflare.launcher.install_native_runner") as runner:
             configure(SimpleNamespace(), self.orchestration, self.publication,
                       policy=Path("/unused"), database=Path(scratch.name)/"fixture.sqlite",
-                      authority_lifecycle=self.lifecycle, assess_only=True,
-                      author_admission=self.admit, bind_author_dispatch=self.bind,
-                      settle_author_dispatch=self.terminal)
+                      authority_lifecycle=self.lifecycle, assess_only=True, **author_ports)
         return runner.call_args.kwargs["authorize_turn"]
 
     async def test_author_requires_exact_enrolled_binding_and_no_successor(self):
@@ -198,3 +198,12 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
         for hook in self.defaults:
             hook.assert_not_called()
         self.terminal.assert_awaited_once()
+
+    async def test_cold_result_stays_held_when_current_boot_has_no_author_ports(self):
+        self.mount(enable_author=False)
+        attempt = SimpleNamespace(state_name="investigate", settlement_record={
+            "scoped_author_original": {"attempt_id": "retained-author"}})
+        self.assertFalse(await self.owner._resume_settlement(self.issue, attempt))
+        self.assertFalse(await self.owner._on_worker_exit(self.issue, attempt))
+        for hook in self.defaults:
+            hook.assert_not_called()
