@@ -4417,3 +4417,22 @@ test('Assess-only attestation refuses other scopes, writable or multi-attempt gr
   assert.equal(ctx.a.row('SELECT state FROM claims').state, 'active');
   assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
 });
+
+test('UIF Author-only completion binds a retained terminal and distinct candidate without workflow effects', async () => {
+  const {ctx, original, body} = await assessOnlyCompletionFixture();
+  const fact = {fence: body.fence, attempt_id: body.attempt_id, claim_request_id: body.claim_request_id,
+    grant_sha256: body.grant_sha256, original_sha256: hex('a'), candidate_sha256: hex('b')};
+  const receipt_sha256 = await digest({schema:'uif.author-only-completion/1', ...fact, successor:null});
+  const request = {schema:'uif.author-only-attestation/1', ...fact, receipt_sha256};
+  const packet = {...request, request_id: await digest(request)};
+  await assert.rejects(ctx.call('native','completion/author-only/attest',packet), /peer_role_not_granted/);
+  await assert.rejects(ctx.call('control','completion/author-only/attest',
+    {...packet,candidate_sha256:hex('d')}), /author_only_completion_digest/);
+  const completion = {fence:body.fence,accepted:true,receipt_sha256};
+  assert.deepEqual(await ctx.call('control','completion/author-only/attest',packet), {completion});
+  assert.deepEqual(await ctx.call('control','completion/author-only/attest',packet), {completion});
+  assert.deepEqual(await ctx.call('native','completion/read',{current:original.lease}), completion);
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM effects').n, 0);
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM attempts').n, 1);
+  assert.equal(ctx.a.row('SELECT state FROM claims').state, 'active');
+});

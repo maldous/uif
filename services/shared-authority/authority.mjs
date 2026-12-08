@@ -2212,6 +2212,64 @@ export class Authority {
         return { completion };
       });
     }
+    if (path === '/v1/completion/author-only/attest') {
+      // The independent enrolled Control ingress verifies the retained terminal
+      // and exact writable custody. This engine independently rechecks the
+      // lease and grant; the completion has no tracker or workflow successor.
+      only(peer, 'control');
+      need(Object.values(c.peers).some(p => p.role === 'control' && p.session_id === peer.session_id),
+        'peer_role_not_granted', 403);
+      fields(body, 'schema', 'request_id', 'fence', 'attempt_id', 'claim_request_id',
+        'grant_sha256', 'original_sha256', 'candidate_sha256', 'receipt_sha256');
+      const { schema, request_id, fence, attempt_id, claim_request_id, grant_sha256,
+        original_sha256, candidate_sha256, receipt_sha256 } = body;
+      need(schema === 'uif.author-only-attestation/1' && token(attempt_id) &&
+        token(claim_request_id) && [request_id, grant_sha256, original_sha256,
+          candidate_sha256, receipt_sha256].every(sha), 'invalid_author_only_completion', 400);
+      fenceShape(c, fence);
+      const binding = scopeSource(c, fence.scope, fence.source);
+      need(binding.project === 'UIF' && binding.repository === 'maldous/uif'
+        && fence.source.branch === 'develop', 'author_only_completion_scope', 403);
+      need(Object.values(c.peers).some(p => p.role === 'native' && p.session_id === fence.owner_session)
+        && peer.session_id !== fence.owner_session, 'original_owner_required', 403);
+      const original = { fence, attempt_id, claim_request_id, grant_sha256,
+        original_sha256, candidate_sha256 };
+      need(request_id === await digest({ schema, ...original, receipt_sha256 }) &&
+        receipt_sha256 === await digest({ schema: 'uif.author-only-completion/1',
+          ...original, successor: null }), 'author_only_completion_digest', 409);
+      const issue = issueKey(fence.scope);
+      const readGeneration = () => this.row('SELECT record FROM claim_generations WHERE issue=? AND generation=?',
+        issue, fence.generation)?.record;
+      const stored = readGeneration(), generation = stored === undefined ? null : JSON.parse(stored);
+      const originalGrantSHA = generation === null ? null : await digest(generation.grant);
+      const reportId = await digest({ attempt: attempt_id, issue: fence.scope.key.issue_id,
+        slot: '_publish_run_report', kind: 'comment' });
+      const completion = { fence, accepted: true, receipt_sha256 };
+      const fact = { kind: 'completion', completion }, factId = await digest(fact);
+      return this.receipt(peer, request_id, path, body, () => {
+        const { row } = this.ownerFence(fence.owner_session, fence);
+        const current = this.grant(fence.scope, fence.source, { session_id: fence.owner_session });
+        need(row.attempt === attempt_id && generation && readGeneration() === stored &&
+          generation.request_id === claim_request_id && equal(generation.lease.fence, fence) &&
+          originalGrantSHA === grant_sha256 && equal(generation.grant, current),
+          'author_only_completion_original_changed');
+        need(equal(current.attempt_ids, [attempt_id]) && equal(current.sessions, [fence.owner_session]) &&
+          current.allow_comments === false && current.allow_uploads === false && current.allow_provider === true &&
+          !current.fresh_assessment && Object.keys(current.review_of).length === 0,
+          'author_only_completion_effect_scope');
+        this.reconciled(fence.scope);
+        need(!this.row('SELECT 1 FROM effects WHERE id=?', reportId) &&
+          !this.row('SELECT 1 FROM destination_results WHERE id=?', reportId),
+          'author_only_report_outcome_not_absent');
+        const key = canonical(fence), blob = canonical(completion);
+        const previous = this.row('SELECT completion FROM completions WHERE fence=?', key);
+        need(!previous || previous.completion === blob, 'completion_already_bound');
+        this.put('INSERT OR IGNORE INTO completions VALUES (?,?)', key, blob);
+        this.put('INSERT OR IGNORE INTO facts VALUES (?,?)', factId, canonical(fact));
+        this.stamp('fact', factId);
+        return { completion };
+      });
+    }
     if (path === '/v1/completion/assess-only/attest') {
       // The enrolled Control caller independently binds these digests to
       // retained roster evidence and a protected Assess-only admin admission.
