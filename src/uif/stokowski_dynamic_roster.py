@@ -144,7 +144,7 @@ class QualifiedModelRoster:
                 results[key] = source, row
         return {key: value for key, value in results.items() if key not in collisions}
 
-    async def reserve(self, stage, choice, review=None):
+    async def reserve(self, stage, choice, review=None, *, resolve_sender=None):
         """Reserve only against still-current exact evidence via the enrolled port."""
         if (type(stage) is not NativeStage or type(choice) is not PoolSelection
                 or type(choice.route) is not ProviderRoute):
@@ -174,6 +174,13 @@ class QualifiedModelRoster:
                                registered_clients={row.route.provider: row.route.client})
         if current.route != row.route:
             return None
+        if resolve_sender is not None:
+            reserved = resolve_sender(stage, row.route)
+            if reserved is not None:
+                # The owner's configured output is authoritative for this
+                # route. A negative reservation never falls back to a second
+                # transport for the same model/source identity.
+                return await reserved(stage, choice, review)
         return await source.reserve(stage, choice, review)
 
     def bind_observer(self, observe_owner, *, installed_discovery=None, _installed_ids=None):
@@ -226,13 +233,14 @@ class QualifiedModelRoster:
         return observe
 
     def install(self, orchestrator, publication, discovery, observe_owner, reserve_installed,
-                reserve_other_role, *, pooled_lifecycle_roles=()):
+                reserve_other_role, *, pooled_lifecycle_roles=(), resolve_dynamic_sender=None):
         """Install once on the standard Native runtime, retaining fixed ports.
 
         The caller supplies the same existing fixed-port reserver and owner
         callback as before. A vanished dynamic route never falls back to it.
         """
-        if type(discovery) is not NormalProviderDiscovery or not callable(reserve_installed):
+        if (type(discovery) is not NormalProviderDiscovery or not callable(reserve_installed)
+                or (resolve_dynamic_sender is not None and not callable(resolve_dynamic_sender))):
             raise ValueError("Expected existing Native discovery and reservation")
         reserved_ids = {adapter.route.route_id for adapter in discovery.adapters}
         observe_roster = self.bind_observer(observe_owner, installed_discovery=discovery,
@@ -268,7 +276,7 @@ class QualifiedModelRoster:
                 return await reserve_installed(stage, choice, review)
             if choice.route.route_id in reserved_ids:
                 return None
-            return await self.reserve(stage, choice, review)
+            return await self.reserve(stage, choice, review, resolve_sender=resolve_dynamic_sender)
 
         return install_provider_roster(
             orchestrator, publication, discovery, observe, reserve,

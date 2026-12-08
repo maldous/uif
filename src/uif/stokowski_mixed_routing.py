@@ -433,9 +433,15 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 pooled_lifecycle_roles=("assess", "publish"),
             )
         else:
+            def select_dynamic_sender(stage, route):
+                if reserve_dynamic_author is not None and (stage.role, route.provider) == ("author", "openrouter"):
+                    return reserve
+                return None
+
             dynamic_roster.install(
                 orchestrator, publication, discovery, observe_dynamic, reserve, configured,
                 pooled_lifecycle_roles=("assess", "publish"),
+                **({"resolve_dynamic_sender": select_dynamic_sender} if reserve_dynamic_author is not None else {}),
             )
         if guarded is not None:
             install_guarded_review_recovery(orchestrator, publication, guarded)

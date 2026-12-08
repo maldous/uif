@@ -120,6 +120,19 @@ class DynamicRosterTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.roster.reserve(self.stage, stale))
         self.sender.assert_not_called()
 
+    async def test_owner_sender_override_does_not_bypass_funding_or_fall_back(self):
+        self.accept((self.row(self.route),), observed_at=105, expires_at=125)
+        choice = self.select(await self.observe(self.stage))
+        confirmed_owner = AsyncMock(return_value=None)
+        resolver = lambda stage, route: confirmed_owner
+        self.assertIsNone(await self.roster.reserve(self.stage, choice, resolve_sender=resolver))
+        confirmed_owner.assert_awaited_once_with(self.stage, choice, None)
+        self.sender.assert_not_called()
+        self.accept((self.row(self.route, paid=True),), observed_at=108, expires_at=125)
+        self.assertIsNone(await self.roster.reserve(self.stage, choice, resolve_sender=resolver))
+        confirmed_owner.assert_awaited_once()
+        self.sender.assert_not_called()
+
     async def test_runtime_install_preserves_fixed_identity_and_native_entrypoint(self):
         static = replace(self.route, route_id="stable", model="fixed")
         # A dynamic source may never replace a route already installed at startup.
