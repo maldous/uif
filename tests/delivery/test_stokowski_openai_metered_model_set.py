@@ -1,5 +1,6 @@
 import asyncio
-from datetime import datetime, timezone
+from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
 import os
 import json
 from hashlib import sha256
@@ -27,14 +28,14 @@ class MeteredModelSetTests(unittest.IsolatedAsyncioTestCase):
         self.key_available = True
         await self.mount(enrolled_route=self.route)
 
-    async def mount(self, **scope):
+    async def mount(self, *, resolve_admitted=None, **scope):
         def effect(*args):
             self.fail("Readback must not request authorization")
         def credential(route):
             return "fixture_local_key_abcdefgh" if self.key_available else None
 
         self.handler = metered.bind_metered_owner_connection(
-            core_uid=os.getuid(), current_core_pid=os.getpid, resolve_admitted=effect,
+            core_uid=os.getuid(), current_core_pid=os.getpid, resolve_admitted=resolve_admitted or effect,
             store=self.store, resolve_owner_credential=credential, **scope,
         )
         self.server = await asyncio.start_unix_server(self.handler, self.path)
@@ -114,3 +115,29 @@ class MeteredModelSetTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await lookup(dict(locator, original="b" * 64)))
         with self.store._open() as db:
             self.assertEqual(db.execute("select count(*) from original").fetchone(), (1,))
+
+    async def test_credential_unavailable_never_reserves_after_valid_approval(self):
+        self.server.close()
+        await self.server.wait_closed()
+        self.path.unlink(missing_ok=True)
+        async def grant(req, proof):
+            return metered.MeteredAssessAdmission(
+                req, proof.claim_receipt_sha256, proof.scope_sha256, 32)
+        await self.mount(enrolled_route=self.route, resolve_admitted=grant)
+        self.key_available = False
+        turn = TurnKey("11111111-1111-1111-1111-111111111111", "assess", 2, 0,
+                       "approval-operation", "responses", self.route.model)
+        req = metered.ResponsesRequest(turn, self.route, self.instant + timedelta(seconds=5),
+                                      metered.metered_body(self.route.model, "approved fixture", 32))
+        proof = metered.MeteredNativeProof("a" * 64, "b" * 64, "c" * 64)
+        reader, writer = await asyncio.open_unix_connection(self.path)
+        try:
+            await metered._write(writer, {"action": "reserve-metered",
+                                          "request": metered._request_wire(req),
+                                          "proof": asdict(proof)})
+            self.assertEqual(await reader.read(), b"")
+        finally:
+            writer.close()
+            await writer.wait_closed()
+        with self.store._open() as db:
+            self.assertEqual(db.execute("select count(*) from original").fetchone(), (0,))
