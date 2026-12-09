@@ -155,8 +155,8 @@ class MeteredResponsesLedger(ResponsesOriginalStore):
                 (d.reserve_utc_day = ? OR d.terminal_utc_day = ? OR o.state = 'entered')
             """, (now.timestamp(),day,day)).fetchone()[0])
 
-    def budget(self):
-        now = self.now()
+    def budget(self, *, now=None):
+        now = self.now() if now is None else now
         with self._open() as db:
             total = self._day_total(db,now)
         return {"policy":"foo-openai-assess-usd1-utc-day/1",
@@ -313,18 +313,21 @@ def bind_metered_owner_connection(*, core_uid, current_core_pid, resolve_admitte
             _verify_peer(writer,core_uid,current_core_pid())
             async with asyncio.timeout(5):
                 frame=await _read(reader)
-                if frame=={"action":"budget"}:
+                if frame in ({"action":"budget"},{"action":"model-set"}):
                     now=store.now()
-                    daily=store.budget()
+                    daily=store.budget(now=now)
                     until=min(now+timedelta(seconds=30),
                               (now+timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0))
-                    await _write(writer,{"budget":{
-                        **daily, "model":enrolled_route.model, "credential_epoch":enrolled_route.credential_epoch,
-                        "at":now.timestamp(),"until":until.timestamp(),
-                        "daily_limit_microusd":LOCAL_CAP_MICROUSD,
-                        "usable": now < until and
-                            daily["remaining_microusd"] >= metered_max_microusd(enrolled_route.model,16),
-                    }})
+                    # PRICE_BOUNDS is a ceiling table, not sender enrollment.
+                    # This owner is configured with exactly one admitted route.
+                    row={**daily, "models":[enrolled_route.model],
+                         "model":enrolled_route.model, "credential_epoch":enrolled_route.credential_epoch,
+                         "at":now.timestamp(),"until":until.timestamp(),
+                         "daily_limit_microusd":LOCAL_CAP_MICROUSD,
+                         "usable":now < until and
+                             daily["remaining_microusd"] >= metered_max_microusd(enrolled_route.model,16)}
+                    _verify_peer(writer,core_uid,current_core_pid())
+                    await _write(writer, {"budget":row} if frame["action"]=="budget" else {"models":[row]})
                     return
                 if type(frame) is not dict or frame.get("action") not in ("reserve-metered","observe"):
                     raise ValueError("Metered operation shape")
@@ -453,6 +456,33 @@ async def read_metered_budget(*, socket_path, owner_uid, current_owner_pid):
             if type(result) is not dict or set(result)!={"budget"}:
                 raise Unavailable("Owner budget readback unavailable")
             return result["budget"]
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+
+
+async def read_metered_model_set(*, socket_path, owner_uid, current_owner_pid):
+    """Read one complete authenticated observation without reserving or sending."""
+    async with asyncio.timeout(5):
+        reader,writer=await asyncio.open_unix_connection(socket_path)
+        try:
+            _verify_peer(writer,owner_uid,current_owner_pid())
+            await _write(writer,{"action":"model-set"})
+            result=await _read(reader)
+            _verify_peer(writer,owner_uid,current_owner_pid())
+            if type(result) is not dict or set(result)!={"models"} or type(result["models"]) is not list:
+                raise Unavailable("Owner model set readback unavailable")
+            rows=result["models"]
+            if not 0 < len(rows) <= 128 or any(type(row) is not dict for row in rows):
+                raise Unavailable("Owner model set is malformed")
+            names=[row.get("model") for row in rows]
+            if (not all(type(name) is str for name in names) or names!=sorted(set(names))
+                    or any(row.get("models")!=names for row in rows)):
+                raise Unavailable("Owner model set is incomplete")
+            return tuple(rows)
         finally:
             writer.close()
             try:
