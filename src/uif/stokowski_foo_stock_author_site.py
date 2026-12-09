@@ -33,15 +33,8 @@ class FooStockAuthorSender:
     thread_tool_policy: StockThreadToolPolicy
 
 
-def build_enrolled_foo_stock_author_ports(*, composition, installation_sha256, release_sha256,
-                                          read_control_decision, observe_workspace, sender):
-    """Bind one enrolled withholdable writer, preserving the base Assess release.
-
-    The stock adapter owns included quota and cooling down. The Native
-    admission/settlement factory owns the exact authority and checkout. Both
-    ends share the same route object; terminal verification never looks it up
-    from an untrusted payload or a mutable discovery snapshot.
-    """
+def stock_author_release_ports(sender):
+    """Return the existing stock roster finalizer and exact terminal route reader."""
     if (type(sender) is not FooStockAuthorSender or type(sender.route) is not ProviderRoute
             or (sender.route.provider, sender.route.client, sender.route.repository, sender.route.roles)
             != ("codex", "codex", "maldous/uif", frozenset({"author"}))
@@ -71,6 +64,13 @@ def build_enrolled_foo_stock_author_ports(*, composition, installation_sha256, r
             return None
         return route
 
+    return prepare, resolve
+
+
+def build_enrolled_foo_stock_author_ports(*, composition, installation_sha256, release_sha256,
+                                          read_control_decision, observe_workspace, sender):
+    """Bind the stock sender without changing the base Assess release."""
+    prepare, resolve = stock_author_release_ports(sender)
     return build_enrolled_foo_author_ports(
         composition=composition, installation_sha256=installation_sha256,
         release_sha256=release_sha256, read_control_decision=read_control_decision,
