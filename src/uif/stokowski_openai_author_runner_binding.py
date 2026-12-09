@@ -9,7 +9,7 @@ from typing import Callable
 
 from .native_model_adapter import TurnKey, Unavailable, UnconfirmedTurn
 from .provider_pool import PoolRequest, PoolSelection
-from .stokowski_native_provider_runner import ModelCall, NativeStage, ProviderSnapshot, ReservedSender
+from .stokowski_native_provider_runner import ModelCall, NativeStage, PreparedAuthorNoStart, ProviderSnapshot, ReservedSender
 from .stokowski_openai_responses_author import OpenAIResponsesAuthorSender
 
 
@@ -24,8 +24,8 @@ def bind_responses_author_reserver(*, read_admitted, assert_grant, observe_funde
 
     read_admitted returns (protected ProviderSnapshot, ordered candidates), or
     NotImplemented to leave Native's existing route choice untouched. An
-    admitted but unavailable candidate does not cause a second hook or an
-    unchecked legacy fallback. reserve_exact must only return a sender bound
+    admitted but unavailable candidate returns the original protected
+    snapshot for a checked, one-preparation hosted fallback. reserve_exact must only return a sender bound
     to the quoted request, not invoke it; None is a definitive no-start.
     """
     if not all(callable(port) for port in (read_admitted, assert_grant, observe_funded, reserve_exact)):
@@ -64,6 +64,7 @@ def bind_responses_author_reserver(*, read_admitted, assert_grant, observe_funde
                     != ("openai-responses", "responses", frozenset({"author"}))):
                 raise Unavailable("Responses Author candidate is outside the enrolled roster")
             seen.add(route.route_id)
+        candidates = tuple(item for item in candidates if item.sender.route in snapshot.prequote_capable)
         if not candidates:
             return NotImplemented
 
@@ -80,10 +81,16 @@ def bind_responses_author_reserver(*, read_admitted, assert_grant, observe_funde
             turn = TurnKey(stage.issue_id, stage.stage, stage.run, stage.attempt,
                            request.operation_id, route.client, route.model)
             call = ModelCall(turn, stage, prompt, None, None, guarded)
-            choice = await sender.quote_post_hook(
-                call, request, author_opt_in=True, upper_microusd=item.upper_microusd,
-                observe=observe_funded,
-            )
+            try:
+                choice = await sender.quote_post_hook(
+                    call, request, author_opt_in=True, upper_microusd=item.upper_microusd,
+                    observe=observe_funded,
+                )
+            except Unavailable:
+                # Quote-only preparation never launches the provider. Still
+                # stop if the failure was loss of the shared issue/workspace grant.
+                await guarded()
+                continue
             if type(choice) is not PoolSelection:
                 raise Unavailable("Responses quote does not describe a candidate selection")
             if choice.route is None:
@@ -102,6 +109,6 @@ def bind_responses_author_reserver(*, read_admitted, assert_grant, observe_funde
                     != (route.route_id, route.client, route.model, request.operation_id)):
                 raise Unavailable("Prepared Responses reservation differs from its exact quote")
             return result
-        return None
+        return PreparedAuthorNoStart(snapshot, guarded)
 
     return reserve

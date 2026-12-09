@@ -22,7 +22,7 @@ from uif.stokowski_native_author_receipt import (
 from uif.stokowski_native_git_publisher import ProtectedGitPublicationReceipt
 from uif.stokowski_native_provider_runner import (
     NativeIssueObservation, NativeReviewReservation, NativeRunner, NativeStage,
-    ProviderSnapshot, ReservedSender, install_provider_roster, install_provider_runner,
+    PreparedAuthorNoStart, ProviderSnapshot, ReservedSender, install_provider_roster, install_provider_runner,
     provider_pool_reserver,
 )
 
@@ -370,6 +370,58 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         with patch.dict("sys.modules", {"stokowski.workspace": SimpleNamespace(run_hook=hook)}):
             await runner._run_worker(issue, attempt)
         self.assertEqual(events, ["prepare", "quote", "invoke"])
+        self.reserve.assert_not_awaited()
+
+    async def test_definitive_prepared_decline_falls_through_once_with_same_operation(self):
+        events = []
+        self.hooks.before_run = "fixture hook"
+        self.hooks.timeout_ms = 42
+        route = ProviderRoute(
+            "fallback-route", "groq", "opencode", "approved-model",
+            "a"*64, "b"*64, "c"*64, "d"*64, "workspace", "project",
+            "owner/repo", frozenset({"author"}),
+        )
+
+        async def hook(*_):
+            events.append("prepare")
+            return True
+
+        async def choose(stage, prompt, current, prepare):
+            await prepare()
+            events.append("quote declined")
+            request = PoolRequest(
+                LinearKey("00000000-0000-0000-0000-000000000001",
+                          "00000000-0000-0000-0000-000000000002", stage.issue_id), "owner/repo",
+                "a"*64, stage.scope_sha256, "same-operation", "ordinary-software",
+                "author", "new", (route.route_id,),
+            )
+            async def grant():
+                events.append("grant")
+                await current()
+            return PreparedAuthorNoStart(ProviderSnapshot(
+                request, (route,), (), {route.provider: route.client}, 2, False, False,
+            ), grant)
+
+        async def reserve_fallback(stage, snapshot):
+            events.append("fallback")
+            async def send(call):
+                self.assertEqual(call.turn.invocation, snapshot.request.operation_id)
+                await call.assert_current()
+                events.append("invoke")
+                return ModelResult(call.turn, "session", "confirmed")
+            return ReservedSender(stage, route.route_id, route.client, route.model,
+                                  snapshot.request.operation_id, send, selected_route=route)
+
+        self.module = self.make_core()
+        install_provider_runner(
+            self.module, SimpleNamespace(scope=lambda issue: issue.scope), self.reserve,
+            reserve_prepared_author=choose, reserve_prepared_fallback=reserve_fallback,
+        )
+        issue, attempt, runner = self.case("00000000-0000-0000-0000-000000000003")
+        with patch.dict("sys.modules", {"stokowski.workspace": SimpleNamespace(run_hook=hook)}):
+            await runner._run_worker(issue, attempt)
+        self.assertEqual(events, ["prepare", "quote declined", "grant", "fallback",
+                                  "grant", "grant", "invoke"])
         self.reserve.assert_not_awaited()
 
     async def test_prepared_author_cannot_reach_legacy_fallback_after_preparation(self):

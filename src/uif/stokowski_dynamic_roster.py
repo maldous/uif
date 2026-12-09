@@ -7,7 +7,7 @@ No authentication, credential handling, raw catalogue parsing or I/O lives here.
 """
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isfinite
 from typing import Callable
 
@@ -15,7 +15,10 @@ from .native_model_adapter import Unavailable
 from .provider_discovery import NormalProviderDiscovery
 from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability, select_route
 from .quota_handoff import FRESH_SECONDS, TOKEN
-from .stokowski_native_provider_runner import NativeRunner, NativeStage, ProviderSnapshot, ReservedSender, install_provider_roster
+from .stokowski_native_provider_runner import (
+    NativeRunner, NativeStage, PreparedAuthorNoStart, ProviderSnapshot,
+    ReservedSender, install_provider_roster, provider_pool_reserver,
+)
 from .stokowski_provider_observer import (
     OwnerProviderRequest, observe_provider_request,
 )
@@ -159,7 +162,7 @@ class QualifiedModelRoster:
             if self._sources.get(enrollment) is not source:
                 return None
             chosen = await reserve(stage, prompt, assert_current, prepare_once)
-            if chosen is None or chosen is NotImplemented:
+            if chosen is None or chosen is NotImplemented or type(chosen) is PreparedAuthorNoStart:
                 return chosen
             if (type(chosen) is not ReservedSender
                     or type(chosen.selected_route) is not ProviderRoute
@@ -328,9 +331,48 @@ class QualifiedModelRoster:
                 return None
             return await self.reserve(stage, choice, review, resolve_sender=resolve_dynamic_sender)
 
+        async def reserve_prepared_fallback(stage, original):
+            # No second ordinary observation: its owner would create another
+            # operation. Use the exact protected, capability-filtered snapshot
+            # and independently recheck each candidate against current bindings.
+            async def snapshot_for(_stage):
+                return replace(
+                    original, now=self.clock(),
+                    observations=tuple(row for row in original.observations
+                                       if row.route.provider != "openai-responses"),
+                )
+
+            async def recheck(_stage, choice):
+                route = choice.route
+                fixed = {a.route.route_id: a for a in discovery.adapters}
+                reserved_ids.update(fixed)
+                adapter = fixed.get(route.route_id)
+                if adapter is not None:
+                    if adapter.route != route:
+                        return None
+                    evidence = discovery.observed(route.route_id)
+                    try:
+                        if evidence is None or adapter.project(evidence, original.request) != choice.observation:
+                            return None
+                    except Exception:
+                        return None  # No sender has been invoked.
+                    sender = await reserve_installed(stage, choice)
+                elif route.route_id in reserved_ids:
+                    return None
+                else:
+                    sender = await self.reserve(stage, choice, resolve_sender=resolve_dynamic_sender)
+                if type(sender) is ReservedSender and sender.invoke is None:
+                    # The raw workflow runner owns its own preparation hook.
+                    # It cannot be used after the protected hook already ran.
+                    return None
+                return sender
+
+            return await provider_pool_reserver(snapshot_for, recheck, reserve_other_role)(stage)
+
         return install_provider_roster(
             orchestrator, publication, discovery, observe, reserve,
             reserve_other_role, pooled_lifecycle_roles=pooled_lifecycle_roles,
-            **({"reserve_prepared_author": self._prepared_author}
+            **({"reserve_prepared_author": self._prepared_author,
+                "reserve_prepared_fallback": reserve_prepared_fallback}
                if self._prepared_author is not None else {}),
         )

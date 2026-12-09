@@ -112,14 +112,34 @@ def observe_provider_request(stage, owner, adapters, lookup, clock):
         owner_paused=False, pending_original=False, registered_clients=clients,
     )
     eligible = {route_id for route_id, reason in scoped.rejected if reason == "evidence-missing"}
+    prequote_ids = {route_id for route_id, reason in scoped.rejected
+                    if reason == "responses-explicit-included-request-required"}
     observations = []
+    prequote_capable = set()
     for adapter in adapters:
-        if adapter.route.route_id not in eligible:
+        # The regular selector deliberately rejects unquoted Responses. Its
+        # exact enrolled adapter can still prove work suitability without a
+        # payload, budget reservation or sender launch.
+        prequote = (
+            adapter.route.route_id in prequote_ids
+            and request.role == "author" and request.intent == "new"
+            and request.responses is None and bool(owner.required_capabilities)
+            and (adapter.route.provider, adapter.route.client) == ("openai-responses", "responses")
+            and clients.get("openai-responses") == "responses"
+        )
+        if adapter.route.route_id not in eligible and not prequote:
             continue
         evidence = lookup(adapter.route.route_id)
         if evidence is None:
             continue
         try:
+            if prequote:
+                proven = (adapter.capabilities(evidence, request)
+                          if adapter.capabilities is not None else None)
+                if _capabilities_valid(proven) and owner.required_capabilities <= proven:
+                    prequote_capable.add(adapter.route)
+            if adapter.route.route_id not in eligible:
+                continue
             row = adapter.project(evidence, request)
             if (type(row) is not RouteAvailability or row.route != adapter.route
                     or row.request != request):
@@ -134,5 +154,5 @@ def observe_provider_request(stage, owner, adapters, lookup, clock):
             continue
         observations.append(row)
     return ProviderSnapshot(
-        request, routes, tuple(observations), clients, clock(), False, False,
+        request, routes, tuple(observations), clients, clock(), False, False, frozenset(prequote_capable),
     )

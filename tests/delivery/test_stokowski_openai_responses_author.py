@@ -17,7 +17,7 @@ from uif.provider_pool import (
 )
 from uif.quota_handoff import LinearKey
 from uif.stokowski_native_author_receipt import AuthorCaptureAuthority
-from uif.stokowski_native_provider_runner import ModelCall, NativeStage, ProviderSnapshot, ReservedSender
+from uif.stokowski_native_provider_runner import ModelCall, NativeStage, PreparedAuthorNoStart, ProviderSnapshot, ReservedSender
 from uif.stokowski_openai_author_runner_binding import ResponsesAuthorCandidate, bind_responses_author_reserver
 from uif.stokowski_openai_responses_author import OpenAIResponsesAuthorSender, ResponsesAuthorReservation
 from uif.stokowski_openai_responses_sender import ResponsesReply, ResponsesReservation
@@ -245,7 +245,8 @@ class ResponsesAuthorTests(TestCase):
         second, _, _ = self.quote_fixture("fixture-b")
         snapshot = ProviderSnapshot(pool, (first.route, second.route), (),
                                     {"openai-responses": "responses"},
-                                    self.instant.timestamp(), False, False)
+                                    self.instant.timestamp(), False, False,
+                                    frozenset({first.route, second.route}))
         events = []
 
         async def read(stage):
@@ -277,6 +278,37 @@ class ResponsesAuthorTests(TestCase):
         self.assertEqual(result.selected_route, second.route)
         self.assertEqual(events, ["prepared", first.route.model, second.route.model])
         self.assertEqual(self.sends, [])
+
+        async def no_start(*_):
+            return None
+
+        decline = bind_responses_author_reserver(read_admitted=read, assert_grant=grant,
+                                                observe_funded=observe, reserve_exact=no_start)
+        result = run(decline(call.stage, call.prompt, self.current, prepare))
+        self.assertIs(type(result), PreparedAuthorNoStart)
+        self.assertIs(result.snapshot, snapshot)
+        self.assertEqual(self.sends, [])
+
+        async def uncertain(*_):
+            raise UnconfirmedTurn("same operation must be reconciled")
+
+        uncertain_reserve = bind_responses_author_reserver(
+            read_admitted=read, assert_grant=grant, observe_funded=observe, reserve_exact=uncertain,
+        )
+        events.clear()
+        with self.assertRaises(UnconfirmedTurn):
+            run(uncertain_reserve(call.stage, call.prompt, self.current, prepare))
+        self.assertEqual(events, ["prepared", first.route.model])
+        self.assertEqual(self.sends, [])
+
+        async def unsuitable(stage):
+            return replace(snapshot, prequote_capable=frozenset()), (ResponsesAuthorCandidate(first, 10),)
+
+        hold_shape = bind_responses_author_reserver(read_admitted=unsuitable, assert_grant=grant,
+                                                   observe_funded=observe, reserve_exact=choose)
+        events.clear()
+        self.assertIs(run(hold_shape(call.stage, call.prompt, self.current, prepare)), NotImplemented)
+        self.assertEqual(events, [])
 
         async def retained(stage):
             return replace(snapshot, pending_original=True), (ResponsesAuthorCandidate(first, 10),)

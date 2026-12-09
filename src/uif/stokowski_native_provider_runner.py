@@ -112,6 +112,16 @@ class ProviderSnapshot:
     now: float
     owner_paused: bool
     pending_original: bool
+    # Scope and work suitability can be proved before an exact provider quote.
+    prequote_capable: frozenset[ProviderRoute] = frozenset()
+
+
+@dataclass(frozen=True)
+class PreparedAuthorNoStart:
+    """Optional hosted Author candidates declined before crossing dispatch."""
+
+    snapshot: ProviderSnapshot
+    assert_grant: Callable[[], Awaitable[None]]
 
 
 class NativeRunner(Enum):
@@ -391,7 +401,8 @@ async def _capture_native_review(owner, issue, stage, publication, assert_curren
 
 
 def install_provider_roster(orchestrator, publication, discovery, observe, reserve_route,
-                            reserve_other_role, *, pooled_lifecycle_roles=(), reserve_prepared_author=None):
+                            reserve_other_role, *, pooled_lifecycle_roles=(), reserve_prepared_author=None,
+                            reserve_prepared_fallback=None):
     """Compose the enrolled roster with the existing native service lifecycle.
 
     Discovery runs alongside normal startup. Only the enrolled observer and
@@ -408,7 +419,8 @@ def install_provider_roster(orchestrator, publication, discovery, observe, reser
         return await reserve(stage, capture_review=capture)
 
     install_provider_runner(orchestrator, publication, reserve, reserve_review=reserve_review,
-                            reserve_prepared_author=reserve_prepared_author)
+                            reserve_prepared_author=reserve_prepared_author,
+                            reserve_prepared_fallback=reserve_prepared_fallback)
 
     @wraps(native_start)
     async def start(owner):
@@ -418,7 +430,7 @@ def install_provider_roster(orchestrator, publication, discovery, observe, reser
 
 
 def install_provider_runner(orchestrator, publication, reserve, *, capture_review_reservation=False,
-                            reserve_review=None, reserve_prepared_author=None):
+                            reserve_review=None, reserve_prepared_author=None, reserve_prepared_fallback=None):
     """Use a registered reservation callback for native workflow roles.
 
     The caller supplies the existing quota and sender reservation. Core retains
@@ -430,6 +442,10 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
         raise ValueError("Native review reservation cannot use both capture modes")
     if reserve_prepared_author is not None and not callable(reserve_prepared_author):
         raise ValueError("Expected the enrolled prepared Author reserver")
+    if reserve_prepared_fallback is not None and (
+        reserve_prepared_author is None or not callable(reserve_prepared_fallback)
+    ):
+        raise ValueError("Prepared Author fallback must use the same enrolled roster")
     native_worker = orchestrator.Orchestrator._run_worker
     native_run = orchestrator.run_turn
     active: ContextVar[tuple | None] = ContextVar("native_model_stage", default=None)
@@ -526,6 +542,38 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                 if preparation_begun:
                     raise Unavailable("Prepared Author cannot fall back after running its hook")
                 sender = await reserve(stage)
+            elif type(prepared_sender) is PreparedAuthorNoStart:
+                snapshot = prepared_sender.snapshot
+                if (not preparation_passed or type(snapshot) is not ProviderSnapshot
+                        or snapshot.pending_original is not False or snapshot.owner_paused is not False
+                        or type(snapshot.request) is not PoolRequest
+                        or (snapshot.request.key.issue_id, snapshot.request.scope_sha256,
+                            snapshot.request.role, snapshot.request.intent)
+                        != (stage.issue_id, stage.scope_sha256, "author", "new")
+                        or snapshot.request.responses is not None or snapshot.request.original_route is not None
+                        or not callable(prepared_sender.assert_grant)):
+                    raise Unavailable("Prepared Author has no exact no-start fallback")
+                await prepared_sender.assert_grant()
+                sender = (await reserve_prepared_fallback(stage, snapshot)
+                          if reserve_prepared_fallback is not None else None)
+                if sender is not None:
+                    if (type(sender) is not ReservedSender or not callable(sender.invoke)
+                            or type(sender.selected_route) is not ProviderRoute
+                            or sender.selected_route.provider == "openai-responses"
+                            or sender.selected_route not in snapshot.routes
+                            or sender.invocation != snapshot.request.operation_id):
+                        raise Unavailable("Prepared fallback must keep the same hosted Author operation")
+                    invoke_prepared_fallback = sender.invoke
+
+                    async def invoke_with_grant(call):
+                        async def current_with_grant():
+                            await call.assert_current()
+                            await prepared_sender.assert_grant()
+
+                        await current_with_grant()
+                        return await invoke_prepared_fallback(replace(call, assert_current=current_with_grant))
+
+                    sender = replace(sender, invoke=invoke_with_grant)
             else:
                 sender = prepared_sender
                 if sender is not None and (

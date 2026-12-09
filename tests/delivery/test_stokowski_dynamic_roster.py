@@ -85,6 +85,45 @@ class DynamicRosterTest(unittest.IsolatedAsyncioTestCase):
         quote.return_value = NotImplemented
         self.assertIs(await selected(self.stage, "final prompt", None, None), NotImplemented)
 
+    async def test_prepared_quote_proves_capability_separately_from_funding(self):
+        responses = replace(self.route, route_id="responses", provider="openai-responses", client="responses")
+        accept, _ = self.bind(responses)
+        accept((self.row(responses),), observed_at=105, expires_at=125)
+        snapshot = await self.observe(self.stage)
+        self.assertEqual(snapshot.prequote_capable, frozenset({responses}))
+        self.assertEqual(snapshot.observations, ())
+        self.owner.side_effect = lambda stage, routes: replace(
+            self.owner_request(stage, routes), required_capabilities=frozenset({"general-work"}))
+        snapshot = await self.observe(self.stage)
+        self.assertIn(responses, snapshot.routes)
+        self.assertNotIn(responses, snapshot.prequote_capable)
+
+    async def test_prepared_fallback_uses_original_filtered_snapshot_and_current_source(self):
+        response = replace(self.route, route_id="responses", provider="openai-responses", client="responses")
+        self.bind(response)
+        self.roster.bind_prepared_author_reserver(
+            self.roster.enrolled_sources()[-1].enrollment, AsyncMock(),
+        )
+        self.accept((self.row(self.route),), observed_at=105, expires_at=125)
+        snapshot = await self.observe(self.stage)
+        self.sender.side_effect = None
+        self.sender.return_value = ReservedSender(
+            self.stage, self.route.route_id, self.route.client, self.route.model,
+            snapshot.request.operation_id, AsyncMock(),
+        )
+        source = NormalProviderDiscovery((), clock=self.roster.clock, interval=10, timeout=2)
+        with patch("uif.stokowski_dynamic_roster.install_provider_roster") as native:
+            self.roster.install(object(), object(), source, self.owner, self.sender, self.sender)
+        fallback = native.call_args.kwargs["reserve_prepared_fallback"]
+        selected = await fallback(self.stage, snapshot)
+        self.assertEqual(selected.selected_route, self.route)
+        self.assertEqual(selected.invocation, snapshot.request.operation_id)
+        self.owner.assert_awaited_once()
+        self.sender.assert_awaited_once()
+        self.accept((), observed_at=108, expires_at=125)
+        self.assertIsNone(await fallback(self.stage, snapshot))
+        self.sender.assert_awaited_once()
+
     async def test_new_qualified_model_replaces_old_without_rebuild(self):
         self.accept((self.row(self.route),), observed_at=105, expires_at=125)
         stale_choice = self.select(await self.observe(self.stage))
