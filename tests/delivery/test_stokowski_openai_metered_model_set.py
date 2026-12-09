@@ -1,12 +1,14 @@
 import asyncio
 from datetime import datetime, timezone
 import os
+import json
+from hashlib import sha256
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from uif.native_model_adapter import Unavailable
+from uif.native_model_adapter import TurnKey, Unavailable
 from uif.openai_quota_admission import ApiRoute
 from uif import stokowski_openai_metered_assess as metered
 
@@ -22,12 +24,18 @@ class MeteredModelSetTests(unittest.IsolatedAsyncioTestCase):
         self.route = ApiRoute("org", "project", "a" * 64, "gpt-6-luna", "responses.create")
         self.path = Path(self.temp.name) / "owner.sock"
 
+        self.key_available = True
+        await self.mount(enrolled_route=self.route)
+
+    async def mount(self, **scope):
         def effect(*args):
-            self.fail("Readback must not request authorization or a credential")
+            self.fail("Readback must not request authorization")
+        def credential(route):
+            return "fixture_local_key_abcdefgh" if self.key_available else None
 
         self.handler = metered.bind_metered_owner_connection(
             core_uid=os.getuid(), current_core_pid=os.getpid, resolve_admitted=effect,
-            store=self.store, resolve_owner_credential=effect, enrolled_route=self.route,
+            store=self.store, resolve_owner_credential=credential, **scope,
         )
         self.server = await asyncio.start_unix_server(self.handler, self.path)
         self.addAsyncCleanup(self.server.wait_closed)
@@ -53,3 +61,56 @@ class MeteredModelSetTests(unittest.IsolatedAsyncioTestCase):
     async def test_wrong_owner_process_is_refused(self):
         with self.assertRaises(Unavailable):
             await metered.read_metered_model_set(**self.options(pid=lambda: os.getpid() + 1))
+
+    async def test_unready_credential_is_not_selectable(self):
+        self.key_available = False
+        self.assertFalse((await metered.read_metered_model_set(**self.options()))[0]["usable"])
+
+    async def test_multiple_owner_approved_models_share_one_budget(self):
+        second = ApiRoute("org", "project", "a" * 64, "extra-priced", "responses.create")
+        with patch.dict(metered.PRICE_BOUNDS, {"extra-priced": (1, 1, 1, 1)}):
+            self.server.close()
+            await self.server.wait_closed()
+            self.path.unlink(missing_ok=True)
+            await self.mount(enrolled_routes=(self.route, second))
+            rows = await metered.read_metered_model_set(**self.options())
+            self.assertEqual([row["model"] for row in rows], ["extra-priced", "gpt-6-luna"])
+            self.assertEqual({row["remaining_microusd"] for row in rows}, {1_000_000})
+            self.assertEqual({row["observed_at"] for row in rows}, {rows[0]["observed_at"]})
+            self.assertEqual(await metered.read_metered_budget(**self.options()), rows[1])
+            for wrong in (ApiRoute("org", "project", "b" * 64, "extra-priced", "responses.create"),
+                          ApiRoute("org", "other", "a" * 64, "extra-priced", "responses.create"),
+                          self.route):
+                with self.assertRaises(ValueError):
+                    metered.bind_metered_owner_connection(
+                        core_uid=os.getuid(), current_core_pid=os.getpid, resolve_admitted=lambda *_: None,
+                        store=self.store, resolve_owner_credential=lambda *_: None,
+                        enrolled_routes=(self.route, wrong))
+
+    async def test_exact_digest_observe_only_returns_retained_report_without_prompt(self):
+        turn = TurnKey("11111111-1111-1111-1111-111111111111", "assess", 1, 0,
+                       "operation", "responses", self.route.model)
+        req = metered.ResponsesRequest(turn, self.route, self.instant,
+                                      metered.metered_body(self.route.model, "never retained here", 32))
+        attempt, original = metered._ids(req)
+        locator = {"schema": "uif.openai-metered-assess.original/1", "operation": turn.invocation,
+                   "attempt_key": attempt, "original": original, "model": self.route.model,
+                   "max_output_tokens": 32}
+        async def lookup(handle=locator):
+            return await metered.observe_metered_assess_original(**self.options(), locator=handle, turn=turn)
+        self.assertIsNone(await lookup())
+        body = json.dumps({"service_tier": "default", "object": "response", "model": self.route.model,
+                           "status": "completed", "id": "resp_exact", "usage": {"output_tokens": 4},
+                           "output": [{"type": "message", "role": "assistant", "status": "completed",
+                                       "content": [{"type": "output_text", "text": '{"safe":true}'}]}]}).encode()
+        with self.store._open() as db:
+            db.execute("INSERT INTO original VALUES (?,?,?,?,?,?,'terminal',?,?,?)",
+                       (attempt, original, "org", "project", self.instant.timestamp(), 55,
+                        200, body, sha256(body).hexdigest()))
+        self.key_available = False
+        result = await lookup()
+        self.assertEqual(result.session_id, "resp_exact")
+        self.assertEqual(result.turn, turn)
+        self.assertIsNone(await lookup(dict(locator, original="b" * 64)))
+        with self.store._open() as db:
+            self.assertEqual(db.execute("select count(*) from original").fetchone(), (1,))

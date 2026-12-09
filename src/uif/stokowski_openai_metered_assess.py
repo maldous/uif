@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -302,11 +303,51 @@ def _send_and_retain(store, req, key):
 
 
 def bind_metered_owner_connection(*, core_uid, current_core_pid, resolve_admitted,
-                                  store, resolve_owner_credential, enrolled_route):
-    if (type(store) is not MeteredResponsesLedger or type(enrolled_route) is not ApiRoute
-            or enrolled_route.model not in PRICE_BOUNDS or not all(map(callable, (
-            current_core_pid,resolve_admitted,resolve_owner_credential)))):
+                                  store, resolve_owner_credential, enrolled_route=None,
+                                  enrolled_routes=None):
+    if enrolled_routes is None and type(enrolled_route) is ApiRoute:
+        enrolled_routes = (enrolled_route,)
+    elif enrolled_route is not None:
+        raise ValueError("Use exactly one dedicated owner enrollment form")
+    if (type(store) is not MeteredResponsesLedger or type(enrolled_routes) is not tuple
+            or not 0 < len(enrolled_routes) <= 128 or not all(map(callable, (
+            current_core_pid, resolve_admitted, resolve_owner_credential)))
+            or any(type(route) is not ApiRoute or route.operation != "responses.create"
+                   or type(route.model) is not str or route.model not in PRICE_BOUNDS
+                   or type(route.credential_epoch) is not str or not _SHA.fullmatch(route.credential_epoch)
+                   or not all(type(value) is str and value for value in (route.organization, route.project))
+                   for route in enrolled_routes)):
         raise ValueError("Dedicated metered owner inputs not enrolled")
+    first = enrolled_routes[0]
+    if (len({route.model for route in enrolled_routes}) != len(enrolled_routes)
+            or any((route.organization, route.project, route.credential_epoch)
+                   != (first.organization, first.project, first.credential_epoch)
+                   for route in enrolled_routes)):
+        raise ValueError("Dedicated metered routes must share exact account, project and epoch")
+    routes = {route.model: route for route in enrolled_routes}
+
+    def current_key(route):
+        try:
+            key = resolve_owner_credential(route)
+        except (Unavailable, OSError, ValueError, TypeError, KeyError):
+            key = None
+        if type(key) is not str or not re.fullmatch(r"[A-Za-z0-9_-]{16,512}", key):
+            raise Unavailable("Dedicated metered credential unavailable")
+        return key
+
+    def model_status(route, now, until, daily):
+        try:
+            current_key(route)
+        except Unavailable:
+            credential_ready = False
+        else:
+            credential_ready = True
+        return {**daily, "models": sorted(routes), "model": route.model,
+                "credential_epoch": route.credential_epoch,
+                "at": now.timestamp(), "until": until.timestamp(),
+                "daily_limit_microusd": LOCAL_CAP_MICROUSD,
+                "usable": credential_ready and now < until and
+                    daily["remaining_microusd"] >= metered_max_microusd(route.model, 16)}
 
     async def handle(reader, writer):
         try:
@@ -318,21 +359,43 @@ def bind_metered_owner_connection(*, core_uid, current_core_pid, resolve_admitte
                     daily=store.budget(now=now)
                     until=min(now+timedelta(seconds=30),
                               (now+timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0))
-                    # PRICE_BOUNDS is a ceiling table, not sender enrollment.
-                    # This owner is configured with exactly one admitted route.
-                    row={**daily, "models":[enrolled_route.model],
-                         "model":enrolled_route.model, "credential_epoch":enrolled_route.credential_epoch,
-                         "at":now.timestamp(),"until":until.timestamp(),
-                         "daily_limit_microusd":LOCAL_CAP_MICROUSD,
-                         "usable":now < until and
-                             daily["remaining_microusd"] >= metered_max_microusd(enrolled_route.model,16)}
+                    if frame["action"] == "budget":
+                        row = model_status(first, now, until, daily)
+                        response = {"budget": row}
+                    else:
+                        response = {"models": [model_status(route, now, until, daily)
+                                               for _, route in sorted(routes.items())]}
                     _verify_peer(writer,core_uid,current_core_pid())
-                    await _write(writer, {"budget":row} if frame["action"]=="budget" else {"models":[row]})
+                    await _write(writer, response)
+                    return
+                if (type(frame) is dict and set(frame) == {"action", "attempt_key", "original", "model"}
+                        and frame["action"] == "observe-original"):
+                    attempt, original, model = frame["attempt_key"], frame["original"], frame["model"]
+                    if (not all(type(x) is str and _SHA.fullmatch(x) for x in (attempt, original))
+                            or type(model) is not str or model not in routes):
+                        raise Unavailable("Exact enrolled original required")
+                    # The independently retained request digest binds the chosen
+                    # model and exact original. Read only; absence never submits.
+                    with store._open() as db:
+                        row = db.execute(
+                            "SELECT status,body,body_sha256 FROM original "
+                            "WHERE attempt_key=? AND request_sha256=? AND organization=? AND project=? "
+                            "AND state='terminal'",
+                            (attempt, original, first.organization, first.project),
+                        ).fetchone()
+                    observed = None
+                    if row is not None:
+                        status, body, checksum = row
+                        if type(body) is not bytes or sha256(body).hexdigest() != checksum:
+                            raise Unavailable("Retained HTTP outcome integrity mismatch")
+                        observed = {"http_status": status, "body": base64.b64encode(body).decode("ascii")}
+                    _verify_peer(writer,core_uid,current_core_pid())
+                    await _write(writer, {"original": original, "observed": observed})
                     return
                 if type(frame) is not dict or frame.get("action") not in ("reserve-metered","observe"):
                     raise ValueError("Metered operation shape")
                 req=_request(frame["request"])
-                if req.route != enrolled_route:
+                if req.route != routes.get(req.route.model):
                     raise Unavailable("Request route is not enrolled at this owner")
                 metered_quote(req)
                 if frame["action"]=="observe" and set(frame)=={"action","request"}:
@@ -343,6 +406,7 @@ def bind_metered_owner_connection(*, core_uid, current_core_pid, resolve_admitte
                     raise ValueError("Metered reserve shape")
                 proof=MeteredNativeProof(**frame["proof"])
                 _check_admission(await resolve_admitted(req,proof),req,proof)
+                current_key(req.route)  # Check the exact local credential before reserving budget.
                 upper, original=store.reserve_metered(req)
                 await _write(writer,{"upper_microusd":upper,"original_sha256":original})
             async with asyncio.timeout((req.deadline-store.now()).total_seconds()):
@@ -350,9 +414,7 @@ def bind_metered_owner_connection(*, core_uid, current_core_pid, resolve_admitte
                     return
                 _verify_peer(writer,core_uid,current_core_pid())
                 _check_admission(await resolve_admitted(req,proof),req,proof)
-                key=resolve_owner_credential(req.route)
-                if type(key) is not str or not re.fullmatch(r"[A-Za-z0-9_-]{16,512}",key):
-                    raise Unavailable("Dedicated metered credential unavailable")
+                key=current_key(req.route)
                 if not store.mark_metered_entered(req,upper):
                     raise Unavailable("Original no longer owns a metered reservation")
                 retained=await asyncio.to_thread(_send_and_retain,store,req,key)
@@ -407,6 +469,13 @@ def bind_metered_core_sender(*, socket_path, owner_uid, current_owner_pid, route
         proof=await read_proof(call,req)
         if type(proof) is not MeteredNativeProof or proof.scope_sha256!=stage.scope_sha256:
             raise Unavailable("Native approval proof not current")
+        retain = getattr(call, "retain_assess_request", None)
+        if retain is not None:
+            attempt_key, original = _ids(req)
+            await retain({"schema": "uif.openai-metered-assess.original/1",
+                          "operation": turn.invocation, "attempt_key": attempt_key,
+                          "original": original, "model": route.model,
+                          "max_output_tokens": max_output_tokens})
         sent=False
         try:
             async with asyncio.timeout((deadline-utcnow()).total_seconds()):
@@ -489,3 +558,49 @@ async def read_metered_model_set(*, socket_path, owner_uid, current_owner_pid):
                 await writer.wait_closed()
             except OSError:
                 pass
+
+async def observe_metered_assess_original(*, socket_path, owner_uid, current_owner_pid, locator, turn):
+    """Read one exact completed report without retaining or resending its prompt."""
+    if (type(locator) is not dict or set(locator) != {
+            "schema", "operation", "attempt_key", "original", "model", "max_output_tokens"}
+            or locator["schema"] != "uif.openai-metered-assess.original/1"
+            or type(turn) is not TurnKey
+            or (turn.stage, turn.runner, turn.model, turn.invocation)
+               != ("assess", "responses", locator["model"], locator["operation"])
+            or locator["attempt_key"] != sha256(json.dumps(
+                [turn.issue_id, turn.stage, turn.run, turn.attempt],
+                sort_keys=True, separators=(",", ":")).encode("ascii")).hexdigest()
+            or type(locator["original"]) is not str or not _SHA.fullmatch(locator["original"])
+            or type(locator["max_output_tokens"]) is not int
+            or not 16 <= locator["max_output_tokens"] <= MAX_OUTPUT_TOKENS):
+        raise Unavailable("Exact retained Responses locator required")
+    async with asyncio.timeout(5):
+        reader, writer = await asyncio.open_unix_connection(socket_path)
+        try:
+            _verify_peer(writer, owner_uid, current_owner_pid())
+            await _write(writer, {"action": "observe-original", "attempt_key": locator["attempt_key"],
+                                  "original": locator["original"], "model": locator["model"]})
+            response = await _read(reader)
+            _verify_peer(writer, owner_uid, current_owner_pid())
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except OSError:
+                pass
+    if (type(response) is not dict or set(response) != {"original", "observed"}
+            or response["original"] != locator["original"]):
+        raise Unavailable("Retained result does not identify the exact original")
+    row = response["observed"]
+    if row is None:
+        return None
+    # Response validation uses the model and bounded output. This descriptor
+    # has no credential, prompt or sender and is never used as an API request.
+    proof_only = ResponsesRequest(turn, ApiRoute("", "", "", turn.model, "responses.create"),
+                                  utcnow(), b"")
+    reply = _reply(row, proof_only)
+    if json.loads(reply.body).get("service_tier") != "default":
+        raise Unavailable("Provider did not confirm priced Standard processing")
+    receipt, content = _completed_response(proof_only, reply, locator["max_output_tokens"])
+    report = _native_assess_report(content)
+    return ModelResult(turn, receipt, "\x60\x60\x60json\n"+json.dumps(report)+"\n\x60\x60\x60")
