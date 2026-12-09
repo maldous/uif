@@ -86,6 +86,7 @@ class QualifiedModelRoster:
         self.clock = clock
         self._sources = {}
         self._snapshots = {}
+        self._roster_notice = None
 
     def bind_source(self, source):
         if (type(source) is not EnrolledModelSource
@@ -120,6 +121,11 @@ class QualifiedModelRoster:
                     raise ValueError("Qualified model differs from its enrolled provider")
                 result[row.route.route_id] = row
             self._snapshots[binding] = observed_at, expires_at, result
+            if self._roster_notice is not None:
+                try:
+                    self._roster_notice()
+                except Exception:
+                    pass  # Readback is never required for roster refresh.
 
         return accept
 
@@ -259,6 +265,8 @@ class QualifiedModelRoster:
                 or (resolve_dynamic_sender is not None and not callable(resolve_dynamic_sender))):
             raise ValueError("Expected existing Native discovery and reservation")
         reserved_ids = {adapter.route.route_id for adapter in discovery.adapters}
+        from .stokowski_roster_readback import bind_local_roster_readback
+        bind_local_roster_readback(self, discovery, reserved_ids)
         observe_roster = self.bind_observer(observe_owner, installed_discovery=discovery,
                                             _installed_ids=reserved_ids)
         # Core observes and reserves a stage in the same native task. Retain

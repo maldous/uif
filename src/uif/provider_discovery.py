@@ -97,6 +97,8 @@ class NormalProviderDiscovery:
         self._evidence = {}
         self._state = {}
         self._inflight = {}
+        self._observation_at = {}
+        self._roster_notice = None
         self._running = False
         self._dynamic_pollers = {}
         self._retiring_assessment_pollers = set()
@@ -181,6 +183,13 @@ class NormalProviderDiscovery:
                         self._state[key] = ("observed" if self._evidence[key] is not None
                                             else "evidence-missing")
             observed = self._state[key] == "observed"
+            if self._roster_notice is not None:
+                try:
+                    if observed:
+                        self._observation_at[key] = self.clock()
+                    self._roster_notice()
+                except Exception:
+                    pass  # Readback is never required for provider polling.
             if observed:
                 delay = self.interval
             await asyncio.sleep(max(delay, retry_after))
@@ -296,6 +305,11 @@ class NormalProviderDiscovery:
         if self._running:
             raise RuntimeError("Provider discovery is already running")
         self._running = True
+        if self._roster_notice is not None:
+            try:
+                self._roster_notice()
+            except Exception:
+                pass  # Readback is never required for Native startup.
         pollers = []
         startup = None
         try:
@@ -335,4 +349,5 @@ class NormalProviderDiscovery:
                     task.cancel()
             self._evidence.clear()
             self._state.clear()
+            self._observation_at.clear()
             self._running = False
