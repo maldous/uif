@@ -115,6 +115,7 @@ class ProviderSnapshot:
     pending_original: bool
     # Scope and work suitability can be proved before an exact provider quote.
     prequote_capable: frozenset[ProviderRoute] = frozenset()
+    required_capabilities: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

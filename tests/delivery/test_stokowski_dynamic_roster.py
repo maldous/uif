@@ -31,7 +31,7 @@ class DynamicRosterTest(unittest.IsolatedAsyncioTestCase):
                                        route.account_sha256, route.credential_epoch_sha256,
                                        route.workspace_id, route.project_id, route.repository, route.roles)
         def project(evidence, request):
-            current, paid, receipt = evidence
+            current, paid, receipt, _ = evidence
             return RouteAvailability(current, request, "available", 105, 125,
                                      receipt, not paid, not paid, True)
 
@@ -41,11 +41,11 @@ class DynamicRosterTest(unittest.IsolatedAsyncioTestCase):
                                   choice.observation.request.operation_id, None)
         sender = AsyncMock(side_effect=send)
         return self.roster.bind_source(EnrolledModelSource(
-            enrolled, project, lambda *_: frozenset({"tools"}), sender)), sender
+            enrolled, project, lambda evidence, _: evidence[3], sender)), sender
 
     @staticmethod
-    def row(route, *, paid=False, receipt="b"*64):
-        return QualifiedModel(route, (route, paid, receipt))
+    def row(route, *, paid=False, receipt="b"*64, capabilities=frozenset({"tools"})):
+        return QualifiedModel(route, (route, paid, receipt, capabilities))
 
     def owner_request(self, stage, routes, *, paused=False, pending=False, original=None):
         request = PoolRequest(self.key, "maldous/uif", "c"*64, stage.scope_sha256,
@@ -120,9 +120,41 @@ class DynamicRosterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(selected.invocation, snapshot.request.operation_id)
         self.owner.assert_awaited_once()
         self.sender.assert_awaited_once()
+        # Availability/funding is unchanged, but the model lost the tools
+        # needed by this prepared operation before the fallback reservation.
+        self.accept((self.row(self.route, capabilities=frozenset()),),
+                    observed_at=107, expires_at=125)
+        self.assertIsNone(await fallback(self.stage, snapshot))
+        self.sender.assert_awaited_once()
         self.accept((), observed_at=108, expires_at=125)
         self.assertIsNone(await fallback(self.stage, snapshot))
         self.sender.assert_awaited_once()
+
+    async def test_installed_runtime_rechecks_capability_on_equal_dynamic_availability(self):
+        source = NormalProviderDiscovery((), clock=self.roster.clock, interval=10, timeout=2)
+        with patch("uif.stokowski_dynamic_roster.install_provider_roster") as native:
+            self.roster.install(object(), object(), source, self.owner, self.sender, self.sender)
+        _, _, _, observe, reserve, _ = native.call_args.args
+        for role in ("author", "assess"):
+            with self.subTest(role=role):
+                # Same funding, model, and route on both reads; only
+                # re-projecting capabilities disqualifies the refreshed row.
+                route = replace(self.route, route_id=role, roles=frozenset({role}))
+                stage = replace(self.stage, role=role)
+                accept, sender = self.accept, self.sender
+                if role == "assess":
+                    accept, sender = self.bind(route)
+                accept((self.row(route),), observed_at=105, expires_at=125)
+                snapshot = await observe(stage)
+                choice = self.select(snapshot)
+                self.assertEqual(choice.route, route)
+                self.assertEqual(snapshot.required_capabilities, frozenset({"tools"}))
+                accept((self.row(route, capabilities=frozenset()),), observed_at=106, expires_at=125)
+                self.assertIsNone(await reserve(stage, choice))
+                sender.assert_not_called()
+                accept((self.row(route),), observed_at=107, expires_at=125)
+                self.assertIsNotNone(await reserve(stage, choice))
+                sender.assert_awaited_once()
 
     async def test_new_qualified_model_replaces_old_without_rebuild(self):
         self.accept((self.row(self.route),), observed_at=105, expires_at=125)

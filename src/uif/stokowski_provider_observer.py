@@ -155,4 +155,5 @@ def observe_provider_request(stage, owner, adapters, lookup, clock):
         observations.append(row)
     return ProviderSnapshot(
         request, routes, tuple(observations), clients, clock(), False, False, frozenset(prequote_capable),
+        owner.required_capabilities,
     )

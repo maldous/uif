@@ -75,6 +75,24 @@ def _time(value):
     return type(value) in (int, float) and isfinite(value) and value >= 0
 
 
+def _still_eligible(adapter, evidence, observation, required_capabilities):
+    if evidence is None:
+        return False
+    try:
+        verified = adapter.project(evidence, observation.request)
+        if type(verified) is not RouteAvailability or verified != observation:
+            return False
+        if required_capabilities:
+            proven = (adapter.capabilities(evidence, observation.request)
+                      if adapter.capabilities is not None else None)
+            return (type(proven) is frozenset
+                    and all(type(name) is str and TOKEN.fullmatch(name) for name in proven)
+                    and required_capabilities <= proven)
+        return True
+    except Exception:
+        return False  # The reservation boundary has not been invoked.
+
+
 class QualifiedModelRoster:
     """Update an enrolled source atomically, preserving independent providers.
 
@@ -195,7 +213,8 @@ class QualifiedModelRoster:
                 results[key] = source, row
         return {key: value for key, value in results.items() if key not in collisions}
 
-    async def reserve(self, stage, choice, review=None, *, resolve_sender=None):
+    async def reserve(self, stage, choice, review=None, *, resolve_sender=None,
+                      required_capabilities=frozenset()):
         """Reserve only against still-current exact evidence via the enrolled port."""
         if (type(stage) is not NativeStage or type(choice) is not PoolSelection
                 or type(choice.route) is not ProviderRoute):
@@ -212,11 +231,7 @@ class QualifiedModelRoster:
         source, row = selected
         if row.route != choice.route:
             return None
-        try:
-            verified = source.project(row.evidence, observed.request)
-        except Exception:
-            return None  # The reservation boundary has not been invoked.
-        if type(verified) is not RouteAvailability or verified != observed:
+        if not _still_eligible(source, row.evidence, observed, required_capabilities):
             return None
         # Retain native selection/funding/authentication policy at reservation.
         now = self.clock()
@@ -307,7 +322,7 @@ class QualifiedModelRoster:
             snapshot = await observe_roster(stage)
             if type(snapshot) is ProviderSnapshot:
                 fixed = {adapter.route.route_id: adapter for adapter in discovery.adapters}
-                observed_ports.set((stage, snapshot.request, {
+                observed_ports.set((stage, snapshot.request, snapshot.required_capabilities, {
                     route.route_id: fixed.get(route.route_id) for route in snapshot.routes
                 }))
             return snapshot
@@ -316,20 +331,25 @@ class QualifiedModelRoster:
             observation = observed_ports.get()
             if (observation is None or observation[0] != stage
                     or observation[1] != choice.observation.request
-                    or choice.route.route_id not in observation[2]):
+                    or choice.route.route_id not in observation[3]):
                 return None
-            original = observation[2][choice.route.route_id]
+            required = observation[2]
+            original = observation[3][choice.route.route_id]
             fixed = {adapter.route.route_id: adapter for adapter in discovery.adapters}
             reserved_ids.update(fixed)
             if original is not None:
                 if original is not fixed.get(choice.route.route_id) or original.route != choice.route:
+                    return None
+                evidence = discovery.observed(choice.route.route_id)
+                if not _still_eligible(original, evidence, choice.observation, required):
                     return None
                 if review is None:
                     return await reserve_installed(stage, choice)
                 return await reserve_installed(stage, choice, review)
             if choice.route.route_id in reserved_ids:
                 return None
-            return await self.reserve(stage, choice, review, resolve_sender=resolve_dynamic_sender)
+            return await self.reserve(stage, choice, review, resolve_sender=resolve_dynamic_sender,
+                                      required_capabilities=required)
 
         async def reserve_prepared_fallback(stage, original):
             # No second ordinary observation: its owner would create another
@@ -351,16 +371,17 @@ class QualifiedModelRoster:
                     if adapter.route != route:
                         return None
                     evidence = discovery.observed(route.route_id)
-                    try:
-                        if evidence is None or adapter.project(evidence, original.request) != choice.observation:
-                            return None
-                    except Exception:
-                        return None  # No sender has been invoked.
+                    if not _still_eligible(adapter, evidence, choice.observation,
+                                           original.required_capabilities):
+                        return None
                     sender = await reserve_installed(stage, choice)
                 elif route.route_id in reserved_ids:
                     return None
                 else:
-                    sender = await self.reserve(stage, choice, resolve_sender=resolve_dynamic_sender)
+                    sender = await self.reserve(
+                        stage, choice, resolve_sender=resolve_dynamic_sender,
+                        required_capabilities=original.required_capabilities,
+                    )
                 if type(sender) is ReservedSender and sender.invoke is None:
                     # The raw workflow runner owns its own preparation hook.
                     # It cannot be used after the protected hook already ran.
