@@ -36,6 +36,9 @@ from .stokowski_native_stock_author import (
     StockNativeAuthorPort, reserve_stock_native_author, retained_stock_author_proof,
 )
 from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
+from .stokowski_ordinary_assessment_generation import (
+    OrdinaryAssessmentAuthority, OrdinaryAssessmentGenerations, ordinary_assessment,
+)
 from .stokowski_provider_observer import OwnerProviderRequest, bind_provider_observer
 from .stokowski_trial_core_binding import OrdinaryCoreAuthorScope
 from .stokowski_trial_original import retain_trial_original
@@ -63,6 +66,9 @@ class MixedRoutingRelease:
     stock_author: StockNativeAuthorPort | None = None
     stock_assessment: StockNativeAssessmentPort | None = None
     ordinary_hosted_reviews: tuple[OrdinaryStockReviewerPort, ...] = ()
+    # Existing protected owner site derives only new assess endpoints on its enrolled account.
+    refresh_ordinary_assessment: Callable | None = None
+    ordinary_assessment_authority: OrdinaryAssessmentAuthority | None = None
     ordinary_author_port: OpenRouterAuthorPort | None = None
     model_roster: QualifiedModelRoster | None = None
     # Owner of exact per-stage sender enrollment; may only narrow dynamic routes.
@@ -172,6 +178,17 @@ def bind_mixed_routing(release: MixedRoutingRelease):
             clock=discovery.clock, interval=discovery.interval, timeout=discovery.timeout,
             diagnostics=discovery.diagnostics,
         )
+    generations = None
+    refresh_assessment = release.refresh_ordinary_assessment
+    seed_assessments = ()
+    if refresh_assessment is not None:
+        if (not callable(refresh_assessment) or release.openrouter_catalogue is None
+                or type(release.observe_owner) is not OrdinaryRouteOwner):
+            raise ValueError("Expected existing owner-controlled ordinary assessment enrollment")
+        seed_assessments = tuple(route for route in release.observe_owner.routes
+                                 if ordinary_assessment(route))
+        if not seed_assessments or any(route in ports for route in seed_assessments):
+            raise ValueError("Dynamic assess requires scoped ordinary—not supplied—senders")
     if release.openrouter_catalogue is not None:
         if type(release.observe_owner) is not OrdinaryRouteOwner:
             raise ValueError("Ordinary catalogue has no enrolled Core owner")
@@ -185,15 +202,30 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                     and composed_reviewer.route not in reviewers):
                 reader_reviewers += (composed_reviewer,)
         discovery = with_ordinary_openrouter_readers(
-            discovery, release.openrouter_catalogue, release.observe_owner.routes,
+            discovery, release.openrouter_catalogue,
+            tuple(r for r in release.observe_owner.routes if r not in seed_assessments),
             author_port=(release.composition.author
                          if release.ordinary_author is not None and release.composition else scoped_author),
             reviewer_ports=reader_reviewers, allowed_review_routes=allowed_review_routes,
         )
+    if refresh_assessment is not None:
+        if any(adapter.route in seed_assessments for adapter in discovery.adapters):
+            raise ValueError("Dynamic assessment seed is already mounted as a static route")
+        generations = OrdinaryAssessmentGenerations(
+            discovery=discovery, catalogue=release.openrouter_catalogue,
+            seed_routes=seed_assessments, resolve=refresh_assessment,
+            authority=release.ordinary_assessment_authority,
+        )
+        discovery.diagnostics = tuple(
+            generations.diagnostic if row.route_id == generations.diagnostic.route_id else row
+            for row in discovery.diagnostics
+        )
     observed = tuple(adapter.route for adapter in discovery.adapters)
     if len(ports) != len(release.hosted) or any(
         type(route) is not ProviderRoute or route not in observed
-        or route.provider not in {"openrouter", "groq", "cloudflare", "openai-responses"}
+        or (route.provider not in {"openrouter", "groq", "cloudflare", "openai-responses"}
+            and (route.provider, route.client, route.roles, route.repository)
+            != ("openai-responses-capped", "responses", frozenset({"assess"}), "maldous/uif"))
         or not route.roles <= {"assess", "author", "review"} or not callable(reserve)
         for route, reserve in ports.items()
     ):
@@ -257,7 +289,15 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 "issue_scope": (scope.issue_id, scope.scope_sha256, scope.workspace),
             }
         if type(owner) is OrdinaryRouteOwner:
-            bound_owner = owner.bind(publication, **observe_options)
+            def owner_for(stage):
+                if generations is None or type(stage) is not NativeStage or stage.role != "assess":
+                    return owner
+                routes = tuple(r for r in owner.routes if r not in seed_assessments)
+                return replace(owner, routes=(*routes, *generations.current.routes),
+                               native_roles=(owner.native_roles or frozenset()) - {"assess"})
+
+            async def bound_owner(stage):
+                return await owner_for(stage).bind(publication, **observe_options)(stage)
         else:
             bound_owner = owner
         observe = bind_provider_observer(discovery, bound_owner)
@@ -271,7 +311,7 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 if stage.role not in enrolled:
                     return await bound_owner(stage)
                 fixed_ids = {adapter.route.route_id for adapter in discovery.adapters}
-                fixed_ids.update(route.route_id for route in owner.routes)
+                fixed_ids.update(route.route_id for route in owner_for(stage).routes)
                 candidates = tuple(route for route in routes
                                    if route.route_id not in fixed_ids and stage.role in route.roles
                                    and (route.workspace_id, route.project_id, route.repository) == owner_key)
@@ -285,13 +325,14 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                                                        and route in candidates for route in supplied)
                             and len({route.route_id for route in supplied}) == len(supplied)):
                         admitted = supplied
+                active_owner = owner_for(stage)
                 delegated = (frozenset({"assess", "author", "review", "publish"})
-                             if owner.native_roles is None else owner.native_roles)
+                             if active_owner.native_roles is None else active_owner.native_roles)
                 # No available model must not re-enable the old runner for a
                 # dynamic-owned role. Other roles preserve existing delegation.
-                scoped_owner = replace(owner, routes=owner.routes + admitted,
+                scoped_owner = replace(active_owner, routes=active_owner.routes + admitted,
                                        native_roles=delegated - enrolled
-                                       - {role for route in owner.routes for role in route.roles})
+                                       - {role for route in active_owner.routes for role in route.roles})
                 return await scoped_owner.bind(publication, **observe_options)(stage)
 
         composition = release.composition
@@ -391,7 +432,8 @@ def bind_mixed_routing(release: MixedRoutingRelease):
             if (
                 release.openrouter_catalogue is not None and route.provider == "openrouter"
                 and stage.role == "assess" and route.roles == frozenset({"assess"})
-                and route in release.observe_owner.routes
+                and (route in generations.current.routes if generations is not None
+                     else route in release.observe_owner.routes)
                 and type(choice.observation.openrouter_offer) is ExactOpenRouterOffer
             ):
                 return await reserve_ordinary_openrouter_assessment(stage, choice, review)
