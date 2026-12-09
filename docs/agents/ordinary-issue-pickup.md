@@ -1229,3 +1229,20 @@ The live Native broker accepted UIF-1314's source. Its raw candidate read
 returned a local tracker or eligibility hold before authority admission.
 Keep both receipts and investigate the owner loop while preserving the
 original custody. [Admission investigation](https://linear.app/maldous/issue/UIF-1356) · [Settlement wake](https://linear.app/maldous/issue/UIF-1355)
+
+### Foo writable Control composition without issue intake
+
+For an enrolled Foo installation, `bind_foo_writable_site_policy` supplies
+role-specific Control, Native workspace, and installer factories. Bind each
+factory in its existing owner process using the same independently retained
+policy digest, installation identity, and UIF workspace root. Each role still
+supplies its own authenticated callbacks; do not copy Control credentials or
+privileges into Native. Binding factories has no issue or provider effects.
+
+An actual Author attempt supplies the reviewed issue/scope, exact source
+revision and bundle evidence, attempt and grant-original IDs, approved paths,
+and the independently pinned decision digest. Keep these unset until an
+eligible attempt is selected. The Native observer supplies the resulting live
+workspace device and inode; the enrolled Control and authority supply the
+matching grant readback. The installer cannot infer any of them from the
+policy path, and an empty policy is not a writable grant.

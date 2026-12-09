@@ -7,8 +7,10 @@ from uif.effect_authority import AuthorityIdentity
 from uif.handoff_store import Hold, digest
 from uif.stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial
 from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from uif.stokowski_foo_writable_owner_site import (
     bind_enrolled_foo_writable_control, bind_enrolled_foo_writable_workspace_ports,
+    bind_foo_writable_site_policy,
 )
 from test_stokowski_control_writable_provision import ControlWritableProvisionTest
 
@@ -75,3 +77,70 @@ class FooWritableOwnerSiteTest(ControlWritableProvisionTest):
         self.read_plan.return_value = None
         self.assertEqual(resolver(self.hint), self.checkout)
         ordinary.assert_called_once_with(self.hint)
+
+
+_OWNER = "uif.stokowski_foo_writable_owner_site"
+_POLICY = "uif.stokowski_foo_writable_policy"
+
+
+class FooWritableSitePolicyCompositionTest(unittest.TestCase):
+    def setUp(self):
+        self.installation = "a" * 64
+        self.root = Path("/var/lib/native/uif")
+        self.envelope = {
+            "schema": "uif.foo-writable-author-policy/1",
+            "installation_sha256": self.installation, "entries": [],
+        }
+        self.source = Mock()
+        self.site = bind_foo_writable_site_policy(
+            policy_path=Path("/etc/uif/writable.json"), policy_sha256=digest(self.envelope),
+            installation_sha256=self.installation, workspace_root=self.root,
+            observe_source=self.source,
+        )
+        self.material = object.__new__(FooControlMaterial)
+        object.__setattr__(self.material, "installation_sha256", self.installation)
+        object.__setattr__(self.material, "workspace_roots", {"UIF": self.root})
+        self.hint = OrdinaryAdmissionCandidate("UIF", "00000000-0000-4000-8000-000000000042", "b" * 64)
+
+    def native(self, roots):
+        return self.site["native"](
+            native_uid=1000, control_uid=1001, release_sha256="c" * 64,
+            journal_root=Path("/var/lib/native/journal"), workspace_roots=roots,
+            ordinary_resolve=Mock(),
+        )
+
+    def test_three_roles_share_pinned_readers_without_issue_effects(self):
+        issue = Mock()
+        with patch(_OWNER + ".bind_enrolled_foo_writable_control") as control, \
+             patch(_OWNER + ".bind_enrolled_foo_writable_workspace_ports") as native, \
+             patch(_OWNER + ".bind_foo_writable_admission_leaves") as installer, \
+             patch(_POLICY + ".protected_record", return_value=self.envelope) as record:
+            self.site["control"](material=self.material, observe_issue=issue)
+            self.native({"UIF": self.root})
+            self.site["installer"](root=Path("/var/lib/native/admissions"), native_uid=1000,
+                read_control_original=Mock(), observe_native_placement=Mock())
+            record.assert_not_called()
+            kwargs = control.call_args.kwargs
+            policy = installer.call_args.kwargs["policy"]
+            self.assertIs(kwargs["read_approved_plan"], policy.read_plan)
+            self.assertIs(native.call_args.kwargs["read_author_plan"], policy.read_plan)
+            self.assertIs(kwargs["pin_approved_plan"], policy.read_pin)
+            self.assertIs(native.call_args.kwargs["pin_author_plan"], policy.read_pin)
+            self.assertIsNone(policy.read_plan(self.hint))
+            self.assertIsNone(policy.read_pin(self.hint))
+            record.return_value = self.envelope | {"entries": [{}]}
+            with self.assertRaises(Hold):
+                policy.read_plan(self.hint)
+        self.source.assert_not_called()
+        issue.assert_not_called()
+
+    def test_owner_cannot_attach_another_installation_or_workspace(self):
+        object.__setattr__(self.material, "installation_sha256", "d" * 64)
+        with patch(_OWNER + ".bind_enrolled_foo_writable_control") as control:
+            with self.assertRaises(Hold):
+                self.site["control"](material=self.material, observe_issue=Mock())
+            control.assert_not_called()
+        with patch(_OWNER + ".bind_enrolled_foo_writable_workspace_ports") as native:
+            with self.assertRaises(Hold):
+                self.native({"UIF": Path("/var/lib/wrong")})
+            native.assert_not_called()

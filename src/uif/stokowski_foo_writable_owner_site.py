@@ -9,6 +9,7 @@ from pathlib import Path
 import stat
 from types import MappingProxyType
 
+from .effect_authority import pinned_sha
 from .handoff_store import digest, require
 from .stokowski_cloudflare.native_composition import _handoff_directory
 from .stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial, _transport
@@ -19,6 +20,9 @@ from .stokowski_cloudflare.ordinary_provisioning_caller import ReviewedOrdinaryW
 from .stokowski_cloudflare.ordinary_workspace_transport import bind_native_workspace_read_ingress
 from .stokowski_control_writable_provision import (
     ReviewedWritableControlPlan, bind_control_writable_provision,
+)
+from .stokowski_foo_writable_policy import (
+    bind_foo_writable_admission_leaves, bind_foo_writable_policy_reader,
 )
 
 _PROJECT = "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
@@ -133,3 +137,51 @@ def bind_enrolled_foo_writable_workspace_ports(*, native_uid, control_uid, relea
             native_uid=native_uid, control_uid=control_uid, release_sha256=release_sha256,
             resolve_reviewed=resolve_reviewed, observe_native=observe, evidence_ingress=evidence_ingress),
     })
+
+
+def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sha256,
+                                  workspace_root, observe_source):
+    """Compose one pinned policy into the existing Control, Native and installer ports.
+
+    Call this separately in each enrolled process with the same installation,
+    workspace root and policy digests. The process keeps its own authority
+    callbacks and privileges. Binding neither reads policy entries nor performs
+    an issue operation; callers explicitly select the port for their role.
+    """
+    installation = pinned_sha(installation_sha256)
+    policy = bind_foo_writable_policy_reader(
+        policy_path=policy_path, policy_sha256=policy_sha256,
+        installation_sha256=installation, workspace_root=workspace_root,
+        observe_source=observe_source,
+    )
+
+    def control(*, material, observe_issue):
+        require(type(material) is FooControlMaterial
+                and material.installation_sha256 == installation
+                and material.workspace_roots.get("UIF") == workspace_root,
+                "writable_foo_site_control_scope")
+        return bind_enrolled_foo_writable_control(
+            material=material, read_approved_plan=policy.read_plan,
+            pin_approved_plan=policy.read_pin, observe_issue=observe_issue,
+            observe_source=observe_source,
+        )
+
+    def native(*, native_uid, control_uid, release_sha256, journal_root,
+               workspace_roots, ordinary_resolve, evidence_ingress=None):
+        require(workspace_roots.get("UIF") == workspace_root,
+                "writable_foo_site_native_scope")
+        return bind_enrolled_foo_writable_workspace_ports(
+            native_uid=native_uid, control_uid=control_uid, release_sha256=release_sha256,
+            journal_root=journal_root, workspace_roots=workspace_roots,
+            read_author_plan=policy.read_plan, pin_author_plan=policy.read_pin,
+            ordinary_resolve=ordinary_resolve, evidence_ingress=evidence_ingress,
+        )
+
+    def installer(*, root, native_uid, read_control_original, observe_native_placement):
+        return bind_foo_writable_admission_leaves(
+            root=root, installation_sha256=installation, workspace_root=workspace_root,
+            native_uid=native_uid, policy=policy, read_control_original=read_control_original,
+            observe_native_placement=observe_native_placement,
+        )
+
+    return MappingProxyType({"control": control, "native": native, "installer": installer})
