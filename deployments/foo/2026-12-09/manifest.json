@@ -1,0 +1,242 @@
+{
+  "schema": "uif.foo-production-source-snapshot/1",
+  "observed_at": "2026-12-09T08:46:31+00:00",
+  "base_develop": "7d054c2c37038da8ad6b1723a7a343b0c36cd758",
+  "latest_rollout_commit": "58664be2f3f3fbdba10be129e6617561e300ca9d",
+  "artifacts": [
+    {
+      "artifact": "native/launch.py",
+      "repository_path": "deployments/foo/2026-12-09/native/launch.py",
+      "installed_sha256": "9b237c974440ec4b0d79c1ee2eaef89e53e948759155dde5278322430a65501e",
+      "capture": "exact"
+    },
+    {
+      "artifact": "native/ordinary-role-entry.py",
+      "repository_path": "deployments/foo/2026-12-09/native/ordinary-role-entry.py",
+      "installed_sha256": "0101a026817d0f2dd89f4e229ee6be69e7d5562a53a86489002cccc93e97a3ae",
+      "capture": "exact"
+    },
+    {
+      "artifact": "native/ordinary_owner_ports.py",
+      "repository_path": "deployments/foo/2026-12-09/native/ordinary_owner_ports.py",
+      "installed_sha256": "7c0c589b457f169314d16e86b764ff748fad55ca911d284105367dd0ae41a512",
+      "capture": "exact"
+    },
+    {
+      "artifact": "assess/ordinary_assess_lineage.py",
+      "repository_path": "deployments/foo/2026-12-09/assess/ordinary_assess_lineage.py",
+      "installed_sha256": "f3460ab76b3db90b13e7b07e302171cc79e6b17e0791a0108ff81592b5b4f652",
+      "capture": "exact"
+    },
+    {
+      "artifact": "assess/ordinary_assessment_site.py",
+      "repository_path": "deployments/foo/2026-12-09/assess/ordinary_assessment_site.py",
+      "installed_sha256": "f594a40c1755d854feb4f48b9a96ae4c9ddd9e5fd1b24a144cb600b1efefe3ca",
+      "capture": "exact"
+    },
+    {
+      "artifact": "assess/ordinary_assessment_site.assess-author-v8.py",
+      "repository_path": "deployments/foo/2026-12-09/assess/ordinary_assessment_site.assess-author-v8.py",
+      "installed_sha256": "9973269b43287c3387602c10f9673dea04bffd6cd20cfbb62171ad0bae1efe29",
+      "capture": "owner-values-redacted"
+    },
+    {
+      "artifact": "assess/stokowski_openai_capped_assessment_site.assess-recovery-v6.py",
+      "repository_path": "deployments/foo/2026-12-09/assess/stokowski_openai_capped_assessment_site.assess-recovery-v6.py",
+      "installed_sha256": "4acc0fafb670c4a3a88afefce4a1dfc8888817b8c2ccb67be60a15592c19f478",
+      "capture": "exact"
+    },
+    {
+      "artifact": "assess/stock_assess_owner.py",
+      "repository_path": "deployments/foo/2026-12-09/assess/stock_assess_owner.py",
+      "installed_sha256": "ea2f1c9c45aea24399743c0c9bbad0e46ba2ad931129f122863680000e5b29e6",
+      "capture": "exact"
+    },
+    {
+      "artifact": "owners/launch_workers_free_assess.py",
+      "repository_path": "deployments/foo/2026-12-09/owners/launch_workers_free_assess.py",
+      "installed_sha256": "e8b2f8e76bd2a736508109767a9c906c011e334cb6836a328177a71253de40ba",
+      "capture": "exact"
+    },
+    {
+      "artifact": "owners/run_owner.py",
+      "repository_path": "deployments/foo/2026-12-09/owners/run_owner.py",
+      "installed_sha256": "74e838f4c58a0a381a27c0a4b86c1bc8e0a4895507c5e73c755bc5c032fc7ec8",
+      "capture": "exact"
+    },
+    {
+      "artifact": "authority.mjs",
+      "repository_path": "services/shared-authority/authority.mjs",
+      "installed_sha256": "09e53336f52cae400ffc593cc3f750d0a55bb600a6b6a4c57c23e9c51ba1ec78",
+      "capture": "exact"
+    },
+    {
+      "artifact": "foo_assess_settlement_pins.py",
+      "repository_path": "services/shared-authority/foo_assess_settlement_pins.py",
+      "installed_sha256": "39292ca83c24c358c0c517cf0a330fb2c365646678e7d450372ca887b75c2997",
+      "capture": "exact"
+    },
+    {
+      "artifact": "native_model_adapter.py",
+      "repository_path": "src/uif/native_model_adapter.py",
+      "installed_sha256": "b7d3f2d905d55ad13084092fecdccfbec8467a1a96ba5453742c810934627f0c",
+      "capture": "exact"
+    },
+    {
+      "artifact": "stokowski_author_terminal_proof.py",
+      "repository_path": "src/uif/stokowski_author_terminal_proof.py",
+      "installed_sha256": "7c175d6b559d1ee336e31b9a4b79b68e89f73460e22da01db5df1d2e5e0c59ed",
+      "capture": "exact"
+    },
+    {
+      "artifact": "assess_only_completion.py",
+      "repository_path": "src/uif/stokowski_cloudflare/assess_only_completion.py",
+      "installed_sha256": "8dd2cc6f6a1432f987518e6710dfb2f4ac5cffdd40f7399b67338fb8dee50b4e",
+      "capture": "exact"
+    },
+    {
+      "artifact": "author_terminal_lifecycle.py",
+      "repository_path": "src/uif/stokowski_cloudflare/author_terminal_lifecycle.py",
+      "installed_sha256": "2e0bd1912b3089558b54c8efe464bb7ae60a3710d04b5ddec29680b5d7a7dbe9",
+      "capture": "exact"
+    },
+    {
+      "artifact": "author_terminal_transport.py",
+      "repository_path": "src/uif/stokowski_cloudflare/author_terminal_transport.py",
+      "installed_sha256": "1de247291a96de6e4188bf662664b2a2984b6a5562e28b9b31e44fa8f47b0720",
+      "capture": "exact"
+    },
+    {
+      "artifact": "launcher.py",
+      "repository_path": "src/uif/stokowski_cloudflare/launcher.py",
+      "installed_sha256": "3a8ff3ee60c6ba760d76c17195a3d2663859dacb3460c77aa18661a4bde098cb",
+      "capture": "exact"
+    },
+    {
+      "artifact": "native_composition.py",
+      "repository_path": "src/uif/stokowski_cloudflare/native_composition.py",
+      "installed_sha256": "17a376c59c15689b204d6a510462a508c96fb60a19ae04630295d6862d707d15",
+      "capture": "exact"
+    },
+    {
+      "artifact": "stokowski_dynamic_roster.py",
+      "repository_path": "src/uif/stokowski_dynamic_roster.py",
+      "installed_sha256": "9e44f260979add795312c9bbb58a21e4f09d50324e2ea39e0b6640b3d3c6d198",
+      "capture": "exact"
+    },
+    {
+      "artifact": "stokowski_foo_author_runtime.py",
+      "repository_path": "src/uif/stokowski_foo_author_runtime.py",
+      "installed_sha256": "b1ecc37dd63ada58952ce5dfbbb73aa6461369ba08c27117f944caccfd329147",
+      "capture": "exact"
+    },
+    {
+      "artifact": "stokowski_native_assess_recovery.py",
+      "repository_path": "src/uif/stokowski_native_assess_recovery.py",
+      "installed_sha256": "657e67e2f33f70f3fe203acd3ffa47638f51dff5c7cb82f7ec1942cdffbc60c6",
+      "capture": "exact"
+    },
+    {
+      "artifact": "stokowski_native_provider_runner.py",
+      "repository_path": "src/uif/stokowski_native_provider_runner.py",
+      "installed_sha256": "2be80560a663e4282447e81b3b626d8db1490c451c45063be0f9156ff072bb79",
+      "capture": "exact"
+    },
+    {
+      "artifact": "stokowski_provider_observer.py",
+      "repository_path": "src/uif/stokowski_provider_observer.py",
+      "installed_sha256": "af6391642dd0c44129950ae523661872d116487445179f29c9d8f4fa3ef91581",
+      "capture": "exact"
+    },
+    {
+      "artifact": "stokowski_writable_author_runtime.py",
+      "repository_path": "src/uif/stokowski_writable_author_runtime.py",
+      "installed_sha256": "b282ef7d8a68a6d3eaddb0320f859de3b7838fb71bc34da80f1532852aa8d496",
+      "capture": "exact"
+    },
+    {
+      "artifact": "stokowski_openai_metered_assess.py",
+      "repository_path": "src/uif/stokowski_openai_metered_assess.py",
+      "installed_sha256": "af5921107d6f2e3cf7298413c75679a1fff965bdad03647dcf978cf8d7a2023f",
+      "capture": "exact"
+    },
+    {
+      "artifact": "ordinary_assessment_site.assess-author-v7.py",
+      "installed_sha256": "6a48f407aa1eb430b62ac16a3be5b0adc8aebaae8a416a8885b25a86b646f27b",
+      "capture": "retained prior site, not selected"
+    },
+    {
+      "artifact": "commissioned selection",
+      "installed_sha256": "7b52b62da5cb63787f07e1c22cf4c64fef6fc0d4eef965ada5f44c795684ba22",
+      "capture": "protected record excluded"
+    },
+    {
+      "artifact": "provider_pool.py",
+      "repository_path": "src/uif/provider_pool.py",
+      "installed_sha256": "94d8694b7733ab2e52b71d95fd4370f02d4ecf7c009cc0119886709cb26375e3",
+      "capture": "exact"
+    },
+    {
+      "artifact": "stokowski_cloudflare/control_bootstrap_launcher.py",
+      "repository_path": "src/uif/stokowski_cloudflare/control_bootstrap_launcher.py",
+      "installed_sha256": "326e1af04d398408a3a01e421fdbc6a8392cf44af5028a3c872d52214e19edd9",
+      "capture": "exact"
+    },
+    {
+      "artifact": "stokowski_cloudflare/normal_activation_caller.py",
+      "repository_path": "src/uif/stokowski_cloudflare/normal_activation_caller.py",
+      "installed_sha256": "c460a4f1717cc9a4074225b0a5602446965efe5e327bd78f8254666224ded04b",
+      "capture": "exact"
+    },
+    {
+      "artifact": "stokowski_cloudflare/publication_control_read.py",
+      "repository_path": "src/uif/stokowski_cloudflare/publication_control_read.py",
+      "installed_sha256": "13fefa846e27732297d09b68daa88e184c2c4ee8bc288b7ac2b8cff13b800dcc",
+      "capture": "exact"
+    },
+    {
+      "artifact": "stokowski_trial_hosted_transport.py",
+      "repository_path": "src/uif/stokowski_trial_hosted_transport.py",
+      "installed_sha256": "a22bfae63c86081a82b3f54d501afaa7e2645c1f873ef38f9b5633bc3ee7f558",
+      "capture": "exact"
+    },
+    {
+      "artifact": "stokowski_cloudflare/retained_retry_holds.py",
+      "repository_path": "src/uif/stokowski_cloudflare/retained_retry_holds.py",
+      "installed_sha256": "dc235e3b0765cef894ecb57f6dfd31a60b879a5da978a1b543bb182e4b0dc59b",
+      "capture": "exact"
+    },
+    {
+      "artifact": "engine-bridge.mjs",
+      "repository_path": "services/shared-authority/engine-bridge.mjs",
+      "installed_sha256": "7594968a984a1d634cd98a2894b5082cc7321eda16613e3134f04aadb8cf2f96",
+      "capture": "exact"
+    },
+    {
+      "artifact": "receiver.py",
+      "repository_path": "services/shared-authority/receiver.py",
+      "installed_sha256": "f21927fab0d458062aad0914fdd14f79c16a614231a8808629f22bfc394c60db",
+      "capture": "exact"
+    },
+    {
+      "artifact": "Codex owner enrollment",
+      "installed_sha256": "7c1b79040465bae783e9922de366f2c631806a263e6495ff5b041d00cccfc264",
+      "capture": "protected or instance-specific input excluded"
+    },
+    {
+      "artifact": "local authority selection input",
+      "installed_sha256": "3b4a31c1ad3374fed90f021e9b56a7152d8a2330a3451dbbe75135c6df2e68e9",
+      "capture": "protected or instance-specific input excluded"
+    },
+    {
+      "artifact": "retained startup receipt",
+      "installed_sha256": "b755fdf96bb11e2c182f843c721a2a108c743fb8f95f043ba8e1a923bbec277b",
+      "capture": "protected or instance-specific input excluded"
+    },
+    {
+      "artifact": "effective workflow",
+      "installed_sha256": "1e935acbc35325b727033d6a192609abc2125c1562f1c04841d6ff29b1f253e1",
+      "capture": "protected or instance-specific input excluded"
+    }
+  ]
+}

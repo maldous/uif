@@ -1,0 +1,493 @@
+"""Foo-local receiver candidate: kernel-checked role sockets, single SQLite writer, no provider egress."""
+import base64, fcntl, hashlib, http.server, json, os, re, select, socket, socketserver
+import stat, struct, subprocess, sys, threading
+from pathlib import Path
+
+os.umask(0o077)
+
+def strict_dir(value, mode):
+    p = Path(value)
+    if not p.is_absolute() or p.resolve(strict=True) != p:
+        raise ValueError('receiver path must be absolute and canonical')
+    for part in (p,*p.parents):
+        st=part.lstat()
+        if st.st_uid!=0 or not stat.S_ISDIR(st.st_mode) or st.st_mode & 0o022:
+            raise ValueError('receiver directory custody')
+    if stat.S_IMODE(p.stat().st_mode)!=mode:
+        raise ValueError('receiver directory mode')
+    return p
+
+class UnixReceiver(socketserver.ThreadingMixIn,socketserver.UnixStreamServer):
+    daemon_threads=True
+    verify_request=lambda self,request,peer: struct.unpack('3i',request.getsockopt(
+        socket.SOL_SOCKET,socket.SO_PEERCRED,12))[1] == self.caller_uid
+
+ISSUER_ORIGINALS = Path('/var/lib/uif-local-authority-candidate/engineering-issuer-originals.json')
+ISSUER_ROLES = {
+    '/v1/grant': 983,
+    '/v1/transition/original': 983,
+    '/v1/claim': 1000,
+    '/v1/claim/observe': 1000,
+}
+UIF_ISSUE_ID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
+def uif_issue_id(value):
+    return type(value) is str and UIF_ISSUE_ID.fullmatch(value) is not None
+
+def pinned_engineering_original(path, uid, data):
+    if uid != ISSUER_ROLES.get(path, 1000):
+        return False
+    try:
+        request = json.loads(data)
+        issue = None
+        if path in ISSUER_ROLES and path != '/v1/transition/original':
+            proposal = request.get('grant') if path == '/v1/grant' else request
+            scope = proposal['scope']
+            source = proposal['source']
+            issue = scope['key']['issue_id']
+            if (scope['repository_id'] != '1447590493'
+                    or not uif_issue_id(issue)
+                    or scope['key']['project_id'] != 'ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0'
+                    or source['repository'] != 'maldous/uif'):
+                return False
+        fd = os.open(ISSUER_ORIGINALS, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+        with os.fdopen(fd, 'rb') as f:
+            meta = os.fstat(f.fileno())
+            if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != 0
+                    or stat.S_IMODE(meta.st_mode) != 0o600 or not 0 < meta.st_size <= 4096):
+                return False
+            packet = json.loads(f.read(4097))
+        if (type(packet) is not dict
+                or set(packet) != {'schema', 'issue', 'original_sha256'}
+                or packet['schema'] != 'uif.foo-exact-engineering-issuer/1'
+                or not uif_issue_id(packet['issue'])
+                or issue is not None and issue != packet['issue']
+                or type(packet['original_sha256']) is not dict
+                or set(packet['original_sha256']) != set(ISSUER_ROLES) | {'/v1/claim/read'}):
+            return False
+        return hashlib.sha256(data).hexdigest() == packet['original_sha256'].get(path)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return False
+
+RENEWAL_BINDING = ISSUER_ORIGINALS.with_name('engineering-renewal-binding.json')
+
+def pinned_atomic_renewal(data, caller_uid):
+    if caller_uid != 1000:
+        return False
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError('duplicate renewal key')
+        return obj
+    def wire(value):
+        return json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+    try:
+        req = json.loads(data, object_pairs_hook=unique)
+        if type(req) is not dict or set(req) != {'request_id', 'current', 'attempt_id'}:
+            return False
+        if type(req['current']) is not dict or set(req['current']) != {'fence', 'expires_at'}:
+            return False
+        fd = os.open(RENEWAL_BINDING, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as stream:
+            meta = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != 0
+                    or stat.S_IMODE(meta.st_mode) != 0o600 or not 0 < meta.st_size <= 4096):
+                return False
+            bind = json.loads(stream.read(4097), object_pairs_hook=unique)
+        if (type(bind) is not dict or set(bind) != {'schema', 'attempt_id', 'fence'}
+                or bind['schema'] != 'uif.foo-engineering-renewal-binding/1'
+                or req['attempt_id'] != bind['attempt_id']):
+            return False
+        fence = req['current']['fence']
+        scope = fence['scope']
+        return (wire(fence) == wire(bind['fence'])
+                and scope['repository_id'] == '1447590493'
+                and scope['key']['project_id'] == 'ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0'
+                and uif_issue_id(scope['key']['issue_id'])
+                and fence['source']['repository'] == 'maldous/uif'
+                and type(req['current']['expires_at']) is int and 0 < req['current']['expires_at'] <= 9007199254740991
+                and req['request_id'] == hashlib.sha256(wire({
+                    'renew': req['current'], 'attempt': req['attempt_id']})).hexdigest())
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return False
+
+SETTLEMENT_BINDING = ISSUER_ORIGINALS.with_name('engineering-settlement-binding.json')
+from foo_author_settlement_pins import ATTEST as AUTHOR_ATTEST, REGISTER as AUTHOR_REGISTER
+from foo_author_settlement_pins import SCHEMA as AUTHOR_SETTLEMENT
+ASSESS_REGISTER = '/v1/completion/assess-only/register'
+ASSESS_ATTEST = '/v1/completion/assess-only/attest'
+ASSESS_SETTLEMENT = 'uif.foo-engineering-settlement-binding/2'
+SETTLEMENT_REALM = '8538891cdea55a2f58524d858ff1416d3ea3e8f4a9607de88ff3d650e5ec0543'
+
+def settlement_wire(value):
+    return json.dumps(value, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+
+def settlement_json(raw):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError('duplicate settlement key')
+        return obj
+    return json.loads(raw, object_pairs_hook=unique)
+
+def pinned_settlement(path, uid, data, role_session=None):
+    if uid not in (983, 1000):
+        return None
+    try:
+        fd = os.open(SETTLEMENT_BINDING, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as stream:
+            st = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(st.st_mode) or st.st_uid != 0
+                    or stat.S_IMODE(st.st_mode) != 0o600 or not 0 < st.st_size <= 8192):
+                return None
+            raw = stream.read(8193)
+            after = os.fstat(stream.fileno())
+        if len(raw) != st.st_size or st.st_nlink != 1 or (st.st_mtime_ns, st.st_ctime_ns, st.st_size) != (
+                after.st_mtime_ns, after.st_ctime_ns, after.st_size):
+            return None
+        packet = settlement_json(raw)
+        if type(packet) is not dict:
+            return None
+        schema = packet.get('schema')
+        v1 = schema == 'uif.foo-engineering-settlement-binding/1'
+        v2 = schema == ASSESS_SETTLEMENT
+        keys = {'schema', 'lease', 'completion'}
+        if v2:
+            keys |= {'attestation', 'attestation_sha256'}
+        if not (v1 or v2) or set(packet) != keys:
+            return None
+        lease, completion = packet['lease'], packet['completion']
+        if (type(lease) is not dict or set(lease) != {'fence', 'expires_at'}
+                or type(completion) is not dict or set(completion) != {'fence', 'accepted', 'receipt_sha256'}
+                or settlement_wire(lease['fence']) != settlement_wire(completion['fence'])
+                or completion['accepted'] is not True
+                or not re.fullmatch(r'[0-9a-f]{64}', completion['receipt_sha256'])):
+            return None
+        fence = lease['fence']
+        scope = fence['scope']
+        if (scope['repository_id'] != '1447590493'
+                or not uif_issue_id(scope['key']['issue_id'])
+                or scope['key']['project_id'] != 'ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0'
+                or fence['source']['repository'] != 'maldous/uif'):
+            return None
+        if v2:
+            attestation = packet['attestation']
+            if (fence['source']['branch'] != 'develop'
+                    or type(lease['expires_at']) is not int or lease['expires_at'] <= 0
+                    or type(attestation) is not dict or set(attestation) != {
+                        'request_id', 'fence', 'attempt_id', 'claim_request_id', 'grant_sha256',
+                        'run', 'intent_sha256', 'result_sha256'}
+                    or settlement_wire(attestation['fence']) != settlement_wire(fence)
+                    or type(attestation['run']) is not int or not 0 < attestation['run'] <= 9007199254740991
+                    or any(type(attestation[field]) is not str
+                           or re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}', attestation[field]) is None
+                           for field in ('request_id', 'attempt_id', 'claim_request_id'))
+                    or any(type(attestation[field]) is not str
+                           or re.fullmatch(r'[0-9a-f]{64}', attestation[field]) is None
+                           for field in ('grant_sha256', 'intent_sha256', 'result_sha256'))):
+                return None
+            raw_attestation = settlement_wire(attestation)
+            if packet['attestation_sha256'] != hashlib.sha256(raw_attestation).hexdigest():
+                return None
+            preimage = {key: attestation[key] for key in
+                        ('fence', 'attempt_id', 'run', 'intent_sha256', 'result_sha256')}
+            preimage.update(schema='uif.assess-only-no-write-completion/1', report={'kind': 'suppressed'})
+            if completion['receipt_sha256'] != hashlib.sha256(settlement_wire(preimage)).hexdigest():
+                return None
+            if uid == 983:
+                if not role_session or role_session == fence['owner_session']:
+                    return None
+                if path == ASSESS_ATTEST:
+                    return packet if data == raw_attestation else None
+                if path == '/v1/transition/original':
+                    expected = {'installation_sha256': SETTLEMENT_REALM, 'session_id': role_session,
+                                'request_id': attestation['request_id']}
+                    return packet if data == settlement_wire(expected) else None
+                return None
+        if uid != 1000:
+            return None
+        request_id = hashlib.sha256(settlement_wire({'release': completion})).hexdigest()
+        expected = {
+            '/v1/completion/read': {'current': lease},
+            '/v1/transition/original': {'installation_sha256': SETTLEMENT_REALM,
+                                        'session_id': fence['owner_session'], 'request_id': request_id},
+            '/v1/release': {'request_id': request_id, 'completion': completion},
+        }.get(path)
+        return packet if expected is not None and data == settlement_wire(expected) else None
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return None
+
+def scoped_assess_authority_read(data, uid):
+    # This read only projects the current no-write disposition. The engine
+    # still compares the enrolled owner, complete fence, exact attempt and grant.
+    if uid != 1000:
+        return False
+    try:
+        request = settlement_json(data)
+        if type(request) is not dict or set(request) != {'fence', 'attempt_id'}:
+            return False
+        attempt = request['attempt_id']
+        if type(attempt) is not str or re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}', attempt) is None:
+            return False
+        fence = request['fence']
+        scope = fence['scope']
+        return (scope['repository_id'] == '1447590493'
+                and scope['key']['project_id'] == 'ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0'
+                and uif_issue_id(scope['key']['issue_id'])
+                and fence['source']['repository'] == 'maldous/uif')
+    except (KeyError, ValueError, TypeError):
+        return False
+
+def scoped_native_assignment_read(data, uid):
+    """Expose the existing engine's read-only exact UIF assignment lookup."""
+    if uid != 1000:
+        return False
+    try:
+        record = settlement_json(data)
+        if type(record) is not dict or set(record) != {
+            "scope", "source", "attempt_id", "reconstruction_sha256", "expected_coordinator_epoch"
+        }:
+            return False
+        scope, source = record["scope"], record["source"]
+        key = scope["key"]
+        return (scope["repository_id"] == "1447590493"
+                and key["project_id"] == "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
+                and uif_issue_id(key["issue_id"])
+                and source["repository"] == "maldous/uif")
+    except (KeyError, ValueError, TypeError):
+        return False
+
+def service_pid(unit):
+    return int(subprocess.check_output(('/usr/bin/systemctl','show','-p','MainPID',
+        '--value',unit),text=True,timeout=3).strip())
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def setup(self):
+        self.request.settimeout(6); super().setup()
+    def log_message(self,*args): pass
+    def do_GET(self): self._serve()
+    def do_POST(self): self._serve()
+    def fail(self,status,reason):
+        blob=json.dumps({'error':reason}).encode()
+        self.send_response(status); self.send_header('Content-Type','application/json')
+        self.send_header('Content-Length',str(len(blob))); self.end_headers(); self.wfile.write(blob)
+    def _serve(self):
+        path=self.path
+        if not re.fullmatch(r'/v1/[a-z/-]+',path) or (self.command=='GET')!=(path=='/v1/status'):
+            return self.fail(404,'authority_route')
+        if path not in {'/v1/status','/v1/project/read','/v1/control','/v1/startup/read','/v1/transition/original','/v1/claim/read','/v1/claim/no-write','/v1/native/assignment/read','/v1/renew','/v1/completion/read','/v1/release',ASSESS_ATTEST,ASSESS_REGISTER,AUTHOR_ATTEST,AUTHOR_REGISTER} and path not in ISSUER_ROLES:
+            return self.fail(503,'candidate_paused')
+        # Effects must bind actual sender/verifier ports, not the claim-only receiver.
+        if path.startswith(('/v1/send','/v1/provider/','/v1/linear/')):
+            return self.fail(503,'physical_egress_unbound')
+        body=None
+        settlement=None
+        prepared_pin=None
+        if self.command=='POST':
+            sizes=self.headers.get_all('Content-Length') or []
+            if (self.headers.get('Transfer-Encoding') or len(sizes)!=1 or not sizes[0].isdigit()
+                    or not self.headers.get('Content-Type','').lower().startswith('application/json')):
+                return self.fail(400,'json_post_required')
+            cap=768*1024 if path in ('/v1/source/bind','/v1/source/write') else 256*1024
+            if int(sizes[0])>cap: return self.fail(413,'authority_body_limit')
+            data=self.rfile.read(int(sizes[0]))
+            if len(data)!=int(sizes[0]): return self.fail(400,'authority_incomplete_body')
+            if path in ISSUER_ROLES and path != '/v1/transition/original' and not pinned_engineering_original(path, self.server.caller_uid, data):
+                return self.fail(403,'engineering_original_unbound')
+            if path == '/v1/renew' and not pinned_atomic_renewal(data, self.server.caller_uid):
+                return self.fail(403,'engineering_renewal_unbound')
+            if path in (ASSESS_REGISTER,AUTHOR_REGISTER):
+                if self.server.caller_uid != 983:
+                    return self.fail(403,'assess_register_role')
+                try:
+                    caller_pid = struct.unpack('3i',self.request.getsockopt(
+                        socket.SOL_SOCKET,socket.SO_PEERCRED,12))[0]
+                    if caller_pid != service_pid('uif1348-control.service'):
+                        return self.fail(403,'assess_register_peer')
+                    pins = author_pins if path == AUTHOR_REGISTER else assess_pins
+                    prepared_pin=pins.prepare(data,uid=self.server.caller_uid,
+                                                     session=self.server.role_session)
+                except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
+                    return self.fail(403,'assess_register_original_unverified')
+            if path in ('/v1/completion/read','/v1/release',ASSESS_ATTEST,AUTHOR_ATTEST):
+                settlement=(pinned_settlement(path, self.server.caller_uid, data, self.server.role_session)
+                            or assess_pins.lookup(path, self.server.caller_uid, data, self.server.role_session)
+                            or author_pins.lookup(path, self.server.caller_uid, data, self.server.role_session))
+                if settlement is None: return self.fail(403,'engineering_settlement_unbound')
+            if path == '/v1/control':
+                try: req=json.loads(data)
+                except ValueError: return self.fail(400,'candidate_stop_body')
+                exact_stop=(type(req) is dict and set(req)=={'request_id','expected_coordinator_epoch','stopped'} and req['stopped'] is True)
+                exact_start=(self.server.caller_uid==983 and type(req) is dict and req.get('stopped') is False
+                            and req==json.loads(Path('/var/lib/uif-local-authority-candidate/bootstrap-startup-original.json').read_bytes()))
+                if not (exact_stop or exact_start):
+                    return self.fail(409,'candidate_control_scope')
+            if path == '/v1/transition/original':
+                try: request=json.loads(data)
+                except ValueError: return self.fail(400,'candidate_original_scope')
+                control_read=(self.server.caller_uid==983 and type(request) is dict
+                              and set(request)=={'installation_sha256','session_id','request_id'}
+                              and (request['request_id'] in ('foo-local-candidate-park-20261208','foo-local-native-select-7d054c2-epoch4')
+                                   or pinned_engineering_original(path, self.server.caller_uid, data)))
+                if not control_read:
+                    settlement=(pinned_settlement(path, self.server.caller_uid, data, self.server.role_session)
+                            or assess_pins.lookup(path, self.server.caller_uid, data, self.server.role_session)
+                            or author_pins.lookup(path, self.server.caller_uid, data, self.server.role_session))
+                    if settlement is None:
+                        return self.fail(403,'candidate_original_scope')
+            if path == AUTHOR_ATTEST or (settlement is not None
+                    and settlement.get('schema') == AUTHOR_SETTLEMENT and self.server.caller_uid == 983):
+                try:
+                    if (struct.unpack('3i',self.request.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))[0]
+                            != service_pid('uif1348-control.service')):
+                        return self.fail(403,'author_settlement_peer')
+                except (OSError,ValueError,subprocess.SubprocessError):
+                    return self.fail(403,'author_settlement_peer')
+            if path == '/v1/native/assignment/read' and not scoped_native_assignment_read(data, self.server.caller_uid):
+                return self.fail(403,'scope_or_source_unbound')
+            if path == '/v1/claim/no-write' and not scoped_assess_authority_read(data, self.server.caller_uid):
+                return self.fail(403,'candidate_claim_no_write_scope')
+            if path == '/v1/claim/read':
+                try: request=json.loads(data)
+                except ValueError: return self.fail(400,'candidate_claim_read_scope')
+                if (self.server.caller_uid != 1000 or type(request) is not dict
+                        or set(request) != {'project','identifier','by_attempt'}
+                        or request['project'] != 'UIF' or type(request['by_attempt']) is not bool
+                        or type(request['identifier']) is not str
+                        or re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}', request['identifier']) is None):
+                    return self.fail(403,'candidate_claim_read_scope')
+            body=base64.b64encode(data).decode('ascii')
+        with lock:
+            try:
+                def call_engine(route, encoded, permit=None, *, peer=None):
+                    child.stdin.write(json.dumps({'peer':self.server.role_peer if peer is None else peer,'path':route,
+                        'body':encoded,'permit':permit})+'\n')
+                    child.stdin.flush()
+                    if not select.select([child.stdout],[],[],5)[0]:
+                        # A late reply cannot be paired with another request.
+                        child.kill()
+                        raise TimeoutError
+                    result=json.loads(child.stdout.readline(24*1024*1024))
+                    return result,base64.b64decode(result['body'],validate=True)
+                if path in (ASSESS_REGISTER,AUTHOR_REGISTER):
+                    if prepared_pin is None or caller_pid != service_pid('uif1348-control.service'):
+                        return self.fail(403,'assess_register_peer')
+                    def native_read(route, inputs):
+                        encoded=base64.b64encode(settlement_wire(inputs)).decode('ascii')
+                        result, raw=call_engine(route, encoded, peer=roles['native']['peer'])
+                        if result['status'] != 200:
+                            raise ValueError('assess Native read unverified')
+                        return settlement_json(raw)
+                    observe_claim=lambda doc:native_read('/v1/claim/read',doc)
+                    pin=(author_pins.publish(prepared_pin,observe_claim=observe_claim)
+                         if path == AUTHOR_REGISTER else assess_pins.publish(prepared_pin,
+                             observe_claim=observe_claim,
+                             observe_no_write=lambda doc:native_read('/v1/claim/no-write',doc)))
+                    blob=settlement_wire(pin)
+                    self.send_response(200)
+                    self.send_header('Content-Type','application/json')
+                    self.send_header('Content-Length',str(len(blob)))
+                    self.end_headers()
+                    self.wfile.write(blob)
+                    return
+                if path == '/v1/release':
+                    current=base64.b64encode(settlement_wire({'current':settlement['lease']})).decode('ascii')
+                    verified,readback=call_engine('/v1/completion/read',current)
+                    if (verified['status']!=200
+                            or settlement_wire(settlement_json(readback))!=settlement_wire(settlement['completion'])):
+                        return self.fail(409,'engineering_completion_unverified')
+                reply,blob=call_engine(path,body,self.headers.get('uif-dispatch-permit'))
+                if (settlement is not None and settlement['schema'] in (ASSESS_SETTLEMENT, AUTHOR_SETTLEMENT)
+                        and reply['status'] == 200):
+                    if path == '/v1/completion/read':
+                        expected = settlement['completion']
+                    elif self.server.caller_uid == 983 and path in (ASSESS_ATTEST, AUTHOR_ATTEST, '/v1/transition/original'):
+                        expected = {'completion': settlement['completion']}
+                    else:
+                        expected = None  # Native release replies have the release receipt, checked upstream.
+                    if expected is not None and settlement_wire(settlement_json(blob)) != settlement_wire(expected):
+                        return self.fail(409,'engineering_completion_unverified')
+            except (OSError,ValueError,KeyError):
+                return self.fail(503,'local_authority_unavailable')
+        self.send_response(reply['status'])
+        for key,val in reply['headers'].items():
+            if key.lower() in {'content-type','uif-receipt-sha256','retry-after'}:
+                self.send_header(key,val)
+        self.send_header('Content-Length',str(len(blob)));self.end_headers();self.wfile.write(blob)
+
+if __name__=='__main__':
+    socket_dir, state_dir=map(Path,sys.argv[1:3])
+    socket_dir=strict_dir(socket_dir,0o755);state_dir=strict_dir(state_dir,0o700)
+    cfg=state_dir/'receiver.json'
+    st=cfg.lstat()
+    if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or stat.S_IMODE(st.st_mode)!=0o600:
+        raise ValueError('receiver envelope custody')
+    envelope=json.loads(cfg.read_bytes()); roles=envelope['socket_roles']
+    if set(roles)!={'native','control'} or roles['native']['uid']==roles['control']['uid']:
+        raise ValueError('receiver requires distinct native and control UIDs')
+    for role,r in roles.items():
+        if (set(r)!={'peer','uid','gid'} or type(r['uid']) is not int or r['uid']<=0
+                or type(r['gid']) is not int or r['gid']<=0 or
+                envelope['configuration']['peers'][r['peer']]['role']!=role):
+            raise ValueError('receiver role pin')
+    from foo_assess_settlement_pins import AssessSettlementPins, NativeRetainedAssess
+    sys.path.append('/opt/uif-stokowski/uif1313-normal-local-authority-7d054c2/venv/lib/python3.12/site-packages')
+    from uif.stokowski_cloudflare.assess_native_observer import bind_native_assess_client
+    from uif.stokowski_cloudflare.assess_observer_lifecycle import BROKER_ENDPOINT
+    read_assess=bind_native_assess_client(endpoint=BROKER_ENDPOINT,caller_uid=0,
+        native_pid=lambda:service_pid('stokowski-foo.service'))
+    def read_native_pin(attempt, claim):
+        result=read_assess(attempt,claim)
+        return None if result is None else NativeRetainedAssess(result.raw,result.original_sha256,result.lease)
+    index=state_dir/'assess-original-pins'
+    index.mkdir(mode=0o700,exist_ok=True)
+    strict_dir(index,0o700)
+    peers=envelope['configuration']['peers']
+    assess_pins=AssessSettlementPins(index,native_uid=roles['native']['uid'],
+        control_uid=roles['control']['uid'],native_session=peers[roles['native']['peer']]['session_id'],
+        control_session=peers[roles['control']['peer']]['session_id'],realm=SETTLEMENT_REALM,
+        read_retained_native=read_native_pin)
+    from dataclasses import asdict
+    from foo_author_settlement_pins import AuthorSettlementPins
+    from uif.stokowski_cloudflare.author_terminal_transport import bind_native_author_observation_client
+    author_index=state_dir/'author-original-pins'
+    author_index.mkdir(mode=0o700,exist_ok=True)
+    strict_dir(author_index,0o700)
+    observe_author=bind_native_author_observation_client(
+        endpoint=Path('/run/uif-1348-7cf1f8ae/native/author-original-root.sock'), caller_uid=0,
+        native_pid=lambda:service_pid('stokowski-foo.service'), release_sha256='4f8391e0f79888112ca018ec0a04bf2dd4a157c73cda36c916a775e235d36491')
+    def read_author_pin(attempt, original):
+        evidence=observe_author(attempt, original)
+        return None if evidence is None else asdict(evidence)
+    author_pins=AuthorSettlementPins(author_index,native_uid=roles['native']['uid'],
+        control_uid=roles['control']['uid'],native_session=peers[roles['native']['peer']]['session_id'],
+        control_session=peers[roles['control']['peer']]['session_id'],realm=SETTLEMENT_REALM,
+        read_retained_native=read_author_pin)
+    lock_fd=os.open(state_dir/'receiver.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    fcntl.flock(lock_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    lock=threading.Lock()
+    child=subprocess.Popen([sys.argv[3],str(Path(__file__).with_name('engine-bridge.mjs')),
+         str(state_dir/'authority.sqlite'),str(cfg)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+    if not select.select([child.stdout],[],[],5)[0] or json.loads(child.stdout.readline())!={'ready':True}:
+        child.kill();raise RuntimeError('local engine did not start')
+    servers=[]
+    try:
+        for role,r in roles.items():
+            member=socket_dir/(role+'.sock')
+            if os.path.lexists(member): raise RuntimeError('existing role socket')
+            server=UnixReceiver(str(member),Handler)
+            st=member.lstat(); os.chown(member,0,r['gid']);os.chmod(member,0o660)
+            server.caller_uid=r['uid'];server.role_peer=r['peer']
+            server.role_session=envelope['configuration']['peers'][r['peer']]['session_id']
+            servers.append((server,member,st.st_ino))
+            threading.Thread(target=server.serve_forever,daemon=True).start()
+        notify = os.environ.get('NOTIFY_SOCKET')
+        if notify:
+            address = ('\x00' + notify[1:]) if notify.startswith('@') else notify
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as control:
+                control.sendto(b'READY=1', address)
+        raise SystemExit(child.wait())
+    finally:
+        child.terminate()
+        for server,member,ino in servers:
+            server.server_close()
+            if member.lstat().st_ino==ino: member.unlink()

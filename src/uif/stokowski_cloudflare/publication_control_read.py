@@ -9,14 +9,14 @@ from dataclasses import asdict
 from ..handoff_store import Hold, require
 from ..quota_handoff import token
 from ..shared_issue_coordinator import _fence
-from .remote_authority import AccessTransport
+from .remote_authority import is_authority_transport
 
 PUBLICATION_FENCE_READ = '/v1/publication/fence/read'
 
 
 class PublicationControlRead:
     def __init__(self, control_transport):
-        require(type(control_transport) is AccessTransport, 'existing_control_transport_required')
+        require(is_authority_transport(control_transport), 'existing_control_transport_required')
         self._control = control_transport
 
     def __call__(self, *, fence, attempt_id):
