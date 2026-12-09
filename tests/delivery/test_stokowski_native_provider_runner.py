@@ -1299,9 +1299,10 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
 
         async def choose(stage):
             return ReservedSender(stage, first.route_id, first.client, first.model, "operation",
-                                  first_send, first)
+                                  first_send, first, assess_roster=frozenset({"first", "second"}))
 
-        async def fallback(stage, excluded):
+        async def fallback(stage, excluded, roster):
+            self.assertEqual(roster, frozenset({"first", "second"}))
             self.assertEqual(excluded, frozenset({"first"}))
             self.assertEqual(owner.records[-1]["provider_outcome"], "not-invoked")
             return ReservedSender(stage, second.route_id, second.client, second.model, "operation",

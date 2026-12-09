@@ -102,6 +102,7 @@ class ReservedSender:
     selected_route: ProviderRoute | None = None
     openrouter_offer: ExactOpenRouterOffer | None = None
     guarded_retry: bool = False
+    assess_roster: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -149,8 +150,8 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
     pooled_roles = {"author", "review"} | lifecycle_roles
     positions = {}
 
-    async def reserve(stage, review=_NO_REVIEW_CAPTURE, *, capture_review=None, excluded=frozenset()):
-        if excluded and stage.role != "assess":
+    async def reserve(stage, review=_NO_REVIEW_CAPTURE, *, capture_review=None, excluded=frozenset(), assess_roster=None):
+        if (excluded or assess_roster is not None) and stage.role != "assess":
             raise Unavailable("Only Assess can exclude an exact confirmed no-start route")
         has_review_argument = review is not _NO_REVIEW_CAPTURE
         if review is not None and has_review_argument and (
@@ -178,7 +179,7 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
         if snapshot.pending_original is not False:
             raise UnconfirmedTurn("Original provider operation requires reconciliation")
         allocation = None
-        if excluded and request.intent != "new":
+        if (excluded or assess_roster is not None) and request.intent != "new":
             return None
         if request.intent == "new" and not excluded:
             roster = (request.key.workspace_id, request.key.project_id, request.role, request.route_ids)
@@ -189,6 +190,8 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
         # snapshot.  Exceptions (including cancellation) deliberately escape:
         # they do not prove that an original operation had no effect.
         attempted = set(excluded)
+        if assess_roster is not None:
+            attempted.update(set(request.route_ids) - assess_roster)
         route_order = tuple(sorted(request.route_ids, key=attempted.__contains__)) if attempted else None
         for _ in request.route_ids:
             choice = select_route(
@@ -216,7 +219,9 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
                         or (sender.selected_route is not None
                             and sender.selected_route != route)):
                     raise Unavailable("Sender reservation differs from selected exact route")
-                return replace(sender, selected_route=route, openrouter_offer=choice.observation.openrouter_offer)
+                return replace(sender, selected_route=route, openrouter_offer=choice.observation.openrouter_offer,
+                               assess_roster=(frozenset(request.route_ids) if stage.role == "assess"
+                                              and request.intent == "new" else frozenset()))
             attempted.add(choice.route.route_id)
             route_order = tuple(route_id for route_id in request.route_ids
                                 if route_id not in attempted) + tuple(
@@ -424,8 +429,8 @@ def install_provider_roster(orchestrator, publication, discovery, observe, reser
     async def reserve_review(stage, capture):
         return await reserve(stage, capture_review=capture)
 
-    async def reserve_assess_fallback(stage, excluded):
-        return await reserve(stage, excluded=excluded)
+    async def reserve_assess_fallback(stage, excluded, roster):
+        return await reserve(stage, excluded=excluded, assess_roster=roster)
 
     install_provider_runner(orchestrator, publication, reserve, reserve_review=reserve_review,
                             reserve_assess_fallback=reserve_assess_fallback,
@@ -615,6 +620,9 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
             attempt.error = "No current eligible model route"
             return attempt
         assess_no_starts = []
+        # The initial contemplated operation fixes a finite candidate set.
+        # Newly enrolled routes join the next operation, not a moving fallback.
+        assess_roster = sender.assess_roster if type(sender) is ReservedSender else frozenset()
         while True:
             if (type(sender) is not ReservedSender or sender.stage != stage
                     or not all(isinstance(value, str) and value.strip()
@@ -821,16 +829,17 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                 owner._save_settlement(issue, intent)
                 if (role == "assess" and stage.permission_mode == "plan" and sender.invoke is not None
                         and sender.selected_route is not None and reserve_assess_fallback is not None
-                        and len(assess_no_starts) < 63):
+                        and sender.route_id in assess_roster):
                     await assert_reserved_current()
                     proof = {**binding, "provider_outcome": "not-invoked"}
                     if "assess_original" in intent:
                         proof["assess_original"] = intent["assess_original"]
                     assess_no_starts.append(proof)
                     excluded = frozenset(item["route_id"] for item in assess_no_starts)
-                    alternate = await reserve_assess_fallback(stage, excluded)
+                    alternate = (await reserve_assess_fallback(stage, excluded, assess_roster)
+                                 if assess_roster - excluded else None)
                     if (type(alternate) is ReservedSender and alternate.invoke is not None
-                            and alternate.selected_route is not None and alternate.route_id not in excluded
+                            and alternate.selected_route is not None and alternate.route_id in assess_roster - excluded
                             and alternate.invocation == sender.invocation):
                         sender = alternate
                         continue
