@@ -39,7 +39,7 @@ NORMAL_ADAPTER_CHECK = '''        try:
 
 
 def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_pin, native_pin, turn_pin,
-            *, commissioned_source=None, managed_codex_pin=None):
+            *, commissioned_source=None, managed_codex_pin=None, local_socket=None):
     if sha256(source).hexdigest() != PREIMAGE:
         raise ValueError('Unrecognized parked launcher bytes')
     if not re.fullmatch(r'/opt/uif-stokowski/[a-z0-9][a-z0-9.-]{1,90}', stage) or stage == OLD_STAGE:
@@ -49,6 +49,8 @@ def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_
     if managed_codex_pin is not None and (commissioned_source is None
             or not re.fullmatch('[a-f0-9]{64}', managed_codex_pin)):
         raise ValueError('Expected a reviewed managed Codex member in a commissioned release')
+    if local_socket is not None and commissioned_source is None:
+        raise ValueError("Local authority requires an explicit commissioned release")
     src = source.decode().replace(OLD_STAGE, stage)
     verifier = 'def _guarded_startup_authorized(binding, verify):'
     entry = 'def guarded_staged_entry(*, startup_binding=None, startup_verifier=None):'
@@ -87,7 +89,7 @@ def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_
 '''
     else:
         from commissioned_normal_service import normal_entry_pins
-        entry_pins = normal_entry_pins(stage, *commissioned_source)
+        entry_pins = normal_entry_pins(stage, *commissioned_source, local_socket=local_socket)
         src = src.replace('startup_verifier=None, idle_reason=None):',
                           'startup_verifier=None, idle_reason=None, commissioned_no_route=False):')
         # Keep the existing stdin credential and operating directory. Only the
@@ -155,14 +157,15 @@ def compose(source, stage, launcher_pin, composition_pin, transport_pin, source_
             provider_discovery=no_route_provider_discovery())'''
     src = src.replace(ORIGINAL_GUARD, guard)
     startup = render_startup(stage, (launcher_pin, composition_pin, transport_pin, source_pin, native_pin, turn_pin),
-                             entry_pins, native_source_check, adapter_check, stage_argument, managed_codex_pin)
+                             entry_pins, native_source_check, adapter_check, stage_argument, managed_codex_pin, local_socket=local_socket)
     return src.replace(ORIGINAL_MAIN, startup).encode()
 
 
-def render_startup(stage, pins, entry_pins, native_source_check, adapter_check, stage_argument, managed_codex_pin):
+def render_startup(stage, pins, entry_pins, native_source_check, adapter_check, stage_argument, managed_codex_pin, *, local_socket=None):
     launcher_pin, composition_pin, transport_pin, source_pin, native_pin, turn_pin = pins
     owner_setup = ''
     owner_arg = ''
+    local_arg = '' if local_socket is None else f'\n        expected_local_socket={local_socket!r},'
     if managed_codex_pin is not None:
         owner_setup = f'''    from types import ModuleType as _StartupModule
     _OwnerName = "uif.stokowski_cloudflare.managed_codex_owner"
@@ -199,9 +202,16 @@ def render_startup(stage, pins, entry_pins, native_source_check, adapter_check, 
     from uif.stokowski_cloudflare.native_composition import load_guarded_startup as _Load, install_sinks as _NativeSinks
 {owner_setup}    _RemoteComposition, _StartupArgs = _Load(
         _GuardedPath({stage!r}) / "selector-v1/remote-authority.json",
-        _GuardedStartUnit, {stage_argument},{owner_arg}
+        _GuardedStartUnit, {stage_argument},{owner_arg}{local_arg}
     )
     guarded_staged_entry(**_StartupArgs)'''
+
+
+def parse_local_authority_socket(values):
+    if values is None:
+        return None
+    socket_path, peer_uid, directory_uid = values
+    return socket_path, int(peer_uid), int(directory_uid)
 
 
 def main():
@@ -211,10 +221,13 @@ def main():
     parser.add_argument('--commissioned-source', nargs=2, metavar=('HEAD', 'TREE'),
                         help='Select the distinct, approved persistent normal release renderer')
     parser.add_argument('--managed-codex-pin', help='SHA-256 of the approved managed_codex_owner.py release member')
+    parser.add_argument('--local-authority-socket', nargs=3, metavar=('PATH', 'PEER_UID', 'DIRECTORY_UID'))
     args = parser.parse_args()
+    local_socket = parse_local_authority_socket(args.local_authority_socket)
     rendered = compose(Path(args.fixture).read_bytes(), args.stage, args.launcher_pin,
                        args.composition_pin, args.transport_pin, args.source_pin, args.native_pin, args.turn_pin,
-                       commissioned_source=args.commissioned_source, managed_codex_pin=args.managed_codex_pin)
+                       commissioned_source=args.commissioned_source, managed_codex_pin=args.managed_codex_pin,
+                       local_socket=local_socket)
     compile(rendered, args.output, 'exec')
     with Path(args.output).open('xb') as stream:
         stream.write(rendered)

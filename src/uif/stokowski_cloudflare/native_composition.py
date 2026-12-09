@@ -45,7 +45,7 @@ from . import client as workers_ai_client
 from .assessment_readiness import parse_assessment_report
 from .native import _native_report
 from .remote_authority import (AccessTransport, AuthorityUnavailable, HistoricalClaimRequired,
-                               NativeAssignment, RemoteAuthority, protected_record)
+                               NativeAssignment, RemoteAuthority, UnixAuthorityTransport, protected_record)
 from .intake import intake_identity
 from .shared_admission import AccountReservationSnapshot, AccountUsageReceipt, NativeClaim
 from .remote_source import SourceTools, pinned_members, review_diff
@@ -507,9 +507,7 @@ class NativeComposition:
 
     def installation(self):
         record = protected_record(self.path)
-        require(record['schema'] == 'uif.stokowski-remote-authority/1'
-                and record['origin'].rstrip('/') == 'https://' + self.remote.transport.host
-                and Path(record['access_credential']) == self.remote.transport._credential_file
+        require(_authority_transport_matches(record, self.remote.transport)
                 and record['native_identity'] == asdict(self.remote.identity)
                 and record.get('quota_issuer') == (asdict(self.remote.quota_issuer)
                                                    if self.remote.quota_issuer is not None else None)
@@ -3654,6 +3652,36 @@ class _LinearClient:
         return await asyncio.to_thread(self._composition.upload, filename, content_type, data)
 
 
+_REMOTE_AUTHORITY_SCHEMA = 'uif.stokowski-remote-authority/1'
+_LOCAL_AUTHORITY_SCHEMA = 'uif.stokowski-local-authority/1'
+_ROUTED_AUTHORITY_SCHEMAS = (_REMOTE_AUTHORITY_SCHEMA, _LOCAL_AUTHORITY_SCHEMA)
+
+
+def _authority_transport(record):
+    if record.get('schema') == _REMOTE_AUTHORITY_SCHEMA:
+        return AccessTransport(record['origin'], record['access_credential'])
+    require(record.get('schema') == _LOCAL_AUTHORITY_SCHEMA
+            and 'origin' not in record and 'access_credential' not in record,
+            'authority_local_installation')
+    socket = record.get('local_socket')
+    require(type(socket) is dict and socket.keys() == {'path', 'peer_uid', 'directory_uid'}
+            and type(socket['path']) is str, 'authority_local_installation')
+    return UnixAuthorityTransport(socket['path'], peer_uid=socket['peer_uid'],
+                                  directory_uid=socket['directory_uid'])
+
+
+def _authority_transport_matches(record, transport):
+    if record.get('schema') == _REMOTE_AUTHORITY_SCHEMA:
+        return (not isinstance(transport, UnixAuthorityTransport)
+                and 'local_socket' not in record
+                and record['origin'].rstrip('/') == 'https://' + transport.host
+                and Path(record['access_credential']) == transport._credential_file)
+    expected = _authority_transport(record)
+    return (type(transport) is UnixAuthorityTransport
+            and (transport._unix_path, transport._unix_uid, transport._unix_dir_uid)
+            == (expected._unix_path, expected._unix_uid, expected._unix_dir_uid))
+
+
 def _mounted_startup_binding(config, identity, unit, stage):
     require((unit, stage) == (config['unit'], config['stage']), 'authority_start_target')
     return (unit, stage, identity.authority_id, identity.session_id, config['coordinator_epoch'],
@@ -3692,28 +3720,42 @@ def _mounted_startup_arguments(config, identity, clock, observe):
     return dict(startup_binding=binding, startup_verifier=verifier)
 
 
-def load_guarded_startup(path, unit, stage, *, managed_codex=None, managed_codex_factory=None):
+def load_guarded_startup(path, unit, stage, *, managed_codex=None, managed_codex_factory=None,
+                         expected_local_socket=None):
     """Select routed, commissioned no-route or explicitly stopped startup."""
     data = protected_record(path)
+    if expected_local_socket is not None:
+        socket = data.get('local_socket')
+        require(data.get('schema') == _LOCAL_AUTHORITY_SCHEMA
+                and (data.get('unit'), data.get('stage')) == (unit, stage)
+                and type(data.get('coordinator_epoch')) is int and data['coordinator_epoch'] > 0
+                and 'origin' not in data and 'access_credential' not in data
+                and type(expected_local_socket) is tuple and len(expected_local_socket) == 3
+                and type(socket) is dict and socket.keys() == {'path', 'peer_uid', 'directory_uid'}
+                and type(socket['path']) is str and type(socket['peer_uid']) is int
+                and type(socket['directory_uid']) is int
+                and (socket['path'], socket['peer_uid'], socket['directory_uid']) == expected_local_socket,
+                'authority_local_start_pin')
+    local_readback = {} if expected_local_socket is None else {'_expected_record': data}
     if managed_codex_factory is not None:
         from .managed_codex import ManagedCodexBinding
         from .stock_codex import StockCodexBinding
-        require(managed_codex is None and data.get('schema') == 'uif.stokowski-remote-authority/1'
+        require(managed_codex is None and data.get('schema') in _ROUTED_AUTHORITY_SCHEMAS
                 and (data.get('unit'), data.get('stage')) == (unit, stage)
                 and callable(managed_codex_factory), 'authority_managed_codex_installation')
         managed_codex = managed_codex_factory(path, unit, stage)
         require(type(managed_codex) in (ManagedCodexBinding, StockCodexBinding) and protected_record(path) == data,
                 'authority_managed_codex_installation')
-    if data.get('schema') == 'uif.stokowski-remote-authority/1' and 'route' in data and data['route'] is None:
+    if data.get('schema') in _ROUTED_AUTHORITY_SCHEMAS and 'route' in data and data['route'] is None:
         require((data.get('unit'), data.get('stage')) == (unit, stage)
                 and type(data.get('coordinator_epoch')) is int and data['coordinator_epoch'] > 0
                 and data.get('reviewer_route') is None and 'hold_reason' not in data,
                 'authority_no_route_installation')
         if managed_codex is not None:
-            composition = load_composition(path, managed_codex=managed_codex)
+            composition = load_composition(path, managed_codex=managed_codex, **local_readback)
             return composition, composition.startup_arguments()
         identity = AuthorityIdentity(**data['native_identity'])
-        transport = AccessTransport(data['origin'], data['access_credential'])
+        transport = _authority_transport(data)
 
         def clock():
             return datetime.now(UTC)
@@ -3727,7 +3769,7 @@ def load_guarded_startup(path, unit, stage, *, managed_codex=None, managed_codex
         arguments = _mounted_startup_arguments(data, identity, clock, observe)
         return None, dict(arguments, commissioned_no_route=True)
     if data.get('schema') != 'uif.stokowski-remote-idle/1':
-        composition = load_composition(path, managed_codex=managed_codex)
+        composition = load_composition(path, managed_codex=managed_codex, **local_readback)
         return composition, composition.startup_arguments()
 
     require(data.keys() == {'schema', 'unit', 'stage', 'origin', 'access_credential',
@@ -3759,14 +3801,17 @@ def load_guarded_startup(path, unit, stage, *, managed_codex=None, managed_codex
                       idle_reason=data['hold_reason'])
 
 
-def load_composition(path, *, managed_codex=None):
+def load_composition(path, *, managed_codex=None, _expected_record=None):
     data = protected_record(path)
+    if _expected_record is not None:
+        require(data == _expected_record and data.get('schema') == _LOCAL_AUTHORITY_SCHEMA,
+                'authority_local_start_pin')
     identity = AuthorityIdentity(**data['native_identity'])
     route = data['route']
     require(route is not None or managed_codex is not None, 'authority_no_native_sender')
     issuer_data = data['quota_issuer'] if route is not None else data.get('quota_issuer')
     issuer = AuthorityIdentity(**issuer_data) if issuer_data is not None else None
-    remote = RemoteAuthority(AccessTransport(data['origin'], data['access_credential']),
+    remote = RemoteAuthority(_authority_transport(data),
                              native=identity, quota_issuer=issuer,
                              route=FreeRoute(**route) if route is not None else None,
                              repository_id=data['repository_id'], workspace_id=data['workspace_id'],

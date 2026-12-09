@@ -1,6 +1,7 @@
 """Source-only renderer for the existing Stokowski unit's commissioned profile."""
 import json
 import re
+from pathlib import PurePosixPath
 
 STAGE = re.compile(r"/opt/uif-stokowski/[a-z0-9][a-z0-9.-]{1,90}")
 LEGACY = {"/opt/uif-stokowski/uif1313-guarded-1f45bd56",
@@ -54,12 +55,41 @@ def render_normal_selection(stage, *, source_head, source_tree, release_sha256,
                       sort_keys=True, separators=(",", ":")).encode()
 
 
-def normal_entry_pins(stage, source_head, source_tree):
+def normal_local_socket(pin):
+    """Validate an explicitly reviewed local-authority socket pin."""
+    if (type(pin) is not tuple or len(pin) != 3
+            or type(pin[0]) is not str or not re.fullmatch(r"/run/[a-zA-Z0-9_./-]+", pin[0])
+            or ".." in PurePosixPath(pin[0]).parts
+            or str(PurePosixPath(pin[0])) != pin[0]
+            or any(type(uid) is not int or uid < 0 for uid in pin[1:])):
+        raise ValueError("Expected exact local Native authority socket pin")
+    return dict(zip(("path", "peer_uid", "directory_uid"), pin, strict=True))
+
+
+def normal_entry_pins(stage, source_head, source_tree, *, local_socket=None):
     """Render a self-contained, stdlib-only block before staged imports."""
     stage = check_normal_stage(stage)
     if any(type(pin) is not str or not re.fullmatch(r"[a-f0-9]{40}", pin)
            for pin in (source_head, source_tree)):
         raise ValueError("Expected exact reviewed normal source head and tree")
+    if local_socket is None:
+        authority_check = '''            if _CJson.loads(_CData, object_pairs_hook=_CDuplicate).get("schema") != "uif.stokowski-remote-authority/1":
+                raise ValueError("commissioned normal authority configuration required")'''
+    else:
+        socket_record = normal_local_socket(local_socket)
+        authority_check = f'''            _CAuthority = _CJson.loads(_CData, object_pairs_hook=_CDuplicate)
+            if (type(_CAuthority) is not dict
+                    or _CAuthority.get("schema") != "uif.stokowski-local-authority/1"
+                    or _CAuthority.get("unit") != {UNIT!r}
+                    or _CAuthority.get("stage") != {PurePosixPath(stage).name!r}
+                    or "origin" in _CAuthority or "access_credential" in _CAuthority
+                    or type(_CAuthority.get("coordinator_epoch")) is not int
+                    or _CAuthority["coordinator_epoch"] <= 0):
+                raise ValueError("commissioned local authority configuration required")
+            _CSocket = _CAuthority.get("local_socket")
+            if (type(_CSocket) is not dict or _CSocket != {socket_record!r}
+                    or any(type(_CSocket[key]) is not int for key in ("peer_uid", "directory_uid"))):
+                raise ValueError("commissioned local Native socket differs from pin")'''
     return f"""    import hashlib as _CHash, json as _CJson, os as _COs, pwd as _CPwd, stat as _CStat, sys as _CSys
     def _CDuplicate(pairs):
         result = {{}}
@@ -123,8 +153,7 @@ def normal_entry_pins(stage, source_head, source_tree):
                 _CData = _CRaw(_CPath, _CLimit)
                 if _CHash.sha256(_CData).hexdigest() != _CRec[_CPin]:
                     raise ValueError("commissioned member digest mismatch")
-            if _CJson.loads(_CData, object_pairs_hook=_CDuplicate).get("schema") != "uif.stokowski-remote-authority/1":
-                raise ValueError("commissioned normal authority configuration required")
+{authority_check}
             # release_sha256 is the independently reviewed installed closure
             # identity; it is not derived from the config or a fresh CLI request.
         except (OSError, UnicodeError, ValueError, AttributeError, TypeError, KeyError):

@@ -55,6 +55,7 @@ class StockNativeAssessmentTests(IsolatedAsyncioTestCase):
         self.port = bind_stock_native_assessment(
             self.owner, route=self.route, stock=stock, owner_pid=lambda: 1234,
             credential_epoch=self.epoch, assert_isolated=AsyncMock(return_value=True),
+            binary_matches=lambda *_: True,
             limit_id="codex", max_turn_seconds=20,
         )
         self.turn = TurnKey(self.issue_id, "assess", 3, 2, "e" * 32, "codex", self.model)
@@ -79,8 +80,7 @@ class StockNativeAssessmentTests(IsolatedAsyncioTestCase):
             "thread": {"id": self.thread, "ephemeral": True, "modelProvider": "openai"},
             "sandbox": {"type": "readOnly", "networkAccess": False},
         }
-        self.enterContext(patch("uif.stokowski_native_stock_assessment._socket_identity", return_value=1234))
-        self.enterContext(patch("uif.stokowski_native_stock_assessment._binary_matches", return_value=True))
+        self.enterContext(patch("uif.stokowski_native_stock_assessment._assessment_peer", return_value=1234))
 
     def protocol(self, *, wrong_profile=False, final_user=None):
         async def request(name, params):
