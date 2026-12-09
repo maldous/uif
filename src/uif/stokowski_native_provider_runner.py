@@ -149,7 +149,9 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
     pooled_roles = {"author", "review"} | lifecycle_roles
     positions = {}
 
-    async def reserve(stage, review=_NO_REVIEW_CAPTURE, *, capture_review=None):
+    async def reserve(stage, review=_NO_REVIEW_CAPTURE, *, capture_review=None, excluded=frozenset()):
+        if excluded and stage.role != "assess":
+            raise Unavailable("Only Assess can exclude an exact confirmed no-start route")
         has_review_argument = review is not _NO_REVIEW_CAPTURE
         if review is not None and has_review_argument and (
             type(review) is not NativeReviewReservation
@@ -166,7 +168,7 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
 
         snapshot = await observe(stage)
         if snapshot is NativeRunner.CONFIGURED:
-            return NativeRunner.CONFIGURED
+            return None if excluded else NativeRunner.CONFIGURED
         if snapshot is None:
             return None
         request = snapshot.request
@@ -176,7 +178,9 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
         if snapshot.pending_original is not False:
             raise UnconfirmedTurn("Original provider operation requires reconciliation")
         allocation = None
-        if request.intent == "new":
+        if excluded and request.intent != "new":
+            return None
+        if request.intent == "new" and not excluded:
             roster = (request.key.workspace_id, request.key.project_id, request.role, request.route_ids)
             allocation = next(positions.setdefault(roster, count()))
         # A reservation callback returning None is an explicit no-start result:
@@ -184,8 +188,8 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
         # trying only the remaining, already-qualified routes in this exact
         # snapshot.  Exceptions (including cancellation) deliberately escape:
         # they do not prove that an original operation had no effect.
-        attempted = set()
-        route_order = None
+        attempted = set(excluded)
+        route_order = tuple(sorted(request.route_ids, key=attempted.__contains__)) if attempted else None
         for _ in request.route_ids:
             choice = select_route(
                 request, routes=snapshot.routes, observations=snapshot.observations, now=snapshot.now,
@@ -420,7 +424,11 @@ def install_provider_roster(orchestrator, publication, discovery, observe, reser
     async def reserve_review(stage, capture):
         return await reserve(stage, capture_review=capture)
 
+    async def reserve_assess_fallback(stage, excluded):
+        return await reserve(stage, excluded=excluded)
+
     install_provider_runner(orchestrator, publication, reserve, reserve_review=reserve_review,
+                            reserve_assess_fallback=reserve_assess_fallback,
                             reserve_prepared_author=reserve_prepared_author,
                             reserve_prepared_fallback=reserve_prepared_fallback)
 
@@ -432,7 +440,8 @@ def install_provider_roster(orchestrator, publication, discovery, observe, reser
 
 
 def install_provider_runner(orchestrator, publication, reserve, *, capture_review_reservation=False,
-                            reserve_review=None, reserve_prepared_author=None, reserve_prepared_fallback=None):
+                            reserve_review=None, reserve_prepared_author=None, reserve_prepared_fallback=None,
+                            reserve_assess_fallback=None):
     """Use a registered reservation callback for native workflow roles.
 
     The caller supplies the existing quota and sender reservation. Core retains
@@ -600,210 +609,246 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
             return await native_run(runner_type, claude_cfg, hooks_cfg, prompt, workspace_path,
                                     issue, attempt, on_event, on_pid, env)
         if sender is None:
+            if role == "author":
+                attempt.native_author_no_start = "no-route"
             attempt.status = "failed"
             attempt.error = "No current eligible model route"
             return attempt
-        if (type(sender) is not ReservedSender or sender.stage != stage
-                or not all(isinstance(value, str) and value.strip()
-                           for value in (sender.invocation, sender.route_id, sender.client, sender.model))
-                or (sender.invoke is None and sender.client not in {"codex", "claude"})
-                or (sender.selected_route is not None
-                    and not _matches_sender(sender, stage, sender.selected_route))):
-            raise Unavailable("Native provider reservation does not match this attempt")
+        assess_no_starts = []
+        while True:
+            if (type(sender) is not ReservedSender or sender.stage != stage
+                    or not all(isinstance(value, str) and value.strip()
+                               for value in (sender.invocation, sender.route_id, sender.client, sender.model))
+                    or (sender.invoke is None and sender.client not in {"codex", "claude"})
+                    or (sender.selected_route is not None
+                        and not _matches_sender(sender, stage, sender.selected_route))):
+                raise Unavailable("Native provider reservation does not match this attempt")
 
-        async def assert_reserved_current():
-            await assert_current()
-            if review is not None:
-                await review.assert_current()
-                _, settlement = _protected_review_records(publication, stage.workspace)
-                if settlement != (review.retry_settlement_json or review.author_settlement_json):
-                    raise Unavailable("Native author settlement changed before provider intent")
+            async def assert_reserved_current():
+                await assert_current()
+                if review is not None:
+                    await review.assert_current()
+                    _, settlement = _protected_review_records(publication, stage.workspace)
+                    if settlement != (review.retry_settlement_json or review.author_settlement_json):
+                        raise Unavailable("Native author settlement changed before provider intent")
 
-        await assert_reserved_current()
-
-        if sender.invoke is not None and hooks_cfg.before_run and not preparation_begun:
-            from stokowski.workspace import run_hook
-
-            if not await run_hook(hooks_cfg.before_run, workspace_path, hooks_cfg.timeout_ms, "before_run"):
-                if retry_record is not None:
-                    restore_native_review_retry_pending(attempt, retry_record)
-                    raise UnconfirmedTurn("Guarded retry retained before its prelaunch hook completed")
-                attempt.status = "failed"
-                attempt.error = "before_run hook failed"
-                return attempt
             await assert_reserved_current()
 
-        key = TurnKey(issue.id, stage.stage, stage.run, stage.attempt, sender.invocation,
-                      sender.client, sender.model)
-        binding = {"route_id": sender.route_id, "client": sender.client, "model": sender.model,
-                   "invocation": sender.invocation, "role": role}
-        if sender.selected_route is not None:
-            route = sender.selected_route
-            binding["selected_route"] = {
-                "route_id": route.route_id,
-                "provider": route.provider,
-                "client": route.client,
-                "model": route.model,
-                "client_build_sha256": route.client_build_sha256,
-                "account_sha256": route.account_sha256,
-                "credential_epoch_sha256": route.credential_epoch_sha256,
-                "adapter_route_sha256": route.adapter_route_sha256,
-                "workspace_id": route.workspace_id,
-                "project_id": route.project_id,
-                "repository": route.repository,
-                "roles": sorted(route.roles),
-            }
-        if sender.openrouter_offer is not None:
-            binding["openrouter_offer"] = asdict(sender.openrouter_offer)
-        attempt.model = sender.model
-        if retry_record is not None:
-            intent = new_native_review_retry_intent(
-                owner, issue, attempt, stage, publication, binding,
-                retained_author=review.author_settlement_json, expected_record=retry_record,
-            )
-            attempt.settlement_record = intent
-        else:
-            intent = owner._new_settlement(issue, attempt)
-            intent.update(phase="report-unknown", provider_intent=binding)
-            owner._save_settlement(issue, intent)
-        logger.info("Native sender reserved issue=%s run=%s stage=%s client=%s model=%s",
-                    issue.identifier, stage.run, stage.stage, sender.client, sender.model,
-                    extra={"linked_to": issue.identifier})
+            if sender.invoke is not None and hooks_cfg.before_run and not preparation_begun:
+                preparation_begun = True
+                from stokowski.workspace import run_hook
 
-        author_workspace_receipt = None
-        stock_author_proof = None
-        try:
-            if sender.invoke is None:
-                cfg = replace(claude_cfg, model=sender.model, fallback_model=None)
-                result = await native_run(sender.client, cfg, hooks_cfg, prompt, workspace_path,
-                                          issue, attempt, on_event, on_pid, env)
-                if result is not attempt or result.status != "succeeded" or not result.session_id:
-                    raise UnconfirmedTurn("Stock provider did not confirm the reserved attempt")
-            else:
-                now = datetime.now(UTC)
-                attempt.status = "streaming"
-                attempt.started_at = attempt.started_at or now
-                attempt.last_event_at = now
-                attempt.turn_count += 1
-                def retain_review_request(request):
-                    if role != "review" or type(request) is not dict:
-                        raise Unavailable("Only the native review attempt can retain its guarded request")
-                    if (not _owns_stage(owner, issue, attempt, task)
-                            or getattr(attempt, "settlement_record", None) is not intent
-                            or intent.get("guarded_review_request", request) != request):
-                        raise UnconfirmedTurn("Guarded review request lost its native original")
+                if not await run_hook(hooks_cfg.before_run, workspace_path, hooks_cfg.timeout_ms, "before_run"):
                     if retry_record is not None:
-                        retain_native_review_retry_request(
-                            owner, issue, attempt, stage, publication, intent, request,
-                            expected_record=retry_record, expected_checkpoint=review.checkpoint_json,
-                        )
-                    else:
-                        intent["guarded_review_request"] = request
-                        owner._save_settlement(issue, intent)
+                        restore_native_review_retry_pending(attempt, retry_record)
+                        raise UnconfirmedTurn("Guarded retry retained before its prelaunch hook completed")
+                    attempt.status = "failed"
+                    attempt.error = "before_run hook failed"
+                    return attempt
+                await assert_reserved_current()
 
-                def retain_hosted_review_request(request):
-                    if (role != "review" or retry_record is not None or type(request) is not dict
-                            or not owns_review_dispatch() or intent.get("phase") != "report-unknown"
-                            or "guarded_review_request" in intent or "ordinary_hosted_review_request" in intent):
-                        raise UnconfirmedTurn("Hosted review cannot replace its native original")
-                    checkpoint, live = _protected_review_records(publication, stage.workspace)
-                    if (review is None or checkpoint != review.checkpoint_json
-                            or _json_object(live, "hosted review settlement") != intent
-                            or request.get("offer") != binding.get("openrouter_offer")
-                            or request.get("route") != binding.get("selected_route")):
-                        raise UnconfirmedTurn("Hosted review no longer owns its source or selected route")
-                    from .stokowski_ordinary_hosted_review_recovery import retain_hosted_review_author
+            key = TurnKey(issue.id, stage.stage, stage.run, stage.attempt, sender.invocation,
+                          sender.client, sender.model)
+            binding = {"route_id": sender.route_id, "client": sender.client, "model": sender.model,
+                       "invocation": sender.invocation, "role": role}
+            if sender.selected_route is not None:
+                route = sender.selected_route
+                binding["selected_route"] = {
+                    "route_id": route.route_id,
+                    "provider": route.provider,
+                    "client": route.client,
+                    "model": route.model,
+                    "client_build_sha256": route.client_build_sha256,
+                    "account_sha256": route.account_sha256,
+                    "credential_epoch_sha256": route.credential_epoch_sha256,
+                    "adapter_route_sha256": route.adapter_route_sha256,
+                    "workspace_id": route.workspace_id,
+                    "project_id": route.project_id,
+                    "repository": route.repository,
+                    "roles": sorted(route.roles),
+                }
+            if sender.openrouter_offer is not None:
+                binding["openrouter_offer"] = asdict(sender.openrouter_offer)
+            attempt.model = sender.model
+            if retry_record is not None:
+                intent = new_native_review_retry_intent(
+                    owner, issue, attempt, stage, publication, binding,
+                    retained_author=review.author_settlement_json, expected_record=retry_record,
+                )
+                attempt.settlement_record = intent
+            elif assess_no_starts:
+                # Replace the closed exact intent in one durable write. Do not
+                # create an intervening generic settlement or discard its proof.
+                if (getattr(attempt, "settlement_record", None) is not intent
+                        or intent.get("provider_outcome") != "not-invoked"
+                        or intent.get("phase") != "complete"):
+                    raise UnconfirmedTurn("Assess no-start custody changed before fallback")
+                intent.pop("assess_original", None)
+                intent.pop("provider_outcome", None)
+                intent.update(phase="report-unknown", provider_intent=binding,
+                              assess_no_starts=list(assess_no_starts))
+                owner._save_settlement(issue, intent)
+            else:
+                intent = owner._new_settlement(issue, attempt)
+                intent.update(phase="report-unknown", provider_intent=binding)
+                owner._save_settlement(issue, intent)
+            logger.info("Native sender reserved issue=%s run=%s stage=%s client=%s model=%s",
+                        issue.identifier, stage.run, stage.stage, sender.client, sender.model,
+                        extra={"linked_to": issue.identifier})
 
-                    retain_hosted_review_author(stage.workspace, request, review)
-                    intent["ordinary_hosted_review_request"] = request
-                    owner._save_settlement(issue, intent)
-                    if _json_object(_protected_review_records(publication, stage.workspace)[1],
-                                    "hosted review settlement") != intent:
-                        raise UnconfirmedTurn("Hosted review original was not retained")
-
-                def owns_review_dispatch():
-                    # Called on Core's event loop when the guard asks to start.
-                    # The original worker must still own this exact review.
-                    return (not task.done() and not task.cancelling()
-                            and _owns_stage(owner, issue, attempt, task)
-                            and attempt.settlement_record is intent
-                            and attempt.state_name == stage.stage
-                            and owner._issue_state_runs.get(issue.id, 1) == stage.run
-                            and (attempt.attempt or 0) == stage.attempt
-                            and attempt.workspace_path == str(stage.workspace))
-
-                capture_assess = getattr(owner, "_uif_assess_retain_for_recovery", None)
-
-                async def retain_assess_request(locator):
-                    await assert_current()
-                    await capture_assess(issue, attempt, intent, locator)
-
-                call = ModelCall(key, stage, prompt, on_event, on_pid, assert_current,
-                                 retain_review_request if role == "review" else None,
-                                 owns_review_dispatch if role == "review" else None,
-                                 retain_hosted_review_request if role == "review" else None,
-                                 retain_assess_request if role == "assess" and callable(capture_assess) else None)
-
-                async def invoke(_key):
-                    return await sender.invoke(call)
-
-                result = await run_selected_turn(key, selected=(sender.client, sender.model),
-                                                 invoke=invoke)
-                if result.author_receipt is not None:
-                    from .stokowski_native_author_receipt import NativeAuthorReceipt, encode_native_author_receipt
-
-                    receipt = result.author_receipt
-                    if (
-                        type(receipt) is not NativeAuthorReceipt or role != "author"
-                        or receipt.route != sender.selected_route
-                        or (receipt.issue_id, receipt.identifier, receipt.scope_sha256, receipt.run, receipt.attempt)
-                        != (stage.issue_id, stage.issue_identifier, stage.scope_sha256, stage.run, stage.attempt)
-                        or (receipt.operation, receipt.invocation, receipt.session_id)
-                        != (sender.invocation, sender.invocation, result.session_id)
-                    ):
-                        raise UnconfirmedTurn("Native author workspace receipt does not match the selected operation")
-                    try:
-                        author_workspace_receipt = encode_native_author_receipt(receipt).decode("ascii")
-                    except (TypeError, ValueError, Unavailable) as exc:
-                        raise UnconfirmedTurn("Native author workspace receipt could not be retained") from exc
-                if result.stock_author_proof is not None:
-                    from .stokowski_native_stock_author import stock_author_proof_matches
-
-                    proof = result.stock_author_proof
-                    if (role != "author" or author_workspace_receipt is None
-                            or not stock_author_proof_matches(
-                                proof, sender.selected_route, stage, sender.invocation, result.session_id,
+            author_workspace_receipt = None
+            stock_author_proof = None
+            try:
+                if sender.invoke is None:
+                    cfg = replace(claude_cfg, model=sender.model, fallback_model=None)
+                    result = await native_run(sender.client, cfg, hooks_cfg, prompt, workspace_path,
+                                              issue, attempt, on_event, on_pid, env)
+                    if result is not attempt or result.status != "succeeded" or not result.session_id:
+                        raise UnconfirmedTurn("Stock provider did not confirm the reserved attempt")
+                else:
+                    now = datetime.now(UTC)
+                    attempt.status = "streaming"
+                    attempt.started_at = attempt.started_at or now
+                    attempt.last_event_at = now
+                    attempt.turn_count += 1
+                    def retain_review_request(request):
+                        if role != "review" or type(request) is not dict:
+                            raise Unavailable("Only the native review attempt can retain its guarded request")
+                        if (not _owns_stage(owner, issue, attempt, task)
+                                or getattr(attempt, "settlement_record", None) is not intent
+                                or intent.get("guarded_review_request", request) != request):
+                            raise UnconfirmedTurn("Guarded review request lost its native original")
+                        if retry_record is not None:
+                            retain_native_review_retry_request(
+                                owner, issue, attempt, stage, publication, intent, request,
+                                expected_record=retry_record, expected_checkpoint=review.checkpoint_json,
                             )
-                            or proof.attempt != stage.attempt or proof.source_commit != receipt.base_commit
-                            or proof.result_sha256 != sha256(result.text.encode()).hexdigest()):
-                        raise UnconfirmedTurn("Stock author proof does not bind the native workspace result")
-                    stock_author_proof = asdict(proof)
-                attempt.session_id = result.session_id
-                attempt.result_text = result.text
-                attempt.last_message = result.text[:200]
-                attempt.last_event_at = datetime.now(UTC)
-                attempt.status = "succeeded"
-        except Unavailable as exc:
-            # The sender positively confirms there was no invocation.
-            if retry_record is not None and "guarded_review_request" not in intent:
-                _, latest = _protected_review_records(publication, stage.workspace)
-                if _json_object(latest, "guarded review retry") != retry_record:
-                    raise UnconfirmedTurn("Guarded review retry custody changed") from None
-                restore_native_review_retry_pending(attempt, retry_record)
-                raise UnconfirmedTurn("Guarded retry held before successor reservation") from None
-            intent.update(phase="complete", provider_outcome="not-invoked")
-            owner._save_settlement(issue, intent)
-            attempt.status = "failed"
-            attempt.error = str(exc)
-            return attempt
+                        else:
+                            intent["guarded_review_request"] = request
+                            owner._save_settlement(issue, intent)
 
-        except UnconfirmedTurn:
-            if "assess_original" not in intent or not _owns_stage(owner, issue, attempt, task):
-                raise
-            # Retain this attempt for exact observation, never ordinary retry.
-            attempt.status = "settling"
-            attempt.error = "Observe the retained Assess original; do not replay"
-            return attempt
+                    def retain_hosted_review_request(request):
+                        if (role != "review" or retry_record is not None or type(request) is not dict
+                                or not owns_review_dispatch() or intent.get("phase") != "report-unknown"
+                                or "guarded_review_request" in intent or "ordinary_hosted_review_request" in intent):
+                            raise UnconfirmedTurn("Hosted review cannot replace its native original")
+                        checkpoint, live = _protected_review_records(publication, stage.workspace)
+                        if (review is None or checkpoint != review.checkpoint_json
+                                or _json_object(live, "hosted review settlement") != intent
+                                or request.get("offer") != binding.get("openrouter_offer")
+                                or request.get("route") != binding.get("selected_route")):
+                            raise UnconfirmedTurn("Hosted review no longer owns its source or selected route")
+                        from .stokowski_ordinary_hosted_review_recovery import retain_hosted_review_author
+
+                        retain_hosted_review_author(stage.workspace, request, review)
+                        intent["ordinary_hosted_review_request"] = request
+                        owner._save_settlement(issue, intent)
+                        if _json_object(_protected_review_records(publication, stage.workspace)[1],
+                                        "hosted review settlement") != intent:
+                            raise UnconfirmedTurn("Hosted review original was not retained")
+
+                    def owns_review_dispatch():
+                        # Called on Core's event loop when the guard asks to start.
+                        # The original worker must still own this exact review.
+                        return (not task.done() and not task.cancelling()
+                                and _owns_stage(owner, issue, attempt, task)
+                                and attempt.settlement_record is intent
+                                and attempt.state_name == stage.stage
+                                and owner._issue_state_runs.get(issue.id, 1) == stage.run
+                                and (attempt.attempt or 0) == stage.attempt
+                                and attempt.workspace_path == str(stage.workspace))
+
+                    capture_assess = getattr(owner, "_uif_assess_retain_for_recovery", None)
+
+                    async def retain_assess_request(locator):
+                        await assert_current()
+                        await capture_assess(issue, attempt, intent, locator)
+
+                    call = ModelCall(key, stage, prompt, on_event, on_pid, assert_current,
+                                     retain_review_request if role == "review" else None,
+                                     owns_review_dispatch if role == "review" else None,
+                                     retain_hosted_review_request if role == "review" else None,
+                                     retain_assess_request if role == "assess" and callable(capture_assess) else None)
+
+                    async def invoke(_key):
+                        return await sender.invoke(call)
+
+                    result = await run_selected_turn(key, selected=(sender.client, sender.model),
+                                                     invoke=invoke)
+                    if result.author_receipt is not None:
+                        from .stokowski_native_author_receipt import NativeAuthorReceipt, encode_native_author_receipt
+
+                        receipt = result.author_receipt
+                        if (
+                            type(receipt) is not NativeAuthorReceipt or role != "author"
+                            or receipt.route != sender.selected_route
+                            or (receipt.issue_id, receipt.identifier, receipt.scope_sha256, receipt.run, receipt.attempt)
+                            != (stage.issue_id, stage.issue_identifier, stage.scope_sha256, stage.run, stage.attempt)
+                            or (receipt.operation, receipt.invocation, receipt.session_id)
+                            != (sender.invocation, sender.invocation, result.session_id)
+                        ):
+                            raise UnconfirmedTurn("Native author workspace receipt does not match the selected operation")
+                        try:
+                            author_workspace_receipt = encode_native_author_receipt(receipt).decode("ascii")
+                        except (TypeError, ValueError, Unavailable) as exc:
+                            raise UnconfirmedTurn("Native author workspace receipt could not be retained") from exc
+                    if result.stock_author_proof is not None:
+                        from .stokowski_native_stock_author import stock_author_proof_matches
+
+                        proof = result.stock_author_proof
+                        if (role != "author" or author_workspace_receipt is None
+                                or not stock_author_proof_matches(
+                                    proof, sender.selected_route, stage, sender.invocation, result.session_id,
+                                )
+                                or proof.attempt != stage.attempt or proof.source_commit != receipt.base_commit
+                                or proof.result_sha256 != sha256(result.text.encode()).hexdigest()):
+                            raise UnconfirmedTurn("Stock author proof does not bind the native workspace result")
+                        stock_author_proof = asdict(proof)
+                    attempt.session_id = result.session_id
+                    attempt.result_text = result.text
+                    attempt.last_message = result.text[:200]
+                    attempt.last_event_at = datetime.now(UTC)
+                    attempt.status = "succeeded"
+            except Unavailable as exc:
+                # The sender positively confirms there was no invocation.
+                if retry_record is not None and "guarded_review_request" not in intent:
+                    _, latest = _protected_review_records(publication, stage.workspace)
+                    if _json_object(latest, "guarded review retry") != retry_record:
+                        raise UnconfirmedTurn("Guarded review retry custody changed") from None
+                    restore_native_review_retry_pending(attempt, retry_record)
+                    raise UnconfirmedTurn("Guarded retry held before successor reservation") from None
+                intent.update(phase="complete", provider_outcome="not-invoked")
+                owner._save_settlement(issue, intent)
+                if (role == "assess" and stage.permission_mode == "plan" and sender.invoke is not None
+                        and sender.selected_route is not None and reserve_assess_fallback is not None
+                        and len(assess_no_starts) < 63):
+                    await assert_reserved_current()
+                    proof = {**binding, "provider_outcome": "not-invoked"}
+                    if "assess_original" in intent:
+                        proof["assess_original"] = intent["assess_original"]
+                    assess_no_starts.append(proof)
+                    excluded = frozenset(item["route_id"] for item in assess_no_starts)
+                    alternate = await reserve_assess_fallback(stage, excluded)
+                    if (type(alternate) is ReservedSender and alternate.invoke is not None
+                            and alternate.selected_route is not None and alternate.route_id not in excluded
+                            and alternate.invocation == sender.invocation):
+                        sender = alternate
+                        continue
+                if role == "author" and sender.invoke is not None:
+                    attempt.native_author_no_start = "confirmed-not-invoked"
+                attempt.status = "failed"
+                attempt.error = str(exc)
+                return attempt
+
+            except UnconfirmedTurn:
+                if "assess_original" not in intent or not _owns_stage(owner, issue, attempt, task):
+                    raise
+                # Retain this attempt for exact observation, never ordinary retry.
+                attempt.status = "settling"
+                attempt.error = "Observe the retained Assess original; do not replay"
+                return attempt
+
+            break
 
         if sender.invoke is not None and hooks_cfg.after_run:
             from stokowski.workspace import run_hook
@@ -853,6 +898,8 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                 and previous.get("result_text") == attempt.result_text):
             record.update(result_text=previous["result_text"],
                           assessment_result_sha256=previous["assessment_result_sha256"])
+            if "assess_no_starts" in previous:
+                record["assess_no_starts"] = previous["assess_no_starts"]
         receipt = getattr(attempt, "native_provider_receipt", None)
         if receipt is not None:
             record["provider_receipt"] = receipt

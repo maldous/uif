@@ -1,4 +1,5 @@
 """Read an exact retained Assess-only original; never invoke a model."""
+import asyncio
 from copy import deepcopy
 from functools import wraps
 from hashlib import sha256
@@ -68,26 +69,48 @@ def bind_native_assess_original_recovery(orchestration, composition, *, workers=
     if hasattr(owner_type, "_uif_assess_retain_for_recovery"):
         raise ValueError("Native Assess original recovery is already bound")
 
-    def scoped_current(owner, issue, attempt, record, pair):
-        grant, original = pair
+    def local_current(owner, issue, attempt, record, pair):
+        grant, _ = pair
         return (
             owner.running.get(issue.id) is attempt and attempt.settlement_record is record
-            and composition.bound_assess_only(owner, issue, attempt) == pair
             and record.get("run") == owner._issue_state_runs.get(issue.id, 1)
             and record.get("scope_sha256") == grant.scope_sha256
+        )
+
+    def protected_current(owner, issue, attempt, pair):
+        grant, original = pair
+        return (
+            composition.bound_assess_only(owner, issue, attempt) == pair
             and composition.remote.read_claim(owner.project_name, original.attempt_id, True) == original
             and composition.remote.clock().timestamp() < original.lease.expires_at
             and composition.current_no_write(original) is True
             and composition.verify_workspace(owner, issue, grant) == Path(attempt.workspace_path)
         )
 
+    async def scoped_current(owner, issue, attempt, record, pair, *, recover=False):
+        def check():
+            if recover:
+                with composition.settlement_context(owner, issue, attempt) as latest:
+                    return latest == pair and protected_current(owner, issue, attempt, pair)
+            return protected_current(owner, issue, attempt, pair)
+
+        return (local_current(owner, issue, attempt, record, pair)
+                and await asyncio.to_thread(check)
+                and local_current(owner, issue, attempt, record, pair))
+
+    def recover_pair(owner, issue, attempt):
+        # Enter/exit on the same worker thread; ContextVar tokens cannot
+        # cross threads. The provider observation itself needs no grant context.
+        with composition.settlement_context(owner, issue, attempt) as pair:
+            return pair
+
     async def retain(owner, issue, attempt, record, locator):
-        pair = composition.bound_assess_only(owner, issue, attempt)
+        pair = await asyncio.to_thread(composition.bound_assess_only, owner, issue, attempt)
         if pair is None:
             return
         try:
             value = validate_locator(locator, record["provider_intent"])
-            if (not scoped_current(owner, issue, attempt, record, pair)
+            if (not await scoped_current(owner, issue, attempt, record, pair)
                     or record.get("phase") != "report-unknown" or record.get("provider_receipt") is not None
                     or record.get("assess_original", value) != value):
                 raise ValueError("Assess original no longer has exact current custody")
@@ -107,39 +130,40 @@ def bind_native_assess_original_recovery(orchestration, composition, *, workers=
                 and record.get("assessment_result_sha256") is None):
             return await resume(owner, issue, attempt)
         try:
-            with composition.settlement_context(owner, issue, attempt) as pair:
-                if (not scoped_current(owner, issue, attempt, record, pair)
-                        or record.get("kind") != "worker" or record.get("state") != "assess"
-                        or record.get("session_id") != pair[1].attempt_id
-                        or record.get("issue_id") != issue.id
-                        or record.get("provider_receipt") is not None
-                        or record.get("report_posted") or record.get("attempted")
-                        or record.get("expected_report_body") is not None or record.get("publication_event")
-                        or type(record.get("assess_attempt")) is not int or record["assess_attempt"] < 0):
-                    return False
-                binding = record["provider_intent"]
-                locator = validate_locator(record["assess_original"], binding)
-                original = deepcopy(record)
-                turn = TurnKey(issue.id, "assess", record["run"], record["assess_attempt"],
-                               binding["invocation"], binding["client"], binding["model"])
-                result = await read_result(locator, turn, workers=workers, openai=openai)
-                if (type(result) is not ModelResult or result.turn != turn
-                        or type(result.session_id) is not str or not 0 < len(result.session_id) <= 256
-                        or not result.session_id.strip()
-                        or type(result.text) is not str or not result.text.strip() or result.author_receipt is not None
-                        or result.stock_author_proof is not None):
-                    return False
-                raw = result.text.encode("utf-8")
-                if (not 0 < len(raw) <= _MAX_RESULT or record != original
-                        or not scoped_current(owner, issue, attempt, record, pair)):
-                    return False
-                receipt = dict(binding, session_id=result.session_id)
-                updated = dict(record, provider_receipt=receipt, result_text=result.text,
-                               assessment_result_sha256=sha256(raw).hexdigest(),
-                               original_status="succeeded", report_posted=False)
-                _save(owner, issue, record, updated)
-                attempt.result_text = result.text
-                attempt.native_provider_receipt = receipt
+            pair = await asyncio.to_thread(recover_pair, owner, issue, attempt)
+            if (not await scoped_current(owner, issue, attempt, record, pair, recover=True)
+                    or record.get("kind") != "worker" or record.get("state") != "assess"
+                    or record.get("session_id") != pair[1].attempt_id
+                    or record.get("issue_id") != issue.id
+                    or record.get("provider_receipt") is not None
+                    or record.get("report_posted") or record.get("attempted")
+                    or record.get("expected_report_body") is not None or record.get("publication_event")
+                    or type(record.get("assess_attempt")) is not int or record["assess_attempt"] < 0):
+                return False
+            binding = record["provider_intent"]
+            locator = validate_locator(record["assess_original"], binding)
+            original = deepcopy(record)
+            turn = TurnKey(issue.id, "assess", record["run"], record["assess_attempt"],
+                           binding["invocation"], binding["client"], binding["model"])
+            result = await read_result(locator, turn, workers=workers, openai=openai)
+            if (type(result) is not ModelResult or result.turn != turn
+                    or type(result.session_id) is not str or not 0 < len(result.session_id) <= 256
+                    or not result.session_id.strip()
+                    or type(result.text) is not str or not result.text.strip() or result.author_receipt is not None
+                    or result.stock_author_proof is not None):
+                return False
+            raw = result.text.encode("utf-8")
+            if (not 0 < len(raw) <= _MAX_RESULT or record != original
+                    or not await scoped_current(owner, issue, attempt, record, pair, recover=True)
+                    or record != original):
+                return False
+            receipt = dict(binding, session_id=result.session_id)
+            updated = dict(record, provider_receipt=receipt, result_text=result.text,
+                           assessment_result_sha256=sha256(raw).hexdigest(),
+                           original_status="succeeded", report_posted=False)
+            _save(owner, issue, record, updated)
+            attempt.result_text = result.text
+            attempt.native_provider_receipt = receipt
         except Exception:
             # The original may still have run; unknown never permits replay.
             orchestration.logger.warning("Exact Assess original remains held for %s", issue.identifier)

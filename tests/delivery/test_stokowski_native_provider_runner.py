@@ -1283,6 +1283,62 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.assertEqual(attempt.status, "failed")
         self.stock.assert_not_awaited()
 
+    async def _assess_fallback_fixture(self, first_outcome):
+        first = ProviderRoute("first", "openrouter", "opencode", "exact-free", self.scope, self.scope,
+                              self.scope, self.scope, "workspace", "project", "owner/repo",
+                              frozenset({"assess"}))
+        second = replace(first, route_id="second", model="exact-free-next")
+        sent = []
+        async def first_send(call):
+            sent.append(call.turn)
+            raise first_outcome
+
+        async def second_send(call):
+            sent.append(call.turn)
+            return ModelResult(call.turn, "next-session", "assessment report")
+
+        async def choose(stage):
+            return ReservedSender(stage, first.route_id, first.client, first.model, "operation",
+                                  first_send, first)
+
+        async def fallback(stage, excluded):
+            self.assertEqual(excluded, frozenset({"first"}))
+            self.assertEqual(owner.records[-1]["provider_outcome"], "not-invoked")
+            return ReservedSender(stage, second.route_id, second.client, second.model, "operation",
+                                  second_send, second)
+
+        self.module = self.make_core()
+        reserve = AsyncMock(side_effect=fallback)
+        install_provider_runner(self.module, SimpleNamespace(scope=lambda issue: issue.scope),
+                                choose, reserve_assess_fallback=reserve)
+        issue, attempt, owner = self.case(state="assess")
+        self.hooks.before_run = "read-only fixture hook"
+        self.hooks.timeout_ms = 20
+        hook = AsyncMock(return_value=True)
+        with patch("stokowski.workspace.run_hook", hook):
+            if isinstance(first_outcome, Unavailable):
+                result = await owner._run_worker(issue, attempt)
+                self.assertEqual(result.status, "succeeded")
+                self.assertEqual(result.session_id, "next-session")
+                self.assertEqual([turn.model for turn in sent], [first.model, second.model])
+                self.assertTrue(all(turn.invocation == "operation" for turn in sent))
+                self.assertTrue(any(record.get("assess_no_starts", [{}])[0].get("route_id") == "first"
+                                    for record in owner.records))
+                reserve.assert_awaited_once()
+            else:
+                with self.assertRaises(UnconfirmedTurn):
+                    await owner._run_worker(issue, attempt)
+                self.assertEqual([turn.model for turn in sent], [first.model])
+                self.assertEqual(owner.records[-1]["phase"], "report-unknown")
+                reserve.assert_not_awaited()
+            hook.assert_awaited_once()
+
+    async def test_assess_assessed_fallback_only_after_confirmed_no_start(self):
+        await self._assess_fallback_fixture(Unavailable("correlated pre-entry refusal"))
+
+    async def test_assess_does_not_substitute_unknown_effect(self):
+        await self._assess_fallback_fixture(TimeoutError("transport timed out"))
+
     async def test_writer_postimages_are_retained_with_the_exact_completed_route(self):
         issue, attempt, runner = self.case()
         route = ProviderRoute(
