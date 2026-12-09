@@ -1,7 +1,8 @@
 from asyncio import run
 from contextlib import asynccontextmanager
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 import json
 from pathlib import Path
 from subprocess import check_output
@@ -10,7 +11,11 @@ from unittest import TestCase
 
 from uif.native_model_adapter import TurnKey, Unavailable, UnconfirmedTurn
 from uif.openai_quota_admission import ApiCreditEvidence, ApiRoute
-from uif.provider_pool import ProviderRoute
+from uif.handoff_store import digest
+from uif.provider_pool import (
+    IncludedResponsesGrant, PoolRequest, ProviderRoute, RouteAvailability, responses_request_binding,
+)
+from uif.quota_handoff import LinearKey
 from uif.stokowski_native_author_receipt import AuthorCaptureAuthority
 from uif.stokowski_native_provider_runner import ModelCall, NativeStage
 from uif.stokowski_openai_responses_author import OpenAIResponsesAuthorSender, ResponsesAuthorReservation
@@ -139,3 +144,96 @@ class ResponsesAuthorTests(TestCase):
             run(self.sender(self.call))
         self.assertEqual(len(self.sends), 1)
         self.assertEqual(self.file.read_text(), "one task\n")
+
+    def quote_fixture(self, model):
+        workspace = "11111111-1111-4111-8111-111111111111"
+        project = "22222222-2222-4222-8222-222222222222"
+        issue = "33333333-3333-4333-8333-333333333333"
+        api = replace(self.api, model=model)
+        route = replace(self.route, route_id=model, model=model, workspace_id=workspace, project_id=project,
+                        account_sha256=digest({"organization": api.organization}),
+                        adapter_route_sha256=digest(asdict(api)))
+        sender = replace(self.sender, route=route, api_route=api)
+        call = replace(self.call, stage=replace(self.stage, issue_id=issue),
+                       turn=replace(self.call.turn, issue_id=issue, model=model))
+        request = PoolRequest(
+            LinearKey(workspace, project, issue), route.repository,
+            sha256(self.grant.source_base_commit.encode("ascii")).hexdigest(),
+            call.stage.scope_sha256, call.turn.invocation, "ordinary-software", "author", "new",
+            ("fixture-a", "fixture-b"),
+        )
+        return sender, call, request
+
+    def exact_observer(self, sender):
+        async def observe(route, request):
+            credit = replace(self.credit, route=sender.api_route)
+            receipt = "f" * 64
+            grant = IncludedResponsesGrant(sender.api_route, credit, receipt,
+                                           responses_request_binding(request, route), 0)
+            return RouteAvailability(route, request, "available", self.instant.timestamp(),
+                                     credit.valid_until.timestamp(), receipt, True, True, True, grant)
+        return observe
+
+    def test_post_hook_quote_binds_each_model_and_final_prompt_without_sending(self):
+        # Quote the final clean source prepared by the owner.
+        self.file.write_text("one updated task\n")
+        self.git("add", "source.txt")
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "-c", "commit.gpgsign=false", "commit", "-qm", "final source")
+        self.grant = replace(self.grant, source_base_commit=self.git("rev-parse", "HEAD").strip())
+        one, call, pool = self.quote_fixture("fixture-a")
+        two, alternate, _ = self.quote_fixture("fixture-b")
+        quotes = []
+        for sender, incoming in ((one, call), (two, alternate)):
+            result = run(sender.quote_post_hook(
+                incoming, pool, author_opt_in=True, upper_microusd=10, observe=self.exact_observer(sender)))
+            self.assertEqual(result.route, sender.route)
+            self.assertEqual(result.observation.request.route_ids, (sender.route.route_id,))
+            wire, _, _, _ = run(sender._prepare(incoming))
+            self.assertEqual(result.observation.request.responses.payload_sha256, sha256(wire.body).hexdigest())
+            self.assertIn("updated task", json.loads(wire.body)["input"])
+            quotes.append(result.observation.request.responses)
+        self.assertNotEqual(*quotes)
+        self.assertEqual(self.sends, [])
+        self.assertEqual(self.reserves, 0)
+
+    def test_quote_refuses_cross_attempt_source_or_missing_opt_in_before_observation(self):
+        sender, call, pool = self.quote_fixture("fixture-a")
+
+        async def unexpected(*_):
+            self.fail("unbound request must not reach the quote owner")
+
+        for request, opt_in in (
+            (pool, False), (replace(pool, operation_id="b" * 32), True),
+            (replace(pool, source_sha256="b" * 64), True),
+        ):
+            result = run(sender.quote_post_hook(call, request, author_opt_in=opt_in,
+                                               upper_microusd=10, observe=unexpected))
+            self.assertIsNone(result.route)
+        self.assertEqual(self.sends, [])
+
+    def test_quote_rejects_an_observation_replayed_for_another_payload(self):
+        sender, call, pool = self.quote_fixture("fixture-a")
+        result = run(sender.quote_post_hook(
+            call, pool, author_opt_in=True, upper_microusd=10, observe=self.exact_observer(sender)))
+
+        async def replay(*_):
+            return result.observation
+
+        self.assertIsNotNone(result.route)
+        refused = run(sender.quote_post_hook(
+            replace(call, prompt="A different task"), pool, author_opt_in=True,
+            upper_microusd=10, observe=replay))
+        self.assertIsNone(refused.route)
+        self.assertEqual(self.sends, [])
+
+    def test_dirty_hook_workspace_fails_before_quote_observation(self):
+        sender, call, pool = self.quote_fixture("fixture-a")
+        self.file.write_text("dirty change\n")
+
+        async def unexpected(*_):
+            self.fail("dirty workspace must not reach the quote owner")
+
+        with self.assertRaises(Unavailable):
+            run(sender.quote_post_hook(call, pool, author_opt_in=True, upper_microusd=10, observe=unexpected))
+        self.assertEqual(self.sends, [])

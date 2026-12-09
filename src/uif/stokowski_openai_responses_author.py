@@ -10,13 +10,17 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from hashlib import sha256
 import json
 import re
 from typing import AsyncContextManager, Awaitable, Callable
 
 from .native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from .openai_quota_admission import ApiRoute, allows_openai_api
-from .provider_pool import ProviderRoute
+from .provider_pool import (
+    IncludedResponsesRequest, PoolRequest, PoolSelection, ProviderRoute, RouteAvailability, select_route,
+)
+from .quota_handoff import LinearKey, TOKEN
 from .stokowski_author_workspace_tools import bind_author_workspace_tools
 from .stokowski_native_author_receipt import (
     AuthorCaptureAuthority, capture_author_postimage, prepare_author_workspace,
@@ -48,7 +52,8 @@ class OpenAIResponsesAuthorSender:
     reserve_author: Callable[[ResponsesRequest], AsyncContextManager[ResponsesAuthorReservation]]
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
 
-    async def __call__(self, call: ModelCall) -> ModelResult:
+    async def _prepare(self, call: ModelCall):
+        """Read the exact fenced file without reserving or invoking transport."""
         if type(call) is not ModelCall:
             raise Unavailable("Responses requires an exact Native Author call")
         stage, turn = call.stage, call.turn
@@ -80,6 +85,54 @@ class OpenAIResponsesAuthorSender:
         before = await tools.read_text(self.path)
         body = _request_body(api.model, call.prompt, self.path, before["text"], self.max_output_tokens)
         request = ResponsesRequest(turn, api, self.deadline, body)
+        return request, prepared, tools, before["sha256"]
+
+    async def quote_post_hook(
+        self, call: ModelCall, pool: PoolRequest, *, author_opt_in: bool, upper_microusd: int,
+        observe: Callable[[ProviderRoute, PoolRequest], Awaitable[RouteAvailability | None]],
+    ) -> PoolSelection:
+        """Get one exact, independently funded observation after workspace preparation.
+
+        The owner must call this only after its existing hook, with the same
+        operation and call it would send. Each candidate has its own return
+        value and wire digest. This cannot reserve spend or start a turn.
+        The mounted sender must still enforce the quote against its wire body.
+        """
+        if (author_opt_in is not True or type(call) is not ModelCall or type(pool) is not PoolRequest
+                or type(pool.key) is not LinearKey or type(self.route) is not ProviderRoute
+                or type(pool.route_ids) is not tuple or self.route.route_id not in pool.route_ids
+                or (pool.role, pool.intent, pool.original_route, pool.responses) != ("author", "new", None, None)
+                or type(pool.operation_id) is not str or TOKEN.fullmatch(pool.operation_id) is None
+                or (pool.key.issue_id, pool.scope_sha256, pool.operation_id) !=
+                   (call.stage.issue_id, call.stage.scope_sha256, call.turn.invocation)
+                or (pool.key.workspace_id, pool.key.project_id, pool.repository) !=
+                   (self.route.workspace_id, self.route.project_id, self.route.repository)
+                or type(self.deadline) is not datetime or self.deadline.tzinfo is not timezone.utc
+                or type(upper_microusd) is not int or not 0 < upper_microusd < 2**63
+                or not callable(observe)):
+            return PoolSelection(None, None, "responses-author-quote-not-admitted")
+        now = self.now()
+        if type(now) is not datetime or now.tzinfo is not timezone.utc or now >= self.deadline:
+            return PoolSelection(None, None, "responses-author-quote-deadline-expired")
+        wire, prepared, _, _ = await self._prepare(call)
+        if pool.source_sha256 != sha256(prepared.base_commit.encode("ascii")).hexdigest():
+            return PoolSelection(None, None, "responses-author-quote-source-mismatch")
+        candidate = replace(pool, route_ids=(self.route.route_id,), responses=IncludedResponsesRequest(
+            True, sha256(wire.body).hexdigest(), self.deadline.timestamp(), upper_microusd,
+        ))
+        observation = await observe(self.route, candidate)
+        await call.assert_current()
+        now = self.now()
+        if type(now) is not datetime or now.tzinfo is not timezone.utc or now >= self.deadline:
+            return PoolSelection(None, None, "responses-author-quote-deadline-expired")
+        return select_route(candidate, routes=(self.route,),
+                            observations=(observation,) if type(observation) is RouteAvailability else (),
+                            now=now.timestamp(), owner_paused=False, pending_original=False,
+                            registered_clients={"openai-responses": "responses"})
+
+    async def __call__(self, call: ModelCall) -> ModelResult:
+        request, prepared, tools, before_sha256 = await self._prepare(call)
+        route, api, turn = self.route, self.api_route, request.turn
         entered = False
         try:
             async with self.reserve_author(request) as enrolled:
@@ -101,7 +154,7 @@ class OpenAIResponsesAuthorSender:
                 async with asyncio.timeout((self.deadline - now).total_seconds()):
                     reply = await held.send_once(request)
                 response_id, edit = _parse_edit(request, reply, self.max_output_tokens)
-            after = await tools.replace_text(self.path, expected_sha256=before["sha256"], **edit)
+            after = await tools.replace_text(self.path, expected_sha256=before_sha256, **edit)
             text = json.dumps({"path": self.path, "sha256": after["sha256"]}, sort_keys=True)
             result = ModelResult(turn, response_id, text)
             receipt = await capture_author_postimage(prepared, result, call.assert_current)
