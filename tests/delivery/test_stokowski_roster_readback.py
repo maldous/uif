@@ -104,6 +104,19 @@ class RosterReadbackTest(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0)
         self.assertIn(self.route.route_id, self.roster._current())
 
+    def test_installed_dynamic_assess_retirement_updates_projection(self):
+        route = replace(self.route, roles=frozenset({"assess"}))
+        adapter = Adapter(route, self.forbidden, self.forbidden)
+        notices = []
+        self.discover._roster_notice = lambda: notices.append(self.view())
+        self.discover.replace_ordinary_assessment_adapters((adapter,))
+        self.discover._observation_at[route.route_id] = 120
+        self.discover.replace_ordinary_assessment_adapters(())
+        self.assertEqual(len(notices), 2)
+        self.assertIn(route.model, [r["model"] for r in notices[0]["routes"]])
+        self.assertNotIn(route.model, [r["model"] for r in notices[1]["routes"]])
+        self.assertNotIn(route.route_id, self.discover._observation_at)
+
     def test_bound_per_role_does_not_starve_independent_roles(self):
         self.discover.adapters = tuple(
             Adapter(replace(self.fixed, route_id=f"route-{i}", model=f"stock-{i}"),

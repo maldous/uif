@@ -134,6 +134,7 @@ class NormalProviderDiscovery:
                 task.cancel()
             self._state.pop(key, None)
             self._evidence.pop(key, None)
+            self._observation_at.pop(key, None)
         self.adapters = (*retained, *proposed.values())
         self._dynamic_assessment_ids = frozenset(proposed)
         if self._running:
@@ -142,6 +143,11 @@ class NormalProviderDiscovery:
                     task = asyncio.create_task(self._poll(adapter))
                     task.add_done_callback(self._drain)
                     self._dynamic_pollers[key] = task
+        if self._roster_notice is not None:
+            try:
+                self._roster_notice()
+            except Exception:
+                pass  # Readback is never required for roster replacement.
 
     @staticmethod
     def _drain(task):
