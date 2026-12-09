@@ -14,7 +14,8 @@ from pathlib import Path
 import re
 from typing import Callable
 
-from .native_model_adapter import ModelResult, TurnKey, Unavailable, UnconfirmedTurn
+from .native_model_adapter import (ModelResult, OpenAIAssessTerminalFailure, TurnKey,
+                                   Unavailable, UnconfirmedTurn)
 from .openai_quota_admission import ApiRoute
 from .stokowski_native_provider_runner import ModelCall, NativeStage
 from .stokowski_openai_assess_owner_store import ResponsesOriginalStore, _ids
@@ -583,8 +584,31 @@ async def read_metered_model_set(*, socket_path, owner_uid, current_owner_pid):
             except OSError:
                 pass
 
+def _terminal_assess_failure(reply, locator, turn):
+    status = reply.http_status
+    if 300 <= status <= 599:
+        reason = "http-error"
+    elif status == 200:
+        try:
+            envelope = json.loads(reply.body)
+        except (UnicodeError, ValueError):
+            return None
+        if (type(envelope) is not dict or envelope.get("object") != "response"
+                or envelope.get("model") != locator["model"]
+                or envelope.get("service_tier") != "default"
+                or type(envelope.get("id")) is not str
+                or re.fullmatch(r"resp_[A-Za-z0-9_-]{1,200}", envelope["id"]) is None
+                or envelope.get("status") not in {"failed", "incomplete"}):
+            return None
+        reason = "provider-" + envelope["status"]
+    else:
+        return None
+    return OpenAIAssessTerminalFailure(turn, locator["attempt_key"], locator["original"], status,
+                                       sha256(reply.body).hexdigest(), reason)
+
+
 async def observe_metered_assess_original(*, socket_path, owner_uid, current_owner_pid, locator, turn):
-    """Read one exact completed report without retaining or resending its prompt."""
+    """Read one exact terminal Assess outcome without resending its prompt."""
     if (type(locator) is not dict or set(locator) != {
             "schema", "operation", "attempt_key", "original", "model", "max_output_tokens"}
             or locator["schema"] != "uif.openai-metered-assess.original/1"
@@ -623,6 +647,9 @@ async def observe_metered_assess_original(*, socket_path, owner_uid, current_own
     proof_only = ResponsesRequest(turn, ApiRoute("", "", "", turn.model, "responses.create"),
                                   utcnow(), b"")
     reply = _reply(row, proof_only)
+    failure = _terminal_assess_failure(reply, locator, turn)
+    if failure is not None:
+        return failure
     if json.loads(reply.body).get("service_tier") != "default":
         raise Unavailable("Provider did not confirm priced Standard processing")
     receipt, content = _completed_response(proof_only, reply, locator["max_output_tokens"])

@@ -4503,35 +4503,66 @@ def install_sinks(orchestration, composition, *, ordinary_completion_signal=None
         text = record.get('result_text')
         raw = text.encode('utf-8') if type(text) is str else b''
         intent, receipt = record.get('provider_intent'), record.get('provider_receipt')
+        failed_original = 'assessment_terminal_failure' in record
         require(record.get('assess_only') is True and record.get('phase') == 'report-unknown'
                 and record.get('state') == 'assess' and record.get('run') == run
                 and record.get('scope_sha256') == grant.scope_sha256
                 and record.get('session_id') == original.attempt_id
-                and record.get('original_status') == 'succeeded'
                 and record.get('report_posted') is False and not record.get('attempted')
-                and record.get('expected_report_body') is None
-                and not record.get('publication_event')
-                and 0 < len(raw) <= 256 * 1024
-                and sha256(raw).hexdigest() == record.get('assessment_result_sha256')
-                and type(intent) is dict and type(receipt) is dict and intent.get('role') == 'assess'
-                and bool(receipt.get('session_id'))
-                and receipt == dict(intent, session_id=receipt['session_id']),
+                and record.get('expected_report_body') is None and not record.get('publication_event')
+                and type(intent) is dict and intent.get('role') == 'assess',
                 'authority_assess_only_retained_result')
+        if failed_original:
+            from ..native_model_adapter import OpenAIAssessTerminalFailure, TurnKey
+            from ..stokowski_native_assess_recovery import validate_locator, validate_terminal_failure
+            failure = record['assessment_terminal_failure']
+            require(type(failure) is dict and record.get('original_status') == 'failed'
+                    and not raw and record.get('assessment_result_sha256') is None
+                    and receipt is None, 'authority_assess_only_retained_failure')
+            locator = validate_locator(record.get('assess_original'), intent)
+            turn = TurnKey(issue.id, 'assess', run, record['assess_attempt'],
+                           intent['invocation'], intent['client'], intent['model'])
+            typed = OpenAIAssessTerminalFailure(turn, failure['attempt_key'], failure['original'],
+                       failure['http_status'], failure['response_sha256'], failure['reason'])
+            require(failure == validate_terminal_failure(typed, locator, turn),
+                    'authority_assess_only_retained_failure')
+            from .assess_only_completion import render
+            result_sha = digest(failure)
+        else:
+            require(record.get('original_status') == 'succeeded' and 0 < len(raw) <= 256 * 1024
+                    and sha256(raw).hexdigest() == record.get('assessment_result_sha256')
+                    and type(receipt) is dict and bool(receipt.get('session_id'))
+                    and receipt == dict(intent, session_id=receipt['session_id']),
+                    'authority_assess_only_retained_result')
+            result_sha = sha256(raw).hexdigest()
         path = composition.verify_workspace(owner, issue, grant)
         require(await asyncio.to_thread(composition.current_no_write, original)
                 and composition.bound_assess_only(owner, issue, attempt) is not None,
                 'authority_assess_only_claim_changed')
         key = grant.claim(composition.remote.identity).request_id
         args = {'fence': asdict(original.lease.fence), 'attempt_id': original.attempt_id,
-                'run': run, 'intent_sha256': digest(intent), 'result_sha256': sha256(raw).hexdigest()}
-        expected = digest({'schema': 'uif.assess-only-no-write-completion/1', **args,
-                           'report': {'kind': 'suppressed'}})
+                'run': run, 'intent_sha256': digest(intent), 'result_sha256': result_sha}
+        if failed_original:
+            args['disposition'] = 'provider-terminal-failure'
+            completion_schema = 'uif.assess-only-no-write-failure-completion/1'
+            request_schema = 'uif.assess-only-failure-attestation/1'
+        else:
+            completion_schema = 'uif.assess-only-no-write-completion/1'
+            request_schema = 'uif.assess-only-attestation/1'
+        expected = digest({'schema': completion_schema, **args, 'report': {'kind': 'suppressed'}})
         request = dict(args, claim_request_id=key, grant_sha256=grant.expected_grant_sha256)
-        request['request_id'] = digest({'schema': 'uif.assess-only-attestation/1', **request})
+        request['request_id'] = digest({'schema': request_schema, **request})
+        if failed_original:
+            original_bytes = wire({'schema': 'uif.assess-only-failed-original/1',
+                                   'control_request': request, 'intent': intent, 'failure': failure})
+            # Validate with the enrolled Control renderer before publishing a
+            # protected new document. Never replace a conflicting original.
+            render(original_bytes, sha256(original_bytes).hexdigest(), asdict(original.lease))
+        else:
+            original_bytes = wire({'schema': 'uif.assess-only-result/1', 'control_request': request,
+                                   'intent': intent, 'provider_receipt': receipt, 'result_text': text})
         directory = path / '.git/uif-original-effects'
-        _retain_handoff_original(directory, key + '.assess-only-result',
-            wire({'schema': 'uif.assess-only-result/1', 'control_request': request,
-                  'intent': intent, 'provider_receipt': receipt, 'result_text': text}), 512 * 1024)
+        _retain_handoff_original(directory, key + '.assess-only-result', original_bytes, 512 * 1024)
         try:
             from .assess_only_completion import bind_assess_control_wake_sender
             from .ordinary_owner_transport import OwnerEndpoint
@@ -4559,8 +4590,8 @@ def install_sinks(orchestration, composition, *, ordinary_completion_signal=None
             record['phase'] = 'report-unknown'
             record.pop('assess_only_completion_sha256', None)
             raise
-        attempt.error = None
-        attempt.status = 'succeeded'
+        attempt.error = 'Assess original ended with a verified provider failure' if failed_original else None
+        attempt.status = 'failed' if failed_original else 'succeeded'
         owner._finish_worker_bookkeeping(issue, attempt)
         owner.claimed.discard(issue.id)
         try:

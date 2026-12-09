@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 import re
 
-from .native_model_adapter import ModelResult, TurnKey, UnconfirmedTurn
+from .native_model_adapter import ModelResult, OpenAIAssessTerminalFailure, TurnKey, UnconfirmedTurn
 
 _SHA = re.compile(r"[a-f0-9]{64}")
 _WORKERS = "uif.workers-free-assess.original/1"
@@ -48,6 +48,22 @@ async def read_result(locator, turn, *, workers=None, openai=None):
     if locator["schema"] == _OPENAI and openai is not None:
         return await openai(locator=locator, turn=turn)
     return None
+
+
+def validate_terminal_failure(failure, locator, turn):
+    if (locator["schema"] != _OPENAI or type(failure) is not OpenAIAssessTerminalFailure
+            or (failure.turn, failure.attempt_key, failure.original)
+            != (turn, locator["attempt_key"], locator["original"])
+            or type(failure.response_sha256) is not str or not _SHA.fullmatch(failure.response_sha256)
+            or type(failure.http_status) is not int
+            or not ((failure.reason == "http-error" and 300 <= failure.http_status <= 599)
+                    or (failure.reason in {"provider-failed", "provider-incomplete"}
+                        and failure.http_status == 200))):
+        raise ValueError("Retained Assess failure does not identify the exact OpenAI original")
+    return {"provider": "openai-responses-capped", "operation": turn.invocation, "model": turn.model,
+            "attempt_key": failure.attempt_key, "original": failure.original,
+            "http_status": failure.http_status, "response_sha256": failure.response_sha256,
+            "reason": failure.reason}
 
 
 def _save(owner, issue, record, updated):
@@ -127,7 +143,8 @@ def bind_native_assess_original_recovery(orchestration, composition, *, workers=
         record = getattr(attempt, "settlement_record", None)
         if not (type(record) is dict and record.get("assess_only") is True and "assess_original" in record
                 and record.get("phase") == "report-unknown"
-                and record.get("assessment_result_sha256") is None):
+                and record.get("assessment_result_sha256") is None
+                and "assessment_terminal_failure" not in record):
             return await resume(owner, issue, attempt)
         try:
             pair = await asyncio.to_thread(recover_pair, owner, issue, attempt)
@@ -146,24 +163,30 @@ def bind_native_assess_original_recovery(orchestration, composition, *, workers=
             turn = TurnKey(issue.id, "assess", record["run"], record["assess_attempt"],
                            binding["invocation"], binding["client"], binding["model"])
             result = await read_result(locator, turn, workers=workers, openai=openai)
-            if (type(result) is not ModelResult or result.turn != turn
-                    or type(result.session_id) is not str or not 0 < len(result.session_id) <= 256
-                    or not result.session_id.strip()
-                    or type(result.text) is not str or not result.text.strip() or result.author_receipt is not None
-                    or result.stock_author_proof is not None):
-                return False
-            raw = result.text.encode("utf-8")
-            if (not 0 < len(raw) <= _MAX_RESULT or record != original
-                    or not await scoped_current(owner, issue, attempt, record, pair, recover=True)
+            if (record != original or not await scoped_current(owner, issue, attempt, record, pair, recover=True)
                     or record != original):
                 return False
-            receipt = dict(binding, session_id=result.session_id)
-            updated = dict(record, provider_receipt=receipt, result_text=result.text,
-                           assessment_result_sha256=sha256(raw).hexdigest(),
-                           original_status="succeeded", report_posted=False)
-            _save(owner, issue, record, updated)
-            attempt.result_text = result.text
-            attempt.native_provider_receipt = receipt
+            if type(result) is OpenAIAssessTerminalFailure:
+                failure = validate_terminal_failure(result, locator, turn)
+                _save(owner, issue, record, dict(record, assessment_terminal_failure=failure,
+                                                 original_status="failed", report_posted=False))
+            else:
+                if (type(result) is not ModelResult or result.turn != turn
+                        or type(result.session_id) is not str or not 0 < len(result.session_id) <= 256
+                        or not result.session_id.strip()
+                        or type(result.text) is not str or not result.text.strip() or result.author_receipt is not None
+                        or result.stock_author_proof is not None):
+                    return False
+                raw = result.text.encode("utf-8")
+                if (not 0 < len(raw) <= _MAX_RESULT or record != original):
+                    return False
+                receipt = dict(binding, session_id=result.session_id)
+                updated = dict(record, provider_receipt=receipt, result_text=result.text,
+                               assessment_result_sha256=sha256(raw).hexdigest(),
+                               original_status="succeeded", report_posted=False)
+                _save(owner, issue, record, updated)
+                attempt.result_text = result.text
+                attempt.native_provider_receipt = receipt
         except Exception:
             # The original may still have run; unknown never permits replay.
             orchestration.logger.warning("Exact Assess original remains held for %s", issue.identifier)

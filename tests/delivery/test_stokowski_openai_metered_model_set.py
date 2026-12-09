@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from uif.native_model_adapter import TurnKey, Unavailable
+from uif.native_model_adapter import OpenAIAssessTerminalFailure, TurnKey, Unavailable
 from uif.openai_quota_admission import ApiRoute
 from uif import stokowski_openai_metered_assess as metered
 
@@ -153,6 +153,45 @@ class MeteredModelSetTests(unittest.IsolatedAsyncioTestCase):
                 **self.options(), locator=locator, turn=turn), result)
         with self.store._open() as db:
             self.assertEqual(db.execute("select count(*) from original").fetchone(), (1,))
+
+    async def test_exact_observe_distinguishes_terminal_failure_and_does_not_refund(self):
+        cases = [(429, b'{"error":{"message":"fixture"}}', "http-error")]
+        for reason in ("failed", "incomplete"):
+            cases.append((200, json.dumps({"object": "response", "model": self.route.model,
+                         "id": "resp_error", "status": reason, "service_tier": "default"}).encode(),
+                          "provider-" + reason))
+        for run, (status, body, reason) in enumerate(cases, start=1):
+            with self.subTest(reason=reason):
+                turn = TurnKey("11111111-1111-1111-1111-111111111111", "assess", run, 0,
+                               "failed-operation", "responses", self.route.model)
+                req = metered.ResponsesRequest(turn, self.route, self.instant + timedelta(seconds=5),
+                                              metered.metered_body(self.route.model, "protected fixture", 32))
+                attempt, original = metered._ids(req)
+                # Different fixtures use independently entered operations; leave
+                # the cumulative ledgers untouched after observing each one.
+                with self.store._open() as db:
+                    db.execute("INSERT INTO original VALUES (?,?,?,?,?,?,'terminal',?,?,?)",
+                               (attempt, original, "org", "project", self.instant.timestamp(), 55,
+                                status, body, sha256(body).hexdigest()))
+                    db.execute("INSERT INTO metered_original_model VALUES (?,?)", (attempt, self.route.model))
+                locator = {"schema": "uif.openai-metered-assess.original/1", "operation": turn.invocation,
+                           "attempt_key": attempt, "original": original, "model": self.route.model,
+                           "max_output_tokens": 32}
+                before = self.store.budget(now=self.instant)
+                result = await metered.observe_metered_assess_original(
+                    **self.options(), locator=locator, turn=turn)
+                self.assertEqual(result, OpenAIAssessTerminalFailure(turn, attempt, original, status,
+                                                                    sha256(body).hexdigest(), reason))
+                self.assertIsNone(await metered.observe_metered_assess_original(
+                    **self.options(), locator=dict(locator, original="b" * 64), turn=turn))
+                self.assertEqual(before, self.store.budget(now=self.instant))
+
+    def test_unknown_200_envelopes_are_not_failure_evidence(self):
+        turn = TurnKey("11111111-1111-1111-1111-111111111111", "assess", 1, 0,
+                       "failure-check", "responses", self.route.model)
+        for partial in (b"not-json", b'{"status":"failed"}', b'{"object":"response","status":"queued"}'):
+            self.assertIsNone(metered._terminal_assess_failure(
+                metered.ResponsesReply(None, 200, partial), {"model": self.route.model}, turn))
 
     async def test_credential_unavailable_never_reserves_after_valid_approval(self):
         self.server.close()
