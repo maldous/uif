@@ -3,11 +3,14 @@ from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 
-from uif.provider_discovery import Adapter
+from uif.provider_discovery import Adapter, NormalProviderDiscovery
 from uif.provider_pool import ProviderRoute
 from uif.stokowski_cloudflare.stock_codex import StockCodexBinding, StockCodexRoute
 from uif.stokowski_dynamic_roster import ProviderEnrollment
-from uif.stokowski_foo_stock_catalogue import _read_pages, bind_catalogued_stock_owner, read_enrolled_stock_catalogue
+from uif.stokowski_foo_stock_catalogue import (
+    _read_pages, bind_catalogued_stock_owner, mount_current_stock_assess_catalogue, read_enrolled_stock_catalogue,
+)
+from uif.stokowski_mixed_routing import MixedRoutingRelease
 from uif.stokowski_foo_stock_model_feed import FooStockModelObservation, FooStockModelOwner
 from uif.stokowski_native_stock_assessment import StockNativeAssessmentPort
 from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
@@ -62,7 +65,7 @@ class CatalogueReadTest(IsolatedAsyncioTestCase):
         rpc = AsyncMock()
         rpc.request.side_effect = [{}, page(model("model-a"))]
         with (patch(_MOD+"._StockRPC", return_value=rpc),
-              patch(_MOD+"._socket_identity", side_effect=[20, 20]),
+              patch(_MOD+"._catalogue_peer", side_effect=[20, 20]),
               patch(_MOD+"._binary_matches", return_value=True),
               patch(_MOD+"._account", new_callable=AsyncMock) as checks):
             self.assertEqual(await read_enrolled_stock_catalogue(peer), frozenset({"model-a"}))
@@ -90,3 +93,17 @@ class CatalogueReadTest(IsolatedAsyncioTestCase):
             self.assertEqual(await owner.read_qualified(), (existing,))
         with patch(_MOD+".read_enrolled_stock_catalogue", new=AsyncMock(return_value=frozenset())):
             self.assertEqual(await owner.read_qualified(), ())
+
+    async def test_current_live_mount_is_metadata_only_and_preserves_sender(self):
+        _, peer = self.fixture()
+        base = MixedRoutingRelease(NormalProviderDiscovery((), clock=lambda: 100, interval=10, timeout=5),
+                                   peer.owner, stock_assessment=peer)
+        active = mount_current_stock_assess_catalogue(base)
+        self.assertIs(active.stock_assessment, peer)
+        self.assertEqual(active.discovery.adapters, base.discovery.adapters)
+        self.assertIs(mount_current_stock_assess_catalogue(active), active)
+        with patch(_MOD+".read_enrolled_stock_catalogue", new=AsyncMock(return_value=frozenset({"model-a", "model-b"}))):
+            self.assertEqual(await active.discovery.diagnostics[-1].read(), {
+                "visible_models": 2, "enrolled_model": "model-a", "enrolled_model_visible": True,
+                "additional_models_enrolled": False,
+            })

@@ -7,14 +7,18 @@ the exact role, model ports and their independent observations.
 
 import asyncio
 import re
+import socket
+import struct
 from dataclasses import replace
 
 from .handoff_store import Hold, wire
+from .provider_discovery import MetadataAdapter, NormalProviderDiscovery
 from .stokowski_cloudflare.stock_codex import StockCodexBinding, _StockRPC
 from .stokowski_dynamic_roster import ProviderEnrollment
 from .stokowski_foo_stock_model_feed import (
     FooStockModelObservation, FooStockModelOwner, stock_assess_model_feed, stock_author_model_roster_ports,
 )
+from .stokowski_mixed_routing import MixedRoutingRelease
 from .stokowski_native_stock_assessment import StockNativeAssessmentPort
 from .stokowski_native_stock_author import (
     StockNativeAuthorPort, _account, _binary_matches, _socket_identity, _verify_private_login,
@@ -55,6 +59,21 @@ async def _read_pages(rpc):
     raise ValueError("Stock model catalogue exceeded bounded complete refresh")
 
 
+def _catalogue_peer(connection, port):
+    if type(port) is StockNativeAuthorPort:
+        return _socket_identity(connection, port.owner_pid)
+    # Foo's dedicated Assess port carries a root-sealed UID and verifier.
+    # The older built-in port has the existing workstation UID 1000.
+    sock = connection.transport.get_extra_info("socket")
+    if sock.family != socket.AF_UNIX:
+        raise ValueError("Expected the protected local Assess catalogue listener")
+    raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"))
+    pid, uid, _gid = struct.unpack("iII", raw)
+    if pid <= 0 or uid != getattr(port, "peer_uid", 1000) or port.owner_pid() != pid:
+        raise ValueError("Protected Assess catalogue peer differs")
+    return pid
+
+
 async def read_enrolled_stock_catalogue(port):
     """Observe the protected provider's catalogue with no model execution."""
     if (type(port) not in (StockNativeAssessmentPort, StockNativeAuthorPort)
@@ -65,9 +84,10 @@ async def read_enrolled_stock_catalogue(port):
         async with asyncio.timeout(5):
             async with stock._connect(stock.socket_path, uri="ws://localhost/rpc", proxy=None,
                                       max_size=256 * 1024, close_timeout=1) as connection:
-                pid = _socket_identity(connection, port.owner_pid)
+                pid = _catalogue_peer(connection, port)
+                binary_matches = getattr(port, "binary_matches", _binary_matches)
                 if (port.credential_epoch() != route.credential_epoch_sha256
-                        or not await asyncio.to_thread(_binary_matches, pid, route.client_build_sha256)):
+                        or not await asyncio.to_thread(binary_matches, pid, route.client_build_sha256)):
                     return None
                 rpc = _StockRPC(connection, stock.route.plan_type)
                 await rpc.request("initialize", {
@@ -83,7 +103,7 @@ async def read_enrolled_stock_catalogue(port):
                 if type(port) is StockNativeAuthorPort:
                     await _verify_private_login(rpc, port)
                 if (port.credential_epoch() != route.credential_epoch_sha256
-                        or _socket_identity(connection, port.owner_pid) != pid):
+                        or _catalogue_peer(connection, port) != pid):
                     return None
                 return models
     except (Hold, OSError, KeyError, TypeError, ValueError, TimeoutError, stock._connection_error):
@@ -133,3 +153,39 @@ def compose_stock_catalogued_assessment(base, *, owner, enrolled_peer):
 def compose_stock_catalogued_author(*, owner, enrolled_peer):
     """Connect an enrolled private writer and retain exact terminal readback."""
     return stock_author_model_roster_ports(bind_catalogued_stock_owner(owner, enrolled_peer=enrolled_peer))
+
+
+def mount_current_stock_assess_catalogue(release):
+    """Activate metadata-only discovery for the existing enrolled assessor.
+
+    The static sender remains intact even if the catalogue is unavailable.
+    This does not enroll any catalogue model, change a policy, or require
+    catalogue availability for the currently approved assessment route.
+    """
+    if type(release) is not MixedRoutingRelease or type(release.discovery) is not NormalProviderDiscovery:
+        raise ValueError("Expected the existing Foo mixed release")
+    peer = release.stock_assessment
+    if peer is None:
+        return release
+    if type(peer) is not StockNativeAssessmentPort:
+        raise ValueError("Expected the existing protected Foo stock assessor")
+    discovery = release.discovery
+    name = "codex-stock-assess-catalogue"
+    if any(adapter.route_id == name for adapter in discovery.diagnostics):
+        return release
+
+    async def read():
+        models = await read_enrolled_stock_catalogue(peer)
+        if models is None:
+            return None
+        return {
+            "visible_models": len(models),
+            "enrolled_model": peer.route.model,
+            "enrolled_model_visible": peer.route.model in models,
+            "additional_models_enrolled": False,
+        }
+
+    return replace(release, discovery=NormalProviderDiscovery(
+        discovery.adapters, clock=discovery.clock, interval=discovery.interval, timeout=discovery.timeout,
+        diagnostics=(*discovery.diagnostics, MetadataAdapter(name, read, lambda value, **_: value)),
+    ))
