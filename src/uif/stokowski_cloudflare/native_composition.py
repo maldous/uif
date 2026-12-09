@@ -519,15 +519,31 @@ class NativeComposition:
                 and record.get('atomic_claim_renewal', False)
                     is getattr(self.remote, 'atomic_claim_renewal', False),
                 'authority_installation_changed')
+        if 'assignments' not in record:
+            return record
         from .stock_codex import StockCodexBinding
-        if type(getattr(self, 'managed_codex', None)) is StockCodexBinding:
-            from .native_provisioned_assignments import AssignmentView, owner_record_ids
-            from .ordinary_provisioning import PROVISIONING_ROOT
-            record['assignments'] = AssignmentView(record['assignments'],
-                lambda issue, prefilter=None: self._provisioned_record(
-                    issue, record['coordinator_epoch'], record['workspace_id'], prefilter=prefilter),
-                lambda: owner_record_ids(PROVISIONING_ROOT))
+        from .native_provisioned_assignments import AssignmentView, owner_record_ids
+        from .ordinary_provisioning import PROVISIONING_ROOT
+        stock = type(getattr(self, 'managed_codex', None)) is StockCodexBinding
+        # The protected receiver can provision a bounded no-write Assess with
+        # any enrolled assessor. Other ordinary stages keep their stock profile.
+        def lookup(issue, prefilter=None):
+            def admitted(value):
+                return ((stock or self._is_assess_only_record(value))
+                        and (prefilter is None or prefilter(value)))
+            return self._provisioned_record(issue, record['coordinator_epoch'],
+                                            record['workspace_id'], prefilter=admitted)
+        record['assignments'] = AssignmentView(record['assignments'], lookup,
+                                                lambda: owner_record_ids(PROVISIONING_ROOT))
         return record
+
+    @staticmethod
+    def _is_assess_only_record(value):
+        if value is None or value['project'] != 'UIF':
+            return False
+        stages = value['admissions']
+        return (set(stages) == {'assess'} and stages['assess']['read_paths'] == []
+                and stages['assess']['write_roots'] == [])
 
     def _provisioned_record(self, issue_id, epoch, workspace_id, *, prefilter=None):
         from .native_provisioned_assignments import owner_record
@@ -548,14 +564,14 @@ class NativeComposition:
 
     def ordinary_admissions(self, project, issue_id, scope_sha):
         from .stock_codex import StockCodexBinding
-        if type(getattr(self, 'managed_codex', None)) is not StockCodexBinding:
-            return {}
         record = self.installation()
-        if issue_id in record['assignments']:
+        if 'assignments' not in record or issue_id in record['assignments']:
             return {}  # The already commissioned static original wins.
         selected = self._provisioned_record(issue_id, record['coordinator_epoch'], record['workspace_id'])
         if (selected is None or selected['project'] != project
-                or selected['assignment']['scope_sha256'] != scope_sha):
+                or selected['assignment']['scope_sha256'] != scope_sha
+                or (type(getattr(self, 'managed_codex', None)) is not StockCodexBinding
+                    and not self._is_assess_only_record(selected))):
             return {}
         return selected['admissions']
 
@@ -702,9 +718,15 @@ class NativeComposition:
         data = installation['assignments'].get(issue_id)
         if data is None or data.get('project', 'OffMenu') != project or data['scope_sha256'] != scope_sha:
             return None
+        dynamic = issue_id not in installation['assignments']
+        selected = self._provisioned_record(issue_id, installation['coordinator_epoch'],
+                                            installation['workspace_id']) if dynamic else None
+        if dynamic and (selected is None or selected['assignment'] != data):
+            return None
         if project != 'OffMenu':
             from .stock_codex import StockCodexBinding
-            if (type(self.managed_codex) is not StockCodexBinding or self.remote.routes
+            if ((type(self.managed_codex) is not StockCodexBinding and not self._is_assess_only_record(selected))
+                    or self.remote.routes
                     or any(key in data for key in ('fresh_assessment', 'recipient_original',
                                                    'source_overlays', 'publisher', 'publisher_target'))
                     or data.get('review_of')):
@@ -713,12 +735,8 @@ class NativeComposition:
             # Initial-claim dispatch and its local journal use a different original.
             return None
         grant = self._assignment_grant(issue_id, scope_sha, installation, data)
-        if issue_id not in installation['assignments']:
+        if dynamic:
             from dataclasses import replace
-            selected = self._provisioned_record(issue_id, installation['coordinator_epoch'],
-                                                installation['workspace_id'])
-            if selected is None or selected['assignment'] != data:
-                return None
             grant = replace(grant, expected_grant_sha256=selected['grant_sha256'])
         return grant
 
