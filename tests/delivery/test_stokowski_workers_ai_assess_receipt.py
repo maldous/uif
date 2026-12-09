@@ -59,6 +59,7 @@ class WorkerReceiptTests(IsolatedAsyncioTestCase):
             stage.scope_sha256, OPERATION, "ordinary-software", "assess", "new", (route.route_id,))
         obs = cutoff.RouteAvailability(route, req, "available", 1, 2, "6" * 64, True, True, True)
         sender = await cutoff.Bound(route, 980).reserve_sender(stage, cutoff.PoolSelection(route, obs, None))
+        self.assertEqual(sender.selected_route, route)
         call = cutoff.ModelCall(
             cutoff.TurnKey(ISSUE, "assess", 1, 0, OPERATION, "workers-ai", MODEL),
             stage, "assess this", None, None, current)

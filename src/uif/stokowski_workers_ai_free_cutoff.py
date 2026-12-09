@@ -184,7 +184,7 @@ class Bound:
                 raise UnconfirmedTurn("Observe the same Workers AI original; do not replay") from None
 
         return ReservedSender(stage, self.route.route_id, self.route.client,
-                              self.route.model, operation, invoke)
+                              self.route.model, operation, invoke, selected_route=self.route)
 
 
 def compose(release, *, uid, credential_epoch, owner_sha):
