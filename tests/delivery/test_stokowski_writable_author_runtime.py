@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
-from uif.effect_authority import AuthorityIdentity, ClaimFence, Completion, Lease, ReleaseReceipt, Scope, SourcePin
+from uif.effect_authority import AuthorityIdentity, ClaimFence, Completion, Lease, ReleaseReceipt, ReleaseRequest, Scope, SourcePin
 from uif.handoff_store import Hold, decode, digest
 from uif.provider_pool import ProviderRoute
 from uif.quota_handoff import LinearKey
@@ -47,42 +47,67 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.remote = SimpleNamespace(
             identity=identity, read_claim=Mock(return_value=self.claim), acquire=Mock(return_value=self.claim),
             verify_claim=Mock(return_value=True), clock=Mock(return_value=datetime.fromtimestamp(1000, timezone.utc)),
-            release=Mock(), transport=SimpleNamespace(request=Mock()))
+            submit_journaled_historical_release=Mock(), observe_release_in_realm=Mock(return_value=None),
+            status=Mock(return_value={"installation_sha256": "1" * 64, "commissioned_sha256": "1" * 64}),
+            transport=SimpleNamespace(request=Mock()))
+        self.remote.historical_release_request = lambda completion: ReleaseRequest(
+            identity, completion, digest({"release": asdict(completion)}))
         self.composition = SimpleNamespace(remote=self.remote, _running=ContextVar("running", default=None),
                                            _private_postimages={}, _seen_fences={})
         self.owner = SimpleNamespace(project_name="UIF", running={}, retry_attempts={}, claimed=set(),
-            _issue_state_runs={self.issue.id: 3}, _finish_worker_bookkeeping=Mock(),
+            _issue_state_runs={self.issue.id: 3}, _finish_worker_bookkeeping=Mock(), _save_settlement=Mock(),
             cfg=SimpleNamespace(workspace=SimpleNamespace(resolved_root=lambda: self.root)),
             pool=SimpleNamespace(is_paused=Mock(return_value=False)))
         self.read_admission = Mock(return_value=self.admission)
         self.observe_workspace = Mock()
         self.read_control = AsyncMock(return_value=None)
-        self.callbacks = bind_writable_author_runtime(composition=self.composition, native_uid=1000,
-            read_admission=self.read_admission, observe_workspace=self.observe_workspace,
-            resolve_terminal_route=lambda admission, provider: self.route, read_control_completion=self.read_control)
+        self.callbacks = self.restart()
         self.provider = {"route_id": self.route.route_id, "client": self.route.client, "model": self.route.model,
                          "role": "author", "invocation": "0" * 32, "session_id": "provider-session",
                          "author_workspace_receipt": "{}"}
         self.attempt = SimpleNamespace(attempt=0, status="succeeded", state_name="investigate",
             workspace_path=str(self.workspace), native_provider_receipt=self.provider,
-            settlement_record={"provider_receipt": self.provider})
+            settlement_record={"provider_receipt": self.provider, "scope_sha256": self.assignment.scope_sha256,
+                "scoped_author_original": {"attempt_id": self.claim.attempt_id,
+                    "scope_sha256": self.assignment.scope_sha256,
+                    "workspace_sha256": self.admission.placement_sha256}})
         self.receipt = SimpleNamespace(issue_id=self.issue.id, identifier=self.issue.identifier,
             scope_sha256=self.assignment.scope_sha256, stage="investigate", role="author", run=3, attempt=0,
             base_commit=source.head, workspace_directory=inode, preimage=(SimpleNamespace(path="src/owned.py"),))
         self.evidence = self.workspace / ".git/uif-original-effects"
 
-    async def settle(self):
+    def restart(self):
+        return bind_writable_author_runtime(composition=self.composition, native_uid=1000,
+            read_admission=self.read_admission, observe_workspace=self.observe_workspace,
+            resolve_terminal_route=lambda admission, provider: self.route, read_control_completion=self.read_control,
+            read_retained_decision=self.read_admission)
+
+    def enter(self):
+        self.remote.read_claim.side_effect = (None, self.claim)
+        with patch(_MODULE + "._placement"):
+            with self.callbacks.bind_author_dispatch(self.owner, self.issue, self.admission):
+                pass
+        self.remote.read_claim.side_effect = None
+
+    async def settle(self, *, cold=False, verify=False):
         self.owner.running[self.issue.id] = self.attempt
         self.owner.claimed.add(self.issue.id)
         with patch(_MODULE + ".restore_native_author_receipt", return_value=self.receipt), patch(
                 _MODULE + ".observe_author_candidate", return_value="b" * 64):
-            return await self.callbacks.settle_author_dispatch(self.owner, self.issue, self.attempt, self.admission)
+            args = (self.owner, self.issue, self.attempt, None if cold else self.admission)
+            if verify:
+                return await self.callbacks.settle_author_dispatch(*args)
+            def proof(*_, **__):
+                original, = self.evidence.glob("*.author-only-terminal")
+                return decode(original.read_bytes())["candidate_sha256"]
+            with patch(_MODULE + ".read_author_terminal_proof", side_effect=proof):
+                return await self.callbacks.settle_author_dispatch(*args)
 
     async def test_bind_acquires_exact_original_and_restores_core_context(self):
         self.assertIsNone(self.callbacks.resolve_author_admission(self.claim))
         self.remote.read_claim.side_effect = (None, self.claim)
         with patch(_MODULE + "._placement") as placement:
-            with patch(_MODULE + ".workspace_recovery_digest", return_value="abc"):
+            with patch(_MODULE + ".workspace_recovery_digest", return_value="a" * 64):
                 with self.callbacks.bind_author_dispatch(self.owner, self.issue, self.admission):
                     self.assertEqual(self.composition._running.get(), (self.assignment, self.claim))
         self.remote.acquire.assert_called_once_with(self.assignment, self.claim.attempt_id, project="UIF")
@@ -108,46 +133,105 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.remote.acquire.assert_not_called()
 
     async def test_unknown_control_retains_terminal_without_release_or_transition(self):
+        self.enter()
         self.assertFalse(await self.settle())
         saved, = self.evidence.glob("*.author-only-terminal")
         self.assertIsNone(decode(saved.read_bytes())["successor"])
         self.assertEqual(self.attempt.status, "settling")
-        self.remote.release.assert_not_called()
+        self.remote.submit_journaled_historical_release.assert_not_called()
         self.owner._finish_worker_bookkeeping.assert_not_called()
 
     async def test_acceptance_without_exact_shared_receipt_does_not_release(self):
+        self.enter()
         completion = Completion(self.claim.lease.fence, True, "9" * 64)
         self.read_control.side_effect = lambda _, sha: AuthorControlCompletion(completion, sha)
         self.remote.transport.request.return_value = None
         self.assertFalse(await self.settle())
-        self.remote.release.assert_not_called()
+        self.remote.submit_journaled_historical_release.assert_not_called()
 
     async def test_exact_control_and_verified_shared_completion_release_original(self):
         self.remote.read_claim.side_effect = (None, self.claim)
-        with patch(_MODULE + "._placement"), patch(_MODULE + ".workspace_recovery_digest", return_value="abc"):
+        with patch(_MODULE + "._placement"), patch(_MODULE + ".workspace_recovery_digest", return_value="a" * 64):
             with self.callbacks.bind_author_dispatch(self.owner, self.issue, self.admission):
                 pass
         self.remote.read_claim.side_effect = None
-        completed = []
-        def approve(claim, original_sha):
-            candidate_sha = digest({"schema": "uif.author-only-completion/1",
-                "fence": asdict(claim.lease.fence), "attempt_id": claim.attempt_id,
-                "claim_request_id": self.assignment.claim(self.remote.identity).request_id,
-                "grant_sha256": self.assignment.expected_grant_sha256,
-                "original_sha256": original_sha, "candidate_sha256": "b" * 64, "successor": None})
-            completion = Completion(claim.lease.fence, True, candidate_sha)
-            completed.append(completion)
-            self.remote.transport.request.return_value = asdict(completion)
-            self.remote.release.return_value = ReleaseReceipt(
-                "uif.shared-lease.release/3", "original", "8" * 64, completion)
-            return AuthorControlCompletion(completion, original_sha)
-        self.read_control.side_effect = approve
+        completed = self.approve_exact()
         self.assertTrue(await self.settle())
         completion, = completed
-        self.remote.release.assert_called_once_with(completion)
+        self.remote.submit_journaled_historical_release.assert_called_once_with(
+            self.remote.historical_release_request(completion), "1" * 64)
         released, = self.evidence.glob("*.author-only-release")
         self.assertEqual(decode(released.read_bytes())["completion"], asdict(completion))
         self.owner._finish_worker_bookkeeping.assert_called_once_with(self.issue, self.attempt)
         self.assertEqual(self.attempt.status, "controller-settled")
         self.assertIsNone(self.callbacks.resolve_author_admission(self.claim))
         self.assertNotIn(self.issue.id, self.owner.claimed)
+
+    def approve_exact(self):
+        completed = []
+        def approve(claim, original_sha):
+            candidate_sha = digest({"schema": "uif.author-only-completion/1",
+                "fence": asdict(claim.lease.fence), "attempt_id": claim.attempt_id,
+                "claim_request_id": self.assignment.claim(self.remote.identity).request_id,
+                "grant_sha256": self.assignment.expected_grant_sha256,
+                "original_sha256": original_sha, "candidate_sha256": decode(next(self.evidence.glob("*.author-only-terminal")).read_bytes())["candidate_sha256"], "successor": None})
+            completion = Completion(claim.lease.fence, True, candidate_sha)
+            completed.append(completion)
+            self.remote.transport.request.return_value = asdict(completion)
+            self.remote.submit_journaled_historical_release.return_value = ReleaseReceipt(
+                "uif.shared-lease.release/3", "original", "8" * 64, completion)
+            return AuthorControlCompletion(completion, original_sha)
+        self.read_control.side_effect = approve
+        return completed
+
+    async def test_cold_retained_author_result_recovers_without_provider_or_new_claim(self):
+        self.enter()
+        self.assertFalse(await self.settle())
+        acquire_count = self.remote.acquire.call_count
+        self.callbacks = self.restart()
+        self.attempt.native_provider_receipt = None
+        self.attempt.workspace_path = None
+        self.approve_exact()
+        self.assertTrue(await self.settle(cold=True))
+        self.assertEqual(self.remote.acquire.call_count, acquire_count)
+        self.assertEqual(self.attempt.status, "controller-settled")
+
+    async def test_release_lost_reply_is_observed_after_restart_without_resubmit(self):
+        self.enter()
+        self.remote.submit_journaled_historical_release.side_effect = Hold("lost reply")
+        completion = self.approve_exact()
+        self.assertFalse(await self.settle())
+        self.remote.read_claim.return_value = None
+        self.remote.observe_release_in_realm.return_value = ReleaseReceipt(
+            "uif.shared-lease.release/3", "original", "8" * 64, completion[0])
+        self.callbacks = self.restart()
+        self.assertTrue(await self.settle(cold=True))
+        self.remote.submit_journaled_historical_release.assert_called_once()
+        self.remote.observe_release_in_realm.assert_called_once_with(
+            self.remote.historical_release_request(completion[0]), "1" * 64)
+
+    async def test_exact_no_route_without_provider_receipt_can_settle(self):
+        self.enter()
+        self.attempt.status = "failed"
+        self.attempt.native_provider_no_start = "no-route"  # Wrong role does not qualify.
+        self.attempt.native_provider_receipt = None
+        self.attempt.settlement_record.pop("provider_receipt")
+        self.assertFalse(await self.settle())
+        self.attempt.native_author_no_start = "no-route"
+        self.approve_exact()
+        self.assertTrue(await self.settle(verify=True))
+        terminal = decode(next(self.evidence.glob("*.author-only-terminal")).read_bytes())
+        self.assertEqual(terminal["schema"], "uif.native-author-only-no-start/1")
+        self.assertNotIn("provider_receipt", terminal)
+
+    async def test_confirmed_no_start_with_checkout_change_stays_held(self):
+        self.enter()
+        self.attempt.status = "failed"
+        self.attempt.native_author_no_start = "confirmed-not-invoked"
+        self.attempt.native_provider_receipt = None
+        self.attempt.settlement_record.pop("provider_receipt")
+        self.attempt.settlement_record.update(provider_intent={"role": "author"}, provider_outcome="not-invoked")
+        (self.workspace / "unexpected").write_text("possible effect")
+        self.assertFalse(await self.settle(verify=True))
+        self.read_control.assert_not_awaited()
+        self.remote.submit_journaled_historical_release.assert_not_called()

@@ -184,6 +184,7 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
         self.defaults[2].assert_awaited_once()
 
     async def test_cold_result_does_not_replay_or_advance(self):
+        self.terminal.return_value = False
         self.authorize = self.mount()
         self.owner._dispatch(self.issue)
         await self.owner._tasks[self.issue.id]
@@ -197,7 +198,8 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
         self.assertFalse(await self.owner._on_worker_exit(self.issue, attempt))
         for hook in self.defaults:
             hook.assert_not_called()
-        self.terminal.assert_awaited_once()
+        self.assertEqual(self.terminal.await_args_list[-1].args, (self.owner, self.issue, attempt, None))
+        self.assertEqual(self.terminal.await_count, 2)
 
     async def test_cold_result_stays_held_when_current_boot_has_no_author_ports(self):
         self.mount(enable_author=False)

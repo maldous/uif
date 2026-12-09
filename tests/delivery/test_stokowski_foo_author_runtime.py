@@ -218,7 +218,7 @@ class EnrolledFooAuthorFactoryTests(unittest.TestCase):
             runtime.assert_called_once_with(
                 composition=composition, native_uid=1000, read_admission=preclaim.return_value,
                 observe_workspace=workspace, resolve_terminal_route=terminal,
-                read_control_completion=reader.return_value,
+                read_control_completion=reader.return_value, read_retained_decision=decision,
             )
             self.assertIs(ports.prepare_release, prepare)
             self.assertIs(ports.bind_dispatch, runtime.return_value.bind_author_dispatch)

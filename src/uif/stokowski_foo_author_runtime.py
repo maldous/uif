@@ -233,7 +233,7 @@ def build_enrolled_foo_author_ports(*, composition, installation_sha256, release
     runtime = bind_writable_author_runtime(
         composition=composition, native_uid=1000, read_admission=read_admission,
         observe_workspace=observe_workspace, resolve_terminal_route=resolve_terminal_route,
-        read_control_completion=read_completion,
+        read_control_completion=read_completion, read_retained_decision=read_control_decision,
     )
 
     def owner_lifecycle(owner):

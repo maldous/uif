@@ -107,7 +107,7 @@ def _read_original(workspace, directory, name):
 
 
 def read_author_terminal_proof(admission, claim, claim_request_id, original_sha256, *,
-                               resolve_terminal_route, read_current_claim):
+                               resolve_terminal_route, read_current_claim, no_start_baseline=None):
     """Independently re-read Native's exact retained terminal; return fingerprint.
 
     The enrolled caller supplies an authenticated, unexpired Native claim reader
@@ -137,11 +137,24 @@ def read_author_terminal_proof(admission, claim, claim_request_id, original_sha2
     raw = read()
     value = decode(raw, limit=_LIMIT)
     require(wire(value) == raw and digest(value) == original_sha256
-            and value.keys() == {"schema", "attempt_id", "fence", "provider_receipt", "workspace",
-                                 "successor", "candidate_sha256"}
-            and value["schema"] == _SCHEMA and value["attempt_id"] == claim.attempt_id
+            and value["attempt_id"] == claim.attempt_id
             and value["fence"] == asdict(fence) and value["workspace"] == str(admission.workspace)
-            and value["successor"] is None and type(value["provider_receipt"]) is dict,
+            and value["successor"] is None, "author_terminal_original_binding")
+    if value["schema"] == "uif.native-author-only-no-start/1":
+        from .stokowski_cloudflare.native_composition import workspace_recovery_digest
+
+        require(value.keys() == {"schema", "attempt_id", "fence", "workspace",
+                                 "successor", "candidate_sha256", "no_start"}
+                and value["no_start"] in ("no-route", "confirmed-not-invoked")
+                and no_start_baseline is not None, "author_terminal_no_start_binding")
+        baseline = pinned_sha(no_start_baseline() if callable(no_start_baseline) else no_start_baseline)
+        candidate = workspace_recovery_digest(admission.workspace, exclude_native_settlement=True)
+        require(candidate == baseline == value["candidate_sha256"] and read() == raw
+                and read_current_claim(admission) == claim, "author_terminal_no_start_changed")
+        return candidate
+    require(value.keys() == {"schema", "attempt_id", "fence", "provider_receipt", "workspace",
+                             "successor", "candidate_sha256"}
+            and value["schema"] == _SCHEMA and type(value["provider_receipt"]) is dict,
             "author_terminal_original_binding")
     provider = value["provider_receipt"]
     route = resolve_terminal_route(admission, provider)

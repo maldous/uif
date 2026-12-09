@@ -1658,14 +1658,17 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                         and record.get('scoped_author_original', marker) == marker,
                         'scoped_author_settlement_binding_changed')
                 record['scoped_author_original'] = marker
+                if record.get('provider_outcome') == 'not-invoked' and not record.get('scoped_author_release_sha256'):
+                    # Confirmed no-start still owes exact scoped Control settlement.
+                    record['phase'] = 'report-unknown'
             return native_save(owner, issue, record)
 
         async def resume_author_settlement(owner, issue, attempt):
             if marked_author(attempt):
-                # Cold recovery must never post a report or move the workflow.
-                # The enrolled Author owner reconciles this same retained
-                # original; the protected marker is not a release receipt.
-                return False
+                # Recover only the marked Native/Control original, never the ordinary path.
+                if settle_author_dispatch is None:
+                    return False
+                return await settle_author_dispatch(owner, issue, attempt, None)
             return await native_resume(owner, issue, attempt)
 
         async def announce_state(owner, issue, state, run, *args, **kwargs):
@@ -1687,6 +1690,11 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     or owner._tasks.get(issue.id) is not asyncio.current_task()
                     or attempt.state_name != 'investigate'):
                 return None
+            if (getattr(attempt, 'native_author_no_start', None) == 'no-route'
+                    and getattr(attempt, 'settlement_record', None) is None):
+                record = owner._new_settlement(issue, attempt)
+                record['phase'] = 'report-unknown'
+                owner._save_settlement(issue, record)
             # Never let a scoped Author terminal enter normal Review/Publish
             # transitions or the unbounded retry handler. The protected
             # settlement port owns terminal/no-start custody and reconciliation.

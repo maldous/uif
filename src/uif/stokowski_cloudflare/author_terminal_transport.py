@@ -28,7 +28,7 @@ _NATIVE = 1000
 _CONTROL = 983
 
 
-def bind_native_author_original(*, remote, resolve_author_admission, resolve_terminal_route, clock=time):
+def bind_native_author_original(*, remote, resolve_author_admission, resolve_terminal_route, clock=time, observe_no_start_baseline=None):
     """Read the actual checkout using trusted Native custody, not a supplied path.
 
     resolve_author_admission is an enrolled read-only function of the
@@ -37,6 +37,9 @@ def bind_native_author_original(*, remote, resolve_author_admission, resolve_ter
     """
     require(callable(resolve_author_admission) and callable(resolve_terminal_route) and callable(clock),
             "author_terminal_native_binding")
+
+    require(observe_no_start_baseline is None or callable(observe_no_start_baseline),
+            "author_terminal_native_no_start_binding")
 
     def get_claim(attempt_id):
         claim = remote.read_claim("UIF", attempt_id, True)
@@ -63,7 +66,9 @@ def bind_native_author_original(*, remote, resolve_author_admission, resolve_ter
         request = grant.claim(remote.identity).request_id
         candidate = read_author_terminal_proof(
             admission, claim, request, original_sha256, resolve_terminal_route=resolve_terminal_route,
-            read_current_claim=lambda _: get_claim(attempt_id))
+            read_current_claim=lambda _: get_claim(attempt_id),
+            no_start_baseline=(lambda: observe_no_start_baseline(admission, claim))
+            if observe_no_start_baseline is not None else None)
         evidence = ObservedAuthorTerminal(
             claim, request, pinned_sha(grant.expected_grant_sha256), original_sha256, candidate)
         author_terminal_packet(evidence, attempt_id, original_sha256, now=clock())

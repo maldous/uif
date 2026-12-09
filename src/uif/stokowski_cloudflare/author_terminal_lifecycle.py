@@ -91,7 +91,8 @@ def mount_foo_native_author_observers(*, composition, owner, author_runtime, res
             "foo_author_native_owner")
     observe = bind_native_author_original(
         remote=composition.remote, resolve_author_admission=author_runtime.resolve_author_admission,
-        resolve_terminal_route=resolve_terminal_route)
+        resolve_terminal_route=resolve_terminal_route,
+        observe_no_start_baseline=author_runtime.observe_no_start_baseline)
     control = bind_native_author_observation_ingress(endpoint=NATIVE_AUTHOR_CONTROL, caller_uid=983,
         caller_pid=_control_pid, release_sha256=release_sha256, observe=observe)
     root = bind_native_author_observation_ingress(endpoint=NATIVE_AUTHOR_ROOT, caller_uid=0,

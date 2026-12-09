@@ -17,7 +17,7 @@ class NativeAuthorLifecycleTest(unittest.TestCase):
     def setUp(self):
         self.owner = SimpleNamespace(project_name="UIF")
         self.composition = SimpleNamespace(remote=Mock())
-        self.runtime = WritableAuthorRuntime(Mock(), Mock(), Mock())
+        self.runtime = WritableAuthorRuntime(Mock(), Mock(), Mock(), Mock())
         self.mount_args = dict(composition=self.composition, owner=self.owner, author_runtime=self.runtime,
                                resolve_terminal_route=Mock(), release_sha256="a" * 64)
         self.enterContext(patch.object(lane.os, "getpid", return_value=17))
