@@ -3,6 +3,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from uif.native_model_adapter import Unavailable
 from uif.provider_discovery import Adapter, NormalProviderDiscovery
 from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability, select_route
 from uif.quota_handoff import LinearKey
@@ -61,6 +62,28 @@ class DynamicRosterTest(unittest.IsolatedAsyncioTestCase):
                             owner_paused=snapshot.owner_paused,
                             pending_original=snapshot.pending_original,
                             registered_clients=snapshot.registered_clients)
+
+    async def test_exact_prepared_reserver_reaches_native_install_with_rollback(self):
+        response = replace(self.route, provider="openai-responses", client="responses")
+        self.bind(response)
+        enrolled = self.roster.enrolled_sources()[-1].enrollment
+        quote = AsyncMock()
+        with self.assertRaises(RuntimeError), self.roster.prepare_enrollment():
+            self.roster.bind_prepared_author_reserver(enrolled, quote)
+            raise RuntimeError("installation aborted")
+        self.assertIsNone(self.roster._prepared_author)
+        self.roster.bind_prepared_author_reserver(enrolled, quote)
+        source = NormalProviderDiscovery((), clock=self.roster.clock, interval=10, timeout=2)
+        with patch("uif.stokowski_dynamic_roster.install_provider_roster") as native:
+            self.roster.install(object(), object(), source, self.owner, self.sender, self.sender)
+        selected = native.call_args.kwargs["reserve_prepared_author"]
+        quote.assert_not_awaited()
+        quote.return_value = ReservedSender(self.stage, self.route.route_id, self.route.client,
+                                           self.route.model, "operation", None, selected_route=self.route)
+        with self.assertRaisesRegex(Unavailable, "differs from its exact enrollment"):
+            await selected(self.stage, "final prompt", None, None)
+        quote.return_value = NotImplemented
+        self.assertIs(await selected(self.stage, "final prompt", None, None), NotImplemented)
 
     async def test_new_qualified_model_replaces_old_without_rebuild(self):
         self.accept((self.row(self.route),), observed_at=105, expires_at=125)
