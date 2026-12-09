@@ -191,6 +191,22 @@ from Native claim issuance, settlement, startup, and recovery, none of which
 should require Cloudflare Durable Objects or a Cloudflare Access credential on
 Foo's local-authority installation.
 
+### Arm Author on an already selected Foo Assess release
+
+Use `tools/delivery/render_foo_author_overlay.py --arm-existing` against the exact
+current commissioned launcher, selector and selected Assess module bytes.
+Supply each input's verified digest and the independently pinned Author site
+and bridge digests. The renderer follows the single mixed Assess selection in
+the launcher (not the historical baseline Assess site), preserves the selected
+Assess bytes, and emits a candidate launcher, updated selection and manifest.
+Rendering does not install or activate Author.
+
+Separately verify the enrolled site's owner callbacks and Author sender
+bindings. Keep paused intent and the current local authority. Confirm the
+selected launcher and Author receiver from the replacement process before
+reporting Author enabled. A later actual attempt still needs its own exact
+writable workspace and Control grant; no test invocation is implied by arming.
+
 ### Provision the fixed normal installer
 
 The [fixed provisioner renderer](../../tools/delivery/render_normal_installer_provisioner.py)

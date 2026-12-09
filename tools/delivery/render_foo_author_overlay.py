@@ -2,6 +2,7 @@
 """Render exact Foo launcher, frozen Assess site, and selection; never install."""
 
 from argparse import ArgumentParser
+import ast
 import hashlib
 import io
 import json
@@ -150,6 +151,30 @@ def render(launcher, assess_site, selection, *, author_site_sha256=None,
     return output
 
 
+def _selected_assessment_site(launcher):
+    """Resolve the single mixed-assessment load, not its unselected baseline."""
+    pins = []
+    for node in ast.walk(ast.parse(launcher)):
+        if not (isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "_mixed_site"
+                        for target in node.targets)):
+            continue
+        load = node.value
+        if (len(node.targets) != 1 or not isinstance(load, ast.Call)
+                or not isinstance(load.func, ast.Name) or load.func.id != "_module_bytes"
+                or load.keywords or len(load.args) != 2
+                or not all(isinstance(arg, ast.Constant) and type(arg.value) is str
+                           for arg in load.args)):
+            raise ValueError("Expected one literal mixed Assess module selection")
+        pins.append(tuple(arg.value for arg in load.args))
+    if len(pins) != 1:
+        raise ValueError("Expected one literal mixed Assess module selection")
+    site_name, pin = pins[0]
+    if not re.fullmatch(r"ordinary_assessment_site[.][a-z0-9_-]+[.]py", site_name):
+        raise ValueError("Unexpected mixed Assess site basename")
+    return site_name, pin
+
+
 def arm_existing(launcher, assess_site, selection, *, author_site_sha256, author_bridge_sha256):
     """Pin one real owner against the already deployed, unarmed overlay."""
     for pin in (author_site_sha256, author_bridge_sha256):
@@ -161,7 +186,8 @@ def arm_existing(launcher, assess_site, selection, *, author_site_sha256, author
             or selector.get("launcher_sha256") != _digest(launcher)):
         raise ValueError("Selected Foo launcher differs from its original receipt")
     text = launcher.decode("utf-8")
-    if (text.count(f"'{_SITE}', '{_digest(assess_site)}'") != 1
+    site_name, site_pin = _selected_assessment_site(text)
+    if (site_pin != _digest(assess_site)
             or b"author_runtime.install_roster" not in assess_site):
         raise ValueError("The live Assess overlay does not match its exact pin")
     text = _replace(text, "_author_site_pin = None\n",
@@ -171,12 +197,12 @@ def arm_existing(launcher, assess_site, selection, *, author_site_sha256, author
     compile(text, "launch.py", "exec")
     launcher_out = text.encode("utf-8")
     selector["launcher_sha256"] = _digest(launcher_out)
-    output = {"launch.py": launcher_out, _SITE: assess_site,
+    output = {"launch.py": launcher_out, site_name: assess_site,
               _SELECT: json.dumps(selector, sort_keys=True, separators=(",", ":")).encode("utf-8")}
     manifest = {
         "schema": "uif.foo-author-outer-overlay/1",
         "author_site_sha256": author_site_sha256, "author_bridge_sha256": author_bridge_sha256,
-        "preimages": {"launch.py": _digest(launcher), _SITE: _digest(assess_site), _SELECT: _digest(selection)},
+        "preimages": {"launch.py": _digest(launcher), site_name: site_pin, _SELECT: _digest(selection)},
         "postimages": {name: _digest(body) for name, body in output.items()},
     }
     output["manifest.json"] = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")

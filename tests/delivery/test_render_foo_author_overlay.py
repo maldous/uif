@@ -88,3 +88,41 @@ class AuthorOverlayTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             MODULE.arm_existing(active["launch.py"], active[MODULE._SITE],
                                 active["selection.json"], **pins)
+
+    def test_arm_v8_preserves_selected_assess_bytes_not_the_baseline(self):
+        parked = MODULE.render(*self.inputs())
+        old_name = MODULE._SITE
+        v8_name = "ordinary_assessment_site.assess-author-v8.py"
+        old_site = parked[old_name]
+        v8_site = old_site + b"\n# active v8 closure\n"
+        old_pin = hashlib.sha256(old_site).hexdigest().encode()
+        v8_pin = hashlib.sha256(v8_site).hexdigest().encode()
+        old_call = b"_mixed_site = _module_bytes('" + old_name.encode() + b"', '" + old_pin + b"')"
+        v8_call = (b"_site = _module_bytes('" + old_name.encode() + b"', '" + old_pin + b"')\n"
+                   b"        _mixed_site = _module_bytes('" + v8_name.encode() + b"', '" + v8_pin + b"')")
+        live = parked["launch.py"].replace(old_call, v8_call)
+        self.assertNotEqual(live, parked["launch.py"])
+        pins = dict(author_site_sha256="a"*64, author_bridge_sha256="b"*64)
+
+        def selection(launcher):
+            record = json.loads(parked["selection.json"])
+            record["launcher_sha256"] = hashlib.sha256(launcher).hexdigest()
+            return json.dumps(record).encode()
+
+        out = MODULE.arm_existing(live, v8_site, selection(live), **pins)
+        self.assertEqual(out[v8_name], v8_site)
+        self.assertNotIn(old_name, out)
+        self.assertIn(v8_call, out["launch.py"])
+        self.assertEqual(json.loads(out["manifest.json"])["preimages"][v8_name], v8_pin.decode())
+        self.assertEqual(json.loads(out["selection.json"])["launcher_sha256"],
+                         hashlib.sha256(out["launch.py"]).hexdigest())
+        for wrong in (old_site, v8_site + b"\n"):
+            with self.subTest(wrong=wrong):
+                with self.assertRaisesRegex(ValueError, "does not match its exact pin"):
+                    MODULE.arm_existing(live, wrong, selection(live), **pins)
+        ambiguous = live.replace(v8_call, v8_call + b"\n        " + old_call)
+        with self.assertRaisesRegex(ValueError, "one literal mixed Assess"):
+            MODULE.arm_existing(ambiguous, v8_site, selection(ambiguous), **pins)
+        wrong_path = live.replace(v8_name.encode(), b"../" + v8_name.encode())
+        with self.assertRaisesRegex(ValueError, "Unexpected mixed Assess site basename"):
+            MODULE.arm_existing(wrong_path, v8_site, selection(wrong_path), **pins)
