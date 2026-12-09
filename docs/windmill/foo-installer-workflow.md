@@ -201,6 +201,16 @@ the launcher (not the historical baseline Assess site), preserves the selected
 Assess bytes, and emits a candidate launcher, updated selection and manifest.
 Rendering does not install or activate Author.
 
+Generate the private `ordinary_author_runtime_site.py` with
+`tools/delivery/render_foo_author_site.py` using the independently selected
+enrollment manifest and exact owner callback source. The owner source exports
+`build_enrolled_author_inputs` for the selected installation and supplies the
+Control decision reader, Native workspace observer, and typed Author sender
+ports. The generator is not a producer of those records and cannot convert an
+Assess or Review sender to Author. Keep both protected inputs and the rendered
+site in existing owner custody, not in Git. Independently verify the rendered
+site digest before using the existing arming procedure.
+
 Separately verify the enrolled site's owner callbacks and Author sender
 bindings. Keep paused intent and the current local authority. Confirm the
 selected launcher and Author receiver from the replacement process before

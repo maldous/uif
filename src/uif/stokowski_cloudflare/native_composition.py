@@ -2198,7 +2198,10 @@ class NativeComposition:
         item = self.installation()['assignments'][grant.scope.key.issue_id]
         no_write = directory / (key + '.read-only-completion')
         read_only = no_write.exists() or no_write.is_symlink()
-        if read_only:
+        assess_original = directory / (key + '.assess-only-result')
+        assess_only = assess_original.exists() or assess_original.is_symlink()
+        require(not (read_only and assess_only), 'authority_no_write_completion_marker_conflict')
+        if read_only or assess_only:
             # Cold reconciliation bypasses fresh verify_workspace(). A copy
             # at the same path cannot inherit this original's custody.
             binding = item['workspace_binding']
@@ -2257,7 +2260,52 @@ class NativeComposition:
                 {'current': asdict(lease)}, allow_absent=True)
             require(accepted_completion(attested, lease.fence, expected),
                     'authority_read_only_completion_changed')
-        receipt = self.remote.release_verified(lease)
+        if assess_only:
+            # The retained marker may have survived a crash before Native's
+            # terminal settlement write. Never use generic release in this lane.
+            from .assess_only_completion import render
+            from .read_only_settlement import accepted_completion
+            settlement_path = path / '.stokowski/settlement.json'
+            if not settlement_path.is_file():
+                return
+            with _handoff_directory(directory) as fd:
+                raw = _retained_handoff_bytes(fd, assess_original.name, 512 * 1024)
+            packet = render(raw, sha256(raw).hexdigest(), asdict(lease))
+            retained = decode(raw, limit=512 * 1024)
+            attestation = packet['attestation']
+            expected = packet['completion']['receipt_sha256']
+            require(settlement_path.resolve(strict=True) == settlement_path,
+                    'authority_assess_only_settlement_path')
+            with settlement_path.open('rb') as stream:
+                record = decode(stream.read(512 * 1024 + 1), limit=512 * 1024)
+            failed = 'failure' in retained
+            if (type(record) is not dict or record.get('assess_only') is not True
+                    or record.get('phase') != 'complete' or record.get('kind') != 'worker'
+                    or record.get('state') != 'assess'
+                    or record.get('issue_id') != grant.scope.key.issue_id
+                    or record.get('scope_sha256') != grant.scope_sha256
+                    or record.get('session_id') != attestation['attempt_id']
+                    or grant.attempts != (attestation['attempt_id'],)
+                    or attestation['claim_request_id'] != key
+                    or attestation['grant_sha256'] != grant.expected_grant_sha256
+                    or record.get('run') != attestation['run']
+                    or record.get('provider_intent') != retained['intent']
+                    or record.get('provider_receipt') != retained.get('provider_receipt')
+                    or record.get('assessment_terminal_failure') != retained.get('failure')
+                    or (record.get('result_text') or None) != retained.get('result_text')
+                    or record.get('original_status') != ('failed' if failed else 'succeeded')
+                    or record.get('report_posted') is not False or record.get('attempted')
+                    or record.get('expected_report_body') is not None
+                    or record.get('publication_event') or record.get('target') or record.get('event')
+                    or record.get('assess_only_completion_sha256') != expected):
+                return
+            attested = self.remote.transport.request('/v1/completion/read',
+                {'current': asdict(lease)}, allow_absent=True)
+            require(accepted_completion(attested, lease.fence, expected),
+                    'authority_assess_only_completion_changed')
+            receipt = self.remote.release(Completion(lease.fence, True, expected))
+        else:
+            receipt = self.remote.release_verified(lease)
         if receipt is not None:
             _retain_handoff_original(directory, complete.name, wire(asdict(receipt)), 8192)
         return receipt
