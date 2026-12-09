@@ -95,3 +95,24 @@ class OpenRouterAuthorSiteTest(IsolatedAsyncioTestCase):
             self.assertIsNone(kwargs["resolve_terminal_route"](object(), {"client": "other"}))
             stock_prepare.assert_not_called()
             mount.assert_not_called()
+
+    def test_shared_author_ports_use_existing_catalogue_and_exact_owner(self):
+        from uif.stokowski_foo_author_roster_site import FooAuthorSenderPorts
+
+        selected = self.row("example/model-a:free", "upstream-a")[0]
+        snapshot = Mock(return_value={"existing": "snapshot"})
+        base = replace(self.base, openrouter_catalogue=Row(_snapshot=snapshot))
+        ports = site.openrouter_author_roster_ports(self.sender)
+        self.assertIs(type(ports), FooAuthorSenderPorts)
+        self.assertIs(ports.enrollment, self.enrollment)
+        self.read_owner.assert_not_awaited()
+        with patch.object(site, "mount_foo_openrouter_author") as mount:
+            self.assertIs(ports.prepare_release(base, object()), mount.return_value)
+            self.assertEqual(mount.call_args.kwargs["read_catalogue"](), {"existing": "snapshot"})
+            snapshot.assert_called_once_with(self.now)
+        self.sender.resolve_terminal_route.return_value = selected
+        self.assertIs(ports.read_terminal_route(object(), {}), selected)
+        self.sender.resolve_terminal_route.return_value = replace(selected, account_sha256="f"*64)
+        self.assertIsNone(ports.read_terminal_route(object(), {}))
+        self.read_owner.assert_not_awaited()
+        self.resolve_owner.assert_not_awaited()

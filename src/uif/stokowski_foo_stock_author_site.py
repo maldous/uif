@@ -6,6 +6,8 @@ from typing import Callable
 from .provider_discovery import Adapter
 from .provider_pool import ProviderRoute
 from .stokowski_cloudflare.stock_codex import StockCodexBinding
+from .stokowski_dynamic_roster import ProviderEnrollment
+from .stokowski_foo_author_roster_site import FooAuthorSenderPorts
 from .stokowski_foo_author_runtime import build_enrolled_foo_author_ports
 from .stokowski_foo_writer_site import prepare_foo_writer_release
 from .stokowski_stock_thread_tools import StockThreadToolPolicy
@@ -65,6 +67,16 @@ def stock_author_release_ports(sender):
         return route
 
     return prepare, resolve
+
+
+def stock_author_roster_ports(sender, *, enrollment):
+    """Adapt an independently enrolled stock sender to the shared Author site."""
+    prepare, resolve = stock_author_release_ports(sender)
+    if (type(enrollment) is not ProviderEnrollment
+            or enrollment.roles != frozenset({"author"})
+            or not enrollment.permits(sender.route)):
+        raise ValueError("Stock Author sender differs from the protected enrollment")
+    return FooAuthorSenderPorts(enrollment, prepare, resolve)
 
 
 def build_enrolled_foo_stock_author_ports(*, composition, installation_sha256, release_sha256,

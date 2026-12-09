@@ -68,3 +68,24 @@ class StockAuthorSiteTest(TestCase):
                 with self.assertRaises(ValueError):
                     self.build(sender)
             native.assert_not_called()
+
+    def test_shared_author_ports_require_the_same_enrolled_account(self):
+        from uif.stokowski_dynamic_roster import ProviderEnrollment
+        from uif.stokowski_foo_author_roster_site import FooAuthorSenderPorts
+
+        route = self.route
+        enrollment = ProviderEnrollment(
+            route.provider, route.client, route.client_build_sha256,
+            route.account_sha256, route.credential_epoch_sha256,
+            route.workspace_id, route.project_id, route.repository, route.roles)
+        ports = site.stock_author_roster_ports(self.sender, enrollment=enrollment)
+        self.assertIs(type(ports), FooAuthorSenderPorts)
+        self.assertIs(ports.enrollment, enrollment)
+        with self.assertRaises(ValueError):
+            site.stock_author_roster_ports(
+                self.sender, enrollment=replace(enrollment, account_sha256="f"*64))
+        with self.assertRaises(ValueError):
+            site.stock_author_roster_ports(
+                self.sender, enrollment=replace(enrollment, roles=frozenset({"assess", "author"})))
+        self.grant.assert_not_awaited()
+        self.isolation.assert_not_awaited()

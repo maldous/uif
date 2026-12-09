@@ -8,6 +8,7 @@ from .provider_discovery import MetadataAdapter, NormalProviderDiscovery
 from .provider_pool import ProviderRoute, RouteAvailability
 from .quota_handoff import FRESH_SECONDS, SHA, TOKEN
 from .stokowski_dynamic_roster import EnrolledModelSource, ProviderEnrollment, QualifiedModel, QualifiedModelRoster
+from .stokowski_foo_author_roster_site import FooAuthorSenderPorts
 from .stokowski_foo_author_runtime import build_enrolled_foo_author_ports
 from .stokowski_foo_stock_author_site import stock_author_release_ports
 from .stokowski_mixed_routing import MixedRoutingRelease
@@ -147,19 +148,35 @@ def mount_foo_openrouter_author(base, sender, *, read_catalogue):
     return mounted
 
 
-def build_enrolled_foo_openrouter_author_ports(*, composition, installation_sha256, release_sha256,
-                                              read_control_decision, observe_workspace, sender, stock_sender=None):
+def openrouter_author_roster_ports(sender):
+    """Adapt the protected OpenRouter Author owner to the shared roster site."""
     if not _valid_owner(sender):
         raise ValueError("Expected the protected OpenRouter Author site")
 
+    def prepare(base, _publication):
+        catalogue = base.openrouter_catalogue
+        if not callable(getattr(catalogue, "_snapshot", None)):
+            raise ValueError("No mounted OpenRouter catalogue")
+        return mount_foo_openrouter_author(
+            base, sender, read_catalogue=lambda: catalogue._snapshot(base.discovery.clock()))
+
+    def resolve(admission, receipt):
+        route = sender.resolve_terminal_route(admission, receipt)
+        return route if sender.enrollment.permits(route) and route.roles == frozenset({"author"}) else None
+
+    return FooAuthorSenderPorts(sender.enrollment, prepare, resolve)
+
+
+def build_enrolled_foo_openrouter_author_ports(*, composition, installation_sha256, release_sha256,
+                                              read_control_decision, observe_workspace, sender, stock_sender=None):
+    openrouter = openrouter_author_roster_ports(sender)
     stock = stock_author_release_ports(stock_sender) if stock_sender is not None else None
 
     def resolve(admission, receipt):
         if type(receipt) is not dict:
             return None
         if receipt.get("client") == "opencode":
-            route = sender.resolve_terminal_route(admission, receipt)
-            return route if sender.enrollment.permits(route) and route.roles == frozenset({"author"}) else None
+            return openrouter.read_terminal_route(admission, receipt)
         if stock is not None and receipt.get("client") == "codex":
             return stock[1](admission, receipt)
         return None
@@ -167,11 +184,7 @@ def build_enrolled_foo_openrouter_author_ports(*, composition, installation_sha2
     def prepare(base, publication):
         if stock is not None:
             base = stock[0](base, publication)
-        catalogue = base.openrouter_catalogue
-        if not callable(getattr(catalogue, "_snapshot", None)):
-            raise ValueError("No mounted OpenRouter catalogue")
-        return mount_foo_openrouter_author(
-            base, sender, read_catalogue=lambda: catalogue._snapshot(base.discovery.clock()))
+        return openrouter.prepare_release(base, publication)
 
     return build_enrolled_foo_author_ports(
         composition=composition, installation_sha256=installation_sha256,
