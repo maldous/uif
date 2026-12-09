@@ -89,9 +89,10 @@ class _WorkspaceTools:
         try:
             with self._parent(path) as (parent, leaf):
                 raw, text, _ = self._read(parent, leaf)
-                return {"text": text, "sha256": sha256(raw).hexdigest()}
         except OSError as exc:
             raise Unavailable("Workspace file is unavailable") from exc
+        await self._assert_current()
+        return {"text": text, "sha256": sha256(raw).hexdigest()}
 
     async def replace_text(self, path, *, expected_sha256, old, new):
         """Replace one unique literal span in an existing approved file."""
@@ -142,6 +143,10 @@ class _WorkspaceTools:
             if isinstance(exc, Unavailable):
                 raise
             raise Unavailable("Workspace file cannot be edited") from exc
+        try:
+            await self._assert_current()
+        except Exception as exc:
+            raise UnconfirmedTurn("Authority changed after publishing the original workspace edit") from exc
         return {"sha256": sha256(result).hexdigest()}
 
 

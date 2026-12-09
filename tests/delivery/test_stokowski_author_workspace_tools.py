@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
-from uif.native_model_adapter import Unavailable
+from uif.native_model_adapter import Unavailable, UnconfirmedTurn
 from uif.stokowski_author_workspace_tools import bind_author_workspace_tools
 from uif.stokowski_native_author_receipt import AuthorFileState, PreparedAuthorWorkspace
 
@@ -114,3 +114,33 @@ class AuthorWorkspaceToolsTests(TestCase):
         self.file.write_text("replacement")
         with self.assertRaises(Unavailable):
             run(self.tools.read_text("src/one.txt"))
+
+    def test_revocation_after_read_never_returns_bytes(self):
+        calls = 0
+
+        async def assert_current():
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise Unavailable("revoked after read")
+
+        tools = bind_author_workspace_tools(self.prepared, assert_current=assert_current)
+        with self.assertRaisesRegex(Unavailable, "revoked after read"):
+            run(tools.read_text("src/one.txt"))
+
+    def test_revocation_after_publish_leaves_unconfirmed_original(self):
+        calls = 0
+
+        async def assert_current():
+            nonlocal calls
+            calls += 1
+            if calls == 3:
+                raise Unavailable("revoked after publish")
+
+        prior = run(self.tools.read_text("src/one.txt"))
+        tools = bind_author_workspace_tools(self.prepared, assert_current=assert_current)
+        with self.assertRaises(UnconfirmedTurn):
+            run(tools.replace_text("src/one.txt", expected_sha256=prior["sha256"],
+                                   old="haystack", new="field"))
+        self.assertEqual(self.file.read_text(), "a needle in a field\n")
+        self.assertEqual(list(self.src.iterdir()), [self.file])
