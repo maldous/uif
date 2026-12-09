@@ -108,3 +108,59 @@ class FeedTests(IsolatedAsyncioTestCase):
         for route in (self.codex, replace(self.worker, roles=frozenset({"author"}))):
             with self.assertRaises(ValueError):
                 mount_assessment_feeds(self.release, roster=self.roster, mounted_routes=(route,))
+
+
+class DynamicOwnerTests(IsolatedAsyncioTestCase):
+    setUp = FeedTests.setUp
+    observe = FeedTests.observe
+
+    async def test_new_and_removed_models_follow_authenticated_owner_set(self):
+        from uif.stokowski_mounted_assessment_feed import (
+            QualifiedAssessmentOwnerRow, _enrollment, mount_dynamic_assessment_owner,
+        )
+        self.release = replace(self.release, observe_owner=replace(
+            self.release.observe_owner, routes=(self.codex,)), hosted=(), discovery=NormalProviderDiscovery(
+            (self.discover.adapters[-1],), clock=self.clock, interval=30, timeout=10))
+        original = QualifiedAssessmentOwnerRow(self.discover.adapters[0], self.status[self.worker], self.reserve)
+        second_sender = AsyncMock(return_value=None)
+        second = QualifiedAssessmentOwnerRow(self.discover.adapters[1], self.status[self.worker2], second_sender)
+        owner = AsyncMock(side_effect=[(original,), (original, second), (second,), ()])
+        mounted = mount_dynamic_assessment_owner(self.release, roster=self.roster,
+                                                enrollment=_enrollment(self.worker), read_qualified=owner)
+        reader = mounted.discovery.diagnostics[-1]
+        for expected in ((self.worker,), (self.worker, self.worker2), (self.worker2,), ()):
+            self.time += 1
+            await reader.read()
+            self.assertEqual(set((await self.observe()(self.stage)).routes), set(expected))
+            if expected == (self.worker2,):
+                snapshot = await self.observe()(self.stage)
+                choice = select_route(snapshot.request, routes=snapshot.routes,
+                                      observations=snapshot.observations, now=self.time,
+                                      owner_paused=False, pending_original=False,
+                                      registered_clients=snapshot.registered_clients)
+                await self.roster.reserve(self.stage, choice)
+        self.reserve.assert_not_called()
+        second_sender.assert_awaited_once()
+        for read in self.reads.values():
+            read.assert_not_awaited()
+
+    async def test_wrong_epoch_or_budget_cannot_extend_current_responses(self):
+        from uif.stokowski_mounted_assessment_feed import (
+            QualifiedAssessmentOwnerRow, _enrollment, mount_dynamic_assessment_owner,
+        )
+        adapter = self.discover.adapters[2]
+        original = QualifiedAssessmentOwnerRow(adapter, self.status[self.openai], self.reserve)
+        wrong_epoch = replace(original, status={**original.status, "credential_epoch": "z" * 64})
+        wrong_budget = replace(original, status={**original.status, "daily_limit_microusd": 2_000_000})
+        owner = AsyncMock(side_effect=[(original,), (wrong_epoch,), (wrong_budget,)])
+        mounted = mount_dynamic_assessment_owner(self.release, roster=self.roster,
+                                                enrollment=_enrollment(self.openai), read_qualified=owner)
+        reader = mounted.discovery.diagnostics[-1]
+        self.assertEqual(await reader.read(), {"qualified_models": 1})
+        self.time += 1
+        self.assertIsNone(await reader.read())
+        self.time += 1
+        self.assertIsNone(await reader.read())
+        self.time = 30
+        self.assertFalse((await self.observe()(self.stage)).routes)
+        self.reserve.assert_not_called()

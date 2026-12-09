@@ -173,3 +173,95 @@ def mount_assessment_feeds(release, *, roster, mounted_routes):
         ),
         hosted=tuple(pair for pair in release.hosted if pair[0] not in selected),
     )
+
+
+@dataclass(frozen=True)
+class QualifiedAssessmentOwnerRow:
+    """One exact model reported by a commissioned account owner.
+
+    The publisher supplies the matching per-request projector and reserver;
+    a catalogue model name or budget reading alone cannot define a sender.
+    The commissioning code owns this callback and its account authentication.
+    """
+
+    adapter: Adapter
+    status: dict
+    reserve: object
+
+
+def mount_dynamic_assessment_owner(release, *, roster, enrollment, read_qualified):
+    """Refresh one authenticated owner's complete set of Assess models.
+
+    Mount only from the installed owner composition. The existing discovery
+    lifecycle runs the metadata refresh; it never reserves or invokes a model.
+    An authenticated empty snapshot withdraws all its routes. Unknown/invalid
+    observations do not extend previous evidence or add any route.
+    """
+    if (type(release) is not MixedRoutingRelease or type(roster) is not QualifiedModelRoster
+            or type(release.discovery) is not NormalProviderDiscovery
+            or type(release.observe_owner) is not OrdinaryRouteOwner
+            or type(enrollment) is not ProviderEnrollment or not callable(read_qualified)
+            or (enrollment.provider, enrollment.client) not in {_WORKERS, _RESPONSES}
+            or enrollment.roles != frozenset({"assess"})
+            or (enrollment.workspace_id, enrollment.project_id, enrollment.repository)
+            != (release.observe_owner.workspace_id, release.observe_owner.project_id,
+                release.observe_owner.repository)):
+        raise ValueError("Expected a protected dynamic Assess owner")
+
+    discovery = release.discovery
+    # One source per exact enrolled family; fixed and dynamic copies of the
+    # same enrollment are not interchangeable.
+    key = "dynamic-assess-owner-" + enrollment.provider + "-" + enrollment.account_sha256[:16]
+    routes = {}
+    last_tick = -1
+
+    def project(evidence, request):
+        return evidence.adapter.project(dict(evidence.value), request)
+
+    def capabilities(evidence, request):
+        reader = evidence.adapter.capabilities
+        return reader(dict(evidence.value), request) if reader is not None else None
+
+    async def reserve(stage, choice, review=None):
+        sender = routes.get(choice.route)
+        if sender is None:
+            return None
+        return await sender(stage, choice, review)
+
+    async def refresh():
+        nonlocal routes, last_tick
+        read = await read_qualified()
+        now = roster.clock()
+        if (type(read) is not tuple or type(now) not in (int, float)
+                or not isfinite(now) or now <= last_tick):
+            return None
+        rows, senders = [], {}
+        for result in read:
+            if type(result) is not QualifiedAssessmentOwnerRow or type(result.adapter) is not Adapter:
+                return None
+            adapter = result.adapter
+            route = adapter.route
+            if (type(route) is not ProviderRoute or not enrollment.permits(route)
+                    or route.roles != frozenset({"assess"}) or not callable(adapter.project)
+                    or (adapter.capabilities is not None and not callable(adapter.capabilities))
+                    or not callable(result.reserve) or not _qualified(route, result.status, now)):
+                return None
+            if route in senders:
+                return None
+            senders[route] = result.reserve
+            evidence = _Evidence(adapter, dict(result.status))
+            rows.append(QualifiedModel(route, evidence, result.status["until"]))
+        try:
+            accept(tuple(rows), observed_at=now, expires_at=max(
+                (row.expires_at for row in rows), default=now + FRESH_SECONDS))
+        except ValueError:
+            return None
+        routes, last_tick = senders, now
+        return {"qualified_models": len(rows)}
+
+    mounted = replace(release, discovery=NormalProviderDiscovery(
+        discovery.adapters, clock=discovery.clock, interval=discovery.interval,
+        timeout=discovery.timeout, diagnostics=(*discovery.diagnostics, MetadataAdapter(
+            key, refresh, lambda value, **_: value))))
+    accept = roster.bind_source(EnrolledModelSource(enrollment, project, capabilities, reserve))
+    return mounted
