@@ -822,8 +822,9 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
         intent["provider_receipt"] = attempt.native_provider_receipt
         if "assess_original" not in intent:
             intent["session_id"] = attempt.session_id
-        else:
-            attempt.session_id = intent["session_id"]
+        # Assess-only custody retains the claim session on disk. The native
+        # report wrapper verifies the in-memory provider session before it
+        # replaces that session with the original claim session.
         if stage.role == "assess" and stage.permission_mode == "plan":
             # Keep the provider terminal alongside its original intent before
             # Core's reporting/transition callbacks run. This is local evidence,
