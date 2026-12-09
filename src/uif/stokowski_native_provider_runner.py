@@ -87,6 +87,7 @@ class ModelCall:
     retain_review_request: Callable[[dict], None] | None = None
     owns_review_dispatch: Callable[[], bool] | None = None
     retain_hosted_review_request: Callable[[dict], None] | None = None
+    retain_assess_request: Callable[[dict], Awaitable[None]] | None = None
 
 
 @dataclass(frozen=True)
@@ -730,10 +731,17 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                             and (attempt.attempt or 0) == stage.attempt
                             and attempt.workspace_path == str(stage.workspace))
 
+                capture_assess = getattr(owner, "_uif_assess_retain_for_recovery", None)
+
+                async def retain_assess_request(locator):
+                    await assert_current()
+                    await capture_assess(issue, attempt, intent, locator)
+
                 call = ModelCall(key, stage, prompt, on_event, on_pid, assert_current,
                                  retain_review_request if role == "review" else None,
                                  owns_review_dispatch if role == "review" else None,
-                                 retain_hosted_review_request if role == "review" else None)
+                                 retain_hosted_review_request if role == "review" else None,
+                                 retain_assess_request if role == "assess" and callable(capture_assess) else None)
 
                 async def invoke(_key):
                     return await sender.invoke(call)
@@ -788,6 +796,14 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
             attempt.error = str(exc)
             return attempt
 
+        except UnconfirmedTurn:
+            if "assess_original" not in intent or not _owns_stage(owner, issue, attempt, task):
+                raise
+            # Retain this attempt for exact observation, never ordinary retry.
+            attempt.status = "settling"
+            attempt.error = "Observe the retained Assess original; do not replay"
+            return attempt
+
         if sender.invoke is not None and hooks_cfg.after_run:
             from stokowski.workspace import run_hook
 
@@ -804,7 +820,10 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
         # Core updates this original in place on worker exit. A new settlement
         # is not guaranteed to be created after a provider has started.
         intent["provider_receipt"] = attempt.native_provider_receipt
-        intent["session_id"] = attempt.session_id
+        if "assess_original" not in intent:
+            intent["session_id"] = attempt.session_id
+        else:
+            attempt.session_id = intent["session_id"]
         if stage.role == "assess" and stage.permission_mode == "plan":
             # Keep the provider terminal alongside its original intent before
             # Core's reporting/transition callbacks run. This is local evidence,
