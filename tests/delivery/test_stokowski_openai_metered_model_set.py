@@ -146,6 +146,11 @@ class MeteredModelSetTests(unittest.IsolatedAsyncioTestCase):
                                  turn.invocation, turn.runner, other.model)
             self.assertIsNone(await metered.observe_metered_assess_original(
                 **self.options(), locator=dict(locator, model=other.model), turn=wrong_turn))
+            with self.store._open() as db:
+                # Emulate an exact legacy terminal row with no new metadata.
+                db.execute("DELETE FROM metered_original_model WHERE attempt_key=?", (attempt,))
+            self.assertEqual(await metered.observe_metered_assess_original(
+                **self.options(), locator=locator, turn=turn), result)
         with self.store._open() as db:
             self.assertEqual(db.execute("select count(*) from original").fetchone(), (1,))
 

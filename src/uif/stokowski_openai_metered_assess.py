@@ -397,10 +397,21 @@ def bind_metered_owner_connection(*, core_uid, current_core_pid, resolve_admitte
                     observed = None
                     if row is not None:
                         status, body, checksum, retained_model = row
+                        if type(body) is not bytes or sha256(body).hexdigest() != checksum:
+                            raise Unavailable("Retained HTTP outcome integrity mismatch")
                         bound = retained_model == model if retained_model is not None else model in routes
+                        if not bound and retained_model is None and status == 200:
+                            # Pre-upgrade terminal success has provider-authored
+                            # model evidence; the consumer still validates the
+                            # complete response and the exact Native locator.
+                            try:
+                                envelope = json.loads(body)
+                            except (UnicodeError, ValueError):
+                                envelope = None
+                            bound = (type(envelope) is dict and envelope.get("object") == "response"
+                                     and envelope.get("status") == "completed"
+                                     and envelope.get("model") == model)
                         if bound:
-                            if type(body) is not bytes or sha256(body).hexdigest() != checksum:
-                                raise Unavailable("Retained HTTP outcome integrity mismatch")
                             observed = {"http_status": status, "body": base64.b64encode(body).decode("ascii")}
                     _verify_peer(writer,core_uid,current_core_pid())
                     await _write(writer, {"original": original, "observed": observed})
