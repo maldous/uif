@@ -116,6 +116,39 @@ class MeteredModelSetTests(unittest.IsolatedAsyncioTestCase):
         with self.store._open() as db:
             self.assertEqual(db.execute("select count(*) from original").fetchone(), (1,))
 
+    async def test_retired_model_readback_uses_persisted_binding_not_current_roster(self):
+        turn = TurnKey("11111111-1111-1111-1111-111111111111", "assess", 1, 0,
+                       "retired-operation", "responses", self.route.model)
+        req = metered.ResponsesRequest(turn, self.route, self.instant + timedelta(seconds=5),
+                                      metered.metered_body(self.route.model, "private fixture", 32))
+        attempt, original = metered._ids(req)
+        upper, _ = self.store.reserve_metered(req)
+        self.assertTrue(self.store.mark_metered_entered(req, upper))
+        body = json.dumps({"service_tier": "default", "object": "response", "model": self.route.model,
+                           "status": "completed", "id": "resp_retired", "usage": {"output_tokens": 4},
+                           "output": [{"type": "message", "role": "assistant", "status": "completed",
+                                       "content": [{"type": "output_text", "text": '{"safe":true}'}]}]}).encode()
+        self.store.retain_metered(metered.ResponsesReply(req, 200, body))
+        other = ApiRoute("org", "project", "a" * 64, "extra-priced", "responses.create")
+        self.server.close()
+        await self.server.wait_closed()
+        self.path.unlink(missing_ok=True)
+        with patch.dict(metered.PRICE_BOUNDS, {"extra-priced": (1, 1, 1, 1)}, clear=True):
+            await self.mount(enrolled_route=other)
+            self.key_available = False
+            locator = {"schema": "uif.openai-metered-assess.original/1", "operation": turn.invocation,
+                       "attempt_key": attempt, "original": original, "model": self.route.model,
+                       "max_output_tokens": 32}
+            result = await metered.observe_metered_assess_original(
+                **self.options(), locator=locator, turn=turn)
+            self.assertEqual(result.session_id, "resp_retired")
+            wrong_turn = TurnKey(turn.issue_id, turn.stage, turn.run, turn.attempt,
+                                 turn.invocation, turn.runner, other.model)
+            self.assertIsNone(await metered.observe_metered_assess_original(
+                **self.options(), locator=dict(locator, model=other.model), turn=wrong_turn))
+        with self.store._open() as db:
+            self.assertEqual(db.execute("select count(*) from original").fetchone(), (1,))
+
     async def test_credential_unavailable_never_reserves_after_valid_approval(self):
         self.server.close()
         await self.server.wait_closed()

@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS metered_usage_day (
   terminal_utc_day TEXT
 ) STRICT;
 CREATE INDEX IF NOT EXISTS metered_usage_day_read ON metered_usage_day(reserve_utc_day);
+CREATE TABLE IF NOT EXISTS metered_original_model (
+  attempt_key TEXT PRIMARY KEY REFERENCES original(attempt_key),
+  model TEXT NOT NULL
+) STRICT;
 """
 
 
@@ -177,6 +181,10 @@ class MeteredResponsesLedger(ResponsesOriginalStore):
                                  (key,)).fetchone()
                 if row[:3] != (original,upper,"reserved") or day != (self._day(now),):
                     raise Unavailable("Native original already entered, expired, or changed")
+                # A matching exact reservation made before this schema upgrade
+                # can be backfilled from the authenticated original request.
+                db.execute("INSERT OR IGNORE INTO metered_original_model VALUES(?,?)",
+                           (key, req.route.model))
                 return upper, original
             if self._day_total(db,now)+upper > LOCAL_CAP_MICROUSD:
                 raise Unavailable("Foo OpenAI USD 1 daily allowance exhausted")
@@ -185,6 +193,7 @@ class MeteredResponsesLedger(ResponsesOriginalStore):
                 VALUES(?,?,?,?,?,?,'reserved')""",
                 (key, original, req.route.organization, req.route.project, req.deadline.timestamp(), upper))
             db.execute("INSERT INTO metered_usage_day VALUES(?,?,NULL)",(key,self._day(now)))
+            db.execute("INSERT INTO metered_original_model VALUES(?,?)", (key, req.route.model))
         return upper, original
 
     def mark_metered_entered(self, req, upper):
@@ -372,23 +381,27 @@ def bind_metered_owner_connection(*, core_uid, current_core_pid, resolve_admitte
                         and frame["action"] == "observe-original"):
                     attempt, original, model = frame["attempt_key"], frame["original"], frame["model"]
                     if (not all(type(x) is str and _SHA.fullmatch(x) for x in (attempt, original))
-                            or type(model) is not str or model not in routes):
-                        raise Unavailable("Exact enrolled original required")
-                    # The independently retained request digest binds the chosen
-                    # model and exact original. Read only; absence never submits.
+                            or type(model) is not str or not 0 < len(model) <= 256):
+                        raise Unavailable("Exact retained original required")
+                    # Historic owner model binding is written with the original.
+                    # Pre-upgrade rows without this evidence retain their legacy
+                    # active-route check. Observation never reserves or resends.
                     with store._open() as db:
                         row = db.execute(
-                            "SELECT status,body,body_sha256 FROM original "
-                            "WHERE attempt_key=? AND request_sha256=? AND organization=? AND project=? "
-                            "AND state='terminal'",
+                            "SELECT o.status,o.body,o.body_sha256,m.model FROM original o "
+                            "LEFT JOIN metered_original_model m USING(attempt_key) "
+                            "WHERE o.attempt_key=? AND o.request_sha256=? AND o.organization=? AND o.project=? "
+                            "AND o.state='terminal'",
                             (attempt, original, first.organization, first.project),
                         ).fetchone()
                     observed = None
                     if row is not None:
-                        status, body, checksum = row
-                        if type(body) is not bytes or sha256(body).hexdigest() != checksum:
-                            raise Unavailable("Retained HTTP outcome integrity mismatch")
-                        observed = {"http_status": status, "body": base64.b64encode(body).decode("ascii")}
+                        status, body, checksum, retained_model = row
+                        bound = retained_model == model if retained_model is not None else model in routes
+                        if bound:
+                            if type(body) is not bytes or sha256(body).hexdigest() != checksum:
+                                raise Unavailable("Retained HTTP outcome integrity mismatch")
+                            observed = {"http_status": status, "body": base64.b64encode(body).decode("ascii")}
                     _verify_peer(writer,core_uid,current_core_pid())
                     await _write(writer, {"original": original, "observed": observed})
                     return
