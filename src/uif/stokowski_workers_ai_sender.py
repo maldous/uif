@@ -89,50 +89,71 @@ class WorkersAISender:
             or (turn.issue_id, turn.stage, turn.run, turn.attempt)
             != (stage.issue_id, stage.stage, stage.run, stage.attempt)
             or not turn.invocation or (turn.runner, turn.model) != (RUNNER, self.route.model)
-            or type(call.prompt) is not str or not call.prompt.strip()
-            or len(call.prompt.encode()) > _MAX_BYTES or call.assert_current is None
+            or not _valid_prompt(call)
         ):
             raise Unavailable("Inputs do not identify an enrolled direct Workers AI turn")
 
-        body = json.dumps({
-            "model": self.route.model,
-            "messages": [{"role": "user", "content": call.prompt}],
-            "max_tokens": MAX_OUTPUT_TOKENS,
-            "stream": False,
-        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        if len(body) > _MAX_BYTES:
-            raise Unavailable("Workers AI request exceeds its byte limit")
-        request = WorkersAIRequest(
-            turn, self.route, self.deadline, body, sha256(body).hexdigest(),
-        )
+        request = _direct_request(call, self.route, self.deadline)
+        return await _send_direct(call, request, self.reserve, self.now)
 
-        # These are pre-send checks. A rejection proves no call was made.
-        await call.assert_current()
-        async with self.reserve(request) as reservation:
+
+def _valid_prompt(call):
+    return (type(call.prompt) is str and bool(call.prompt.strip())
+            and len(call.prompt.encode()) <= _MAX_BYTES and callable(call.assert_current))
+
+
+def _direct_request(call, route, deadline):
+    body = json.dumps({
+        "model": route.model,
+        "messages": [{"role": "user", "content": call.prompt}],
+        "max_tokens": MAX_OUTPUT_TOKENS,
+        "stream": False,
+    }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    if len(body) > _MAX_BYTES:
+        raise Unavailable("Workers AI request exceeds its byte limit")
+    return WorkersAIRequest(
+        call.turn, route, deadline, body, sha256(body).hexdigest(),
+    )
+
+
+async def _send_direct(call, request, reserve, clock):
+    # Recheck custody at both sides of the existing account reservation port.
+    await call.assert_current()
+    started = False
+    result = None
+    try:
+        async with reserve(request) as reservation:
             await call.assert_current()
-            now = self.now()
+            now = clock()
+            maximum = MODEL_RESERVATIONS[request.route.model]
             if (
                 type(reservation) is not WorkersAIReservation
-                or reservation.request != request
+                or reservation.request != request or reservation.request_maximum != maximum
                 or not allows_request(
-                    self.route, reservation.evidence, now=now,
-                    request_not_after=self.deadline,
+                    request.route, reservation.evidence, now=now,
+                    request_not_after=request.deadline,
                     outstanding_local=reservation.outstanding_local,
                     request_maximum=reservation.request_maximum,
                 )
-                or reservation.request_maximum != MODEL_RESERVATIONS[self.route.model]
             ):
                 raise Unavailable("Exact direct Workers AI reservation is unavailable")
-            try:
-                async with asyncio.timeout((self.deadline - now).total_seconds()):
-                    reply = await reservation.send_once(request)
-                receipt, text = _completed_reply(request, reply)
-                await call.assert_current()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                raise UnconfirmedTurn("Original direct Workers AI request outcome is unconfirmed") from None
-            return ModelResult(turn, receipt, text)
+            async with asyncio.timeout((request.deadline - now).total_seconds()):
+                started = True
+                reply = await reservation.send_once(request)
+            receipt, text = _completed_reply(request, reply)
+            await call.assert_current()
+            result = ModelResult(request.turn, receipt, text)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        if started:
+            raise UnconfirmedTurn("Original direct Workers AI request outcome is unconfirmed") from None
+        raise
+    if result is None:
+        if started:
+            raise UnconfirmedTurn("Original direct Workers AI request outcome is unconfirmed")
+        raise Unavailable("Exact direct Workers AI reservation is unavailable")
+    return result
 
 
 def _completed_reply(request: WorkersAIRequest, reply: object) -> tuple[str, str]:
