@@ -1,9 +1,10 @@
 """Join an enrolled Foo Author site to the existing Native launcher and roster."""
 
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from inspect import iscoroutinefunction
 
+from .stokowski_dynamic_roster import QualifiedModelRoster
 from .stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
 
 
@@ -62,6 +63,13 @@ class FooAuthorStartup:
         """Attach Authority's sender to the final existing mixed release."""
         if type(base) is not MixedRoutingRelease or self._roster_mounted:
             raise ValueError("Use the final existing Foo roster exactly once")
+        roster = base.model_roster
+        with roster.prepare_enrollment() if type(roster) is QualifiedModelRoster else nullcontext():
+            return self._prepare_roster(base, publication)
+
+    def _prepare_roster(self, base, publication):
+        roster = base.model_roster
+        existing_sources = roster.enrolled_sources() if type(roster) is QualifiedModelRoster else ()
         completed = self._ports.prepare_release(base, publication)
         if type(completed) is not MixedRoutingRelease:
             raise ValueError("Author did not return a protected mixed release")
@@ -74,6 +82,16 @@ class FooAuthorStartup:
         for field in ("refresh_ordinary_assessment", "ordinary_assessment_authority"):
             if getattr(completed, field, None) is not getattr(base, field, None):
                 raise ValueError("Author composition replaced dynamic Assess evidence")
+        current_sources = roster.enrolled_sources() if type(roster) is QualifiedModelRoster else ()
+        added_sources = tuple(source for source in current_sources
+                              if not any(source is previous for previous in existing_sources))
+        owner = base.observe_owner
+        if (not all(any(source is previous for source in current_sources) for previous in existing_sources)
+                or any((source.enrollment.workspace_id, source.enrollment.project_id,
+                        source.enrollment.repository, source.enrollment.roles)
+                       != (owner.workspace_id, owner.project_id, owner.repository, frozenset({"author"}))
+                       for source in added_sources)):
+            raise ValueError("Author composition changed protected roster enrollment")
         if (not all(adapter in completed.discovery.adapters for adapter in base.discovery.adapters)
                 or not all(diagnostic in completed.discovery.diagnostics for diagnostic in base.discovery.diagnostics)
                 or not all(sender in completed.hosted for sender in base.hosted)
@@ -82,7 +100,7 @@ class FooAuthorStartup:
                     completed.observe_owner.project_id, completed.observe_owner.repository)
                 != (base.observe_owner.workspace_root, base.observe_owner.workspace_id,
                     base.observe_owner.project_id, base.observe_owner.repository)
-                or not self._has_added_sender(base, completed)):
+                or not (added_sources or self._has_added_sender(base, completed))):
             raise ValueError("Author changed existing roster ownership or has no protected sender")
         old_assess, new_assess = base.stock_assessment, completed.stock_assessment
         if (old_assess is None) != (new_assess is None) or (
@@ -108,8 +126,10 @@ class FooAuthorStartup:
         if self._roster_mounted:
             raise ValueError("Use the final existing Foo roster exactly once")
         try:
-            prepared = self.prepare_roster(base, publication)
-            install = bind_mixed_routing(prepared)
+            roster = base.model_roster
+            with roster.prepare_enrollment() if type(roster) is QualifiedModelRoster else nullcontext():
+                prepared = self.prepare_roster(base, publication)
+                install = bind_mixed_routing(prepared)
         except (OSError, ValueError, TypeError, ImportError, KeyError) as exc:
             if not preserve_assess:
                 raise

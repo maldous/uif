@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from uif.provider_discovery import NormalProviderDiscovery
+from uif.stokowski_dynamic_roster import EnrolledModelSource, ProviderEnrollment, QualifiedModelRoster
 from uif.stokowski_foo_author_runtime import FooAuthorRuntimePorts, FooAuthorStartup
 from uif.stokowski_mixed_routing import MixedRoutingRelease
 from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
@@ -78,6 +79,41 @@ class FooAuthorRuntimeTests(unittest.TestCase):
         self.prepare.return_value = replace(self.bound, observe_owner=replace(self.owner, project_id="foreign"))
         with self.assertRaises(ValueError):
             self.runtime.prepare_roster(self.base, object())
+
+    def test_dynamic_author_source_is_a_protected_sender_without_static_route(self):
+        roster = QualifiedModelRoster(clock=lambda: 0)
+        base = replace(self.base, model_roster=roster)
+        provision = ProviderEnrollment("cloudflare", "hosted", "a"*64, "b"*64, "c"*64,
+                                       "workspace", "project", "maldous/uif", frozenset({"author"}))
+        source = EnrolledModelSource(provision, Mock(), None, AsyncMock())
+
+        def enroll(current, publication):
+            roster.bind_source(source)
+            return current
+
+        self.prepare.side_effect = enroll
+        self.assertIs(self.runtime.prepare_roster(base, object()), base)
+        self.assertEqual(roster.enrolled_sources(), (source,))
+        self.assertEqual(roster._current(), {})
+        source.reserve.assert_not_awaited()
+
+    def test_dynamic_source_from_another_project_or_assess_cannot_arm_author(self):
+        for key, value in (("project_id", "foreign"), ("roles", frozenset({"assess"}))):
+            roster = QualifiedModelRoster(clock=lambda: 0)
+            base = replace(self.base, model_roster=roster)
+            provision = ProviderEnrollment("cloudflare", "hosted", "a"*64, "b"*64, "c"*64,
+                                           "workspace", "project", "maldous/uif", frozenset({"author"}))
+            source = EnrolledModelSource(replace(provision, **{key: value}), Mock(), None, AsyncMock())
+
+            def enroll(current, publication):
+                roster.bind_source(source)
+                return current
+
+            self.prepare.side_effect = enroll
+            with self.assertRaisesRegex(ValueError, "protected roster enrollment"):
+                self.runtime.prepare_roster(base, object())
+            self.assertEqual(roster.enrolled_sources(), ())
+            source.reserve.assert_not_awaited()
 
     def test_no_mount_for_only_diagnostics_or_incomplete_ports(self):
         self.prepare.return_value = self.base

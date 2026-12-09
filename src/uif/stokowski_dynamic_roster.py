@@ -5,6 +5,7 @@ supplies exact qualified entries backed by its authenticated account, sender
 and current observations; this module exposes a changing set to Native Core.
 No authentication, credential handling, raw catalogue parsing or I/O lives here.
 """
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from math import isfinite
@@ -102,7 +103,8 @@ class QualifiedModelRoster:
         def accept(rows, *, observed_at, expires_at):
             now = self.clock()
             previous = self._snapshots.get(binding)
-            if (not all(_time(value) for value in (now, observed_at, expires_at))
+            if (self._sources.get(binding) is not source
+                    or not all(_time(value) for value in (now, observed_at, expires_at))
                     or not observed_at <= now < expires_at <= observed_at + FRESH_SECONDS
                     or (previous is not None and observed_at <= previous[0])
                     or type(rows) is not tuple):
@@ -120,6 +122,20 @@ class QualifiedModelRoster:
             self._snapshots[binding] = observed_at, expires_at, result
 
         return accept
+
+    def enrolled_sources(self):
+        """Snapshot existing protected startup bindings, without model evidence."""
+        return tuple(self._sources.values())
+
+    @contextmanager
+    def prepare_enrollment(self):
+        """Make synchronous startup composition atomic before any dispatcher runs."""
+        before_sources, before_snapshots = self._sources.copy(), self._snapshots.copy()
+        try:
+            yield
+        except BaseException:
+            self._sources, self._snapshots = before_sources, before_snapshots
+            raise
 
     def enrolled_roles(self, *, workspace_id, project_id, repository):
         """Roles are policy enrollment, independent of current model availability."""
