@@ -3,6 +3,7 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 import os
 from pathlib import Path
+import re
 from time import time
 
 from ..effect_authority import AuthorityIdentity, pinned_sha
@@ -14,43 +15,82 @@ from .native_composition import _retain_handoff_original
 LIMIT = 512 * 1024
 
 
+_FAILURE_DISPOSITION = 'provider-terminal-failure'
+_FAILURE_SCHEMA = 'uif.assess-only-failed-original/1'
+_FAILURE_ATTESTATION = 'uif.assess-only-failure-attestation/1'
+_FAILURE_COMPLETION = 'uif.assess-only-no-write-failure-completion/1'
+
+
+def _validate_failure(intent, failure):
+    route = intent.get('selected_route') if type(intent) is dict else None
+    require(type(route) is dict and intent.get('role') == 'assess'
+            and intent.get('client') == route.get('client') == 'responses'
+            and type(failure) is dict and failure.keys() == {
+                'provider', 'operation', 'model', 'attempt_key', 'original',
+                'http_status', 'response_sha256', 'reason'}
+            and failure['provider'] == route.get('provider') == 'openai-responses-capped'
+            and failure['operation'] == intent.get('invocation')
+            and type(failure['operation']) is str
+            and re.fullmatch(r'[A-Za-z0-9_-]{1,240}', failure['operation']) is not None
+            and failure['model'] == intent.get('model') == route.get('model')
+            and type(failure['model']) is str and 0 < len(failure['model']) <= 256
+            and type(failure['http_status']) is int
+            and ((failure['reason'] == 'http-error' and 300 <= failure['http_status'] <= 599)
+                 or (failure['reason'] in ('provider-failed', 'provider-incomplete')
+                     and failure['http_status'] == 200)), 'assess_failure_provider_evidence')
+    for key in ('attempt_key', 'original', 'response_sha256'):
+        pinned_sha(failure[key])
+
+
 def render(raw, original_sha256, lease):
     require(sha256(raw).hexdigest() == original_sha256, 'assess_original_changed')
     result = decode(raw, limit=LIMIT)
-    require(type(result) is dict and result.keys() == {
-        'schema', 'control_request', 'intent', 'provider_receipt', 'result_text'
-    } and result['schema'] == 'uif.assess-only-result/1' and wire(result) == raw,
-        'assess_original_shape')
+    require(type(result) is dict and wire(result) == raw, 'assess_original_shape')
+    failed = result.get('schema') == _FAILURE_SCHEMA
+    fields = {'schema', 'control_request', 'intent'}
+    require((failed and result.keys() == fields | {'failure'})
+            or (result.get('schema') == 'uif.assess-only-result/1'
+                and result.keys() == fields | {'provider_receipt', 'result_text'}),
+            'assess_original_shape')
     request = result['control_request']
-    require(type(request) is dict and request.keys() == {
-        'request_id', 'fence', 'attempt_id', 'claim_request_id', 'grant_sha256',
-        'run', 'intent_sha256', 'result_sha256'
-    }, 'assess_control_request')
+    completion_fields = ('fence', 'attempt_id', 'run', 'intent_sha256', 'result_sha256')
+    if failed:
+        completion_fields += ('disposition',)
+    require(type(request) is dict and request.keys() == set(completion_fields) | {
+        'request_id', 'claim_request_id', 'grant_sha256'
+    } and (not failed or request['disposition'] == _FAILURE_DISPOSITION), 'assess_control_request')
     unsigned = {k: v for k, v in request.items() if k != 'request_id'}
     fence = request['fence']
     scope = fence['scope']
+    attestation_schema = _FAILURE_ATTESTATION if failed else 'uif.assess-only-attestation/1'
     require(scope['repository_id'] == '1447590493'
             and scope['key']['project_id'] == 'ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0'
             and fence['source']['repository'] == 'maldous/uif'
             and fence['source']['branch'] == 'develop'
             and lease['fence'] == fence
-            and request['request_id'] == digest({'schema': 'uif.assess-only-attestation/1', **unsigned}),
+            and request['request_id'] == digest({'schema': attestation_schema, **unsigned}),
             'assess_original_scope')
-    intent, receipt, text = result['intent'], result['provider_receipt'], result['result_text']
-    require(type(intent) is dict and intent.get('role') == 'assess'
-            and type(receipt) is dict and bool(receipt.get('session_id'))
-            and receipt == dict(intent, session_id=receipt['session_id'])
-            and type(text) is str and bool(text)
-            and request['intent_sha256'] == digest(intent)
-            and request['result_sha256'] == sha256(text.encode('utf-8')).hexdigest(),
-            'assess_original_provider_evidence')
-    fact = {'schema': 'uif.assess-only-no-write-completion/1',
-            **{key: request[key] for key in ('fence', 'attempt_id', 'run', 'intent_sha256', 'result_sha256')},
+    intent = result['intent']
+    if failed:
+        _validate_failure(intent, result['failure'])
+        require(request['intent_sha256'] == digest(intent)
+                and request['result_sha256'] == digest(result['failure']),
+                'assess_failure_provider_evidence')
+    else:
+        receipt, text = result['provider_receipt'], result['result_text']
+        require(type(intent) is dict and intent.get('role') == 'assess'
+                and type(receipt) is dict and bool(receipt.get('session_id'))
+                and receipt == dict(intent, session_id=receipt['session_id'])
+                and type(text) is str and bool(text)
+                and request['intent_sha256'] == digest(intent)
+                and request['result_sha256'] == sha256(text.encode('utf-8')).hexdigest(),
+                'assess_original_provider_evidence')
+    fact = {'schema': _FAILURE_COMPLETION if failed else 'uif.assess-only-no-write-completion/1',
+            **{key: request[key] for key in completion_fields},
             'report': {'kind': 'suppressed'}}
     return {'schema': 'uif.foo-engineering-settlement-binding/2', 'lease': lease,
             'completion': {'fence': fence, 'accepted': True, 'receipt_sha256': digest(fact)},
             'attestation': request, 'attestation_sha256': digest(request)}
-
 
 
 @dataclass(frozen=True)

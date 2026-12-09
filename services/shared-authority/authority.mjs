@@ -2277,8 +2277,14 @@ export class Authority {
       only(peer, 'control');
       need(Object.values(c.peers).some(p => p.role === 'control' && p.session_id === peer.session_id),
         'peer_role_not_granted', 403);
+      const failed = body.disposition === 'provider-terminal-failure';
       fields(body, 'request_id', 'fence', 'attempt_id', 'claim_request_id', 'grant_sha256',
-        'run', 'intent_sha256', 'result_sha256');
+        'run', 'intent_sha256', 'result_sha256', ...(failed ? ['disposition'] : []));
+      if (failed) {
+        const { request_id, ...unsigned } = body;
+        need(request_id === await digest({ schema: 'uif.assess-only-failure-attestation/1', ...unsigned }),
+          'invalid_assess_only_failure_attestation', 400);
+      }
       const { fence, attempt_id, claim_request_id, grant_sha256, run, intent_sha256, result_sha256 } = body;
       need(token(attempt_id) && token(claim_request_id) && sha(grant_sha256) &&
         sha(intent_sha256) && sha(result_sha256) && uint(run) && run > 0,
@@ -2297,8 +2303,9 @@ export class Authority {
       const reportId = await digest({ attempt: attempt_id, issue: fence.scope.key.issue_id,
         slot: '_publish_run_report', kind: 'comment' });
       const completion = { fence, accepted: true, receipt_sha256: await digest({
-        schema: 'uif.assess-only-no-write-completion/1', fence, attempt_id, run,
-        intent_sha256, result_sha256, report: { kind: 'suppressed' },
+        schema: failed ? 'uif.assess-only-no-write-failure-completion/1' : 'uif.assess-only-no-write-completion/1',
+        fence, attempt_id, run, intent_sha256, result_sha256,
+        ...(failed ? { disposition: body.disposition } : {}), report: { kind: 'suppressed' },
       }) };
       const fact = { kind: 'completion', completion }, factId = await digest(fact);
       return this.receipt(peer, body.request_id, path, body, () => {

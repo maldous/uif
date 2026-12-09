@@ -68,6 +68,48 @@ class ControlAssessCompletionTest(TestCase):
                         identity=self.identity,installation_sha256=self.installation,clock=lambda:100,
                         observe_native=lambda attempt,claim:self.observation)
 
+    def failure_original(self):
+        request = {k: v for k, v in self.original['control_request'].items() if k != 'request_id'}
+        intent = {'role': 'assess', 'invocation': 'turn-id', 'model': 'gpt-6-luna',
+                  'client': 'responses', 'selected_route': {'model': 'gpt-6-luna',
+                  'client': 'responses', 'provider': 'openai-responses-capped'}}
+        failure = {'provider': 'openai-responses-capped', 'operation': 'turn-id',
+                   'model': 'gpt-6-luna', 'attempt_key': '1'*64, 'original': '2'*64,
+                   'response_sha256': '3'*64, 'http_status': 429, 'reason': 'http-error'}
+        request.update(disposition='provider-terminal-failure',
+                       intent_sha256=digest(intent), result_sha256=digest(failure))
+        request['request_id'] = digest({'schema': 'uif.assess-only-failure-attestation/1', **request})
+        return {'schema': 'uif.assess-only-failed-original/1', 'control_request': request,
+                'intent': intent, 'failure': failure}
+
+    def test_exact_terminal_failure_has_distinct_hash_and_no_resend(self):
+        failure = self.failure_original()
+        raw = wire(failure)
+        self.observation = RetainedAssessObservation(raw, sha256(raw).hexdigest(), self.lease)
+        self.packet = render(raw, self.observation.original_sha256, self.lease)
+        args = {key: failure['control_request'][key] for key in (
+                'fence', 'attempt_id', 'run', 'intent_sha256', 'result_sha256', 'disposition')}
+        expected = digest({'schema': 'uif.assess-only-no-write-failure-completion/1',
+                           **args, 'report': {'kind': 'suppressed'}})
+        self.assertEqual(self.packet['completion']['receipt_sha256'], expected)
+        process = self.mount()
+        self.assertEqual(process('attempt','claim')['completion']['receipt_sha256'], expected)
+        self.assertEqual(process('attempt','claim'), self.retained)
+        self.assertEqual(self.calls.count('/v1/completion/assess-only/attest'), 1)
+
+    def test_terminal_failure_mismatch_not_rendered_even_when_rehashed(self):
+        for change in ({'http_status': 200}, {'model': 'different'}, {'original': 'wrong'},
+                       {'operation': 'different'}, {'reason': 'ambiguous'}):
+            original = self.failure_original()
+            original['failure'].update(change)
+            request = original['control_request']
+            del request['request_id']
+            request['result_sha256'] = digest(original['failure'])
+            request['request_id'] = digest({'schema': 'uif.assess-only-failure-attestation/1', **request})
+            raw = wire(original)
+            with self.subTest(change=change), self.assertRaises((Hold, ValueError)):
+                render(raw, sha256(raw).hexdigest(), self.lease)
+
     def test_observe_after_exact_send_no_repeat(self):
         process = self.mount()
         self.assertEqual(process('attempt','claim'),{'completion':self.packet['completion']})

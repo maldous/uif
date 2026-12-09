@@ -88,6 +88,48 @@ class AssessPinTests(unittest.TestCase):
         self.native.assert_called_once()
         self.claim.assert_called_once()
 
+    def test_failed_original_is_independently_validated_and_pinned(self):
+        packet = self.packet
+        request = packet['attestation']
+        intent = {'role': 'assess', 'invocation': 'turn-id', 'model': 'gpt-6-luna',
+                  'client': 'responses', 'selected_route': {'model': 'gpt-6-luna',
+                  'client': 'responses', 'provider': 'openai-responses-capped'}}
+        failure = {'provider': 'openai-responses-capped', 'operation': 'turn-id',
+                   'model': 'gpt-6-luna', 'attempt_key': '3'*64, 'original': '4'*64,
+                   'response_sha256': '5'*64, 'http_status': 500, 'reason': 'http-error'}
+
+        def bind():
+            request.pop('request_id', None)
+            request.update(disposition='provider-terminal-failure',
+                           intent_sha256=_digest(intent), result_sha256=_digest(failure))
+            request['request_id'] = _digest({'schema': 'uif.assess-only-failure-attestation/1', **request})
+            fields = {key: request[key] for key in (
+                'fence', 'attempt_id', 'run', 'intent_sha256', 'result_sha256', 'disposition')}
+            packet['completion']['receipt_sha256'] = _digest({
+                'schema': 'uif.assess-only-no-write-failure-completion/1',
+                **fields, 'report': {'kind': 'suppressed'}})
+            packet['attestation_sha256'] = _digest(request)
+            raw = _wire({'schema': 'uif.assess-only-failed-original/1', 'control_request': request,
+                         'intent': intent, 'failure': failure})
+            self.native.return_value = NativeRetainedAssess(raw, sha256(raw).hexdigest(), packet['lease'])
+
+        failure['model'] = 'different'
+        bind()
+        with self.assertRaises(ValueError):
+            self.prepare()
+        failure['model'] = intent['model']
+        failure['http_status'] = 202
+        bind()
+        with self.assertRaises(ValueError):
+            self.prepare()
+        failure['http_status'] = 500
+        bind()
+        self.publish()
+        self.assertEqual(self.pins.lookup(ATTEST, 983, _wire(request), 'control'), packet)
+        completion = packet['completion']
+        self.assertEqual(self.pins.lookup('/v1/release', 1000,
+            _wire({'request_id': _release(packet), 'completion': completion}), 'native'), packet)
+
     def test_requires_genuine_native_claim_and_no_write(self):
         prepared = self.prepare()
         expected = self.claim.return_value

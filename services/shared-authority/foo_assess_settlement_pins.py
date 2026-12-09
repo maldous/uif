@@ -24,6 +24,11 @@ _PACKET_LIMIT = 8192
 _ORIGINAL_LIMIT = 512 * 1024
 _SHA = re.compile(r'[0-9a-f]{64}')
 _ID = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}')
+_FAILURE_DISPOSITION = 'provider-terminal-failure'
+_FAILURE_SCHEMA = 'uif.assess-only-failed-original/1'
+_FAILURE_ATTESTATION = 'uif.assess-only-failure-attestation/1'
+_FAILURE_COMPLETION = 'uif.assess-only-no-write-failure-completion/1'
+_INVOCATION = re.compile(r'[A-Za-z0-9_-]{1,240}')
 _UUID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}')
 
 
@@ -58,11 +63,14 @@ def _request(packet, native_session):
     _need(set(packet) == {'schema', 'lease', 'completion', 'attestation', 'attestation_sha256'}
           and packet['schema'] == SCHEMA)
     lease, request, completion = packet['lease'], packet['attestation'], packet['completion']
+    failed = type(request) is dict and request.get('disposition') == _FAILURE_DISPOSITION
+    completion_fields = ('fence', 'attempt_id', 'run', 'intent_sha256', 'result_sha256')
+    if failed:
+        completion_fields += ('disposition',)
     _need(type(lease) is dict and set(lease) == {'fence', 'expires_at'}
           and type(lease['expires_at']) is int and 0 < lease['expires_at'] <= 2**53-1
-          and type(request) is dict and set(request) == {
-            'request_id', 'fence', 'attempt_id', 'claim_request_id', 'grant_sha256',
-            'run', 'intent_sha256', 'result_sha256'
+          and type(request) is dict and set(request) == set(completion_fields) | {
+            'request_id', 'claim_request_id', 'grant_sha256'
           } and type(request['run']) is int and 0 < request['run'] <= 2**53-1
           and all(_match(_SHA, request[name]) for name in (
               'claim_request_id', 'grant_sha256', 'request_id', 'intent_sha256', 'result_sha256'))
@@ -77,9 +85,10 @@ def _request(packet, native_session):
           and scope['key']['project_id'] == 'ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0'
           and source['repository'] == 'maldous/uif' and source['branch'] == 'develop')
     unsigned = {name: value for name, value in request.items() if name != 'request_id'}
-    _need(request['request_id'] == _digest({'schema': 'uif.assess-only-attestation/1', **unsigned}))
-    computed = {'schema': 'uif.assess-only-no-write-completion/1',
-                **{key: request[key] for key in ('fence', 'attempt_id', 'run', 'intent_sha256', 'result_sha256')},
+    schema = _FAILURE_ATTESTATION if failed else 'uif.assess-only-attestation/1'
+    _need(request['request_id'] == _digest({'schema': schema, **unsigned}))
+    computed = {'schema': _FAILURE_COMPLETION if failed else 'uif.assess-only-no-write-completion/1',
+                **{key: request[key] for key in completion_fields},
                 'report': {'kind': 'suppressed'}}
     _need(_wire(completion) == _wire(
         {'fence': fence, 'accepted': True, 'receipt_sha256': _digest(computed)}))
@@ -107,6 +116,29 @@ def _verify_native(observation, packet, request):
           and sha256(observation.raw).hexdigest() == observation.original_sha256
           and observation.lease == packet['lease'])
     doc = _read(observation.raw)
+    if request.get('disposition') == _FAILURE_DISPOSITION:
+        _need(set(doc) == {'schema', 'control_request', 'intent', 'failure'}
+              and doc['schema'] == _FAILURE_SCHEMA and doc['control_request'] == request)
+        intent, failure = doc['intent'], doc['failure']
+        route = intent.get('selected_route') if type(intent) is dict else None
+        _need(type(route) is dict and intent.get('role') == 'assess'
+              and intent.get('client') == route.get('client') == 'responses'
+              and type(failure) is dict and set(failure) == {
+                  'provider', 'operation', 'model', 'attempt_key', 'original',
+                  'http_status', 'response_sha256', 'reason'}
+              and failure['provider'] == route.get('provider') == 'openai-responses-capped'
+              and _match(_INVOCATION, failure['operation'])
+              and failure['operation'] == intent.get('invocation')
+              and type(failure['model']) is str and 0 < len(failure['model']) <= 256
+              and failure['model'] == intent.get('model') == route.get('model')
+              and all(_match(_SHA, failure[key]) for key in ('attempt_key', 'original', 'response_sha256'))
+              and type(failure['http_status']) is int
+              and ((failure['reason'] == 'http-error' and 300 <= failure['http_status'] <= 599)
+                   or (failure['reason'] in ('provider-failed', 'provider-incomplete')
+                       and failure['http_status'] == 200))
+              and _digest(failure) == request['result_sha256']
+              and _digest(intent) == request['intent_sha256'])
+        return
     _need(set(doc) == {'schema', 'control_request', 'intent', 'provider_receipt', 'result_text'}
           and doc['schema'] == 'uif.assess-only-result/1'
           and doc['control_request'] == request)

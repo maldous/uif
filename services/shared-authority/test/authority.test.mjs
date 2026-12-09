@@ -4397,6 +4397,32 @@ test('UIF Assess-only completion is Control-only, exact, and releases without an
   assert.equal(ctx.calls.length, 0);
 });
 
+test('Assess-only terminal failure completes in a distinct domain and releases without workflow effects', async () => {
+  const { ctx, original, body, attest } = await assessOnlyCompletionFixture();
+  const { request_id, ...success } = body;
+  const failed = { ...success, disposition: 'provider-terminal-failure' };
+  const unsigned = { schema: 'uif.assess-only-failure-attestation/1', ...failed };
+  const request = { ...failed, request_id: await digest(unsigned) };
+  await assert.rejects(attest({ ...request, request_id }), /invalid_assess_only_failure_attestation/);
+  const completion = { fence: body.fence, accepted: true, receipt_sha256: await digest({
+    schema: 'uif.assess-only-no-write-failure-completion/1', fence: body.fence,
+    attempt_id: body.attempt_id, run: body.run, intent_sha256: body.intent_sha256,
+    result_sha256: body.result_sha256, disposition: 'provider-terminal-failure', report: { kind: 'suppressed' },
+  }) };
+  assert.deepEqual(await attest(request), { completion });
+  await assert.rejects(attest(), /completion_already_bound/);
+  ctx.a = ctx.restart();
+  assert.deepEqual(await ctx.call('native', 'completion/read', { current: original.lease }), completion);
+  const release = { request_id: await digest({ release: completion }), completion };
+  const released = await ctx.call('native', 'release', release);
+  assert.deepEqual(await ctx.call('native', 'release', release), released);
+  assert.deepEqual(await attest(request), { completion });
+  assert.equal(ctx.a.row('SELECT state FROM claims').state, 'released');
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM attempts').n, 1);
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM effects').n, 0);
+  assert.equal(ctx.calls.length, 0);
+});
+
 test('Assess-only attestation refuses other scopes, writable or multi-attempt grants, and external report evidence', async () => {
   for (const scopeOptions of [{ project: 'Third-Project' }, { repository: 'maldous/not-uif' },
     { branch: 'feature' }]) {
