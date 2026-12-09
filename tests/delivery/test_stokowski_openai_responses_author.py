@@ -35,7 +35,7 @@ class ResponsesAuthorTests(TestCase):
         )
         epoch = "b" * 64
         self.route = ProviderRoute(
-            "fixture-openai", "openai", "responses", "fixture-model", "c" * 64, "d" * 64, epoch, "e" * 64,
+            "fixture-openai", "openai-responses", "responses", "fixture-model", "c" * 64, "d" * 64, epoch, "e" * 64,
             "workspace", "project", "maldous/uif", frozenset({"author"}),
         )
         turn = TurnKey("fixture", "investigate", 1, 0, "a" * 32, "responses", self.route.model)

@@ -55,7 +55,7 @@ class OpenAIResponsesAuthorSender:
         route, api = self.route, self.api_route
         if (
             type(route) is not ProviderRoute or (route.provider, route.client, route.roles)
-            != ("openai", "responses", frozenset({"author"}))
+            != ("openai-responses", "responses", frozenset({"author"}))
             or type(api) is not ApiRoute or (api.operation, api.model, api.credential_epoch)
             != ("responses.create", route.model, route.credential_epoch_sha256)
             or (stage.stage, stage.role) != ("investigate", "author")
