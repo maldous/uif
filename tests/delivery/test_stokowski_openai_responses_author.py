@@ -17,7 +17,8 @@ from uif.provider_pool import (
 )
 from uif.quota_handoff import LinearKey
 from uif.stokowski_native_author_receipt import AuthorCaptureAuthority
-from uif.stokowski_native_provider_runner import ModelCall, NativeStage
+from uif.stokowski_native_provider_runner import ModelCall, NativeStage, ProviderSnapshot, ReservedSender
+from uif.stokowski_openai_author_runner_binding import ResponsesAuthorCandidate, bind_responses_author_reserver
 from uif.stokowski_openai_responses_author import OpenAIResponsesAuthorSender, ResponsesAuthorReservation
 from uif.stokowski_openai_responses_sender import ResponsesReply, ResponsesReservation
 
@@ -237,3 +238,52 @@ class ResponsesAuthorTests(TestCase):
         with self.assertRaises(Unavailable):
             run(sender.quote_post_hook(call, pool, author_opt_in=True, upper_microusd=10, observe=unexpected))
         self.assertEqual(self.sends, [])
+
+
+    def test_prepared_runner_tries_only_exact_quoted_candidates(self):
+        first, call, pool = self.quote_fixture("fixture-a")
+        second, _, _ = self.quote_fixture("fixture-b")
+        snapshot = ProviderSnapshot(pool, (first.route, second.route), (),
+                                    {"openai-responses": "responses"},
+                                    self.instant.timestamp(), False, False)
+        events = []
+
+        async def read(stage):
+            return snapshot, (ResponsesAuthorCandidate(first, 10), ResponsesAuthorCandidate(second, 18))
+
+        async def prepare():
+            events.append("prepared")
+
+        async def grant(*_):
+            return True
+
+        async def observe(route, request):
+            self.assertIn("prepared", events)
+            events.append(route.model)
+            sender = first if route == first.route else second
+            return await self.exact_observer(sender)(route, request)
+
+        async def choose(stage, choice):
+            self.assertEqual(choice.observation.request.operation_id, pool.operation_id)
+            if choice.route == first.route:
+                return None
+            self.assertEqual(choice.observation.request.responses.upper_microusd, 18)
+            return ReservedSender(stage, second.route.route_id, second.route.client, second.route.model,
+                                  pool.operation_id, self.send, selected_route=second.route)
+
+        reserve = bind_responses_author_reserver(read_admitted=read, assert_grant=grant,
+                                                observe_funded=observe, reserve_exact=choose)
+        result = run(reserve(call.stage, call.prompt, self.current, prepare))
+        self.assertEqual(result.selected_route, second.route)
+        self.assertEqual(events, ["prepared", first.route.model, second.route.model])
+        self.assertEqual(self.sends, [])
+
+        async def retained(stage):
+            return replace(snapshot, pending_original=True), (ResponsesAuthorCandidate(first, 10),)
+
+        held_reserve = bind_responses_author_reserver(read_admitted=retained, assert_grant=grant,
+                                             observe_funded=observe, reserve_exact=choose)
+        events.clear()
+        with self.assertRaises(UnconfirmedTurn):
+            run(held_reserve(call.stage, call.prompt, self.current, prepare))
+        self.assertEqual(events, [])

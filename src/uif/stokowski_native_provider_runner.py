@@ -391,7 +391,7 @@ async def _capture_native_review(owner, issue, stage, publication, assert_curren
 
 
 def install_provider_roster(orchestrator, publication, discovery, observe, reserve_route,
-                            reserve_other_role, *, pooled_lifecycle_roles=()):
+                            reserve_other_role, *, pooled_lifecycle_roles=(), reserve_prepared_author=None):
     """Compose the enrolled roster with the existing native service lifecycle.
 
     Discovery runs alongside normal startup. Only the enrolled observer and
@@ -407,7 +407,8 @@ def install_provider_roster(orchestrator, publication, discovery, observe, reser
     async def reserve_review(stage, capture):
         return await reserve(stage, capture_review=capture)
 
-    install_provider_runner(orchestrator, publication, reserve, reserve_review=reserve_review)
+    install_provider_runner(orchestrator, publication, reserve, reserve_review=reserve_review,
+                            reserve_prepared_author=reserve_prepared_author)
 
     @wraps(native_start)
     async def start(owner):
@@ -417,7 +418,7 @@ def install_provider_roster(orchestrator, publication, discovery, observe, reser
 
 
 def install_provider_runner(orchestrator, publication, reserve, *, capture_review_reservation=False,
-                            reserve_review=None):
+                            reserve_review=None, reserve_prepared_author=None):
     """Use a registered reservation callback for native workflow roles.
 
     The caller supplies the existing quota and sender reservation. Core retains
@@ -427,6 +428,8 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
         raise ValueError("Native review capture selection must be explicit")
     if reserve_review is not None and (capture_review_reservation or not callable(reserve_review)):
         raise ValueError("Native review reservation cannot use both capture modes")
+    if reserve_prepared_author is not None and not callable(reserve_prepared_author):
+        raise ValueError("Expected the enrolled prepared Author reserver")
     native_worker = orchestrator.Orchestrator._run_worker
     native_run = orchestrator.run_turn
     active: ContextVar[tuple | None] = ContextVar("native_model_stage", default=None)
@@ -494,10 +497,44 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                 await assert_current()
             return review
 
+        preparation_begun = False
+        preparation_passed = False
+
+        async def prepare_author_once():
+            nonlocal preparation_begun, preparation_passed
+            if preparation_begun:
+                raise Unavailable("Native Author preparation was already attempted")
+            preparation_begun = True
+            await assert_current()
+            if hooks_cfg.before_run:
+                from stokowski.workspace import run_hook
+
+                if not await run_hook(hooks_cfg.before_run, workspace_path, hooks_cfg.timeout_ms, "before_run"):
+                    raise Unavailable("Native Author before_run hook failed")
+            await assert_current()
+            preparation_passed = True
+
         if role == "review" and reserve_review is not None:
             sender = await reserve_review(stage, capture_review)
         elif role == "review" and capture_review_reservation:
             sender = await reserve(stage, await capture_review())
+        elif role == "author" and reserve_prepared_author is not None:
+            prepared_sender = await reserve_prepared_author(
+                stage, prompt, assert_current, prepare_author_once,
+            )
+            if prepared_sender is NotImplemented:
+                if preparation_begun:
+                    raise Unavailable("Prepared Author cannot fall back after running its hook")
+                sender = await reserve(stage)
+            else:
+                sender = prepared_sender
+                if sender is not None and (
+                    not preparation_passed or type(sender) is not ReservedSender
+                    or type(sender.selected_route) is not ProviderRoute
+                    or (sender.selected_route.provider, sender.selected_route.client)
+                    != ("openai-responses", "responses") or not callable(sender.invoke)
+                ):
+                    raise Unavailable("Prepared Author requires an exact hosted Responses sender")
         else:
             sender = await reserve(stage)
         if retry_record is not None and (
@@ -534,7 +571,7 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
 
         await assert_reserved_current()
 
-        if sender.invoke is not None and hooks_cfg.before_run:
+        if sender.invoke is not None and hooks_cfg.before_run and not preparation_begun:
             from stokowski.workspace import run_hook
 
             if not await run_hook(hooks_cfg.before_run, workspace_path, hooks_cfg.timeout_ms, "before_run"):

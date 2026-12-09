@@ -333,6 +333,61 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.reserve.assert_awaited_once()
         self.assertEqual(len(self.reserve.await_args.args), 1)
 
+    async def test_prepared_responses_runs_hook_once_before_reserve_and_invoke(self):
+        events = []
+        self.hooks.before_run = "fixture hook"
+        self.hooks.timeout_ms = 42
+
+        async def hook(*_):
+            events.append("prepare")
+            return True
+
+        async def choose(stage, prompt, current, prepare):
+            self.assertEqual(prompt, "native prompt")
+            await prepare()
+            with self.assertRaises(Unavailable):
+                await prepare()
+            events.append("quote")
+            route = ProviderRoute(
+                "openai-route", "openai-responses", "responses", "one-model",
+                "a"*64, "b"*64, "c"*64, "d"*64, "workspace", "project",
+                "owner/repo", frozenset({"author"}),
+            )
+
+            async def send(call):
+                events.append("invoke")
+                return ModelResult(call.turn, "session", "confirmed")
+
+            return replace(self.sender(stage, send, client=route.client, model=route.model),
+                           route_id=route.route_id, selected_route=route)
+
+        self.module = self.make_core()
+        install_provider_runner(
+            self.module, SimpleNamespace(scope=lambda issue: issue.scope), self.reserve,
+            reserve_prepared_author=choose,
+        )
+        issue, attempt, runner = self.case()
+        with patch.dict("sys.modules", {"stokowski.workspace": SimpleNamespace(run_hook=hook)}):
+            await runner._run_worker(issue, attempt)
+        self.assertEqual(events, ["prepare", "quote", "invoke"])
+        self.reserve.assert_not_awaited()
+
+    async def test_prepared_author_cannot_reach_legacy_fallback_after_preparation(self):
+        async def choose(stage, prompt, current, prepare):
+            await prepare()
+            return NotImplemented
+
+        self.module = self.make_core()
+        install_provider_runner(
+            self.module, SimpleNamespace(scope=lambda issue: issue.scope), self.reserve,
+            reserve_prepared_author=choose,
+        )
+        issue, attempt, runner = self.case()
+        with self.assertRaises(Unavailable):
+            await runner._run_worker(issue, attempt)
+        self.reserve.assert_not_awaited()
+        self.assertFalse(runner.records)
+
     @skipUnless(core_publication is not None, "pinned Foo Core is unavailable")
     async def test_ordinary_owner_uses_current_stage_evidence_without_future_prerequisites(self):
         from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
