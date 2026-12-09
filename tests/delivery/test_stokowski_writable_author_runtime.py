@@ -201,11 +201,13 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.remote.submit_journaled_historical_release.side_effect = Hold("lost reply")
         completion = self.approve_exact()
         self.assertFalse(await self.settle())
-        self.remote.read_claim.return_value = None
+        self.remote.read_claim.reset_mock()
+        self.remote.read_claim.side_effect = Hold("original no longer active")
         self.remote.observe_release_in_realm.return_value = ReleaseReceipt(
             "uif.shared-lease.release/3", "original", "8" * 64, completion[0])
         self.callbacks = self.restart()
         self.assertTrue(await self.settle(cold=True))
+        self.remote.read_claim.assert_not_called()
         self.remote.submit_journaled_historical_release.assert_called_once()
         self.remote.observe_release_in_realm.assert_called_once_with(
             self.remote.historical_release_request(completion[0]), "1" * 64)

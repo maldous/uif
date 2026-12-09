@@ -92,11 +92,9 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
             "writable_author_native_context",
         )
 
-    def current(admission, *, allow_absent=False):
+    def current(admission):
         grant = admission.assignment
         claim = remote.read_claim(admission.project, grant.attempts[0], True)
-        if allow_absent and claim is None:
-            return None
         require(
             type(claim) is NativeClaim and remote.verify_claim(remote.identity, claim) is True
             and claim.project == admission.project and claim.attempt_id == grant.attempts[0]
@@ -213,7 +211,10 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
                          or Path(attempt.workspace_path) == admission.workspace)
                     and _directory_identity(admission.workspace) == admission.workspace_directory,
                     "writable_author_terminal_owner")
-            claim = await asyncio.to_thread(current, admission, allow_absent=True)
+            release_intent = await asyncio.to_thread(read, admission, ".author-only-release-intent")
+            # Historical release readback is independent of live claim state.
+            # An expired or already released claim must not block observation.
+            claim = (await asyncio.to_thread(current, admission) if release_intent is None else None)
             fence, baseline = await asyncio.to_thread(retained_fence, admission, claim)
             if claim is not None:
                 with retained_lock:
@@ -288,7 +289,6 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
                 "original_sha256": original_sha, "candidate_sha256": candidate, "successor": None})
             completion = Completion(fence, True, expected)
             release = remote.historical_release_request(completion)
-            release_intent = await asyncio.to_thread(read, admission, ".author-only-release-intent")
             if release_intent is not None:
                 realm = pinned_sha(release_intent["installation_sha256"])
                 require(release_intent == {"installation_sha256": realm, "request": asdict(release)},
