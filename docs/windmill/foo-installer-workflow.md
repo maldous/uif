@@ -148,6 +148,49 @@ If an owner reference, callable action, or original receipt cannot be verified,
 record the exact missing item and keep unrelated authorized work moving. This
 section links existing actions; it creates no role, approval step, or bypass.
 
+### Rebuild Foo with local-only claim authority
+
+Foo's commissioned Native path uses the protected local Unix receiver for
+claim and startup authority. Keep that path local when rebuilding; the current
+selector filename, `selector-v1/remote-authority.json`, is historical and does
+not identify the transport.
+
+1. Resolve the current installed authority record and receiver through the same
+   protected owner and selection. For a local-authority rebuild, supply
+   `--local-authority-socket PATH PEER_UID DIRECTORY_UID` to the
+   [forward launcher renderer](../../tools/delivery/compose_forward_normal_launch.py)
+   (also accepted by the [normal commissioning renderer](../../tools/delivery/compose_remote_native_launch.py)).
+   The values are the reviewed absolute socket path, receiver peer UID, and
+   socket directory owner UID. Read them from the exact enrolled selection;
+   don't infer them from a service name or copy them from another installation.
+2. Verify the rendered entry selects `uif.stokowski-local-authority/1` and
+   passes the exact tuple into `load_guarded_startup`. The local authority
+   record carries those same values in `local_socket` and carries neither
+   `origin` nor `access_credential`. A missing or mismatched pin, changed
+   configuration, or unavailable local receiver is an unsuccessful local
+   startup; there is no HTTPS or Cloudflare fallback for that installation.
+   Retain only exact digests and approved interfaces in the release record.
+   Root-protected enrollment artifacts, account identifiers in generated
+   owner members, and credentials remain with their existing custodians and
+   must not be put in Git or substituted with test values.
+3. Build the closure with the source's local authority and dedicated Codex
+   Assess wiring. When any pinned member changes, include its exact new hash
+   in the rendered launcher and refresh the commissioned selection and
+   release digests through the existing installer procedure. Keep rollback on
+   the accepted local-authority closure, not an older remote-authority shelf.
+4. Read back the selected digests, the effective Native launcher and its fresh
+   authenticated startup receipt over the exact Unix receiver. Reconcile the
+   intake state and retained work before and after rollout. Verify a wrong
+   pin or missing local receiver does not fall back in a detached test; do not
+   disrupt the live authority to test failure. Startup and roster readback do
+   not establish that any provider route or Author enrollment has completed
+   an end-to-end attempt.
+
+Cloudflare Workers AI is an optional model-inference provider. It is separate
+from Native claim issuance, settlement, startup, and recovery, none of which
+should require Cloudflare Durable Objects or a Cloudflare Access credential on
+Foo's local-authority installation.
+
 ### Provision the fixed normal installer
 
 The [fixed provisioner renderer](../../tools/delivery/render_normal_installer_provisioner.py)
