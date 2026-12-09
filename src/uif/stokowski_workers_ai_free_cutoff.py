@@ -87,6 +87,27 @@ def call_owner(uid, payload, timeout):
         return evidence
 
 
+ORIGINAL_SCHEMA = "uif.workers-free-assess.original/1"
+
+
+def _completed_original(result, original):
+    return (type(result) is dict and set(result) == {"status", "original", "receipt", "text"}
+            and result["status"] == "completed" and result["original"] == original
+            and type(result["receipt"]) is str
+            and re.fullmatch(r"[A-Za-z0-9_-]{1,256}", result["receipt"]) is not None
+            and type(result["text"]) is str and bool(result["text"].strip()))
+
+
+async def observe_original(uid, *, operation, original):
+    """Read the exact owner receipt without arranging or replaying a send."""
+    if (type(operation) is not str or not OPERATION.fullmatch(operation)
+            or type(original) is not str or not SHA.fullmatch(original)):
+        raise Unavailable("Workers AI original lacks exact retained identity")
+    found = await asyncio.to_thread(call_owner, uid,
+        {"action": "observe", "operation": operation, "original": original}, 5)
+    return found if _completed_original(found, original) else None
+
+
 @dataclass(frozen=True)
 class Bound:
     route: ProviderRoute
@@ -141,19 +162,25 @@ class Bound:
                 "identifier":stage.issue_identifier, "scope":stage.scope_sha256,
                 "run":stage.run, "attempt":stage.attempt, "body":body}
             await call.assert_current()
+            original = digest(payload)
+            retain = getattr(call, "retain_assess_request", None)
+            if retain is not None:
+                await retain({"schema": ORIGINAL_SCHEMA, "operation": operation, "original": original})
             try:
                 result = await asyncio.to_thread(call_owner, self.uid, payload, 65)
-                if type(result) is not dict or result.get("original") != digest(payload):
-                    raise ValueError("Workers owner terminal is not correlated")
-                if result.get("status") == "declined_before_entry":
-                    raise Unavailable("Workers AI local budget or enrollment unavailable")
-                if result.get("status") != "completed":
+            except Exception:
+                raise UnconfirmedTurn("Observe the same Workers AI original; do not replay") from None
+
+            # Only this correlated owner response proves the original did not enter.
+            if result == {"status": "declined_before_entry", "original": original}:
+                raise Unavailable("Workers AI local budget or enrollment unavailable")
+            try:
+                if not _completed_original(result, original):
                     raise ValueError("Workers AI original terminal is unavailable")
                 await call.assert_current()
                 return ModelResult(call.turn, result["receipt"], result["text"])
-            except Unavailable:
-                raise
             except Exception:
+                # Losing current custody after the provider boundary is never no-start.
                 raise UnconfirmedTurn("Observe the same Workers AI original; do not replay") from None
 
         return ReservedSender(stage, self.route.route_id, self.route.client,

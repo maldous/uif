@@ -199,6 +199,28 @@ def dispatch(payload, expected_peer):
         db.close()
 
 
+def observe(req):
+    """Consult only the durable original. Unknown and unmatched are never no-start."""
+    if (type(req) is not dict or set(req) != {"action", "operation", "original"}
+            or req["action"] != "observe" or type(req["operation"]) is not str
+            or not OPERATION.fullmatch(req["operation"]) or type(req["original"]) is not str
+            or not SHA.fullmatch(req["original"])):
+        raise ValueError("bad original observation")
+    original = req["original"]
+    db = sqlite3.connect(Path(DB).as_uri() + "?mode=ro", uri=True, timeout=3)
+    try:
+        row = db.execute("select digest,result from original where operation=?",
+                         (req["operation"],)).fetchone()
+    finally:
+        db.close()
+    if row is None or row[0] != original or row[1] is None:
+        return {"status": "unconfirmed", "original": original}
+    result = parse(row[1])
+    if type(result) is not dict or result.get("original") != original:
+        return {"status": "unconfirmed", "original": original}
+    return result
+
+
 def handle(conn):
     with conn:
         try:
@@ -213,6 +235,10 @@ def handle(conn):
                 response=status(req["model"])
             elif req == {"action": "model-set"}:
                 response=model_set()
+            elif type(req) is dict and req.get("action") == "observe":
+                response=observe(req)
+                if got!=(pid(CORE),1000):
+                    return
             else:
                 response=dispatch(req,got)
             write(conn,response)
