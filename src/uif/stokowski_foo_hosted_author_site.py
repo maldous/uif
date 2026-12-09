@@ -19,6 +19,7 @@ from .provider_pool import (
     IncludedResponsesGrant, IncludedResponsesRequest, PoolRequest, PoolSelection, RouteAvailability, select_route,
 )
 from .quota_handoff import FRESH_SECONDS, SHA, TOKEN
+from .stokowski_author_work_shape import AUTHOR_WORK_CAPABILITIES, BOUNDED_TEXT_EDIT
 from .stokowski_dynamic_roster import (
     EnrolledModelSource, ProviderEnrollment, QualifiedModel, QualifiedModelRoster,
 )
@@ -118,6 +119,14 @@ def hosted_author_release_ports(owner):
                 return None
             return observation
 
+        def capabilities(evidence, request):
+            # These exact hosted adapters only implement a bounded text edit;
+            # account/model metadata must never promote them to general coding.
+            observed = owner.capabilities(evidence, request) if owner.capabilities is not None else frozenset()
+            if type(observed) is not frozenset:
+                return None
+            return (observed - AUTHOR_WORK_CAPABILITIES) | frozenset({BOUNDED_TEXT_EDIT})
+
         async def reserve(stage, choice, review):
             if (type(stage) is not NativeStage or (stage.stage, stage.role) != ("investigate", "author")
                     or stage.permission_mode not in {"auto", "workspace-write"}
@@ -187,7 +196,7 @@ def hosted_author_release_ports(owner):
             discovery.adapters, clock=discovery.clock, interval=discovery.interval, timeout=discovery.timeout,
             diagnostics=(*discovery.diagnostics, MetadataAdapter(diagnostic, refresh, lambda value, **_: value)),
         ))
-        accept = roster.bind_source(EnrolledModelSource(enrolled, project, owner.capabilities, reserve))
+        accept = roster.bind_source(EnrolledModelSource(enrolled, project, capabilities, reserve))
         return mounted
 
     return FooAuthorSenderPorts(enrolled, prepare, owner.read_terminal_route)

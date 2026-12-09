@@ -14,6 +14,7 @@ from uif.provider_pool import (
     responses_request_binding,
 )
 from uif.quota_handoff import LinearKey
+from uif.stokowski_author_work_shape import BOUNDED_TEXT_EDIT, GENERAL_CODING
 from uif.stokowski_cloudflare.account_admission import FreeRoute
 from uif.stokowski_dynamic_roster import ProviderEnrollment, QualifiedModel, QualifiedModelRoster
 from uif.stokowski_foo_author_roster_site import compose_foo_author_sender_ports
@@ -69,9 +70,9 @@ class FooHostedAuthorSiteTest(IsolatedAsyncioTestCase):
                                   route.credential_epoch_sha256, route.workspace_id, route.project_id,
                                   route.repository, route.roles)
 
-    def mount(self, route):
+    def mount(self, route, capabilities=None):
         owner = FooHostedAuthorOwner(self.enrollment(route), self.read, self.project, self.read_sender,
-                                     self.grant_check, lambda *_: route)
+                                     self.grant_check, lambda *_: route, capabilities)
         prepare, _ = compose_foo_author_sender_ports((hosted_author_release_ports(owner),))
         site = prepare(self.base, None)
         return site, self.roster.enrolled_sources()[-1]
@@ -102,6 +103,15 @@ class FooHostedAuthorSiteTest(IsolatedAsyncioTestCase):
         with self.assertRaises(Unavailable):
             await reserved.invoke(ModelCall(turn, self.stage, "fixture", None, None, self.core_check))
         sender.reserve.assert_not_called()
+
+    async def test_hosted_sender_never_claims_general_coding_from_model_metadata(self):
+        claim = Mock(return_value=frozenset({GENERAL_CODING, "provider-feature"}))
+        _, source = self.mount(self.route, capabilities=claim)
+        self.assertEqual(source.capabilities(self.route, self.request),
+                         frozenset({BOUNDED_TEXT_EDIT, "provider-feature"}))
+        claim.assert_called_once_with(self.route, self.request)
+        claim.return_value = (GENERAL_CODING,)
+        self.assertIsNone(source.capabilities(self.route, self.request))
 
     async def test_role_or_scope_confused_snapshot_is_not_published(self):
         site, source = self.mount(self.route)
