@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 from uif.stokowski_dynamic_roster import ProviderEnrollment
 from uif.stokowski_foo_author_enrollment import bind_pinned_foo_author_site
 from uif.stokowski_foo_author_roster_site import FooAuthorSenderPorts
+from uif.stokowski_foo_author_runtime import FooPreparedAuthorReservation
 
 
 class AuthorEnrollmentTest(TestCase):
@@ -43,6 +44,22 @@ class AuthorEnrollmentTest(TestCase):
         for callback in (self.control, self.workspace, self.port.prepare_release,
                          self.port.read_terminal_route):
             callback.assert_not_called()
+
+    @patch("uif.stokowski_foo_author_enrollment.build_enrolled_foo_author_roster_ports")
+    def test_only_selected_responses_owner_may_supply_quote_callback(self, build):
+        quote = Mock()
+        with self.assertRaisesRegex(ValueError, "selected Responses enrollment"):
+            self.bind(prepared_author=FooPreparedAuthorReservation(self.port.enrollment, quote))
+        self.sender.update(provider="openai-responses", client="responses")
+        self.port = replace(self.port, enrollment=replace(
+            self.port.enrollment, provider="openai-responses", client="responses",
+        ))
+        prepared = FooPreparedAuthorReservation(self.port.enrollment, quote)
+        fn = self.bind(prepared_author=prepared)
+        build.assert_not_called()
+        fn(composition=1, orchestration=2, publication=3)
+        self.assertIs(build.call_args.kwargs["prepared_author"], prepared)
+        quote.assert_not_called()
 
     def test_refuses_changed_manifest_installation_or_release(self):
         for key in ("manifest_sha256", "installation_sha256", "release_sha256"):

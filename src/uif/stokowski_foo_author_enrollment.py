@@ -14,6 +14,7 @@ from .stokowski_foo_author_roster_site import (
     FooAuthorSenderPorts, build_enrolled_foo_author_roster_ports,
 )
 from .stokowski_dynamic_roster import ProviderEnrollment
+from .stokowski_foo_author_runtime import FooPreparedAuthorReservation
 
 _SCHEMA = "uif.foo-native-author-enrollment/1"
 _SCOPE = ("workspace_id", "project_id", "repository")
@@ -40,7 +41,7 @@ def _label(value):
 
 def bind_pinned_foo_author_site(*, manifest, manifest_sha256, installation_sha256,
                                release_sha256, read_control_decision, observe_workspace,
-                               senders):
+                               senders, prepared_author=None):
     """Return the outer site's build_author_ports callback without starting it."""
     if (type(manifest) is not bytes or not 0 < len(manifest) <= 65536
             or not all(_pin(pin) for pin in
@@ -85,6 +86,15 @@ def bind_pinned_foo_author_site(*, manifest, manifest_sha256, installation_sha25
             raise ValueError("Author sender not listed in the independently selected manifest")
         expected.remove(binding)
 
+    if prepared_author is not None and (
+        type(prepared_author) is not FooPreparedAuthorReservation
+        or not callable(prepared_author.reserve)
+        or not any(prepared_author.enrollment == sender.enrollment for sender in senders)
+        or (prepared_author.enrollment.provider, prepared_author.enrollment.client)
+           != ("openai-responses", "responses")
+    ):
+        raise ValueError("Prepared Author owner must be present in the selected Responses enrollment")
+
     def build_author_ports(*, composition, orchestration, publication):
         # The existing runtime binder independently validates the exact Native
         # authority socket and the existing owner verifies the actual route scope.
@@ -92,6 +102,7 @@ def bind_pinned_foo_author_site(*, manifest, manifest_sha256, installation_sha25
             composition=composition, installation_sha256=installation_sha256,
             release_sha256=release_sha256, read_control_decision=read_control_decision,
             observe_workspace=observe_workspace, senders=senders,
+            **({"prepared_author": prepared_author} if prepared_author is not None else {}),
         )
 
     return build_author_ports

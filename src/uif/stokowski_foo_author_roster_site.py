@@ -87,10 +87,12 @@ def compose_foo_author_sender_ports(senders):
 
 
 def build_enrolled_foo_author_roster_ports(*, composition, installation_sha256, release_sha256,
-                                           read_control_decision, observe_workspace, senders):
+                                           read_control_decision, observe_workspace, senders,
+                                           prepared_author=None):
     prepare, resolve = compose_foo_author_sender_ports(senders)
     return build_enrolled_foo_author_ports(
         composition=composition, installation_sha256=installation_sha256, release_sha256=release_sha256,
         read_control_decision=read_control_decision, observe_workspace=observe_workspace,
         resolve_terminal_route=resolve, prepare_release=prepare,
+        **({"prepared_author": prepared_author} if prepared_author is not None else {}),
     )

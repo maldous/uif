@@ -4,12 +4,18 @@ from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from inspect import iscoroutinefunction
 
-from .stokowski_dynamic_roster import QualifiedModelRoster
+from .stokowski_dynamic_roster import ProviderEnrollment, QualifiedModelRoster
 from .stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
 
 
 def _async(callable_):
     return iscoroutinefunction(callable_) or iscoroutinefunction(getattr(callable_, "__call__", None))
+
+
+@dataclass(frozen=True)
+class FooPreparedAuthorReservation:
+    enrollment: ProviderEnrollment
+    reserve: object
 
 
 @dataclass(frozen=True)
@@ -26,13 +32,18 @@ class FooAuthorRuntimePorts:
     settle_dispatch: object
     prepare_release: object
     owner_lifecycle: object
+    prepared_author: FooPreparedAuthorReservation | None = None
 
     def __post_init__(self):
         if (not callable(self.read_admission) or _async(self.read_admission)
                 or not callable(self.bind_dispatch) or _async(self.bind_dispatch)
                 or not callable(self.settle_dispatch) or not _async(self.settle_dispatch)
                 or not callable(self.prepare_release) or _async(self.prepare_release)
-                or not callable(self.owner_lifecycle) or _async(self.owner_lifecycle)):
+                or not callable(self.owner_lifecycle) or _async(self.owner_lifecycle)
+                or (self.prepared_author is not None and (
+                    type(self.prepared_author) is not FooPreparedAuthorReservation
+                    or not callable(self.prepared_author.reserve)
+                ))):
             raise ValueError("Author requires its existing scoped Native and sender owner callbacks")
 
 
@@ -109,6 +120,19 @@ class FooAuthorStartup:
             != (old_assess.route, old_assess.stock, completed.observe_owner)
         ):
             raise ValueError("Author composition replaced the existing private assessor")
+        prepared_author = self._ports.prepared_author
+        if prepared_author is not None:
+            if not any(source.enrollment == prepared_author.enrollment for source in added_sources):
+                raise ValueError("Prepared Author does not belong to a newly mounted sender")
+
+            async def reserve_prepared(stage, prompt, assert_current, prepare_once):
+                if stage.workspace.parent != owner.workspace_root:
+                    return NotImplemented
+                if not self._roster_mounted or not self._owner_running:
+                    return None
+                return await prepared_author.reserve(stage, prompt, assert_current, prepare_once)
+
+            roster.bind_prepared_author_reserver(prepared_author.enrollment, reserve_prepared)
         return completed
 
     @staticmethod
@@ -167,7 +191,7 @@ class FooAuthorStartup:
 
 def build_enrolled_foo_author_ports(*, composition, installation_sha256, release_sha256,
                                     read_control_decision, observe_workspace, resolve_terminal_route,
-                                    prepare_release):
+                                    prepare_release, prepared_author=None):
     """Compose the selected Foo role using only enrolled readers and senders.
 
     Called by the pinned outer owner site. The three site readers/factories are
@@ -220,5 +244,5 @@ def build_enrolled_foo_author_ports(*, composition, installation_sha256, release
 
     return FooAuthorRuntimePorts(
         read_admission, runtime.bind_author_dispatch, runtime.settle_author_dispatch,
-        prepare_release, owner_lifecycle,
+        prepare_release, owner_lifecycle, prepared_author,
     )

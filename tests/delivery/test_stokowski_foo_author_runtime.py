@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
@@ -7,7 +8,9 @@ from unittest.mock import AsyncMock, Mock, patch
 
 from uif.provider_discovery import NormalProviderDiscovery
 from uif.stokowski_dynamic_roster import EnrolledModelSource, ProviderEnrollment, QualifiedModelRoster
-from uif.stokowski_foo_author_runtime import FooAuthorRuntimePorts, FooAuthorStartup
+from uif.stokowski_foo_author_runtime import (
+    FooAuthorRuntimePorts, FooAuthorStartup, FooPreparedAuthorReservation,
+)
 from uif.stokowski_mixed_routing import MixedRoutingRelease
 from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
 
@@ -114,6 +117,52 @@ class FooAuthorRuntimeTests(unittest.TestCase):
                 self.runtime.prepare_roster(base, object())
             self.assertEqual(roster.enrolled_sources(), ())
             source.reserve.assert_not_awaited()
+
+    def test_prepared_responses_uses_only_the_running_scoped_owner(self):
+        roster = QualifiedModelRoster(clock=lambda: 0)
+        base = replace(self.base, model_roster=roster)
+        enrollment = ProviderEnrollment(
+            "openai-responses", "responses", "a"*64, "b"*64, "c"*64,
+            "workspace", "project", "maldous/uif", frozenset({"author"}),
+        )
+        quote = AsyncMock(return_value=NotImplemented)
+        expected = FooPreparedAuthorReservation(enrollment, quote)
+        runtime = FooAuthorStartup(replace(self.runtime._ports, prepared_author=expected))
+        terminal = EnrolledModelSource(enrollment, Mock(), None, AsyncMock())
+
+        def enroll(current, publication):
+            roster.bind_source(terminal)
+            return current
+
+        self.prepare.side_effect = enroll
+        with patch("uif.stokowski_foo_author_runtime.bind_mixed_routing"):
+            self.assertIs(runtime.install_roster(base, object(), object()), base)
+        stage = SimpleNamespace(workspace=self.owner.workspace_root / "approved-workspace")
+        outside = SimpleNamespace(workspace=Path("/var/lib/another-project/item"))
+        self.assertIsNone(asyncio.run(roster._prepared_author(stage, "ask", None, None)))
+        with runtime.owner_running(SimpleNamespace(project_name="UIF")):
+            self.assertIs(asyncio.run(roster._prepared_author(outside, "ask", None, None)), NotImplemented)
+            quote.assert_not_awaited()
+            self.assertIs(asyncio.run(roster._prepared_author(stage, "ask", None, None)), NotImplemented)
+        quote.assert_awaited_once_with(stage, "ask", None, None)
+
+    def test_quote_reserver_without_new_matching_enrollment_preserves_assess(self):
+        roster = QualifiedModelRoster(clock=lambda: 0)
+        base = replace(self.base, model_roster=roster)
+        enrollment = ProviderEnrollment(
+            "openai-responses", "responses", "a"*64, "b"*64, "c"*64,
+            "workspace", "project", "maldous/uif", frozenset({"author"}),
+        )
+        quote = AsyncMock()
+        runtime = FooAuthorStartup(replace(
+            self.runtime._ports, prepared_author=FooPreparedAuthorReservation(enrollment, quote),
+        ))
+        self.prepare.return_value = replace(base, ordinary_author_resolver=self.resolver)
+        with patch("uif.stokowski_foo_author_runtime.bind_mixed_routing") as binder:
+            self.assertIs(runtime.install_roster(base, object(), object(), preserve_assess=True), base)
+            binder.assert_called_once_with(base)
+        self.assertIsNone(roster._prepared_author)
+        quote.assert_not_awaited()
 
     def test_no_mount_for_only_diagnostics_or_incomplete_ports(self):
         self.prepare.return_value = self.base

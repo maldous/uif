@@ -15,7 +15,7 @@ from .native_model_adapter import Unavailable
 from .provider_discovery import NormalProviderDiscovery
 from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability, select_route
 from .quota_handoff import FRESH_SECONDS, TOKEN
-from .stokowski_native_provider_runner import NativeRunner, NativeStage, ProviderSnapshot, install_provider_roster
+from .stokowski_native_provider_runner import NativeRunner, NativeStage, ProviderSnapshot, ReservedSender, install_provider_roster
 from .stokowski_provider_observer import (
     OwnerProviderRequest, observe_provider_request,
 )
@@ -87,6 +87,7 @@ class QualifiedModelRoster:
         self._sources = {}
         self._snapshots = {}
         self._roster_notice = None
+        self._prepared_author = None
 
     def bind_source(self, source):
         if (type(source) is not EnrolledModelSource
@@ -137,11 +138,36 @@ class QualifiedModelRoster:
     def prepare_enrollment(self):
         """Make synchronous startup composition atomic before any dispatcher runs."""
         before_sources, before_snapshots = self._sources.copy(), self._snapshots.copy()
+        before_prepared = self._prepared_author
         try:
             yield
         except BaseException:
             self._sources, self._snapshots = before_sources, before_snapshots
+            self._prepared_author = before_prepared
             raise
+
+    def bind_prepared_author_reserver(self, enrollment, reserve):
+        """Select the one enrolled Responses owner for optional Native preparation."""
+        if (self._prepared_author is not None or type(enrollment) is not ProviderEnrollment
+                or (enrollment.provider, enrollment.client, enrollment.roles, enrollment.repository)
+                != ("openai-responses", "responses", frozenset({"author"}), "maldous/uif")
+                or enrollment not in self._sources or not callable(reserve)):
+            raise ValueError("Prepared Author needs an exact enrolled Responses source")
+        source = self._sources[enrollment]
+
+        async def reserved(stage, prompt, assert_current, prepare_once):
+            if self._sources.get(enrollment) is not source:
+                return None
+            chosen = await reserve(stage, prompt, assert_current, prepare_once)
+            if chosen is None or chosen is NotImplemented:
+                return chosen
+            if (type(chosen) is not ReservedSender
+                    or type(chosen.selected_route) is not ProviderRoute
+                    or not enrollment.permits(chosen.selected_route)):
+                raise Unavailable("Prepared Author sender differs from its exact enrollment")
+            return chosen
+
+        self._prepared_author = reserved
 
     def enrolled_roles(self, *, workspace_id, project_id, repository):
         """Roles are policy enrollment, independent of current model availability."""
@@ -305,4 +331,6 @@ class QualifiedModelRoster:
         return install_provider_roster(
             orchestrator, publication, discovery, observe, reserve,
             reserve_other_role, pooled_lifecycle_roles=pooled_lifecycle_roles,
+            **({"reserve_prepared_author": self._prepared_author}
+               if self._prepared_author is not None else {}),
         )
