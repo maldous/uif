@@ -1246,3 +1246,12 @@ eligible attempt is selected. The Native observer supplies the resulting live
 workspace device and inode; the enrolled Control and authority supply the
 matching grant readback. The installer cannot infer any of them from the
 policy path, and an empty policy is not a writable grant.
+
+For post-grant verification in the enrolled Control process, the same site's
+`control(..., observe_only=True)` binding accepts the exact independently
+reviewed plan and re-observes the existing Native workspace and retained grant.
+It does not request workspace preparation, create a grant journal, or issue a
+grant. A missing journal, receipt, or workspace is unresolved, not permission
+to replay. The installer still needs an authenticated Control readback port
+and independent workspace placement readback; it must not run the Control
+observer under root or take its authorization from a result file.

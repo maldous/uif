@@ -18,7 +18,7 @@ _MOD = "uif.stokowski_foo_writable_owner_site"
 
 
 class FooWritableOwnerSiteTest(ControlWritableProvisionTest):
-    def test_control_mount_reuses_enrolled_material_and_durable_journal(self):
+    def _material(self):
         material = object.__new__(FooControlMaterial)
         authority = AuthorityIdentity("authority", "1" * 64, "2" * 64, "control-session")
         for key, value in {
@@ -30,6 +30,10 @@ class FooWritableOwnerSiteTest(ControlWritableProvisionTest):
             "native_workspace_endpoint": OwnerEndpoint(Path("/run/native/read.sock"), 1000),
         }.items():
             object.__setattr__(material, key, value)
+        return material, authority
+
+    def test_control_mount_reuses_enrolled_material_and_durable_journal(self):
+        material, authority = self._material()
         transport = object()
         with patch(_MOD + "._transport", return_value=transport):
             with patch(_MOD + ".bind_control_writable_provision") as bind:
@@ -52,6 +56,25 @@ class FooWritableOwnerSiteTest(ControlWritableProvisionTest):
         mkdir.assert_called_once_with(name, mode=0o700, dir_fd=10)
         fixed.assert_called_once_with(transport, control_identity=authority,
             installation_sha256=self.installation, original_directory=material.decision_root / name)
+
+    def test_control_observer_does_not_create_or_sync_a_missing_journal(self):
+        material, _ = self._material()
+        with patch(_MOD + "._transport"), patch(_MOD + ".bind_control_writable_provision") as bind:
+            bind_enrolled_foo_writable_control(material=material, read_approved_plan=self.read_plan,
+                pin_approved_plan=self.read_pin, observe_issue=self.observe_issue,
+                observe_source=self.observe_source, observe_only=True)
+        args = bind.call_args.kwargs
+        self.assertIs(args["observe_only"], True)
+        with patch(_MOD + ".os.geteuid", return_value=983), \
+             patch(_MOD + "._handoff_directory", return_value=nullcontext(10)), \
+             patch(_MOD + ".os.mkdir") as mkdir, patch(_MOD + ".os.fsync") as fsync, \
+             patch(_MOD + ".os.open", side_effect=FileNotFoundError), \
+             patch(_MOD + ".FixedOrdinaryGrantCaller") as fixed:
+            with self.assertRaises(FileNotFoundError):
+                args["grant_caller_for"](self.hint, self.approved)
+        mkdir.assert_not_called()
+        fsync.assert_not_called()
+        fixed.assert_not_called()
 
     def test_native_workspace_handlers_use_exact_plan_and_fail_closed(self):
         ordinary = Mock(return_value=self.checkout)

@@ -30,14 +30,16 @@ _REPO = "1447590493"
 
 
 def bind_enrolled_foo_writable_control(*, material, read_approved_plan, pin_approved_plan,
-                                       observe_issue, observe_source):
+                                       observe_issue, observe_source, observe_only=False):
     """Use Control's selected authority transport and same-original journal.
 
     Retained grant journals are separate from root-owned workspace admission
     leaves. The latter are still published by their authorized installer,
-    never by the Control Unix peer or this action.
+    never by the Control Unix peer or this action. Observe-only mode opens
+    the already-existing private journal and never creates it.
     """
-    require(type(material) is FooControlMaterial and "UIF" in material.workspace_roots,
+    require(type(material) is FooControlMaterial and "UIF" in material.workspace_roots
+            and type(observe_only) is bool,
             "writable_foo_control_material")
     transport = _transport(material)
     root = material.decision_root
@@ -55,16 +57,18 @@ def bind_enrolled_foo_writable_control(*, material, read_approved_plan, pin_appr
             "body": approved.grant.body(),
         })
         with _handoff_directory(root) as fd:
-            try:
-                os.mkdir(name, mode=0o700, dir_fd=fd)
-            except FileExistsError:
-                pass
+            if not observe_only:
+                try:
+                    os.mkdir(name, mode=0o700, dir_fd=fd)
+                except FileExistsError:
+                    pass
             opened = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
             try:
                 info = os.fstat(opened)
                 require(info.st_uid == material.control_uid and stat.S_IMODE(info.st_mode) == 0o700,
                         "writable_foo_control_journal_custody")
-                os.fsync(fd)
+                if not observe_only:
+                    os.fsync(fd)
             finally:
                 os.close(opened)
         return FixedOrdinaryGrantCaller(
@@ -81,7 +85,7 @@ def bind_enrolled_foo_writable_control(*, material, read_approved_plan, pin_appr
         workspace_root=material.workspace_roots["UIF"],
         read_approved_plan=read_approved_plan, pin_approved_plan=pin_approved_plan,
         observe_issue=observe_issue, observe_source=observe_source,
-        grant_caller_for=grant_caller_for,
+        grant_caller_for=grant_caller_for, observe_only=observe_only,
     )
 
 
@@ -155,7 +159,7 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
         observe_source=observe_source,
     )
 
-    def control(*, material, observe_issue):
+    def control(*, material, observe_issue, observe_only=False):
         require(type(material) is FooControlMaterial
                 and material.installation_sha256 == installation
                 and material.workspace_roots.get("UIF") == workspace_root,
@@ -163,7 +167,7 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
         return bind_enrolled_foo_writable_control(
             material=material, read_approved_plan=policy.read_plan,
             pin_approved_plan=policy.read_pin, observe_issue=observe_issue,
-            observe_source=observe_source,
+            observe_source=observe_source, observe_only=observe_only,
         )
 
     def native(*, native_uid, control_uid, release_sha256, journal_root,

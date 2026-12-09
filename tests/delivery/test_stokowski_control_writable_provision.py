@@ -55,13 +55,16 @@ class ControlWritableProvisionTest(unittest.TestCase):
             context = patch.object(FixedOrdinaryGrantCaller, member, return_value=value)
             self.addCleanup(context.stop)
             setattr(self, "grant" + member, context.start())
+        self.provision = self.bind()
+
+    def bind(self, **kwargs):
         with patch(_MOD + ".bind_native_workspace_read_client", return_value=self.read_native):
-            self.provision = bind_control_writable_provision(control_uid=983,
+            return bind_control_writable_provision(control_uid=983,
                  native_prepare=OwnerEndpoint(Path("/run/native/prepare.sock"), 1000),
                  native_workspace=OwnerEndpoint(Path("/run/native/workspace-read.sock"), 1000),
                  release_sha256="4" * 64, installation_sha256=self.installation, workspace_root=self.target.parent,
                  read_approved_plan=self.read_plan, pin_approved_plan=self.read_pin, observe_issue=self.observe_issue,
-                 observe_source=self.observe_source, grant_caller_for=self.grant_factory)
+                 observe_source=self.observe_source, grant_caller_for=self.grant_factory, **kwargs)
 
     def run_action(self, status=983):
         with patch(_MOD + ".os.geteuid", return_value=status):
@@ -103,3 +106,38 @@ class ControlWritableProvisionTest(unittest.TestCase):
             self.run_action(status=1000)
         self.read_native.assert_not_called()
         self.grant_factory.assert_not_called()
+
+
+    def test_read_only_original_rechecks_exact_existing_grant_and_workspace(self):
+        observe = self.bind(observe_only=True)
+        with patch(_MOD + ".os.geteuid", return_value=983), patch(_MOD + "._notify") as notify:
+            admission = observe(self.hint, self.approved)
+        notify.assert_not_called()
+        self.grant__call__.assert_not_called()
+        self.grantobserve_retained.assert_called_once_with(request_id=self.approved.grant.request_id,
+            expected_grant_sha256=self.grant_result["grant_sha256"])
+        self.assertEqual(admission.workspace_directory, (1, 123))
+        self.assertEqual(admission.approved_paths, self.approved.approved_paths)
+        self.assertEqual(admission.assignment.expected_grant_sha256, self.grant_result["grant_sha256"])
+
+    def test_read_only_original_leaves_absence_untouched(self):
+        observe = self.bind(observe_only=True)
+        self.read_native.return_value = WorkspaceAbsent(self.hint, self.checkout.approved_workspace_sha256)
+        with patch(_MOD + ".os.geteuid", return_value=983), patch(_MOD + "._notify") as notify:
+            with self.assertRaises(Hold):
+                observe(self.hint, self.approved)
+        notify.assert_not_called()
+        self.grant_factory.assert_not_called()
+        self.grant__call__.assert_not_called()
+
+    def test_read_only_original_refuses_mismatched_plan_and_missing_grant(self):
+        observe = self.bind(observe_only=True)
+        with patch(_MOD + ".os.geteuid", return_value=983), patch(_MOD + "._notify") as notify:
+            with self.assertRaises(Hold):
+                observe(self.hint, replace(self.approved, approved_paths=("other.py",)))
+            self.read_native.assert_not_called()
+            self.grantobserve_retained.return_value = None
+            with self.assertRaises(Hold):
+                observe(self.hint, self.approved)
+        notify.assert_not_called()
+        self.grant__call__.assert_not_called()

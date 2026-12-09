@@ -47,7 +47,7 @@ class ReviewedWritableControlPlan:
 def bind_control_writable_provision(*, control_uid, native_prepare, native_workspace, release_sha256,
                                     installation_sha256, workspace_root, read_approved_plan,
                                     pin_approved_plan, observe_issue, observe_source,
-                                    grant_caller_for):
+                                    grant_caller_for, observe_only=False):
     """One source action for the already-mounted Control host.
 
     read_approved_plan and pin_approved_plan resolve the protected reviewed
@@ -56,12 +56,14 @@ def bind_control_writable_provision(*, control_uid, native_prepare, native_works
     Native+authority and canonical standing source readers. grant_caller_for
     resolves this approved original's existing private grant journal and fixed
     Control transport. A retained grant receipt may be re-observed, but an
-    uncertain send is never replaced with a new grant.
+    uncertain send is never replaced with a new grant. With observe_only, the
+    enrolled caller factory must resolve an existing journal without writes;
+    neither preparation nor grant issuance is invoked, even on absence.
     """
     release = pinned_sha(release_sha256)
     installation = pinned_sha(installation_sha256)
     require(
-        type(control_uid) is int and control_uid > 0
+        type(observe_only) is bool and type(control_uid) is int and control_uid > 0
         and type(native_prepare) is OwnerEndpoint and type(native_workspace) is OwnerEndpoint
         and native_prepare.uid == native_workspace.uid != control_uid
         and native_prepare.path != native_workspace.path
@@ -116,14 +118,16 @@ def bind_control_writable_provision(*, control_uid, native_prepare, native_works
         )
         return assignment
 
-    def provision(hint):
+    def provision(hint, reviewed=None):
         require(os.geteuid() == control_uid and type(hint) is OrdinaryAdmissionCandidate,
                 "writable_control_provision_owner")
         approved = read_approved_plan(hint)
+        if reviewed is not None:
+            require(observe_only and reviewed == approved, "writable_control_original_plan_changed")
         assignment = verify(hint, approved)
         checkout = approved.checkout
         receipt = read_native_workspace(hint, checkout)
-        if type(receipt) is WorkspaceAbsent:
+        if type(receipt) is WorkspaceAbsent and not observe_only:
             require(receipt == WorkspaceAbsent(hint, checkout.approved_workspace_sha256),
                     "writable_control_workspace_absence")
             try:
@@ -152,8 +156,9 @@ def bind_control_writable_provision(*, control_uid, native_prepare, native_works
         grant = approved.grant
         caller.verify_enrolled_project("UIF", grant.scope, grant.source, assignment.expected_coordinator_epoch)
         grant_sha = digest(grant.body()["grant"])
-        require(caller(grant) == {"grant_sha256": grant_sha}
-                and caller.observe_retained(request_id=grant.request_id, expected_grant_sha256=grant_sha)
+        if not observe_only:
+            require(caller(grant) == {"grant_sha256": grant_sha}, "writable_control_grant_readback")
+        require(caller.observe_retained(request_id=grant.request_id, expected_grant_sha256=grant_sha)
                 == {"grant_sha256": grant_sha}, "writable_control_grant_readback")
         require(read_approved_plan(hint) == approved
                 and verify(hint, approved) == assignment
