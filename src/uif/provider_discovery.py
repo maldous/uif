@@ -98,6 +98,48 @@ class NormalProviderDiscovery:
         self._state = {}
         self._inflight = {}
         self._running = False
+        self._dynamic_pollers = {}
+        self._retiring_assessment_pollers = set()
+        self._dynamic_assessment_ids = frozenset()
+
+    def replace_ordinary_assessment_adapters(self, adapters):
+        """Atomically publish scoped assessor adapters on this event loop."""
+        if type(adapters) is not tuple or any(
+            type(adapter) is not Adapter or type(adapter.route) is not ProviderRoute
+            or (adapter.route.provider, adapter.route.client, adapter.route.roles)
+            != ("openrouter", "opencode", frozenset({"assess"}))
+            for adapter in adapters
+        ):
+            raise ValueError("Expected exact ordinary assessment adapters")
+        proposed = {adapter.route.route_id: adapter for adapter in adapters}
+        retained = tuple(adapter for adapter in self.adapters
+                         if adapter.route.route_id not in self._dynamic_assessment_ids)
+        reserved = {a.route.route_id for a in retained} | {a.route_id for a in self.diagnostics}
+        if len(proposed) != len(adapters) or reserved.intersection(proposed):
+            raise ValueError("Dynamic assessment adapter collides with an installed route")
+        current = {a.route.route_id: a for a in self.adapters
+                   if a.route.route_id in self._dynamic_assessment_ids}
+        for key, old in current.items():
+            if key in proposed:
+                if proposed[key].route != old.route:
+                    raise ValueError("An exact assessment route ID changed identity")
+                proposed[key] = old
+        for key in current.keys() - proposed.keys():
+            task = self._dynamic_pollers.pop(key, None)
+            if task is not None:
+                self._retiring_assessment_pollers.add(task)
+                task.add_done_callback(self._retiring_assessment_pollers.discard)
+                task.cancel()
+            self._state.pop(key, None)
+            self._evidence.pop(key, None)
+        self.adapters = (*retained, *proposed.values())
+        self._dynamic_assessment_ids = frozenset(proposed)
+        if self._running:
+            for key, adapter in proposed.items():
+                if key not in self._dynamic_pollers:
+                    task = asyncio.create_task(self._poll(adapter))
+                    task.add_done_callback(self._drain)
+                    self._dynamic_pollers[key] = task
 
     @staticmethod
     def _drain(task):
@@ -258,7 +300,12 @@ class NormalProviderDiscovery:
         startup = None
         try:
             for adapter in self.adapters:
-                pollers.append(asyncio.create_task(self._poll(adapter)))
+                task = asyncio.create_task(self._poll(adapter))
+                if adapter.route.route_id in self._dynamic_assessment_ids:
+                    task.add_done_callback(self._drain)
+                    self._dynamic_pollers[adapter.route.route_id] = task
+                else:
+                    pollers.append(task)
             for adapter in self.diagnostics:
                 if adapter.read is not None:
                     pollers.append(asyncio.create_task(self._poll(adapter, adapter.route_id)))
@@ -271,11 +318,18 @@ class NormalProviderDiscovery:
                     await task
             return await startup
         finally:
-            for task in (*pollers, *((startup,) if startup is not None else ())):
+            for task in pollers:
                 if not task.done():
                     task.cancel()
-            await asyncio.gather(*pollers, *((startup,) if startup is not None else ()),
-                                 return_exceptions=True)
+            # Stop the catalogue producer before tearing down its current generation.
+            await asyncio.gather(*pollers, return_exceptions=True)
+            children = (*self._dynamic_pollers.values(), *self._retiring_assessment_pollers,
+                        *((startup,) if startup is not None else ()))
+            for task in children:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*children, return_exceptions=True)
+            self._dynamic_pollers.clear()
             for task in self._inflight.values():
                 if not task.done() and not task.cancelling():
                     task.cancel()
