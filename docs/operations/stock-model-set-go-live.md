@@ -1,6 +1,6 @@
 # Dynamic model selection: delivery gaps and go-live plan
 
-Canary evidence through **10 December 2026, 15:09 UTC** (11 December AEDT).
+Canary evidence through **10 December 2026, 15:53 UTC** (11 December AEDT).
 Implementation reviewed here: `e4bd25f705851a6d90270aaa816f0d9a03d3763b` on
 `feature/uif-1359-dynamic-stock-models`. This is the continuation plan for that
 feature, alongside its [model-set contract](stock-model-set-v2.md). Linear
@@ -62,15 +62,26 @@ runtime. A check against the deployed source and retained checkout reproduced
 the failed precondition. The five-minute lease expired at 14:59:37 UTC.
 [Native installation receipt](https://windmill.aldous.info/run/01a26073-49c5-9b82-b168-2d7198132450?workspace=foo)
 
-At 15:09 UTC Linear still showed both issues Ready, with UIF-1383 blocked by
-UIF-1382. Foo had one open UIF slot, zero occupied slots, seven historical
-settlements, two retained retries and 83 gates. Recovery has to preserve the
-first claim and workspace, record the stopped attempt through the enrolled
-owners, and let Native claim the successor through its regular poll. The
-remaining delivery evidence comprises a model result, independent review,
-canonical publication, deployment verification, Linear completion and
-automatic pickup of the waiting issue.
-[UIF-1382](https://linear.app/maldous/issue/UIF-1382) · [UIF-1383](https://linear.app/maldous/issue/UIF-1383)
+At 15:51 UTC, native Linear still showed both issues Ready and UIF-1383
+blocked by UIF-1382. Foo preserved one open UIF slot, seven historical
+settlements, two retained retries and 83 gates. The original lease and grant
+expired. Two sealed owner observations established that the first worker
+stopped before model entry and that the prepared checkout remained intact.
+The enrolled Control process subsequently verified the stopped disposition.
+The local authority receiver failed a Native status read before Native could
+finish the release. The same original request remains with Native. Its
+successor needs its own claim, model result, independent review, publication
+and deployment evidence before terminal settlement can release capacity for
+UIF-1383.
+[Foo owner rollout](https://windmill.aldous.info/run/01a260a4-d8e5-9f5c-ae4b-a35a127d3021?workspace=foo) · [UIF-1382](https://linear.app/maldous/issue/UIF-1382) · [UIF-1383](https://linear.app/maldous/issue/UIF-1383)
+
+The selected default workflow and its docs-candidate variant both use
+`assess`, `investigate`, `independent-review` and `publish`. Their rework
+transitions return to assessment or investigation and reuse that state's
+declared selection. The first three use inference. The fourth selects the
+protected Git publisher. The existing adapter covers these selected states.
+Adding another name in workflow configuration also requires a compatible
+sender and retained receipt reader for that name.
 
 | Artifact | Evidence and remaining boundary |
 | --- | --- |
@@ -78,6 +89,11 @@ automatic pickup of the waiting issue.
 | Proposed model policy and v2 owner bridge | Prepared under the existing private restoration directory's `dynamic-stock-models-v2/`. The eight-model proposal is not an installed entitlement or eight freshly qualified senders. The bridge must consume the actual pinned private-policy verifier. |
 | Catalogue/quota observation | A dated private observation reported eight visible models and included allowance on the existing account. It has expired; fresh same-peer observations and the sender's effect-time checks are required for use. |
 | Full normal delivery | Native has demonstrated intake, selection, claim and dispatch for the first issue. The stopped attempt retains its original identity during recovery. Track model execution, independent review, publication, deployment and terminal settlement against the actual successor attempt. |
+
+The model-set branch now includes the normal delivery changes from bootstrap revision
+`e61967b`. The joined delivery suite ran 2,385 tests with 55 environment skips.
+These results qualify the source combination. The operating record below
+tracks its deployment separately.
 
 The current private evidence continues in
 `/home/user/operations/uif-restoration/UIF-1359-2026-12-08/RUNBOOK.md` and its

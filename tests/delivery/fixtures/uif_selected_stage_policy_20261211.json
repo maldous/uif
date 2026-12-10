@@ -1,0 +1,235 @@
+{
+  "schema": "uif.selected-native-stage-coverage-evidence/1",
+  "observed_at": "2026-12-10T15:49:19Z",
+  "execution": "Read-only source/config observation; no dispatch or live qualification.",
+  "workflow_selection": {
+    "launcher": "/opt/uif-stokowski/uif1313-normal-local-authority-7d054c2/launch.py",
+    "launcher_sha256": "863a744f6b022ab74062b8bef278bbcba0debea501ff73a999d9e07dfd49724c",
+    "project": "UIF",
+    "default": "default",
+    "rules": [
+      {
+        "label": "uif-1360-docs-proof",
+        "workflow": "docs-candidate"
+      }
+    ]
+  },
+  "workflows": {
+    "default": {
+      "path": "/opt/uif-stokowski/uif1313-normal-local-authority-7d054c2/workflow/workflow.yaml",
+      "sha256": "bb6edd698193bc85af2cdba12fc1836159fac777520d5f28bb1f40fa8cf843dd",
+      "states": {
+        "investigate": {
+          "type": "agent",
+          "runner": "codex",
+          "prompt": "prompts/shared-investigate.md",
+          "linear_state": "active",
+          "session": "fresh",
+          "transitions": {
+            "complete": "independent-review",
+            "report-blocked": "delivery-exception",
+            "report-rework": "investigate"
+          },
+          "permission_mode": "plan"
+        },
+        "independent-review": {
+          "type": "agent",
+          "runner": "codex",
+          "prompt": "prompts/shared-review.md",
+          "linear_state": "active",
+          "session": "fresh",
+          "permission_mode": "plan",
+          "publication": {
+            "role": "review",
+            "finite_source_contributions": true
+          },
+          "hooks": {
+            "on_stage_enter": "set -eu\ngit config --local user.name 'UIF Foo service'\ngit config --local user.email 'uif-service@localhost'\n"
+          },
+          "transitions": {
+            "full-accept": "publish",
+            "complete": "delivery-exception",
+            "report-rework": "investigate",
+            "report-blocked": "delivery-exception",
+            "contribution-accept": "publish"
+          }
+        },
+        "publish": {
+          "type": "agent",
+          "runner": "codex",
+          "prompt": "prompts/shared-publish.md",
+          "linear_state": "active",
+          "session": "fresh",
+          "publication": {
+            "role": "publish",
+            "finite_source_contributions": true
+          },
+          "transitions": {
+            "complete": "done",
+            "report-blocked": "delivery-exception",
+            "contribution-published": "delivery-exception"
+          }
+        },
+        "delivery-exception": {
+          "type": "gate",
+          "linear_state": "blocked",
+          "allow_approval": false,
+          "rework_to": "assess",
+          "transitions": {}
+        },
+        "done": {
+          "type": "terminal"
+        },
+        "assess": {
+          "type": "agent",
+          "runner": "codex",
+          "prompt": "prompts/shared-assess.md",
+          "linear_state": "backlog",
+          "session": "fresh",
+          "permission_mode": "plan",
+          "admission_review": true,
+          "transitions": {
+            "complete": "investigate",
+            "review-ready": "independent-review",
+            "report-blocked": "delivery-exception",
+            "defer": "deferred"
+          }
+        },
+        "deferred": {
+          "type": "gate",
+          "linear_state": "backlog",
+          "allow_approval": false,
+          "rework_to": "assess",
+          "transitions": {}
+        }
+      }
+    },
+    "docs-candidate": {
+      "path": "/opt/uif-stokowski/uif1313-normal-local-authority-7d054c2/workflow/workflows/docs-candidate.yaml",
+      "sha256": "cecae26123b00f56a8b32ee0e4eb21440a851b54132aaaedd7e9b04d70e11d88",
+      "states": {
+        "investigate": {
+          "type": "agent",
+          "runner": "codex",
+          "prompt": "prompts/shared-investigate.md",
+          "linear_state": "active",
+          "session": "fresh",
+          "transitions": {
+            "complete": "independent-review",
+            "report-blocked": "delivery-exception",
+            "report-rework": "investigate"
+          },
+          "permission_mode": "auto"
+        },
+        "independent-review": {
+          "type": "agent",
+          "runner": "codex",
+          "prompt": "prompts/shared-review.md",
+          "linear_state": "active",
+          "session": "fresh",
+          "permission_mode": "plan",
+          "publication": {
+            "role": "review",
+            "finite_source_contributions": true
+          },
+          "hooks": {
+            "on_stage_enter": "set -eu\ngit config --local user.name 'UIF Foo service'\ngit config --local user.email 'uif-service@localhost'\n"
+          },
+          "transitions": {
+            "full-accept": "publish",
+            "complete": "delivery-exception",
+            "report-rework": "investigate",
+            "report-blocked": "delivery-exception",
+            "contribution-accept": "publish"
+          }
+        },
+        "publish": {
+          "type": "agent",
+          "runner": "codex",
+          "prompt": "prompts/shared-publish.md",
+          "linear_state": "active",
+          "session": "fresh",
+          "publication": {
+            "role": "publish",
+            "finite_source_contributions": true
+          },
+          "transitions": {
+            "complete": "done",
+            "report-blocked": "delivery-exception",
+            "contribution-published": "delivery-exception"
+          }
+        },
+        "delivery-exception": {
+          "type": "gate",
+          "linear_state": "blocked",
+          "allow_approval": false,
+          "rework_to": "assess",
+          "transitions": {}
+        },
+        "done": {
+          "type": "terminal"
+        },
+        "assess": {
+          "type": "agent",
+          "runner": "codex",
+          "prompt": "prompts/shared-assess.md",
+          "linear_state": "backlog",
+          "session": "fresh",
+          "permission_mode": "plan",
+          "admission_review": true,
+          "transitions": {
+            "complete": "investigate",
+            "review-ready": "independent-review",
+            "report-blocked": "delivery-exception",
+            "defer": "deferred"
+          }
+        },
+        "deferred": {
+          "type": "gate",
+          "linear_state": "backlog",
+          "allow_approval": false,
+          "rework_to": "assess",
+          "transitions": {}
+        }
+      }
+    }
+  },
+  "role_policies": {
+    "assess": "assess",
+    "investigate": "author",
+    "independent-review": "review",
+    "publish": "publish"
+  },
+  "deterministic_roles": [
+    "publish"
+  ],
+  "core_only_types": [
+    "gate",
+    "terminal",
+    "action"
+  ],
+  "upstream_references": [
+    "https://github.com/Sugar-Coffee/stokowski/blob/main/CLAUDE.md",
+    "https://github.com/Sugar-Coffee/stokowski"
+  ],
+  "local_semantic_account": {
+    "path": "docs/architecture/state-machines/native-quota-publication-receipts.md",
+    "sha256": "33482cedfac246454f886d39ec7e4181d1bd1806febf3c51eae86206b5c8ae12"
+  },
+  "qualification_limits": [
+    "A declared alias role does not generalize canonical Author receipt or protected publisher APIs.",
+    "No additional live per-model capability or inclusion is inferred from stage coverage.",
+    "One open UIF slot and unrelated owners/holds remain unchanged."
+  ],
+  "selected_core_parser": {
+    "path": "/opt/uif-stokowski/uif1313-normal-local-authority-7d054c2/venv/lib/python3.12/site-packages/stokowski/config.py",
+    "sha256": "908b09e66b9fec9b2b2af7dd0779d7fadf39a3129b707a78fa8b81f8fb57546c",
+    "entrypoint": "_parse_states",
+    "observed_agent_roles": {
+      "assess": "assess",
+      "investigate": "author",
+      "independent-review": "review",
+      "publish": "publish"
+    }
+  }
+}
