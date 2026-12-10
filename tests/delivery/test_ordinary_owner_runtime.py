@@ -184,3 +184,66 @@ class OrdinaryOwnerRuntimeTest(unittest.TestCase):
             self.assertIs(ingress.call_args.kwargs['receive'], completion.return_value)
             self.assertIs(completion.call_args.kwargs['resolve_reviewed'], resolver)
             resolver.assert_not_called()
+
+class StandingWritableAdmissionTests(unittest.TestCase):
+    def setUp(self):
+        from uif.effect_authority import Scope,SourcePin
+        from uif.quota_handoff import LinearKey
+        from uif.stokowski_cloudflare.remote_authority import NativeAssignment
+        from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+        from uif.stokowski_writable_native_admission import WritableNativeAuthorAdmission
+        self.root=Path('/private/uif')
+        scope=Scope('1447590493',LinearKey('af4f493a-b39f-4eaf-a9b4-ed11debdf98c',
+            'ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0','df3dabba-f7c0-4029-9a2f-03389013a716'))
+        assignment=NativeAssignment(scope,SourcePin('maldous/uif','develop','a'*40,'a'*40,'b'*40),
+            'c'*64,'d'*64,4,('author-original',),expected_grant_sha256='e'*64)
+        self.hint=OrdinaryAdmissionCandidate('UIF',scope.key.issue_id,assignment.scope_sha256)
+        self.admission=WritableNativeAuthorAdmission('UIF','UIF-1382',assignment,self.root/'UIF-1382',
+            (1,2),('src/approved.py',),'f'*64)
+
+    def mount(self,prepare):
+        from uif.stokowski_cloudflare.ordinary_admission_evidence import OrdinaryAdmissionEvidence
+        evidence=OrdinaryAdmissionEvidence(authorization=Mock(),observe_issue=Mock(),
+            observe_source=Mock(),observe_workspace=Mock())
+        with patch.object(runtime,'owner_ingress') as ingress:
+            runtime.bind_reconciling_admission(release_binding_sha256='1'*64,native_uid=1000,
+                evidence=evidence,observe_workspace=Mock(),prepare_workspace=Mock(),
+                workspace_roots={'UIF':self.root},identity=Mock(),transport=Mock(),
+                control_identity=Mock(),installation_sha256='2'*64,publish_owner=Mock(),
+                prepare_candidate=prepare)
+        return ingress.call_args.kwargs['receive']
+
+    def test_authenticated_standing_original_finishes_without_legacy_grant_or_writer(self):
+        prepare=Mock(return_value=self.admission)
+        receive=self.mount(prepare)
+        with patch('uif.stokowski_cloudflare.ordinary_admission_reconcile.reconcile_ordinary_admission') as legacy:
+            # Rebind under the observer to test the actual captured reconcile.
+            receive=self.mount(prepare)
+            self.assertIs(receive(self.hint),self.admission)
+        legacy.assert_not_called();prepare.assert_called_once_with(self.hint)
+
+    def test_legacy_none_and_other_return_keep_existing_reconciliation(self):
+        for original in (None,{'admission':'not-a-typed-Control-original'}):
+            with self.subTest(original=original),patch(
+                'uif.stokowski_cloudflare.ordinary_admission_reconcile.reconcile_ordinary_admission') as legacy:
+                receive=self.mount(Mock(return_value=original))
+                self.assertIs(receive(self.hint),legacy.return_value)
+                self.assertEqual(legacy.call_args.args,(self.hint,))
+
+    def test_uncertain_prepare_never_falls_through_to_another_grant(self):
+        with patch('uif.stokowski_cloudflare.ordinary_admission_reconcile.reconcile_ordinary_admission') as legacy:
+            receive=self.mount(Mock(side_effect=Hold('standing_original_unknown')))
+            with self.assertRaisesRegex(Hold,'standing_original_unknown'):receive(self.hint)
+        legacy.assert_not_called()
+
+    def test_changed_scope_placement_or_unpinned_grant_refuses_without_legacy_fallback(self):
+        from dataclasses import replace
+        alternatives=(replace(self.admission,assignment=replace(self.admission.assignment,scope_sha256='0'*64)),
+            replace(self.admission,workspace=Path('/foreign/uif/UIF-1382')),
+            replace(self.admission,assignment=replace(self.admission.assignment,expected_grant_sha256=None)))
+        for admission in alternatives:
+            with self.subTest(admission=admission),patch(
+                'uif.stokowski_cloudflare.ordinary_admission_reconcile.reconcile_ordinary_admission') as legacy:
+                receive=self.mount(Mock(return_value=admission))
+                with self.assertRaises(Hold):receive(self.hint)
+                legacy.assert_not_called()
