@@ -174,7 +174,18 @@ def retire_pre_send_frame(*,composition,publication,owner,issue,attempt,admissio
         require(read_frame(publication,admission.workspace)==raw and owner.running.get(issue.id) is attempt,
             'pre_send_frame_superseded')
         record=_closed(original,archive_raw,value)
-        owner._save_settlement(issue,record)
+        # Core's save guard requires the owning attempt to hold this exact object.
+        # This provisional pointer conveys no completion until disk readback below.
+        prior_record=attempt.settlement_record
+        attempt.settlement_record=record
+        try:
+            owner._save_settlement(issue,record)
+        except BaseException:
+            if owner.running.get(issue.id) is attempt and attempt.settlement_record is record:
+                attempt.settlement_record=prior_record
+            # A successful write with a lost acknowledgement is reconciled through
+            # the exact archive/closed-frame branch on the next owner poll.
+            raise
     else:
         archive_raw,value,original,observed_admission,lease=_verify_archive(admission.workspace,
             admission.workspace_directory,key,composition.remote,installation_sha256)
