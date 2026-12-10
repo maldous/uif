@@ -44,7 +44,7 @@ class TerminalSettlementTests(unittest.IsolatedAsyncioTestCase):
         self.fallback_calls = 0
         self.owner.project_name = 'UIF'
         self.owner._states_for = lambda _: dict(publish=SimpleNamespace(
-            publication={'role': 'publish'}, transitions={'complete': 'done'}), done=SimpleNamespace(type='terminal', linear_state='Done'))
+            publication={'role': 'publish'}, transitions={'complete': 'done'}), done=SimpleNamespace(type='terminal', linear_state='terminal'))
         self.owner.running = {self.issue.id: self.attempt}
         self.owner._tasks = {}
         self.owner.claimed = {self.issue.id}
@@ -53,7 +53,7 @@ class TerminalSettlementTests(unittest.IsolatedAsyncioTestCase):
         self.owner._issue_state_runs = {self.issue.id: 1}
         self.owner._issue_current_state = {self.issue.id: 'publish'}
         self.owner.pool = SimpleNamespace(is_paused=lambda _: False)
-        self.owner.cfg = SimpleNamespace(linear_states=SimpleNamespace(), tracker=SimpleNamespace(project_slug='fixture'),
+        self.owner.cfg = SimpleNamespace(linear_states=SimpleNamespace(terminal=['Done', 'Canceled']), tracker=SimpleNamespace(project_slug='fixture'),
                                          terminal_linear_states=lambda: ['Done', 'Canceled'])
         self.owner._ensure_linear_client = lambda: self.tracker
         self.owner._settlement_path = lambda _: Path('/fixture/UIF-9')
@@ -79,7 +79,7 @@ class TerminalSettlementTests(unittest.IsolatedAsyncioTestCase):
             if self.submit_mode == 'refuse':
                 self.receipt = self.make_receipt(request.original, 'refused')
                 return
-            self.issue.state = 'Done'
+            self.issue.state = request.original.target_state
             self.receipt = self.make_receipt(request.original)
 
         self.submit = AsyncMock(side_effect=submit)
@@ -100,7 +100,7 @@ class TerminalSettlementTests(unittest.IsolatedAsyncioTestCase):
             from stokowski.config import LinearStatesConfig, _resolve_linear_state_name
         except ImportError:
             self.skipTest('requires retained native Core fixture')
-        self.owner.cfg.linear_states = LinearStatesConfig()
+        self.owner.cfg.linear_states = LinearStatesConfig(terminal=['Done', 'Canceled'])
         from uif.provider_discovery import NormalProviderDiscovery
         from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
         from uif.stokowski_foo_delivery_site import FooDeliveryPorts
@@ -240,10 +240,32 @@ class TerminalSettlementTests(unittest.IsolatedAsyncioTestCase):
         self.submit.assert_not_awaited()
         self.owner.ledger.record_terminal.assert_not_called()
 
-    async def test_exact_target_mapping_does_not_take_first_terminal(self):
-        self.owner.cfg.terminal_linear_states = lambda: ['Canceled', 'Done']
+    async def test_parsed_production_core_terminal_key_uses_configured_primary(self):
+        try:
+            from stokowski.config import _parse_states, _resolve_linear_state_name, LinearStatesConfig
+        except ImportError:
+            self.skipTest('requires retained native Core fixture')
+        states = _parse_states({'publish': {'type': 'agent', 'publication': {'role': 'publish'},
+                               'transitions': {'complete': 'done'}},
+                               'done': {'type': 'terminal', 'linear_state': 'terminal'}})
+        self.assertEqual(states['done'].linear_state, 'terminal')
+        self.owner.cfg.linear_states = LinearStatesConfig(terminal=['Resolved', 'Canceled'])
+        self.owner.cfg.terminal_linear_states = lambda: list(self.owner.cfg.linear_states.terminal)
+        self.owner._states_for = lambda _: states
+        # The production scalar resolver returns the literal key, while
+        # Core._transition explicitly selects the configured primary name.
+        self.assertEqual(_resolve_linear_state_name('terminal', self.owner.cfg.linear_states), 'terminal')
         self.assertTrue(await self.settle())
-        self.assertEqual(self.submitted[0].target_state, 'Done')
+        self.assertEqual(self.submitted[0].target_state, 'Resolved')
+
+    async def test_conflicting_or_ambiguous_terminal_mapping_holds_without_submit(self):
+        self.owner.cfg.terminal_linear_states = lambda: ['Canceled', 'Done']
+        self.assertFalse(await self.settle())
+        self.submit.assert_not_awaited()
+        self.owner.cfg.linear_states.terminal = ['Done', 'done']
+        self.owner.cfg.terminal_linear_states = lambda: ['Done', 'done']
+        self.assertFalse(await self.settle())
+        self.submit.assert_not_awaited()
 
     async def test_changed_identical_report_comment_does_not_rebind_original(self):
         self.submit_mode = 'lost'

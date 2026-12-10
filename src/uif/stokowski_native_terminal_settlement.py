@@ -66,6 +66,24 @@ class ProtectedNativeTerminalPort:
     read_original: Callable[[NativeTerminalOriginal], Awaitable[NativeTerminalReceipt | None]]
 
 
+def _terminal_target(target, config, resolve_linear_state):
+    terminal = config.terminal_linear_states()
+    require(type(terminal) is list and bool(terminal)
+            and all(type(name) is str and bool(name.strip()) and name == name.strip() for name in terminal)
+            and len({name.casefold() for name in terminal}) == len(terminal), 'native_terminal_target')
+    if target.linear_state == 'terminal':
+        # Core's parsed terminal key is intentionally absent from its scalar
+        # resolver. Core._transition selects the primary name in this ordered
+        # owner configuration; the remaining names are recognized terminal
+        # outcomes, not alternative successful-close destinations to guess at.
+        declared = config.linear_states.terminal
+        require(type(declared) is list and declared == terminal, 'native_terminal_target_mapping')
+        return declared[0]
+    resolved = resolve_linear_state(target.linear_state, config.linear_states)
+    require(type(resolved) is str and resolved in terminal, 'native_terminal_target')
+    return resolved
+
+
 def install_native_terminal_settlement(orchestrator, publication, port, *, resolve_linear_state,
                                        selected_project='UIF', selected_repository='maldous/uif',
                                        admits_issue=None):
@@ -153,10 +171,7 @@ def install_native_terminal_settlement(orchestrator, publication, port, *, resol
                     == owner._publication_receipts.get(issue.id)
                     and bool(owner._publication_receipts.get(issue.id))
                     and canonical == owner._publication_receipts[issue.id], 'native_terminal_report_unverified')
-            terminal = owner.cfg.terminal_linear_states()
-            target_state = resolve_linear_state(target.linear_state, owner.cfg.linear_states)
-            require(type(target_state) is str and bool(target_state) and target_state in terminal,
-                    'native_terminal_target')
+            target_state = _terminal_target(target, owner.cfg, resolve_linear_state)
             report = next(comment for comment in comments if comment.get('body') == body)
             require(type(report.get('id')) is str and bool(report['id']), 'native_terminal_report_identity')
             original = NativeTerminalOriginal(port.project, issue.id, issue.identifier, run,

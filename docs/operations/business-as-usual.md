@@ -25,6 +25,14 @@ launcher, provider roles and application snapshot again when operating on Foo.
 The staged Author tools need an independently enrolled sender and an exact
 writable grant for the fresh issue. [Provider readback](https://linear.app/maldous/issue/UIF-1390#comment-992d0a90-7a96-42ca-8b0d-921b6c2960c8)
 
+At 10:36 UTC Foo installed the paused provider-startup release from
+`6c282bf86fdf04fd545ae40d854553f616743b1c`. Native started with all twelve
+selected file digests verified. Control and the local authority kept their
+original processes. The replacement reported three fresh Assess candidates,
+two successful reader observations and one held row. All six lanes remained
+paused, with the same seven settling originals and two held retries.
+The live Author roster was empty. [Deployment and readback](https://linear.app/maldous/issue/UIF-1359#comment-e5e9fbf4-d221-406c-8160-7f8a088b5d2b)
+
 ### Bringing ordinary UIF delivery online
 
 The first two jobs are [UIF-1382](https://linear.app/maldous/issue/UIF-1382)
@@ -48,9 +56,16 @@ job, with one available UIF slot; leave the second eligible and waiting. Follow
 the first job through the configured workflow and read back its reviewed Git
 result, Linear report, Done state and slot release. Observe whether that
 release admits the waiting issue automatically. If an outcome is unknown,
-reconcile its existing original before another submission. Expand UIF capacity
+reconcile its existing original before another submission. Resolve the waiting
+issue's checkout from the current `develop` after the first merge. Expand UIF capacity
 only after the two issue histories demonstrate unattended pickup and refill.
 Record the production receipts on [UIF-1359](https://linear.app/maldous/issue/UIF-1359).
+
+The 10 December unit readback had `Restart=no`. To qualify unattended
+recovery, exercise the supported restart with an original in flight, read its
+outcome after reconstruction, and verify that neither the provider call nor
+publication repeats. Select and demonstrate the standalone supervisor's
+automatic recovery policy before reporting continuous service.
 
 ## 3 December 2026 cutover
 

@@ -25,8 +25,13 @@ GitHub observation, the exact posted report body and comment identity, matching
 issue scope and current issue-task custody. It persists its original in the
 existing settlement before submission. That original binds project, immutable
 issue, run, scope, repository/candidate, publication operation/record, report and
-exact configured terminal target. It never chooses an arbitrary terminal from
-the configured list.
+exact configured terminal target. For the parsed `linear_state: terminal` key,
+Core's scalar resolver returns the literal key. The adapter follows Core's
+terminal transition contract: the primary name is the first entry of the
+owner's ordered `linear_states.terminal` configuration; remaining names are
+recognized terminal outcomes. It requires that scoped configuration and
+`terminal_linear_states()` agree, and rejects empty, duplicate or conflicting
+mappings. It never selects a convenient terminal from an unordered set.
 
 After submission, only independent original receipt and fresh publication,
 report and tracker observations can establish completion. A missing response,
