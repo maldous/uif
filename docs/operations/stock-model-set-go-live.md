@@ -97,7 +97,7 @@ sender and retained receipt reader for that name.
 | This feature's v2 model owner and lineage readers | Initial source committed at `e4bd25f…`. In its first qualification, 71 focused offline tests ran, 70 passed and one pinned-Foo-Codex-fixture test was skipped. No live multi-model delivery was established. |
 | Foo v2 owner and protected model policy | The source-qualified companion uses the selected Foo private policy, its enrolled writer and the same included account. Its separate retained reader can resolve an existing v1 Author original by its exact receipt identity. Foo selected the candidate-aware coding-class owner at 18:00 UTC. The current service roster reports five coding models. |
 | Catalogue and coding capability | A same-peer metadata read observed eight available models. Five had provider-declared coding capability, text input and a supported reasoning effort. The prepared Author policy includes `gpt-6-sol`, `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.2-sol` and `gpt-6.2-astra`. Runtime discovery and included quota still determine availability on each admission. This observation started zero model turns. |
-| Full normal delivery | Native has demonstrated intake, selection, claim and dispatch for the first issue. Two pre-provider dispatches have now been released against their original identities. The one UIF slot is open. Verify the next actual model result, independent review, publication, deployed revision and terminal settlement. |
+| Full normal delivery | Native has demonstrated intake, selection, claim and dispatch for the first issue. Two dispatches have verified stopped releases. A third selected a coding model and stopped before sending its first turn. Its claim expired and Native stopped for recovery. Verify ordinary recovery, the actual model result, independent review, publication, deployed revision and terminal settlement. |
 
 A further Stock owner can admit a newly appearing coding model from the
 authenticated account catalogue without editing a name table. It checks text
@@ -143,6 +143,26 @@ and a simulated model result through Git candidate creation and recovery. The
 next live milestones are the coding result, independent review, publication,
 deployment and verified Linear transition.
 [Native installation](https://windmill.aldous.info/run/01a2611e-0b13-1ab9-5977-8705f7d6b562?workspace=foo) · [Second stopped release](https://windmill.aldous.info/run/01a26121-52a7-b804-b5ff-cc3390361026?workspace=foo)
+
+At 18:06 UTC Native selected `gpt-6.2-sol` for UIF-1382. Its first
+settlement save compared an earlier claim object with the authority client's
+latest authenticated read. The service stopped before sending a model turn.
+Foo preserved the pending settlement and all three admission markers. The
+generation-three lease expired at 18:11 UTC. Native stopped at 18:12 UTC with
+one occupied UIF slot. The installed repair authenticates a fresh read and
+requires the original project, attempt and fence. Control and Native must
+record the stopped outcome and release before an ordinary successor can run.
+At the last direct Linear read, both issues were Ready and UIF-1383 still
+depended on UIF-1382.
+[Native stop](https://windmill.aldous.info/run/01a26128-57d7-7ff1-cd64-ec9682fa6658?workspace=foo) · [Claim-check installation](https://windmill.aldous.info/run/01a2612d-1a03-93e0-af69-be82d1491dd6?workspace=foo)
+
+The second issue's checkout also needs the `refs/heads/develop` reference in
+the source bundle. The producer used only `refs/remotes/canary/develop`.
+The prepared correction emits both references at the same commit. An isolated
+exercise reproduced the refusal and placed the second checkout using Native's
+actual preparation code. Install the producer and matching reader before
+the second issue becomes eligible. The real pickup requires the scheduler to
+read the first issue's accepted release and Done state.
 
 ## Essential remaining work
 
