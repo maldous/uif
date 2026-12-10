@@ -1,6 +1,6 @@
 # Dynamic model selection: delivery gaps and go-live plan
 
-Evidence cutoff: **10 December 2026, 13:23–13:25 UTC** (11 December AEDT).
+Canary evidence through **10 December 2026, 15:09 UTC** (11 December AEDT).
 Implementation reviewed here: `e4bd25f705851a6d90270aaa816f0d9a03d3763b` on
 `feature/uif-1359-dynamic-stock-models`. This is the continuation plan for that
 feature, alongside its [model-set contract](stock-model-set-v2.md). Linear
@@ -44,7 +44,7 @@ boundaries without reopening their whole-area documentation work as a new gate.
 
 ## Installed, staged and unproven
 
-At the cutoff, the private restoration journal records the successful second
+The private restoration journal records the successful second
 coupled operation `b31b984c030f2c825b0c8e3b2317deef5fcff4c2938dbf2652a87f08cf6242e0`
 (manifest `300b8cbc…`), after the first operation was conclusively rolled back.
 It records a single-model Stock Author (`gpt-6.2-sol`), three independently
@@ -52,23 +52,32 @@ qualified free Review models, protected delivery hooks, and the local standing
 source services. These observations describe the bounded canary installation;
 they do not install the broader v2 Stock Author policy.
 
-A direct read-only snapshot at 13:23 UTC found UIF enabled, the other five
-projects paused, zero occupied pool slots, seven historical settling originals,
-two retained retries and 83 UIF gates. The selected workflow file has
-`UIF.max_concurrent: 1`. Native PID `1540498`, invocation
-`301468e41071498cb174a9140b9bb77c`, still had `Restart=no` at 13:25 UTC.
-The selected launcher's hash was `9822c134…`; its selector had no
-`source_commit` field. None of these counters or identifiers proves a fresh
-issue's provider execution, Git/Linear completion, automatic refill or BAU.
-Re-read them at the next actual operation rather than treating this snapshot as
-an enduring control command.
+On 10 December Foo's Native scheduler authenticated its Linear identity and
+selected UIF-1382 from the Ready queue. It acquired generation one against the
+approved checkout and dispatched the `investigate` stage at 14:54:38 UTC.
+The first worker exited before the provider call. The authority check at worker
+entry could only resolve the static assignment or a completed Author's
+continuation. The newly enrolled writable assignment lived in the Author
+runtime. A check against the deployed source and retained checkout reproduced
+the failed precondition. The five-minute lease expired at 14:59:37 UTC.
+[Native installation receipt](https://windmill.aldous.info/run/01a26073-49c5-9b82-b168-2d7198132450?workspace=foo)
+
+At 15:09 UTC Linear still showed both issues Ready, with UIF-1383 blocked by
+UIF-1382. Foo had one open UIF slot, zero occupied slots, seven historical
+settlements, two retained retries and 83 gates. Recovery has to preserve the
+first claim and workspace, record the stopped attempt through the enrolled
+owners, and let Native claim the successor through its regular poll. The
+remaining delivery evidence comprises a model result, independent review,
+canonical publication, deployment verification, Linear completion and
+automatic pickup of the waiting issue.
+[UIF-1382](https://linear.app/maldous/issue/UIF-1382) · [UIF-1383](https://linear.app/maldous/issue/UIF-1383)
 
 | Artifact | Evidence and remaining boundary |
 | --- | --- |
 | This feature's v2 model owner and lineage readers | Source committed at `e4bd25f…`; 71 focused offline tests ran, 70 passed and one pinned-Foo-Codex-fixture test was skipped. No live multi-model delivery was established. |
 | Proposed model policy and v2 owner bridge | Prepared under the existing private restoration directory's `dynamic-stock-models-v2/`. The eight-model proposal is not an installed entitlement or eight freshly qualified senders. The bridge must consume the actual pinned private-policy verifier. |
 | Catalogue/quota observation | A dated private observation reported eight visible models and included allowance on the existing account. It has expired; fresh same-peer observations and the sender's effect-time checks are required for use. |
-| Full normal delivery | The installed hooks and roster are useful progress. A fresh same-original Author → independent Review → protected publication → accepted Linear terminal → release → distinct waiting issue history is still required before claiming that outcome. The v2 branch is independent of the ongoing single-model canary. |
+| Full normal delivery | Native has demonstrated intake, selection, claim and dispatch for the first issue. The stopped attempt retains its original identity during recovery. Track model execution, independent review, publication, deployment and terminal settlement against the actual successor attempt. |
 
 The current private evidence continues in
 `/home/user/operations/uif-restoration/UIF-1359-2026-12-08/RUNBOOK.md` and its
