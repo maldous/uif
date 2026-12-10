@@ -86,8 +86,8 @@ sender and retained receipt reader for that name.
 | Artifact | Evidence and remaining boundary |
 | --- | --- |
 | This feature's v2 model owner and lineage readers | Source committed at `e4bd25f…`; 71 focused offline tests ran, 70 passed and one pinned-Foo-Codex-fixture test was skipped. No live multi-model delivery was established. |
-| Proposed model policy and v2 owner bridge | Prepared under the existing private restoration directory's `dynamic-stock-models-v2/`. The eight-model proposal is not an installed entitlement or eight freshly qualified senders. The bridge must consume the actual pinned private-policy verifier. |
-| Catalogue/quota observation | A dated private observation reported eight visible models and included allowance on the existing account. It has expired; fresh same-peer observations and the sender's effect-time checks are required for use. |
+| Foo v2 owner and protected model policy | The source-qualified companion uses the selected Foo private policy, its enrolled writer and the same included account. Its separate retained reader can resolve an existing v1 Author original by its exact receipt identity. Selection on the running Native service is pending. |
+| Catalogue and coding capability | A same-peer metadata read observed eight available models. Five had provider-declared coding capability, text input and a supported reasoning effort. The prepared Author policy includes `gpt-6-sol`, `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.2-sol` and `gpt-6.2-astra`. Runtime discovery and included quota still determine availability on each admission. This observation started zero model turns. |
 | Full normal delivery | Native has demonstrated intake, selection, claim and dispatch for the first issue. The stopped attempt retains its original identity during recovery. Track model execution, independent review, publication, deployment and terminal settlement against the actual successor attempt. |
 
 The model-set branch now includes the normal delivery changes from bootstrap revision
