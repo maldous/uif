@@ -4,7 +4,7 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import socket
-from .effect_authority import AuthorityIdentity, SourcePin, pinned_sha
+from .effect_authority import AuthorityIdentity, Completion, ReleaseReceipt, SourcePin, pinned_sha
 from .handoff_store import decode, require, wire
 from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from .stokowski_cloudflare.ordinary_control_inputs import _scope
@@ -12,7 +12,9 @@ from .stokowski_cloudflare.ordinary_grant_caller import FirstOrdinaryGrant
 from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _peer_equals, _read_deadline, _uid
 from .stokowski_cloudflare.remote_authority import NativeAssignment, _lease
 from .stokowski_cloudflare.shared_admission import NativeClaim
-from .stokowski_control_normal_delivery import NativeNormalDeliveryCandidate, NormalDeliveryContinuation, NormalDeliveryGrant
+from .stokowski_control_normal_delivery import (NativeNormalDeliveryCandidate, NormalDeliveryContinuation,
+    NormalDeliveryGrant, ReclaimedOrdinaryGrant)
+from .shared_issue_coordinator import _fence
 from .stokowski_native_git_publisher import validated_git_publication_binding
 SCHEMA = "uif.normal-delivery-control-ipc/1"
 LIMIT = 65536
@@ -27,7 +29,8 @@ def parse_continuation(document):
             "normal_delivery_transport_shape")
     row = dict(document)
     assignment = dict(row["assignment"])
-    require(assignment["previous"] is None, "normal_delivery_transport_predecessor")
+    if assignment["previous"] is not None:
+        assignment["previous"] = _lease(assignment["previous"])
     assignment.update(scope=_scope(assignment["scope"]), source=SourcePin(**assignment["source"]),
                       attempts=tuple(assignment["attempts"]))
     row["assignment"] = NativeAssignment(**assignment)
@@ -51,10 +54,35 @@ def parse_continuation(document):
         grant["candidate"] = NativeNormalDeliveryCandidate(**nested)
     if grant.get("current") is not None:
         grant["current"] = _lease(grant["current"])
-    grant.update(first=FirstOrdinaryGrant(**first),
+    if set(first) == {f.name for f in fields(FirstOrdinaryGrant)}:
+        first = FirstOrdinaryGrant(**first)
+        require(row["assignment"].previous is None, "normal_delivery_transport_predecessor")
+    else:
+        require(set(first) == {f.name for f in fields(ReclaimedOrdinaryGrant)},
+                "normal_delivery_transport_grant_kind")
+        first["previous"] = _lease(first["previous"])
+        release = dict(first["previous_release"])
+        completion = dict(release["completion"])
+        completion["fence"] = _fence(completion["fence"])
+        release["completion"] = Completion(**completion)
+        first["previous_release"] = ReleaseReceipt(**release)
+        first = ReclaimedOrdinaryGrant(**first)
+        require(row["assignment"].previous == first.previous
+                and row["assignment"].previous_completion_sha256
+                == first.previous_release.completion.receipt_sha256
+                and row["assignment"].expected_grant_sha256 is None,
+                "normal_delivery_transport_predecessor")
+    grant.update(first=first,
                  stage_attempts=tuple(tuple(item) for item in grant["stage_attempts"]))
     row["grant"] = NormalDeliveryGrant(**grant)
     proof = NormalDeliveryContinuation(**row)
+    if type(first) is FirstOrdinaryGrant:
+        require(proof.claim.lease.fence.generation == 1,
+                "normal_delivery_transport_first_generation")
+    else:
+        require(proof.claim.lease.fence.generation == first.previous.fence.generation + 1
+                and proof.claim.lease.fence.lease_id != first.previous.fence.lease_id,
+                "normal_delivery_transport_reclaimed_generation")
     require(wire(continuation_document(proof)) == wire(document), "normal_delivery_transport_changed")
     return proof
 

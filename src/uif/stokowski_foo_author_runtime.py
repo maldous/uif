@@ -35,6 +35,7 @@ class FooAuthorRuntimePorts:
     prepared_author: FooPreparedAuthorReservation | None = None
     continue_dispatch: object | None = None
     normal_delivery_ready: object | None = None
+    install_permission: object | None = None
 
     def __post_init__(self):
         if (not callable(self.read_admission) or _async(self.read_admission)
@@ -46,6 +47,8 @@ class FooAuthorRuntimePorts:
                     not callable(self.normal_delivery_ready) or _async(self.normal_delivery_ready))
                 or self.continue_dispatch is not None and (
                     not callable(self.continue_dispatch) or not _async(self.continue_dispatch))
+                or self.install_permission is not None and (
+                    not callable(self.install_permission) or _async(self.install_permission))
                 or (self.prepared_author is not None and (
                     type(self.prepared_author) is not FooPreparedAuthorReservation
                     or not callable(self.prepared_author.reserve)
@@ -176,6 +179,8 @@ class FooAuthorStartup:
             bind_mixed_routing(base)(orchestrator, publication)
             return base
         install(orchestrator, publication)
+        if self._ports.install_permission is not None:
+            self._ports.install_permission(orchestrator, publication, prepared)
         self._roster_mounted = True
         return prepared
 
@@ -204,7 +209,7 @@ class FooAuthorStartup:
 
 def build_enrolled_foo_author_ports(*, composition, installation_sha256, release_sha256,
                                     read_control_decision, observe_workspace, resolve_terminal_route,
-                                    prepare_release, prepared_author=None, continue_dispatch=None, normal_delivery_ready=None, normal_delivery_restore=None, read_retained_control_decision=None):
+                                    prepare_release, prepared_author=None, continue_dispatch=None, normal_delivery_ready=None, normal_delivery_restore=None, read_retained_control_decision=None, read_reclaimed_admission=None, observe_retained_workspace=None):
     """Compose the selected Foo role using only enrolled readers and senders.
 
     Called by the pinned outer owner site. The three site readers/factories are
@@ -235,6 +240,12 @@ def build_enrolled_foo_author_ports(*, composition, installation_sha256, release
             ))):
         raise ValueError("Expected the enrolled local Author owner and exact site readers")
     remote = composition.remote
+    if read_reclaimed_admission is not None and (
+            not callable(read_reclaimed_admission) or _async(read_reclaimed_admission)):
+        raise ValueError("Expected the enrolled reclaimed Author decision reader")
+    if observe_retained_workspace is not None and (
+            not callable(observe_retained_workspace) or _async(observe_retained_workspace)):
+        raise ValueError("Expected the enrolled retained Author workspace reader")
     if (type(remote) is not RemoteAuthority or type(remote.transport) is not UnixAuthorityTransport
             or (remote.transport._unix_path, remote.transport._unix_uid, remote.transport._unix_dir_uid)
             != (Path("/run/uif-local-authority-candidate/native.sock"), 0, 0)):
@@ -249,10 +260,12 @@ def build_enrolled_foo_author_ports(*, composition, installation_sha256, release
     read_completion = bind_foo_native_author_completion_reader(release_sha256=release)
     runtime = bind_writable_author_runtime(
         composition=composition, native_uid=1000, read_admission=read_admission,
-        observe_workspace=observe_workspace, resolve_terminal_route=resolve_terminal_route,
+        observe_workspace=observe_retained_workspace or observe_workspace, resolve_terminal_route=resolve_terminal_route,
         read_control_completion=read_completion,
         read_retained_decision=read_retained_control_decision or read_control_decision,
+        read_reclaimed_admission=read_reclaimed_admission,
     )
+    composition.install_writable_author_runtime(runtime)
 
     def owner_lifecycle(owner):
         return mount_foo_native_author_observers(
@@ -260,7 +273,13 @@ def build_enrolled_foo_author_ports(*, composition, installation_sha256, release
             resolve_terminal_route=resolve_terminal_route, release_sha256=release,
         )
 
+    def install_permission(orchestration, publication, prepared):
+        from .stokowski_scoped_author_permission import install_scoped_author_permission
+        return install_scoped_author_permission(orchestration, publication, composition=composition,
+            stage_policies=prepared.native_stage_policies, managed_projects=prepared.native_managed_projects)
+
     return FooAuthorRuntimePorts(
-        read_admission, runtime.bind_author_dispatch, runtime.settle_author_dispatch,
+        runtime.read_dispatch_admission or read_admission, runtime.bind_author_dispatch, runtime.settle_author_dispatch,
         prepare_release, owner_lifecycle, prepared_author, continue_dispatch, normal_delivery_ready,
+        install_permission,
     )

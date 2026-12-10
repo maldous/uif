@@ -88,7 +88,7 @@ def compose_foo_author_sender_ports(senders):
 
 def build_enrolled_foo_author_roster_ports(*, composition, installation_sha256, release_sha256,
                                            read_control_decision, observe_workspace, senders,
-                                           prepared_author=None, continue_dispatch=None, normal_delivery_ready=None, normal_delivery_restore=None, read_retained_control_decision=None):
+                                           prepared_author=None, continue_dispatch=None, normal_delivery_ready=None, normal_delivery_restore=None, read_retained_control_decision=None, read_reclaimed_admission=None, observe_retained_workspace=None):
     prepare, resolve = compose_foo_author_sender_ports(senders)
     return build_enrolled_foo_author_ports(
         composition=composition, installation_sha256=installation_sha256, release_sha256=release_sha256,
@@ -99,4 +99,6 @@ def build_enrolled_foo_author_roster_ports(*, composition, installation_sha256, 
         **({"normal_delivery_ready": normal_delivery_ready} if normal_delivery_ready is not None else {}),
         **({"normal_delivery_restore": normal_delivery_restore} if normal_delivery_restore is not None else {}),
         **({"read_retained_control_decision": read_retained_control_decision} if read_retained_control_decision is not None else {}),
+        **({"read_reclaimed_admission": read_reclaimed_admission} if read_reclaimed_admission is not None else {}),
+        **({"observe_retained_workspace": observe_retained_workspace} if observe_retained_workspace is not None else {}),
     )

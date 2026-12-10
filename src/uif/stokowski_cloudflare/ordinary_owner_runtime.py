@@ -213,39 +213,43 @@ def bind_reconciling_admission(*, release_binding_sha256, native_uid, evidence,
     require(prepare_candidate is None or callable(prepare_candidate), 'ordinary_standing_prepare')
     require(prepare_candidates is None or callable(prepare_candidates), 'ordinary_standing_prepare')
 
+    def standing_prepared(hint, prepared):
+        from ..stokowski_writable_native_admission import WritableNativeAuthorAdmission
+        from .launcher import OrdinaryAdmissionCandidate
+        if type(prepared) is not WritableNativeAuthorAdmission:
+            return False
+        require(type(hint) is OrdinaryAdmissionCandidate
+                and prepared.project == hint.project
+                and prepared.assignment.scope.key.issue_id == hint.issue_id
+                and prepared.assignment.scope_sha256 == hint.scope_sha256
+                and prepared.workspace.parent == roots.get(hint.project)
+                and prepared.workspace.name == prepared.issue_identifier,
+                'ordinary_standing_writable_original_scope')
+        pinned_sha(prepared.assignment.expected_grant_sha256)
+        return True
+
     def receive(hint):
-        if prepare_candidate is not None:
-            prepared = prepare_candidate(hint)
-            if prepared is not None:
-                from ..stokowski_writable_native_admission import WritableNativeAuthorAdmission
-                from .launcher import OrdinaryAdmissionCandidate
-                if type(prepared) is WritableNativeAuthorAdmission:
-                    require(type(hint) is OrdinaryAdmissionCandidate
-                            and prepared.project == hint.project
-                            and prepared.assignment.scope.key.issue_id == hint.issue_id
-                            and prepared.assignment.scope_sha256 == hint.scope_sha256
-                            and prepared.workspace.parent == roots.get(hint.project)
-                            and prepared.workspace.name == prepared.issue_identifier,
-                            'ordinary_standing_writable_original_scope')
-                    pinned_sha(prepared.assignment.expected_grant_sha256)
-                    # The enrolled Control owner already observed its exact
-                    # standing grant and Native placement. Do not enter the
-                    # independent legacy provisioning/grant path afterwards.
-                    return prepared
+        prepared = prepare_candidate(hint) if prepare_candidate is not None else None
+        if standing_prepared(hint, prepared):
+            # The enrolled owner already observed its exact standing grant
+            # and Native placement. Do not enter legacy provisioning again.
+            return prepared
         return reconcile(hint)
 
     def batch_consume(hints):
         require(callable(prepare_candidates) and type(hints) is tuple and 1 <= len(hints) <= 16,
                 'ordinary_standing_prepare')
         prepared = prepare_candidates(hints)
+        from ..stokowski_writable_native_admission import WritableNativeAuthorAdmission
         require(type(prepared) is tuple and len(prepared) == len(hints)
-                and all(item is None or type(item) is ApprovedOrdinaryAdmission for item in prepared),
-                'ordinary_standing_prepare')
-        # A typed Native hold has no Control effect.  Accepted entries still
-        # take the existing reconciliation path, including its effect-boundary
-        # authorization and claim checks.
-        return tuple(None if item is None else reconcile(hint)
-                     for hint, item in zip(hints, prepared))
+                and all(item is None or type(item) in (ApprovedOrdinaryAdmission, WritableNativeAuthorAdmission)
+                        for item in prepared), 'ordinary_standing_prepare')
+        # Validate every standing result against its own ordered hint before
+        # consuming any legacy row. Preparation owns each original exactly
+        # once; a typed result must never cause a second legacy grant.
+        standing = tuple(standing_prepared(hint, item) for hint, item in zip(hints, prepared))
+        return tuple(item if complete else None if item is None else reconcile(hint)
+                     for hint, item, complete in zip(hints, prepared, standing))
 
     require(assess_scope is None or callable(assess_scope), 'ordinary_admin_assess_scope')
 

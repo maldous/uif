@@ -7,6 +7,7 @@ readers. Unknown effects stay on their original lease.
 """
 
 import asyncio
+import os
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -17,7 +18,9 @@ from .handoff_store import Hold, decode, digest, require, wire
 from .native_model_adapter import Unavailable
 from .provider_pool import ProviderRoute
 from .shared_issue_coordinator import _fence
-from .stokowski_cloudflare.native_composition import _retain_handoff_original, workspace_recovery_digest
+from .stokowski_cloudflare.native_composition import (
+    _retain_handoff_original, _require_unstarted_recipient_journals, _handoff_directory, workspace_recovery_digest
+)
 from .stokowski_cloudflare.shared_admission import NativeClaim
 from .stokowski_native_author_receipt import _directory_identity, restore_native_author_receipt
 from .stokowski_writable_native_admission import WritableNativeAuthorAdmission, _placement
@@ -34,16 +37,33 @@ class AuthorControlCompletion:
 
 
 @dataclass(frozen=True)
+class ReclaimedAuthorAdmissionSource:
+    """Separately commissioned successor decision and predecessor originals."""
+    read_admission: object
+    read_retained_admission: object
+    read_predecessor: object
+
+    def __post_init__(self):
+        require(all(callable(p) for p in (self.read_admission, self.read_retained_admission,
+                                         self.read_predecessor)), "writable_author_successor_readers")
+
+    def __call__(self, project, issue_id, scope_sha256):
+        return self.read_admission(project, issue_id, scope_sha256)
+
+
+@dataclass(frozen=True)
 class WritableAuthorRuntime:
     bind_author_dispatch: object
     settle_author_dispatch: object
     resolve_author_admission: object
     observe_no_start_baseline: object
+    read_dispatch_admission: object | None = None
+    observe_author_workspace: object | None = None
 
 
 def bind_writable_author_runtime(*, composition, native_uid, read_admission, observe_workspace,
                                  resolve_terminal_route, read_control_completion,
-                                 read_retained_decision=None):
+                                 read_retained_decision=None, read_reclaimed_admission=None):
     """Reuse Native's atomic claim and protected settlement protocols.
 
     read_admission re-observes the mounted Control pre-claim decision and
@@ -64,11 +84,21 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
 
     if read_retained_decision is not None and not callable(read_retained_decision):
         raise ValueError("Expected enrolled retained Author decision reader")
+    if read_reclaimed_admission is not None and type(read_reclaimed_admission) is not ReclaimedAuthorAdmissionSource:
+        raise ValueError("Expected the enrolled reclaimed Author decision reader")
     remote = composition.remote
     # A cold start rehydrates only the matching independently enrolled
     # decision and the protected admission journal. Never use fresh admission.
     retained = {}
     retained_lock = Lock()
+
+    def retained_decision(admission):
+        reader = (read_reclaimed_admission.read_retained_admission
+                  if admission.assignment.previous is not None and read_reclaimed_admission is not None
+                  else read_retained_decision)
+        require(callable(reader), "writable_author_retained_decision")
+        return reader(admission.project, admission.assignment.scope.key.issue_id,
+                      admission.assignment.scope_sha256)
 
     def resolve_author_admission(claim):
         if type(claim) is not NativeClaim or claim.project != "UIF":
@@ -81,7 +111,48 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
             if (claim.project, claim.attempt_id, claim.lease.fence) != (
                     original.project, original.attempt_id, original.lease.fence):
                 return None
+        try:
+            require(retained_decision(admission) == admission,
+                    "writable_author_retained_decision")
+            _placement(admission, admission.workspace.parent, native_uid, observe_workspace(admission))
             return admission
+        except (Hold, OSError, TypeError, ValueError, KeyError, RuntimeError, Unavailable):
+            return None
+
+    def observe_author_workspace(claim, original_assignment=None):
+        from .stokowski_cloudflare.remote_authority import NativeAssignment
+        try:
+            require(type(claim) is NativeClaim and claim.project == "UIF"
+                    and remote.verify_claim(remote.identity, claim) is True,
+                    "writable_author_workspace_claim")
+            if original_assignment is None:
+                admission = resolve_author_admission(claim)
+            else:
+                require(type(original_assignment) is NativeAssignment,
+                        "writable_author_workspace_assignment")
+                reader = (read_reclaimed_admission.read_retained_admission
+                          if original_assignment.previous is not None and read_reclaimed_admission is not None
+                          else read_retained_decision)
+                require(callable(reader), "writable_author_retained_decision")
+                admission = reader("UIF", original_assignment.scope.key.issue_id,
+                                   original_assignment.scope_sha256)
+                require(type(admission) is WritableNativeAuthorAdmission
+                        and admission.assignment == original_assignment,
+                        "writable_author_retained_decision")
+            require(type(admission) is WritableNativeAuthorAdmission, "writable_author_retained_decision")
+            assignment, fence = admission.assignment, claim.lease.fence
+            require(fence.scope == assignment.scope and fence.source == assignment.source
+                    and fence.coordinator_epoch == assignment.expected_coordinator_epoch
+                    and fence.owner_session == remote.identity.session_id
+                    and fence.generation == (1 if assignment.previous is None
+                                             else assignment.previous.fence.generation + 1),
+                    "writable_author_workspace_claim")
+            receipt = observe_workspace(admission)
+            _placement(admission, admission.workspace.parent, native_uid, receipt)
+            require(retained_decision(admission) == admission, "writable_author_retained_decision")
+            return admission, receipt
+        except (Hold, OSError, TypeError, ValueError, KeyError, RuntimeError, Unavailable):
+            return None
 
     def exact_admission(owner, issue, admission):
         require(
@@ -162,32 +233,141 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
                 "writable_author_retained_fence")
         return fence, saved["baseline_sha256"]
 
+    def reclaimed_predecessor(admission):
+        require(read_reclaimed_admission is not None and admission.assignment.previous is not None,
+                "writable_author_successor_readers")
+        prior = read_reclaimed_admission.read_predecessor(admission.project,
+            admission.assignment.scope.key.issue_id, admission.assignment.scope_sha256)
+        require(type(prior) is WritableNativeAuthorAdmission,
+                "writable_author_predecessor_original")
+        fence, baseline = retained_fence(prior, None)
+        require(fence == admission.assignment.previous.fence
+                and prior.workspace == admission.workspace
+                and prior.workspace_directory == admission.workspace_directory
+                and prior.approved_paths == admission.approved_paths,
+                "writable_author_predecessor_original")
+        return prior, baseline
+
+    def live_unentered_original(admission):
+        """Read the retained claim; no acquisition or original replay."""
+        require(os.geteuid() == native_uid and type(admission) is WritableNativeAuthorAdmission
+                and retained_decision(admission) == admission,
+                "writable_author_retained_decision")
+        _placement(admission, admission.workspace.parent, native_uid, observe_workspace(admission))
+        claim = current(admission)
+        fence, baseline = retained_fence(admission, claim)
+        require(claim.lease.fence == fence, "writable_author_retained_fence")
+        # Provider intent is durable before a possible model send.
+        require(not (admission.workspace / ".stokowski/settlement.json").exists(),
+                "writable_author_existing_provider_original")
+        marker = key_for(admission) + ".author-only-admission"
+        if admission.assignment.previous is None:
+            _require_unstarted_recipient_journals(admission.workspace, marker)
+        else:
+            prior, old_baseline = reclaimed_predecessor(admission)
+            require(old_baseline == baseline, "writable_author_predecessor_original")
+            allowed = {marker, key_for(prior) + ".author-only-admission"}
+            for name in ("uif-original-effects", "uif-owner-handoffs"):
+                directory = admission.workspace / ".git" / name
+                if not directory.exists():
+                    continue
+                with _handoff_directory(directory) as fd, os.scandir(fd) as entries:
+                    require(all(name == "uif-original-effects" and item.name in allowed for item in entries),
+                            "writable_author_existing_provider_original")
+        require(workspace_recovery_digest(admission.workspace, exclude_native_settlement=True) == baseline,
+                "writable_author_unentered_workspace_changed")
+        require(retained_decision(admission) == admission,
+                "writable_author_retained_decision")
+        return claim
+
+    def read_dispatch_admission(project, issue_id, scope_sha256):
+        admission = read_admission(project, issue_id, scope_sha256)
+        if admission is not None:
+            return admission
+        try:
+            require(project == "UIF" and callable(read_retained_decision),
+                    "writable_author_retained_decision")
+            if read_reclaimed_admission is not None:
+                successor = read_reclaimed_admission(project, issue_id, scope_sha256)
+                if successor is not None:
+                    require(type(successor) is WritableNativeAuthorAdmission
+                            and successor.assignment.previous is not None
+                            and (successor.project, successor.assignment.scope.key.issue_id,
+                                 successor.assignment.scope_sha256) == (project, issue_id, scope_sha256),
+                            "writable_author_reclaimed_decision")
+                    if read(successor, ".author-only-admission") is None:
+                        try:
+                            remote.original_lease(successor.assignment, allow_acquire=False)
+                        except Hold as error:
+                            require(str(error) == "authority_original_reclaim_unverified",
+                                    "writable_author_reclaimed_original_unknown")
+                        else:
+                            raise Hold("writable_author_reclaimed_admission_original_missing")
+                    else:
+                        live_unentered_original(successor)
+                    return successor
+            admission = read_retained_decision(project, issue_id, scope_sha256)
+            require(type(admission) is WritableNativeAuthorAdmission
+                    and (admission.project, admission.assignment.scope.key.issue_id,
+                         admission.assignment.scope_sha256) == (project, issue_id, scope_sha256),
+                    "writable_author_retained_decision")
+            live_unentered_original(admission)
+            return admission
+        except (Hold, OSError, TypeError, ValueError, KeyError, RuntimeError, Unavailable):
+            return None
+
     @contextmanager
     def bind_author_dispatch(owner, issue, admission):
         exact_admission(owner, issue, admission)
         grant = admission.assignment
+        task = getattr(owner, "_tasks", {}).get(issue.id)
         require(
             owner.pool is not None and not owner.pool.is_paused(owner.project_name)
             and issue.id not in owner.running and issue.id not in owner.retry_attempts
             and issue.id not in owner.claimed
-            and composition._running.get() is None,
+            and (task is None or task.done()) and composition._running.get() is None,
             "writable_author_existing_native_original",
         )
+        predecessor = None
+        previous = read(admission, ".author-only-admission")
+        if previous is not None:
+            claim = live_unentered_original(admission)
+            observed = remote.read_claim("UIF", issue.id, False)
+            require(type(observed) is NativeClaim and remote.verify_claim(remote.identity, observed) is True
+                    and observed.attempt_id == claim.attempt_id and observed.lease.fence == claim.lease.fence
+                    and observed.lease.expires_at > remote.clock().timestamp(), "writable_author_claim_changed")
+            claim = observed
+        else:
+            predecessor = None
+            if grant.previous is not None:
+                predecessor, baseline = reclaimed_predecessor(admission)
+                _require_unstarted_recipient_journals(admission.workspace,
+                    key_for(predecessor) + ".author-only-admission")
+                require(workspace_recovery_digest(admission.workspace, exclude_native_settlement=True) == baseline,
+                        "writable_author_unentered_workspace_changed")
+            with retained_lock:
+                prior = retained.get(issue.id)
+                require(prior is None or (predecessor is not None and prior[1] == predecessor
+                        and prior[0].lease.fence == grant.previous.fence),
+                        "writable_author_existing_native_original")
+            require(read_dispatch_admission("UIF", issue.id, grant.scope_sha256) == admission,
+                    "writable_author_admission_changed")
+            _placement(admission, admission.workspace.parent, native_uid, observe_workspace(admission))
+            if grant.previous is None:
+                require(remote.read_claim("UIF", issue.id, False) is None, "writable_author_already_claimed")
+            acquired = remote.acquire(grant, grant.attempts[0], project="UIF")
+            claim = current(admission)
+            require(claim.lease.fence == acquired.lease.fence, "writable_author_claim_changed")
+            _placement(admission, admission.workspace.parent, native_uid, observe_workspace(admission))
+            baseline = workspace_recovery_digest(admission.workspace, exclude_native_settlement=True)
+            retain(admission, ".author-only-admission", admission_record(admission, claim.lease.fence, baseline))
         with retained_lock:
-            require(issue.id not in retained, "writable_author_existing_native_original")
-        require(read_admission("UIF", issue.id, grant.scope_sha256) == admission,
-                "writable_author_admission_changed")
-        _placement(admission, admission.workspace.parent, native_uid, observe_workspace(admission))
-        require(read(admission, ".author-only-admission") is None, "writable_author_retained_admission_exists")
-        require(remote.read_claim("UIF", issue.id, False) is None, "writable_author_already_claimed")
-        acquired = remote.acquire(grant, grant.attempts[0], project="UIF")
-        claim = current(admission)
-        require(claim.lease.fence == acquired.lease.fence, "writable_author_claim_changed")
-        _placement(admission, admission.workspace.parent, native_uid, observe_workspace(admission))
-        baseline = workspace_recovery_digest(admission.workspace, exclude_native_settlement=True)
-        retain(admission, ".author-only-admission", admission_record(admission, claim.lease.fence, baseline))
-        with retained_lock:
-            require(issue.id not in retained, "writable_author_existing_native_original")
+            prior = retained.get(issue.id)
+            require(prior is None or (prior[0].attempt_id == claim.attempt_id
+                    and prior[0].lease.fence == claim.lease.fence and prior[1] == admission)
+                    or (grant.previous is not None and predecessor is not None
+                        and prior[1] == predecessor and prior[0].lease.fence == grant.previous.fence),
+                    "writable_author_existing_native_original")
             retained[issue.id] = (claim, admission)
         composition._seen_fences[issue.id] = claim.lease.fence
         composition._private_postimages[issue.id] = workspace_recovery_digest(admission.workspace)
@@ -359,4 +539,4 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
         return retained_fence(admission, claim)[1]
 
     return WritableAuthorRuntime(bind_author_dispatch, settle_author_dispatch, resolve_author_admission,
-                                 observe_no_start_baseline)
+                                 observe_no_start_baseline, read_dispatch_admission, observe_author_workspace)

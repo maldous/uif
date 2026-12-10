@@ -5,6 +5,8 @@ directories. Neither is an API receiving raw Linear requests, paths or secrets.
 """
 from dataclasses import asdict, dataclass
 import fcntl
+import os
+import stat
 from pathlib import Path
 import re
 
@@ -86,7 +88,7 @@ class FixedOrdinaryWorkspaceCaller:
         self._roots = {token(project): path for project, path in workspace_roots.items()}
         self._resolve = resolve_verified_workspace
 
-    def observe_retained(self):
+    def observe_retained(self, *, metadata_only=False):
         """Read an exact already placed workspace under native custody; never place it."""
         inputs = self._resolve()
         require(type(inputs) is ReviewedOrdinaryWorkspace and inputs.plan.project in self._roots
@@ -113,6 +115,17 @@ class FixedOrdinaryWorkspaceCaller:
             require(not stage.exists() and not stage.is_symlink()
                     and target.is_dir() and not target.is_symlink(),
                     'ordinary_workspace_placement_ambiguous')
+            require(type(metadata_only) is bool, 'ordinary_workspace_observation_mode')
+            if metadata_only:
+                # Original placement metadata is not a fresh clean-source claim.
+                info = target.lstat()
+                require(set(observation) == {'path','device','inode','git_config_sha256','prepared_tree_sha256'}
+                        and target.resolve(strict=True) == target and stat.S_ISDIR(info.st_mode)
+                        and info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o700
+                        and (info.st_dev,info.st_ino) == (observation['device'],observation['inode']),
+                        'ordinary_workspace_retained_identity_changed')
+                current = {**observation, 'path':str(target)}
+                return {'workspace':current,'workspace_receipt_sha256':digest(current)}
             current = observe_clean_assignment_workspace(target, plan.attempt.source,
                                                          observation['git_config_sha256'])
             require(current == {**observation, 'path':str(target)}, 'ordinary_workspace_placement_changed')

@@ -300,7 +300,8 @@ class AccessTransport:
         require(path in ('/v1/claim/no-write', '/v1/completion/assess-only/attest',
                          '/v1/completion/assess-only/register')
                 or (type(self) is UnixAuthorityTransport and path in (
-                    '/v1/completion/author-only/register', '/v1/completion/author-only/attest'))
+                    '/v1/completion/author-only/register', '/v1/completion/author-only/attest',
+                    '/v1/ordinary/delivery/initial-original'))
                 or re.fullmatch(r'/v1/[a-z/]+', path),
                 'authority_route')
         headers = self._auth_headers()
@@ -364,6 +365,11 @@ class AccessTransport:
             require(len(raw) <= limit, 'authority_response_size')
             if provider:
                 return ProviderReply(raw, reply.getheader('cf-aig-log-id'), reply.getheader('uif-receipt-sha256'))
+            if (type(self) is UnixAuthorityTransport
+                    and path in ('/v1/ordinary/delivery/initial-original',
+                                 '/v1/ordinary/delivery/original')
+                    and allow_absent is True and raw.strip() == b'null'):
+                return None
             return decode(raw, limit=limit)
         except (OSError, HTTPException):
             raise AuthorityUnavailable('authority_transport_outcome_unknown') from None

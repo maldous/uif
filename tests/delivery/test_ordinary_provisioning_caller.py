@@ -83,6 +83,22 @@ class WorkspaceOwnerTest(unittest.TestCase):
             place.assert_not_called()
         self.assertFalse(self.target.exists())
 
+    def test_retained_metadata_survives_owned_stage_files_but_is_not_fresh_admission(self):
+        exact = self.action()
+        before = {p.name:p.read_bytes() for p in self.journal.iterdir()}
+        (self.target / '.stokowski').mkdir()
+        (self.target / '.stokowski/settlement.json').write_text('{"phase":"report-unknown"}')
+        (self.target / 'authored-change.txt').write_text('candidate postimage')
+        with self.assertRaises(Hold):
+            self.action.observe_retained()
+        self.assertEqual(self.action.observe_retained(metadata_only=True),exact)
+        self.assertEqual(before,{p.name:p.read_bytes() for p in self.journal.iterdir()})
+        saved = self.target.with_name('prior-original')
+        self.target.rename(saved)
+        self.target.mkdir(mode=0o700)
+        with self.assertRaisesRegex(Hold,'retained_identity_changed'):
+            self.action.observe_retained(metadata_only=True)
+
     def test_wrong_approved_bundle_does_not_reserve(self):
         self.inputs = replace(self.inputs, bundle_sha256='0'*64)
         with self.assertRaisesRegex(Hold, 'ordinary_workspace_verified_inputs'):
