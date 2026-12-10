@@ -44,14 +44,18 @@ def _stage_record(stage):
     """
     require(type(stage) is NativeStage
             and type(stage.required_capabilities) is frozenset
+            and type(stage.managed) is bool
             and all(type(value) is str and TOKEN.fullmatch(value)
                     for value in stage.required_capabilities),
             "control_author_original_capabilities")
     row = asdict(stage)
     capabilities = row.pop("required_capabilities")
+    managed = row.pop("managed")
     row["workspace"] = str(stage.workspace)
     if capabilities:
         row["required_capabilities"] = sorted(capabilities)
+    if managed:
+        row["managed"] = True
     return row
 
 

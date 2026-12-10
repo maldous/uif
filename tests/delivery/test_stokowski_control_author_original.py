@@ -35,7 +35,7 @@ class TestControlAuthorOriginal(IsolatedAsyncioTestCase):
         self.payload = {
             "schema": "uif.foo-control-author-original/1",
             "stage": {key: value for key, value in asdict(self.stage).items()
-                      if key not in {"workspace", "required_capabilities"}}
+                      if key not in {"workspace", "required_capabilities", "managed"}}
                       | {"workspace": str(self.stage.workspace)},
             "turn": asdict(self.turn),
             "route": asdict(self.route) | {"roles": ["author"]},
@@ -72,6 +72,7 @@ class TestControlAuthorOriginal(IsolatedAsyncioTestCase):
     def test_default_wire_stage_matches_retained_schema_exactly(self):
         self.assertEqual(wire(_stage_record(self.stage)), wire(self.payload["stage"]))
         self.assertNotIn("required_capabilities", _stage_record(self.stage))
+        self.assertNotIn("managed", _stage_record(self.stage))
 
     async def test_custom_capabilities_bind_exact_original_and_refuse_scope_loss(self):
         self.stage = replace(self.stage, required_capabilities=frozenset({"tool-calls", "structured-report"}))
