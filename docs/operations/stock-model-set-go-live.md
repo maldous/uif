@@ -1,7 +1,7 @@
 # Dynamic model selection: delivery gaps and go-live plan
 
-Canary evidence through **10 December 2026, 21:38 UTC** (11 December AEDT).
-The writer correction is published at `dee29e6` on
+Canary evidence through **10 December 2026, 23:40 UTC** (11 December AEDT).
+The original writer correction was published at `dee29e6` on
 `feature/uif-1359-dynamic-stock-models`. This is the continuation plan for that
 feature, alongside its [model-set contract](stock-model-set-v2.md). Linear
 remains the work/ownership authority. This document creates no intake queue,
@@ -213,9 +213,27 @@ extra product edit. The corrected guard authenticates that report against the
 retained settlement frame. At 21:57 UTC Foo selected the protected record of
 the completed, blocked author turn. The amended grant decision names 21
 source, test and documentation paths at the same canonical source. One named
-test can be created. A verified clean checkout is staged for the successor.
-The existing owners still need to release the blocked claim, retain its checkout
-and activate the amended grant. [Foo closure receipt](https://windmill.aldous.info/run/01a261f6-2471-10ed-bf1a-7b2c3996b654?workspace=foo)
+test can be created. At 22:18 UTC Native released generation five with the
+blocked verdict and retired its local frame. Foo preserved the complete old
+checkout and exchanged it with a clean checkout at the same commit. By
+22:20 the protected author context and successor inputs were installed.
+The slot was paused during successor qualification. [Native release](https://windmill.aldous.info/run/01a26209-086d-f602-7d5d-7246657c0662?workspace=foo) · [Retained checkout](https://windmill.aldous.info/run/01a26209-a34c-b926-cce2-fc3ee4fdf532?workspace=foo) · [Successor inputs](https://windmill.aldous.info/run/01a2620b-48ad-c015-e535-09ea705c73b1?workspace=foo)
+
+At 22:46 UTC Native claimed generation six. The Author stopped while reading
+its amended prompt, before the provider call. The five-minute lease expired
+before the corrected worker could resume. Foo preserved both workspace
+journals and the exact claim. The independent provider inventory found no
+generation-six send. The registered authority then recorded Native's release
+of that original. Two actual launches remain attributable to this issue.
+[Preserved evidence](https://windmill.aldous.info/run/01a2622d-2974-d8e6-8964-c4d125dd2f61?workspace=foo) · [Native release](https://windmill.aldous.info/run/01a2624e-958e-21ba-9163-bd2202602d5e?workspace=foo)
+
+By 23:36 UTC Foo had opened one UIF slot, installed the corrected prompt
+reader and issued generation seven against the same protected source and
+expanded file scope. The Native reader held before taking the claim. The
+grant carries two authenticated records that the reader omitted from its
+expected fields. The runtime owner is checking the reader against the actual
+issued grant before activation. At 23:39 UTC Linear showed both issues Ready.
+[Controlled start](https://windmill.aldous.info/run/01a2624e-70f2-6b83-86e2-02523748c230?workspace=foo) · [Author context](https://windmill.aldous.info/run/01a2624f-d09e-edad-66a2-fd7237a3d4cd?workspace=foo) · [Generation-seven plan](https://windmill.aldous.info/run/01a2624f-f9e7-850f-4855-dc56c326fb63?workspace=foo)
 
 Delivery requires an enforced limit, an independent review of the resulting
 implementation, its deployed readback, and an automatic second pickup.
