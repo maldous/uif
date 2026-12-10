@@ -4562,11 +4562,12 @@ test('normal stages continue a genuine reclaimed Author after the attested stopp
     fence:original.lease.fence, attempt_id:body.attempt_id, claim_request_id:original.request_id,
     grant_sha256:await digest(first), admission_original_sha256:hex('2'),
     before_author_evidence_sha256:hex('3'), workspace_quiescence_sha256:hex('4')};
+  ctx.setTime(first.valid_until + 10);
   const completion = {fence:stopped.fence, accepted:false, receipt_sha256:await digest(stopped)};
   await ctx.call('control','attest',{request_id:'stopped-attest',fact:{kind:'completion',completion}});
   await ctx.call('native','release',{request_id:'stopped-release',completion});
   const attempts = ['reclaimed-author','reclaimed-review','reclaimed-publish'];
-  const renewed = {...first, attempt_ids:[attempts[0]], reconstruction_sha256:hex('7')};
+  const renewed = {...first, attempt_ids:[attempts[0]], reconstruction_sha256:hex('7'), valid_until:ctx.clock()+7200};
   await ctx.call('control','grant',{request_id:'successor-grant',previous_sha256:await digest(first),grant:renewed});
   const regained = await ctx.call('native','reclaim',{request_id:'successor-claim',previous:original.lease,
     scope:issue,source:renewed.source,reconstruction_sha256:renewed.reconstruction_sha256,
@@ -4595,6 +4596,11 @@ test('normal stages continue a genuine reclaimed Author after the attested stopp
   assert.deepEqual(await ctx.call('control','ordinary/delivery/continue',valid),receipt);
   const current = await ctx.call('native','claim/read',{project:'UIF',identifier:attempts[0],by_attempt:true});
   assert.deepEqual(current.lease,regained.lease);
+  const reviewing = await ctx.call('native','claim/attempt',{request_id:'reclaimed-review-entry',
+    current:current.lease,expected_attempt_id:attempts[0],attempt_id:attempts[1]});
+  assert.equal(reviewing.attempt_id,attempts[1]);
+  await assert.rejects(ctx.call('native','claim/attempt',{request_id:'premature-publish',
+    current:reviewing.lease,expected_attempt_id:attempts[1],attempt_id:attempts[2]}), /prior_attempt_terminal_unverified/);
   assert.equal(ctx.calls.length,0);
 });
 
