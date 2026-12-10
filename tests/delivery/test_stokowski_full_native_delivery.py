@@ -17,9 +17,11 @@ registers a genuine false stopped completion in the fixture Authority, releases
 it, CAS-grants and reclaims, restores Review on the same fence, and verifies
 Publish holds without reviewer terminal evidence. It then runs the actual hosted
 review adapter over the sealed candidate, captures its registered terminal,
-independently authorizes it through Control and restores Publish on the same
-fence. Its two process
-credentials and approved owner-input readers are explicit fixtures, so kernel
+runs the actual pre-reservation gate through Control's independent loopback,
+wakes and enters the real first Publish binding. A separate already-claimed
+Publish restore requires no new capture, attestation or CAS. The fixture cold
+rehydrates completed Review metadata because its adapter join does not execute
+Core's entire Review settlement callback. Its two process credentials and approved owner-input readers are explicit fixtures, so kernel
 role isolation and deployed owner enrollment remain unqualified by this file.
 """
 
@@ -623,7 +625,7 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
         errors=[]
         def serve():
             try:
-                for _ in range(5 if reclaimed else 3):ingress(server.accept()[0])
+                for _ in range(6 if reclaimed else 3):ingress(server.accept()[0])
             except Exception as error:errors.append(error)
         with patch.object(ipc,'os',role_os),patch.object(ipc,'_peer_equals',side_effect=fixture_peer):
             thread=Thread(target=serve,name='fixture-control',daemon=True);thread.start()
@@ -852,11 +854,60 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
                 read_terminal=lambda hint,proof:asyncio.run_coroutine_threadsafe(capture(hint),loop).result(5),
                 transport=control_transport,journal_root=journal,control_identity=control,
                 installation_sha256=installation,control_uid=os.geteuid())
+            # The review adapter above is an exact offline provider/registration
+            # join, not Core's entire Review settlement callback. Rehydrate its
+            # completed original through real Control IPC before new dispatch;
+            # production's normal settlement wrapper retains this postimage.
+            with patch.object(ipc,'os',role_os),patch.object(ipc,'_peer_equals',side_effect=fixture_peer):
+                cold=await asyncio.to_thread(client,hint,action='read')
+            composition._normal_deliveries.clear()
+            composition.install_normal_delivery(owner,issue,None,cold)
+            self.assertEqual(cold.claim.attempt_id,'review-original')
+            from stokowski.pool import ConcurrencyPool
+            from uif.stokowski_review_publish_gate import install_review_publish_gate
+            owner.pool=ConcurrencyPool(global_cap=1,per_project_caps={'UIF':1})
+            composition.install_ordinary_native_broker(projects=('UIF',),approved_scope=lambda *_:scope)
+            composition.register_ordinary_native_owner(owner)
+            composition.installation=lambda:{'assignments':{issue.id:normal.assignment_data(composition,issue.id)},
+                'workspace_root':str(root.parent),'coordinator_epoch':2,'workspace_id':key.workspace_id}
+            wake=asyncio.Event()
+            owner._uif_request_refill=wake.set
+            gate_reads=[]
+            async def gate_read(hint):
+                gate_reads.append(hint)
+                return await capture(hint)
+            install_review_publish_gate(composition,read_terminal=gate_read,attest_terminal=attest,
+                issue_scopes={issue.id:scope_sha})
+            publish_record=composition.ordinary_admissions('UIF',issue.id,scope_sha)['publish']
+            stage_original=digest({'lease':original_claim.lease.fence.lease_id,'attempt':'publish-original'})
+            stage_path=root/'.git/uif-original-effects'/(stage_original+'.normal-delivery-attempt')
+            before_stage_calls=calls.count(('native','/v1/claim/attempt'))
             with patch('uif.stokowski_trial_hosted_transport.bind_ordinary_completion_readback',
                     return_value=AsyncMock(return_value=external_result)):
-                receipt=await asyncio.to_thread(attest,hint,normal_review_terminal_sha256(terminal))
-                self.assertEqual(await asyncio.to_thread(attest,hint,normal_review_terminal_sha256(terminal)),receipt)
-            current=await asyncio.to_thread(normal.advance,composition,cold,'publish-original')
+                # The actual gate must stop before the original Native binding
+                # reserves any first Publish CAS, including concurrent polls.
+                for _ in range(2):
+                    with self.assertRaisesRegex(Hold,'normal_review_publish_awaiting_control'):
+                        with composition.bind_dispatch(owner,issue,scope_sha,publish_record,stage='publish'):
+                            self.fail('Unconfirmed Publish entered original dispatch')
+                self.assertFalse(stage_path.exists())
+                self.assertEqual(calls.count(('native','/v1/claim/attempt')),before_stage_calls)
+                self.assertEqual(remote.read_claim('UIF',issue.id,False).attempt_id,'review-original')
+                await asyncio.wait_for(wake.wait(),5)
+                self.assertEqual(calls.count(('control','/v1/attempt/attest')),1)
+                self.assertFalse(stage_path.exists())
+                # This is real bound dispatch: the gate delegates to the actual
+                # NativeComposition binder, which advances the same claim and
+                # establishes its real current execution context.
+                with composition.bind_dispatch(owner,issue,scope_sha,publish_record,stage='publish'):
+                    pair=composition._running.get()
+                    self.assertEqual(pair[1].attempt_id,'publish-original')
+                    self.assertEqual(pair[1].lease.fence,original_claim.lease.fence)
+                self.assertIsNone(composition._running.get())
+            self.assertTrue(stage_path.exists())
+            self.assertEqual(len(gate_reads),1)
+            self.assertEqual(calls.count(('native','/v1/claim/attempt')),before_stage_calls+1)
+            current=remote.read_claim('UIF',issue.id,False)
             self.assertEqual(current.lease.fence,original_claim.lease.fence)
             with patch.object(ipc,'os',role_os),patch.object(ipc,'_peer_equals',side_effect=fixture_peer):
                 published=await asyncio.to_thread(client,hint,action='read')
@@ -864,6 +915,13 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
             composition.install_normal_delivery(owner,issue,None,published)
             self.assertEqual(published.claim.attempt_id,'publish-original')
             self.assertEqual(composition.normal_delivery_proof(issue.id),published)
+            reads_before_cold=len(gate_reads)
+            cas_before_cold=calls.count(('native','/v1/claim/attempt'))
+            with composition.bind_dispatch(owner,issue,scope_sha,publish_record,stage='publish'):
+                self.assertEqual(composition._running.get()[1].attempt_id,'publish-original')
+            self.assertEqual(len(gate_reads),reads_before_cold)
+            self.assertEqual(calls.count(('native','/v1/claim/attempt')),cas_before_cold)
+            self.assertEqual(calls.count(('control','/v1/attempt/attest')),1)
             # Re-enter the actual cold settlement context, not only the map:
             # workspace claim binding/source postimage and current fence must
             # survive without a process-local running context.

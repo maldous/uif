@@ -190,6 +190,20 @@ class ScopedPermissionTests(IsolatedAsyncioTestCase):
         self.generic.assert_not_called();self.capture_authority.assert_called_once()
         self.assertEqual(self.capture_proofs[0].approved_paths,self.admission.approved_paths)
 
+    async def test_installed_core_reader_missing_record_reaches_real_stock_grant_binding(self):
+        try:
+            from stokowski import publication as core_publication
+        except ModuleNotFoundError:
+            self.skipTest('Independent installed Core qualification requires stokowski')
+        self.publication._read_working_source=Mock(wraps=core_publication._read_working_source)
+        self.assertFalse((self.workspace/'.stokowski/working-source.json').exists())
+        self.assertTrue(self.install())
+        with self.assertRaises(ReachedEnrolledStockReservation):
+            await self.run_owned()
+        self.assertEqual(self.publication._read_working_source.call_count,3)
+        self.assertEqual(self.capture_proofs[0].workspace_directory,self.admission.workspace_directory)
+        self.assertFalse((self.workspace/'.stokowski/working-source.json').exists())
+
     async def test_same_enrolled_reclaimed_generation_does_not_require_initial_grant_pin(self):
         previous=self.claim.lease
         self.assignment=replace(self.assignment,previous=previous,previous_completion_sha256='9'*64,
