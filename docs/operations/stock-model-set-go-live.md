@@ -1,7 +1,7 @@
 # Dynamic model selection: delivery gaps and go-live plan
 
-Canary evidence through **10 December 2026, 15:53 UTC** (11 December AEDT).
-Implementation reviewed here: `e4bd25f705851a6d90270aaa816f0d9a03d3763b` on
+Canary evidence through **10 December 2026, 16:20 UTC** (11 December AEDT).
+Implementation reviewed at `6dfaad514a0a605cb952bc1295325d1f50a86195` on
 `feature/uif-1359-dynamic-stock-models`. This is the continuation plan for that
 feature, alongside its [model-set contract](stock-model-set-v2.md). Linear
 remains the work/ownership authority. This document creates no intake queue,
@@ -62,36 +62,45 @@ runtime. A check against the deployed source and retained checkout reproduced
 the failed precondition. The five-minute lease expired at 14:59:37 UTC.
 [Native installation receipt](https://windmill.aldous.info/run/01a26073-49c5-9b82-b168-2d7198132450?workspace=foo)
 
-At 15:51 UTC, native Linear still showed both issues Ready and UIF-1383
-blocked by UIF-1382. Foo preserved one open UIF slot, seven historical
-settlements, two retained retries and 83 gates. The original lease and grant
-expired. Two sealed owner observations established that the first worker
-stopped before model entry and that the prepared checkout remained intact.
-The enrolled Control process subsequently verified the stopped disposition.
-The local authority receiver failed a Native status read before Native could
-finish the release. The same original request remains with Native. Its
-successor needs its own claim, model result, independent review, publication
-and deployment evidence before terminal settlement can release capacity for
-UIF-1383.
-[Foo owner rollout](https://windmill.aldous.info/run/01a260a4-d8e5-9f5c-ae4b-a35a127d3021?workspace=foo) · [UIF-1382](https://linear.app/maldous/issue/UIF-1382) · [UIF-1383](https://linear.app/maldous/issue/UIF-1383)
+Two owner observations established that the first worker stopped before model
+entry and retained its checkout. Control attested that result. The local
+authority initially failed the Native status read, then failed to retain its
+release receipt under the service's read-only configuration directory. Once
+the authority used its existing writable state directory, Native released
+generation one at 16:11 UTC. The protected receipt records `accepted=false`.
+The standing source producer still waits for the successful delivery of
+UIF-1382 before preparing UIF-1383.
+[Native status repair](https://windmill.aldous.info/run/01a260ac-eea7-c367-ecac-596bd50c5992?workspace=foo) · [Stopped original release](https://windmill.aldous.info/run/01a260bb-16a7-a566-d726-f9639b5071d8?workspace=foo)
+
+At 16:18 UTC Foo installed the successor plan against the same checkout and
+predecessor receipt. Its original two-hour window ends at 18:18:09 UTC.
+The installation preserves the original five authorized request packets and
+adds the four successor packets. The independent Linear read at 16:20 UTC
+still returned Ready for both issues, with UIF-1382 blocking UIF-1383. One UIF
+slot was open. The next observable events are Control's successor grant,
+Native's claim and the first actual model entry.
+[Successor installation](https://windmill.aldous.info/run/01a260c1-00b9-94df-1128-3a9dbfd1e508?workspace=foo) · [UIF-1382](https://linear.app/maldous/issue/UIF-1382) · [UIF-1383](https://linear.app/maldous/issue/UIF-1383)
 
 The selected default workflow and its docs-candidate variant both use
-`assess`, `investigate`, `independent-review` and `publish`. Their rework
-transitions return to assessment or investigation and reuse that state's
-declared selection. The first three use inference. The fourth selects the
-protected Git publisher. The existing adapter covers these selected states.
+`assess`, `investigate`, `independent-review` and `publish`. The first three use inference. The fourth selects the protected Git publisher.
+Core supports returning to investigation after a reviewer requests changes.
+The selected reviewer currently emits `approve` or `blocked`, and its grant
+contains one Author, Review and Publish attempt. Delivering a rejected
+candidate through rework requires Control to authenticate the negative review
+and authorize distinct, bounded successor attempts for the changed candidate.
+The existing blocked outcome holds the original until that path is qualified.
 Adding another name in workflow configuration also requires a compatible
 sender and retained receipt reader for that name.
 
 | Artifact | Evidence and remaining boundary |
 | --- | --- |
-| This feature's v2 model owner and lineage readers | Source committed at `e4bd25f…`; 71 focused offline tests ran, 70 passed and one pinned-Foo-Codex-fixture test was skipped. No live multi-model delivery was established. |
+| This feature's v2 model owner and lineage readers | Initial source committed at `e4bd25f…`. In its first qualification, 71 focused offline tests ran, 70 passed and one pinned-Foo-Codex-fixture test was skipped. No live multi-model delivery was established. |
 | Foo v2 owner and protected model policy | The source-qualified companion uses the selected Foo private policy, its enrolled writer and the same included account. Its separate retained reader can resolve an existing v1 Author original by its exact receipt identity. Selection on the running Native service is pending. |
 | Catalogue and coding capability | A same-peer metadata read observed eight available models. Five had provider-declared coding capability, text input and a supported reasoning effort. The prepared Author policy includes `gpt-6-sol`, `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.2-sol` and `gpt-6.2-astra`. Runtime discovery and included quota still determine availability on each admission. This observation started zero model turns. |
-| Full normal delivery | Native has demonstrated intake, selection, claim and dispatch for the first issue. The stopped attempt retains its original identity during recovery. Track model execution, independent review, publication, deployment and terminal settlement against the actual successor attempt. |
+| Full normal delivery | Native has demonstrated intake, selection, claim and dispatch for the first issue. The stopped attempt was released with its original identity, and Foo has installed a successor plan. Track model execution, independent review, publication, deployment and terminal settlement against the actual successor attempt. |
 
-The model-set branch now includes the normal delivery changes from bootstrap revision
-`e61967b`. The joined delivery suite ran 2,385 tests with 55 environment skips.
+The model-set branch includes the normal delivery changes through bootstrap
+revision `1030d0d`. Its joined delivery suite ran 2,421 tests with 55 environment skips.
 These results qualify the source combination. The operating record below
 tracks its deployment separately.
 
