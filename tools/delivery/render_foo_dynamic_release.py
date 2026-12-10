@@ -81,6 +81,71 @@ def stage_declarations(record):
     return result
 
 
+def preserve_selected_site(payload, expected, modules):
+    """Preserve the real optional-provider site; rebind only explicit package checks.
+
+    Unlike the v8 migration, this never replays an older owner-site renderer.
+    Each changed pin is checked against the exact installed predecessor member.
+    """
+    if digest(payload)!=expected or len(payload)>128*1024:
+        raise ValueError('Selected optional-provider site pin differs')
+    source=payload.decode()
+    if not re.match(r'# Rendered optional-provider successor; predecessor sha256: [0-9a-f]{64}\n',source):
+        raise ValueError('Expected already selected optional-provider site')
+    if any(token in source for token in ('OWNER_CREDENTIAL_EPOCH','OWNER_OPENAI_ORG','OWNER_OPENAI_PROJECT')):
+        raise ValueError('Redacted historical owner source is not selected input')
+    tree=ast.parse(source)
+    entries=[node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=='install_assessment']
+    if len(entries)!=1 or not {'project_scope','native_stage_policies','author_runtime'}<=set(
+            argument.arg for argument in entries[0].args.kwonlyargs):
+        raise ValueError('Unknown selected optional-provider startup contract')
+    aliases={'provider_pool.py':'_pool','stokowski_mixed_routing.py':'_mixed',
+             'stokowski_foo_openai_assess_feed.py':'_openai_feed',
+             'stokowski_foo_stock_catalogue.py':'_stock_catalogue',
+             'stokowski_native_assess_recovery.py':'_assess_recovery'}
+    for name,alias in aliases.items():
+        if name not in modules or modules[name][0]==modules[name][1]:
+            continue
+        before,after=modules[name]
+        if before is None:
+            raise ValueError('Selected site rebind requires actual installed module preimage')
+        expected_left=f'_hash.sha256(Path({alias}.__file__).read_bytes()).hexdigest()'
+        matches=[node for node in ast.walk(ast.parse(source)) if isinstance(node,ast.Compare)
+                 and len(node.ops)==1 and isinstance(node.ops[0],ast.NotEq)
+                 and ast.unparse(node.left)==expected_left]
+        if (len(matches)!=1 or not isinstance(matches[0].comparators[0],ast.Constant)
+                or matches[0].comparators[0].value!=digest(before)):
+            raise ValueError('Selected package protection pin differs: '+name)
+        node=matches[0];segment=ast.get_source_segment(source,node)
+        prior_literal=ast.get_source_segment(source,node.comparators[0])
+        source=once(source,segment,segment.replace(prior_literal,repr(digest(after)),1))
+    compile(source,'<selected optional-provider successor>','exec')
+    return source.encode()
+
+
+def selected_scopes(launcher):
+    """Read only literal scope projections from the already selected launcher."""
+    project=[];stock=[]
+    for node in ast.walk(ast.parse(launcher)):
+        if (isinstance(node,ast.Assign) and len(node.targets)==1 and isinstance(node.targets[0],ast.Name)
+                and node.targets[0].id=='_assessment_options' and isinstance(node.value,ast.Dict)):
+            for key,value in zip(node.value.keys,node.value.values):
+                if isinstance(key,ast.Constant) and key.value=='project_scope':
+                    project.append(ast.literal_eval(value))
+        if (isinstance(node,ast.Call) and isinstance(node.func,ast.Subscript)
+                and isinstance(node.func.value,ast.Name) and node.func.value.id=='_dedicated'
+                and isinstance(node.func.slice,ast.Constant) and node.func.slice.value=='build_assessor'):
+            value=node.args[1] if len(node.args)==2 else None
+            if (not isinstance(value,ast.Call) or ast.unparse(value.func)!='__import__("types").SimpleNamespace'
+                    and ast.unparse(value.func)!="__import__('types').SimpleNamespace"
+                    or value.args or len(value.keywords)!=1 or value.keywords[0].arg is not None):
+                raise ValueError('Unknown selected independent stock scope projection')
+            stock.append(ast.literal_eval(value.keywords[0].value))
+    if len(project)!=1 or len(stock)!=1 or project[0]!=stock[0]:
+        raise ValueError('Selected project/stock scope projections differ or are ambiguous')
+    return project[0]
+
+
 def metadata(path):
     info=path.lstat()
     try: acl=os.getxattr(path,'system.posix_acl_access',follow_symlinks=False).hex()
@@ -93,7 +158,7 @@ def metadata(path):
 
 def render(launcher, selection, predecessor_site, successor_site, *, site_name,
            modules=None, stock_scope=None, policies=None, metadata_by_target=None, normal_with_assess=False,
-           delivery_owner_source=None, delivery_owner_sha256=None, project_scope=None):
+           delivery_owner_source=None, delivery_owner_sha256=None, project_scope=None, preconfigured=False):
     """Return immutable forward/rollback members plus per-effect hashes.
 
     modules maps package-relative filenames to (installed bytes or None, successor).
@@ -120,15 +185,25 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
                           + repr(digest(successor_site)) + ")", text)
     if count != 1:
         raise ValueError('Unknown selected Assess expression')
+    if type(preconfigured) is not bool:
+        raise ValueError('Explicit selected-site mode required')
     identity=project_scope if project_scope is not None else stock_scope
+    if preconfigured:
+        selected_identity=selected_scopes(text)
+        if identity is not None and selected_identity!=identity:
+            raise ValueError('Independent scope differs from selected predecessor')
+        if stock_scope is not None and selected_identity!=stock_scope:
+            raise ValueError('Stock scope differs from selected predecessor')
+        identity=selected_identity
     if identity is not None:
         if (type(identity) is not dict or set(identity)!={'workspace_id','project_id','repository'}
                 or identity['repository']!='maldous/uif'
                 or any(type(v) is not str or not v for v in identity.values())
                 or stock_scope is not None and identity!=stock_scope):
             raise ValueError('Independent project scope and stock predecessor scope differ')
-        text=once(text,'_assessment_options = {"composition": _RemoteComposition}',
-                  '_assessment_options = {"composition": _RemoteComposition, "project_scope": '+repr(identity)+'}')
+        if not preconfigured:
+            text=once(text,'_assessment_options = {"composition": _RemoteComposition}',
+                      '_assessment_options = {"composition": _RemoteComposition, "project_scope": '+repr(identity)+'}')
     stock_call = '_RemoteComposition.managed_codex, _lineage["existing_lineage"](), max_turn_seconds=60)'
     if stock_scope is None:
         # A subscription identity is not a project scope. Only this route is held.
@@ -141,7 +216,8 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
             raise ValueError('Expected existing enrolled stock project scope')
         stock_replacement = ('_RemoteComposition.managed_codex, '
             '__import__("types").SimpleNamespace(**' + repr(stock_scope) + '), max_turn_seconds=60)')
-    text = once(text, stock_call, stock_replacement)
+    if not preconfigured:
+        text = once(text, stock_call, stock_replacement)
     if type(normal_with_assess) is not bool:
         raise ValueError('Explicit normal lifecycle selection required')
     if normal_with_assess:
@@ -220,7 +296,8 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
     output['rollback/selected-assess-predecessor.py'] = predecessor_site
     manifest = {'schema': 'uif.foo-dynamic-release/1', 'effects': effects,
                 'selected_site_predecessor': {'name': prior_name, 'sha256': prior_pin},
-                'stock_scope': 'existing-pinned-scope' if stock_scope is not None else 'route-held-missing-independent-scope',
+                'stock_scope': ('preserved-selected-scope' if preconfigured else 'existing-pinned-scope' if stock_scope is not None else 'route-held-missing-independent-scope'),
+                'preconfigured_selected_site':preconfigured,
                 'normal_with_assess':normal_with_assess,
                 'release_kind':'normal-target' if normal_with_assess else 'paused-assess-incremental',
                 'full_delivery_ready':False,
@@ -259,7 +336,12 @@ def main():
     sources = {Path(k).name: pair[1] for k, pair in modules.items() if Path(k).name in {
         'provider_pool.py', 'stokowski_mixed_routing.py', 'stokowski_foo_openai_assess_feed.py',
         'stokowski_foo_stock_catalogue.py', 'stokowski_native_assess_recovery.py'}}
-    successor_site = render_site(inputs['assess_predecessor'], digest(inputs['assess_predecessor']), successor_sources=sources)
+    mode=cfg.get('assess_transform','v8-migration')
+    if mode not in {'v8-migration','preserve-selected'}:
+        raise ValueError('Unknown selected Assess transformation')
+    preconfigured=mode=='preserve-selected'
+    successor_site=(preserve_selected_site(inputs['assess_predecessor'],digest(inputs['assess_predecessor']),modules)
+                    if preconfigured else render_site(inputs['assess_predecessor'], digest(inputs['assess_predecessor']), successor_sources=sources))
     delivery_source=pinned(**cfg['delivery_owner']) if cfg.get('delivery_owner') else None
     scope = json.loads(pinned(**cfg['stock_scope'])) if cfg.get('stock_scope') else None
     project_scope=json.loads(pinned(**cfg['project_scope'])) if cfg.get('project_scope') else scope
@@ -268,9 +350,9 @@ def main():
     target_paths.extend(Path(e['target']) for e in cfg.get('modules',[]) if e.get('installed') is not None)
     metadata_by_target={str(p):metadata(p) for p in target_paths}
     out = render(inputs['launcher'], inputs['selection'], inputs['assess_predecessor'], successor_site,
-                 site_name=cfg.get('site_name', 'ordinary_assessment_site.optional-v9.py'), modules=modules, stock_scope=scope,
+                 site_name=cfg.get('site_name', 'ordinary_assessment_site.normal-v10.py' if preconfigured else 'ordinary_assessment_site.optional-v9.py'), modules=modules, stock_scope=scope,
                  policies=policies,metadata_by_target=metadata_by_target,normal_with_assess=cfg.get('normal_with_assess',False),
-                 delivery_owner_source=delivery_source,delivery_owner_sha256=digest(delivery_source) if delivery_source is not None else None,project_scope=project_scope)
+                 delivery_owner_source=delivery_source,delivery_owner_sha256=digest(delivery_source) if delivery_source is not None else None,project_scope=project_scope,preconfigured=preconfigured)
     # Create-only private stage, never writes the source/target paths.
     args.output.mkdir(mode=0o700)
     for relative, raw in out.items():

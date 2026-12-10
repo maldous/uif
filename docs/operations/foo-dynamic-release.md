@@ -103,3 +103,24 @@ originals and pool reservations, partial-write cold rollback after simulated boo
 failure, and receipt-only repeated observation. They do not prove live rollout,
 full Author delivery, reboot survival or autonomous BAU. Preserve all project
 holds and owner publication requirements during qualification.
+
+## Continuing from the selected optional-provider edition
+
+After the incremental release, use `assess_transform:"preserve-selected"` with
+independent pins for the actual selected launcher, selector and optional-provider
+site. The renderer validates their exact pairing and existing literal project/stock
+scope projections. It preserves selected owner source and recovery wiring without
+replaying the original private v8 migration. Original v8 inputs stay in custody.
+
+The default successor basename becomes `ordinary_assessment_site.normal-v10.py`;
+its predecessor remains untouched and its exact launcher/selector/site bytes are
+retained for rollback. Explicit package checks in the selected site can change
+only when their exact installed module preimage and reviewed successor are both
+supplied. Unknown, mismatched or ambiguous scope/protection anchors are refused.
+
+Set `normal_with_assess:true` only in the target source/preconfiguration artifact.
+The resulting source selection preserves genuine Assess admission, while fresh
+Author and terminal authority remain runtime prerequisites. A rendered target is
+not a coupled Control/receiver/engine installation or full-delivery qualification;
+assemble those components under their exact separate manifest and original
+operation before any normal selection.

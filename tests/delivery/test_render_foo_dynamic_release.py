@@ -72,6 +72,55 @@ class DynamicReleaseTests(unittest.TestCase):
         eval(compile(ast.Expression(calls[0]), '<detached selected stock call>', 'eval'), namespace)
         self.assertEqual(vars(captured[0]), {'workspace_id':'workspace', 'project_id':'project', 'repository':'maldous/uif'})
 
+    def optional_inputs(self):
+        old_module=b'# installed mixed module\n'
+        optional=("# Rendered optional-provider successor; predecessor sha256: "+'1'*64+"\n"
+                  "def install_assessment(*, author_runtime=None, native_stage_policies=None, project_scope=None):\n"
+                  "    from uif import stokowski_mixed_routing as _mixed\n"
+                  f"    if _hash.sha256(Path(_mixed.__file__).read_bytes()).hexdigest() != '{M.digest(old_module)}':\n"
+                  "        raise ValueError('package pin')\n").encode()
+        launch,selection,old_site,_=self.inputs()
+        launch=launch.replace(M.digest(old_site).encode(),M.digest(optional).encode())
+        selected=json.loads(selection);selected['launcher_sha256']=M.digest(launch)
+        first=M.render(launch,json.dumps(selected).encode(),optional,optional,
+                       site_name='ordinary_assessment_site.optional-v9.py',
+                       stock_scope={'workspace_id':'workspace','project_id':'project','repository':'maldous/uif'})
+        return first,old_module
+
+    def test_optional_selected_preimage_to_normal_preserves_pairing_and_exact_rollback(self):
+        installed,old_module=self.optional_inputs()
+        prior_site=installed['forward/assess/ordinary_assessment_site.optional-v9.py']
+        prior_launch=installed['forward/launch.py'];prior_selection=installed['forward/selection.json']
+        successor=M.preserve_selected_site(prior_site,M.digest(prior_site),{})
+        self.assertEqual(successor,prior_site)
+        normal=M.render(prior_launch,prior_selection,prior_site,successor,
+                        site_name='ordinary_assessment_site.normal-v10.py',preconfigured=True,normal_with_assess=True)
+        self.assertEqual(normal['rollback/launch.py'],prior_launch)
+        self.assertEqual(normal['rollback/selection.json'],prior_selection)
+        self.assertEqual(normal['rollback/selected-assess-predecessor.py'],prior_site)
+        self.assertEqual(normal['forward/assess/ordinary_assessment_site.normal-v10.py'],prior_site)
+        self.assertEqual(M.selected_scopes(normal['forward/launch.py']),M.selected_scopes(prior_launch))
+        self.assertIn(b'assess_only=False, allow_assess_admission=True',normal['forward/launch.py'])
+        self.assertEqual(json.loads(normal['forward/selection.json'])['launcher_sha256'],M.digest(normal['forward/launch.py']))
+        manifest=json.loads(normal['manifest.json'])
+        self.assertFalse(manifest['full_delivery_ready'])
+        self.assertTrue(manifest['preconfigured_selected_site'])
+        self.assertIn('independent-delivery-owner-package',manifest['missing_legitimate_owners'])
+        with self.assertRaises(ValueError):
+            M.render(prior_launch+b'\n',prior_selection,prior_site,successor,
+                     site_name='ordinary_assessment_site.normal-v10.py',preconfigured=True,normal_with_assess=True)
+
+    def test_optional_pin_rebind_requires_exact_installed_module_and_preserves_owners(self):
+        installed,old_module=self.optional_inputs()
+        site=installed['forward/assess/ordinary_assessment_site.optional-v9.py']
+        after=b'# approved successor mixed module\n'
+        out=M.preserve_selected_site(site,M.digest(site),{'stokowski_mixed_routing.py':(old_module,after)})
+        self.assertEqual(out,site.replace(M.digest(old_module).encode(),M.digest(after).encode()))
+        for wrong in (b'# other installed source\n',None):
+            with self.assertRaises(ValueError):
+                M.preserve_selected_site(site,M.digest(site),{'stokowski_mixed_routing.py':(wrong,after)})
+        with self.assertRaises(ValueError):M.preserve_selected_site(site+b'\n',M.digest(site),{})
+
     def test_project_identity_survives_missing_stock_callback_scope(self):
         launch,select,site,_=self.inputs()
         projection={'workspace_id':'workspace','project_id':'project','repository':'maldous/uif'}
