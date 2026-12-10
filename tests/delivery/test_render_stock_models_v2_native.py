@@ -77,6 +77,9 @@ class NativeRetargetTests(unittest.TestCase):
         result=r.source_loader(raw,old_path=path.name,old_sha256=pin,new_path='native-site.coding-class-placement-v3.py',new_sha256='2'*64)
         self.assertEqual(ast.dump(ast.parse(raw).body[-1]),ast.dump(ast.parse(result).body[-1]))
         self.assertIn(b'native-site.coding-class-placement-v3.py',result)
+        family = raw.replace(path.name.encode(),b'native-site.predecessor-family-v1.py')
+        family_path, family_pin = r.terminal_role_predecessor(family)
+        self.assertEqual((family_path.name,family_pin),('native-site.predecessor-family-v1.py',pin))
         self.assertIsNone(r.terminal_role_predecessor(b'def _owner():\n    return None\n'))
         with self.assertRaises(ValueError):
             r.terminal_role_predecessor(raw.replace(path.name.encode(),b'other.py'))

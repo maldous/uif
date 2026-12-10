@@ -147,7 +147,8 @@ def terminal_role_predecessor(raw):
     expr = assignments[0]
     if not (isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Div) and
             isinstance(expr.left, ast.Name) and expr.left.id == "BASE" and
-            isinstance(expr.right, ast.Constant) and expr.right.value == "native-site.successor-placement-v1.py"):
+            isinstance(expr.right, ast.Constant) and expr.right.value in {
+                "native-site.successor-placement-v1.py", "native-site.predecessor-family-v1.py"}):
         raise ValueError("Unknown terminal role predecessor")
     bases = assignments_to(tree.body, "BASE")
     expected_base = ast.parse(f"Path({str(OUTER_TARGET.parent)!r})", mode="eval").body
