@@ -160,3 +160,34 @@ def terminal_role_predecessor(raw):
     if not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin):
         raise ValueError("Missing protected terminal role predecessor pin")
     return OUTER_TARGET.parent / expr.right.value, pin
+
+
+def stock_assess_catalogue_pin(raw, *, catalogue_sha256):
+    """Retarget only the existing Assess catalogue source-integrity guard.
+
+    This keeps the selected assessor and its included-only per-turn admission;
+    the catalogue remains metadata-only and cannot enroll another model.
+    """
+    import re
+    if type(catalogue_sha256) is not str or re.fullmatch('[0-9a-f]{64}',catalogue_sha256) is None:
+        raise ValueError('Catalogue source pin required')
+    text=checked_python(raw);tree=ast.parse(text)
+    imports=[node for node in ast.walk(tree) if isinstance(node,ast.ImportFrom)
+        and node.module=='uif' and any(alias.name=='stokowski_foo_stock_catalogue'
+            and alias.asname=='_stock_catalogue' for alias in node.names)]
+    expression="_hash.sha256(Path(_stock_catalogue.__file__).read_bytes()).hexdigest()"
+    guards=[node for node in ast.walk(tree) if isinstance(node,ast.Compare)
+        and ast.unparse(node.left)==expression and len(node.ops)==1
+        and isinstance(node.ops[0],ast.NotEq) and len(node.comparators)==1]
+    if len(imports)!=1 or len(guards)!=1:
+        raise ValueError('Missing or ambiguous enrolled stock Assess catalogue guard')
+    pin=guards[0].comparators[0]
+    if not isinstance(pin,ast.Constant) or type(pin.value) is not str or re.fullmatch('[0-9a-f]{64}',pin.value) is None:
+        raise ValueError('Existing catalogue source pin required')
+    lines=text.splitlines(keepends=True)
+    if pin.lineno!=pin.end_lineno:
+        raise ValueError('Unexpected catalogue source pin layout')
+    line=lines[pin.lineno-1]
+    lines[pin.lineno-1]=line[:pin.col_offset]+repr(catalogue_sha256)+line[pin.end_col_offset:]
+    result=''.join(lines).encode();checked_python(result)
+    return result
