@@ -180,6 +180,8 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.read_admission.return_value = None
         self.remote.acquire.reset_mock()
         mounted = ScopedAuthorLauncherTests()
+        mounted._setupAsyncioRunner()
+        self.addCleanup(mounted._tearDownAsyncioRunner)
         mounted.setUp()
         self.addCleanup(mounted.doCleanups)
         self.issue.state, self.issue.blocked_by = "Todo", []
