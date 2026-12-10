@@ -1820,12 +1820,12 @@
       "id": "OPS-12",
       "from_state": "Configured",
       "to_state": "Polling",
-      "context": "A protected enrollment readback binds all six projects under Control and independent Native identities while the selected Foo release remains 6f4f1d1245380ce46ca95df1569fca66e194736a and authority v11 serves at 100%.",
+      "context": "Dated predecessor checkpoint: a protected enrollment readback binds all six projects under Control and independent Native identities while the selected Foo release remains 6f4f1d1245380ce46ca95df1569fca66e194736a and authority v11 serves at 100%.",
       "action": "Preserve the selected release and roster. Run routine read-only observation through the enabled UIF and OffMenu paths. Keep CIX, CQ, ANQR and Cloud paused in the Foo workflow. Progress terminal work from the retained event and existing settlement lifecycle; use cold reconciliation for an interrupted owner. Reconcile each effect through its own retained original.",
       "response": "Enrollment proves role and roster configuration. It supplies no current claim, author completion, independent reviewer decision, publication, release, refill or Morgan hosted recurrence. PR #258 validates and renews an exact claim after a terminal event; it adds no new deadline or poll-based delivery rule and remains unselected source integration.",
       "evidence": {
         "fixture": [],
-        "required_live": "Enrollment terminal 01a23321-1492-2000-3df0-62df97204592 and Native/Linear checkpoint comment 45de0001-0303-4521-a2ef-61b22d28f298. The exact UIF-1317 author result c5478fdcce86058a73f6c588d523836a6a5441904a4818d174f63d1f91c9209e retained a genuine terminal event before its 06:20:38 AEDT claim expiry during handoff. UIF-1349 Guard/Pool absence packet 01a2332d-4f38-3462-981b-a4914f185d7c is input only. Morgan original turn 01a23324-31f5-7781-88c3-a7638c7b4aee records no verified recurring hosted submit_original or observe_original binding. A fresh UIF-1319 same-original hosted occurrence remains required."
+        "required_live": "Enrollment terminal 01a23321-1492-2000-3df0-62df97204592 and Native/Linear checkpoint comment 45de0001-0303-4521-a2ef-61b22d28f298. The exact UIF-1317 author result c5478fdcce86058a73f6c588d523836a6a5441904a4818d174f63d1f91c9209e retained a genuine terminal event before its 06:20:38 AEDT claim expiry during handoff. UIF-1349 Guard/Pool absence packet 01a2332d-4f38-3462-981b-a4914f185d7c is input only. Morgan original turn 01a23324-31f5-7781-88c3-a7638c7b4aee records no verified recurring hosted submit_original or observe_original binding. A fresh UIF-1319 same-original hosted occurrence remains required for that hosted edition. This historical requirement does not gate standalone Foo delivery on Native, local Control and the Foo Unix authority; that route requires its own original delivery and recovery readback."
       }
     },
     {

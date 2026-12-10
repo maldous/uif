@@ -2,6 +2,10 @@
 
 ## Select the effective operating edition
 
+For standalone UIF on Foo, use the current [standalone service contract](../operations/business-as-usual.md#standalone-foo-service)
+and [dynamic-model delivery plan](../operations/stock-model-set-go-live.md).
+The hosted Morgan evidence below retains its own dated scope.
+
 On the native-only Foo release, fresh work enters through the installed
 Stokowski workflow. Resolve the immutable Linear issue, repository, scope,
 selected workflow and current stage. Native Core registers the attempt and
@@ -359,7 +363,7 @@ does not take a legacy snapshot directory. The ordinary receiver will not
 substitute the trial worker, relay, account reader or unit.
 
 
-### Current UIF-1348 evidence checkpoint
+### Dated UIF-1348 predecessor evidence checkpoint
 
 The current Foo selection is
 `6f4f1d1245380ce46ca95df1569fca66e194736a`, invocation
@@ -417,12 +421,18 @@ PRs [#257](https://github.com/maldous/uif/pull/257) and
 They remain source integration evidence until their exact release is selected
 and read back in Foo. They do not change the current selected revision above.
 
-Morgan remains a go-live requirement. Original turn
+For the hosted/Morgan edition at this checkpoint, Morgan remained a go-live
+requirement. Original turn
 `01a23324-31f5-7781-88c3-a7638c7b4aee` recorded no verified recurring hosted
 `submit_original` or `observe_original` binding. The last enrolled readback
 showed zero of six worker slots in use. UIF-1319 requires a fresh same-original production
 occurrence with an admitted dispatch ID, retained platform-run ID and original
 observation. [Hosted issuer checkpoint](https://linear.app/maldous/issue/UIF-1319#comment-ffb6f89b-0187-4f76-b26e-dace056adaf1).
+
+That outstanding occurrence remains required for UIF-1319's hosted edition.
+It does not gate the standalone Foo route: Native, local Control and the Foo
+Unix authority run without Morgan or a Cloudflare control-plane dependency.
+Verify that route's own delivery and recovery through its original receipts.
 
 The next routine target is a read-only cycle. Full unattended PR and Linear
 closure belongs to [UIF-1351](https://linear.app/maldous/issue/UIF-1351),

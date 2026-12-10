@@ -13,7 +13,9 @@ Native Stokowski owns ordinary UIF intake from Linear. Its local Control and
 Native roles use the Foo Unix authority. Provider selection is per model-using
 stage. A qualified inference provider can come and go independently of the
 scheduler. Morgan and Cloudflare control-plane services are outside this
-runtime. A protected publisher performs Git operations after independent
+runtime. The outstanding UIF-1319 hosted recurrence requirement does not gate
+this standalone route; its own delivery and recovery evidence remains required.
+A protected publisher performs Git operations after independent
 review. The ordinary workflow verifies the Linear outcome and releases the
 original reservation before admitting a waiting issue.
 
