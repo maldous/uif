@@ -100,7 +100,12 @@ def install_scoped_author_permission(orchestration, publication, *, composition,
         if pair is None:
             return await native_run(runner_type,claude_cfg,hooks_cfg,prompt,workspace_path,
                 issue,attempt,on_event=on_event,on_pid=on_pid,env=env)
-        if (registered_issue is not issue or registered_attempt is not attempt
+        # Core rereads the issue in its worker prologue and replaces the Python
+        # object after checking its canonical scope. It may then move Ready to
+        # In Progress. Bind the immutable issue input, not that object/state.
+        if ((registered_issue.id,registered_issue.identifier,publication.scope(registered_issue))
+                != (issue.id,issue.identifier,publication.scope(issue))
+                or registered_attempt is not attempt
                 or task is not asyncio.current_task()
                 or not _owns_investigation(owner,issue.id,attempt,task,project='UIF')
                 or str(workspace_path)!=attempt.workspace_path

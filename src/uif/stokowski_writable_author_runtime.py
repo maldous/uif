@@ -123,7 +123,8 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
         from .stokowski_cloudflare.remote_authority import NativeAssignment
         try:
             require(type(claim) is NativeClaim and claim.project == "UIF"
-                    and remote.verify_claim(remote.identity, claim) is True,
+                    and remote.verify_claim(remote.identity, claim) is True
+                    and claim.lease.expires_at > remote.clock().timestamp(),
                     "writable_author_workspace_claim")
             if original_assignment is None:
                 admission = resolve_author_admission(claim)
