@@ -1,8 +1,11 @@
 from dataclasses import asdict
+from hashlib import sha256
+import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from uif.effect_authority import AuthorityIdentity, ClaimFence, Lease, Scope, SourcePin
 from uif.handoff_store import Hold, digest, wire
@@ -145,3 +148,92 @@ class AuthorTerminalProofTest(unittest.TestCase):
         self.saved.symlink_to(moved)
         with self.assertRaises(OSError):
             self.read(original)
+
+    def core_report(self, verdict='blocked'):
+        from uif.stokowski_native_stock_author import StockNativeAuthorProof
+        sidecar = self.workspace / '.stokowski'
+        sidecar.mkdir(exist_ok=True)
+        report = {'verdict': verdict, 'summary': 'Real returned report'}
+        result = 'Real returned provider text'
+        proof = StockNativeAuthorProof(self.receipt.invocation, self.receipt.issue_id,
+            self.receipt.scope_sha256, self.receipt.run, self.receipt.attempt,
+            str(self.workspace), self.receipt.base_commit, self.route.route_id,
+            self.route.account_sha256, self.route.credential_epoch_sha256,
+            self.route.client_build_sha256, self.route.model, self.receipt.session_id,
+            'turn', sha256(result.encode()).hexdigest())
+        record = dict(issue_id=self.receipt.issue_id, identifier=self.receipt.identifier,
+            scope_sha256=self.receipt.scope_sha256, state=self.receipt.stage,
+            run=self.receipt.run, attempt=self.receipt.attempt or None, kind='worker',
+            phase='report-unknown', original_status='succeeded', target=None, event=None,
+            report=report, result_text=result, session_id=self.receipt.session_id,
+            provider_receipt=dict(route_id=self.route.route_id, client=self.route.client,
+                model=self.route.model, role='author', invocation=self.receipt.invocation,
+                session_id=self.receipt.session_id, stock_author_proof=asdict(proof),
+                author_workspace_receipt=encode_native_author_receipt(self.receipt).decode()))
+        for name, value in (('report', report), ('settlement', record)):
+            path = sidecar / (name + '.json')
+            path.write_text(json.dumps(value)); path.chmod(0o600)
+        return sidecar, record
+
+    def check_core_report(self, verdict):
+        from stokowski.report import transition_event
+        sidecar, record = self.core_report(verdict)
+        original = self.retain()
+        self.assertEqual(self.read(original), original['candidate_sha256'])
+        self.assertEqual(transition_event(record['report'], issue='UIF-42',
+            state='investigate', run=3), 'report-blocked' if verdict=='blocked' else 'complete')
+        replacement = {**record['report'], 'summary': 'replacement'}
+        (sidecar/'report.json').write_text(json.dumps(replacement))
+        with self.assertRaisesRegex(Hold, 'report_binding'):
+            self.read(original)
+
+    def test_authentic_blocked_report_is_operational_only(self):
+        self.check_core_report('blocked')
+
+    def test_authentic_positive_report_is_operational_only(self):
+        self.check_core_report('complete')
+
+    def test_report_requires_actual_saved_result_and_same_receipt(self):
+        for change in ('report', 'result_text', 'issue_id', 'provider_receipt'):
+            with self.subTest(change=change):
+                sidecar, record = self.core_report()
+                if change=='provider_receipt':
+                    record[change]['invocation']='different'
+                else:
+                    record[change] = {} if change=='report' else 'fake'
+                (sidecar/'settlement.json').write_text(json.dumps(record))
+                with self.assertRaises(Hold): self.snapshot()
+
+    def test_report_siblings_symlinks_hardlinks_and_tracked_changes_rejected(self):
+        sidecar, _ = self.core_report()
+        (sidecar/'scratch').write_text('unapproved')
+        with self.assertRaisesRegex(Hold, 'unapproved'): self.snapshot()
+        (sidecar/'scratch').unlink()
+        report=sidecar/'report.json'; saved=sidecar/'saved'
+        report.rename(saved); report.symlink_to(saved)
+        with self.assertRaises(OSError): self.snapshot()
+        report.unlink(); report.hardlink_to(saved)
+        with self.assertRaisesRegex(Hold, 'custody'): self.snapshot()
+        report.unlink(); saved.rename(report)
+        self.git('add', '.stokowski/report.json'); self.git('commit', '-m', 'tracked report')
+        # Reset the head to the admitted base but retain a tracked report entry:
+        # this is rejected by the existing staged-change fence, never excluded.
+        self.git('reset', '--soft', self.receipt.base_commit)
+        with self.assertRaisesRegex(Hold, 'staged'): self.snapshot()
+
+    def test_report_replacement_during_snapshot_rejected(self):
+        import uif.stokowski_author_terminal_proof as module
+        sidecar, _ = self.core_report()
+        original = module._filesystem_state
+        def replace(*args, **kwargs):
+            report=sidecar/'report.json'; raw=report.read_bytes()
+            report.unlink(); report.write_bytes(raw); report.chmod(0o600)
+            return original(*args, **kwargs)
+        with patch.object(module, '_filesystem_state', replace):
+            with self.assertRaisesRegex(Hold, 'report_changed'): self.snapshot()
+
+    def test_fake_report_without_core_settlement_rejected(self):
+        sidecar=self.workspace/'.stokowski';sidecar.mkdir()
+        (sidecar/'report.json').write_text('{"verdict":"complete"}')
+        (sidecar/'report.json').chmod(0o600)
+        with self.assertRaises(FileNotFoundError): self.snapshot()

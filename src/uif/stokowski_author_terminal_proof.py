@@ -1,6 +1,7 @@
 """Read-only Author terminal evidence from the retained Native checkout."""
 
 from dataclasses import asdict
+from hashlib import sha256
 import os
 from pathlib import Path
 import stat
@@ -20,6 +21,81 @@ _SCHEMA = "uif.native-author-only-terminal/1"
 _LIMIT = 256 * 1024
 
 
+def _core_report(workspace, receipt):
+    """Read the exact Core report only when its saved result authenticates it.
+
+    This establishes operational provenance, never a positive report verdict.
+    Both files are read through the admitted directory and rechecked by the
+    caller around the complete worktree observation.
+    """
+    root = _open_root(workspace, receipt.workspace_directory)
+    parent = None
+    try:
+        try:
+            parent = os.open('.stokowski', os.O_RDONLY | os.O_DIRECTORY |
+                             os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
+        except FileNotFoundError:
+            return None
+        def read(name):
+            with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                   dir_fd=parent), 'rb') as stream:
+                before = os.fstat(stream.fileno())
+                require(stat.S_ISREG(before.st_mode) and before.st_uid == os.geteuid()
+                        and before.st_nlink == 1 and stat.S_IMODE(before.st_mode) & 0o077 == 0
+                        and 0 < before.st_size <= _LIMIT, 'author_terminal_report_custody')
+                raw = stream.read(_LIMIT + 1)
+                def identity(st):
+                    return (st.st_dev, st.st_ino, st.st_mode, st.st_uid, st.st_nlink,
+                            st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+                original = identity(before)
+                require(len(raw) == before.st_size and original == identity(os.fstat(stream.fileno()))
+                        == identity(os.stat(name, dir_fd=parent, follow_symlinks=False)),
+                        'author_terminal_report_changed')
+                return raw, original
+        try:
+            raw, report_identity = read('report.json')
+        except FileNotFoundError:
+            return None
+        saved, record_identity = read('settlement.json')
+        report, record = decode(raw, limit=_LIMIT), decode(saved, limit=_LIMIT)
+        provider = record.get('provider_receipt')
+        require(type(provider) is dict and record.get('report') == report
+                and (record.get('issue_id'), record.get('identifier'), record.get('scope_sha256'),
+                     record.get('state'), record.get('run'), record.get('attempt') or 0)
+                == (receipt.issue_id, receipt.identifier, receipt.scope_sha256,
+                    receipt.stage, receipt.run, receipt.attempt)
+                and record.get('kind') == 'worker' and type(record.get('result_text')) is str
+                and (provider.get('route_id'), provider.get('client'), provider.get('model'),
+                     provider.get('role'), provider.get('invocation'), provider.get('session_id'))
+                == (receipt.route_id, receipt.client, receipt.model, 'author',
+                    receipt.invocation, receipt.session_id)
+                and record.get('session_id') == receipt.session_id
+                and type(provider.get('author_workspace_receipt')) is str,
+                'author_terminal_report_binding')
+        restored = restore_native_author_receipt(provider['author_workspace_receipt'].encode('ascii'),
+            route=receipt.route, operation=receipt.invocation, session_id=receipt.session_id)
+        require(restored == receipt, 'author_terminal_report_receipt')
+        if receipt.route.provider == 'codex':
+            from .stokowski_native_stock_author import StockNativeAuthorProof, stock_author_proof_matches
+            from .stokowski_native_provider_runner import NativeStage
+            try:
+                proof = StockNativeAuthorProof(**provider['stock_author_proof'])
+            except (KeyError, TypeError):
+                require(False, 'author_terminal_report_result')
+            stage = NativeStage(receipt.issue_id, receipt.identifier, receipt.stage, 'author',
+                receipt.run, receipt.attempt, receipt.scope_sha256, 'auto', workspace)
+            require(stock_author_proof_matches(proof, receipt.route, stage, receipt.invocation,
+                    receipt.session_id) and proof.attempt == receipt.attempt
+                    and proof.source_commit == receipt.base_commit
+                    and proof.result_sha256 == sha256(record['result_text'].encode()).hexdigest(),
+                    'author_terminal_report_result')
+        return sha256(raw).hexdigest(), report_identity, record_identity
+    finally:
+        if parent is not None:
+            os.close(parent)
+        os.close(root)
+
+
 def observe_author_candidate(workspace, receipt, *, expected_tree):
     """Fingerprint the admitted base and its approved product worktree edits."""
     require(isinstance(workspace, Path) and workspace.is_absolute()
@@ -28,6 +104,8 @@ def observe_author_candidate(workspace, receipt, *, expected_tree):
     require(type(receipt) is NativeAuthorReceipt
             and _receipt_is_valid(receipt, receipt.route, receipt.operation, receipt.session_id),
             "author_terminal_workspace_receipt")
+
+    report = _core_report(workspace, receipt)
 
     def snapshot():
         top = _required_git(workspace, "rev-parse", "--show-toplevel").rstrip("\n")
@@ -51,7 +129,9 @@ def observe_author_candidate(workspace, receipt, *, expected_tree):
         # Native writes this exact operational sidecar during settlement;
         # it cannot mask a tracked change or an unapproved sibling.
         paths = tuple(filter(None, tracked.split("\0"))) + tuple(
-            item for item in untracked.split("\0") if item and item not in {".stokowski/settlement.json", ".stokowski/working-source.json"}
+            item for item in untracked.split("\0") if item and item not in
+            ({".stokowski/settlement.json", ".stokowski/working-source.json"}
+             | ({".stokowski/report.json"} if report is not None else set()))
         )
         require(len(paths) == len(set(path.casefold() for path in paths))
                 and set(paths) == {state.path for state in receipt.changed},
@@ -70,8 +150,12 @@ def observe_author_candidate(workspace, receipt, *, expected_tree):
         if current != prior:
             actual.append(_state_projection(current))
     require(snapshot() == (head, tree), "author_terminal_checkout_moved")
-    return digest({"schema": "uif.author-only-worktree/1", "head": head, "tree": tree,
-                   "directory": list(receipt.workspace_directory), "changed": actual})
+    require(_core_report(workspace, receipt) == report, 'author_terminal_report_changed')
+    value = {"schema": "uif.author-only-worktree/1", "head": head, "tree": tree,
+             "directory": list(receipt.workspace_directory), "changed": actual}
+    if report is not None:
+        value['core_report_sha256'] = report[0]
+    return digest(value)
 
 
 def _read_original(workspace, directory, name):
