@@ -55,19 +55,34 @@ def render_site(payload: bytes, expected_sha256: str, *, successor_sources=None)
             # These bytes must be the same immutable package members selected by
             # the enclosing release renderer. Missing members preserve old pins.
             source = _replace(source, _PACKAGE_PINS[name], sha256(body).hexdigest())
-    source = _replace(source, "                       author_runtime=None):\n", """                       author_runtime=None, native_stage_policies=None):
+    source = _replace(source, "                       author_runtime=None):\n", """                       author_runtime=None, native_stage_policies=None, project_scope=None):
     from uif.stokowski_native_workflow_policy import install_managed_workflow_policies
     _managed_workflow = install_managed_workflow_policies(
         orchestrator, policies=native_stage_policies, project="UIF")
+    if project_scope is not None:
+        if (type(project_scope) is not dict
+                or set(project_scope) != {"workspace_id", "project_id", "repository"}
+                or project_scope["project_id"] != "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
+                or project_scope["repository"] != "maldous/uif"
+                or type(project_scope["workspace_id"]) is not str
+                or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", project_scope["workspace_id"]) is None):
+            raise ValueError("Expected exact protected UIF project scope only")
 """)
     source = _replace(source, "    known = lineage()\n", """    try:
         known = lineage()
     except Exception as _lineage_failure:
-        # Only the independently supplied stock enrollment can replace scope.
-        if stock_assessment_inputs is None:
+        # Project scope establishes no provider enrollment or account rights.
+        if stock_assessment_inputs is not None:
+            known = stock_assessment_inputs["stock_route"]
+        elif project_scope is not None:
+            from types import SimpleNamespace
+            known = SimpleNamespace(**project_scope)
+        else:
             raise ValueError("No protected assessment project enrollment") from _lineage_failure
-        known = stock_assessment_inputs["stock_route"]
         print("UIF OpenRouter assessment lineage unavailable: " + type(_lineage_failure).__name__, flush=True)
+    if project_scope is not None and any(
+            getattr(known, key, None) != value for key, value in project_scope.items()):
+        raise ValueError("Provider enrollment differs from protected project scope")
 """)
     source = _replace(source, """    snapshot = asyncio.run(initial_snapshot())
     release = derive(base=MixedRoutingRelease(discovery,owner), catalogue=catalogue,

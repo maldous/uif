@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import sys
 
 
@@ -63,8 +64,36 @@ def _rebind_adapter(text, relative, prior, successor):
     return text
 
 
+def stage_declarations(record):
+    if type(record) is not dict or set(record) != {'schema','states'} or record['schema']!='uif.native-stage-policies/1':
+        raise ValueError('Unknown owner stage declaration schema')
+    result=record['states']
+    if type(result) is not dict or not result:
+        raise ValueError('Empty owner stage declarations')
+    for name,policy in result.items():
+        if (not re.fullmatch('[a-zA-Z0-9_.:-]+',name) or type(policy) is not dict
+                or set(policy) != {'role','required_capabilities','legacy'}
+                or policy['role'] not in {'assess','author','review','publish'} or policy['legacy'] is not False
+                or type(policy['required_capabilities']) is not list
+                or any(type(cap) is not str or not re.fullmatch('[a-zA-Z0-9_.:-]+',cap) for cap in policy['required_capabilities'])
+                or len(set(policy['required_capabilities']))!=len(policy['required_capabilities'])):
+            raise ValueError('Invalid owner stage declaration')
+    return result
+
+
+def metadata(path):
+    info=path.lstat()
+    try: acl=os.getxattr(path,'system.posix_acl_access',follow_symlinks=False).hex()
+    except OSError as exc:
+        import errno
+        if exc.errno not in (errno.ENODATA,errno.ENOTSUP): raise
+        acl=None
+    return {'uid':info.st_uid,'gid':info.st_gid,'mode':stat.S_IMODE(info.st_mode),'acl':acl}
+
+
 def render(launcher, selection, predecessor_site, successor_site, *, site_name,
-           modules=None, stock_scope=None):
+           modules=None, stock_scope=None, policies=None, metadata_by_target=None, normal_with_assess=False,
+           delivery_owner_source=None, delivery_owner_sha256=None, project_scope=None):
     """Return immutable forward/rollback members plus per-effect hashes.
 
     modules maps package-relative filenames to (installed bytes or None, successor).
@@ -72,6 +101,7 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
     no account/claim: the installed stock helper still verifies the live binding.
     """
     modules = modules or {}
+    metadata_by_target = metadata_by_target or {}
     record = json.loads(selection)
     if (record.get('schema') != 'uif.stokowski-commissioned-normal/1'
             or record.get('unit') != 'stokowski-foo.service' or record.get('mode') != 'normal'
@@ -90,6 +120,15 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
                           + repr(digest(successor_site)) + ")", text)
     if count != 1:
         raise ValueError('Unknown selected Assess expression')
+    identity=project_scope if project_scope is not None else stock_scope
+    if identity is not None:
+        if (type(identity) is not dict or set(identity)!={'workspace_id','project_id','repository'}
+                or identity['repository']!='maldous/uif'
+                or any(type(v) is not str or not v for v in identity.values())
+                or stock_scope is not None and identity!=stock_scope):
+            raise ValueError('Independent project scope and stock predecessor scope differ')
+        text=once(text,'_assessment_options = {"composition": _RemoteComposition}',
+                  '_assessment_options = {"composition": _RemoteComposition, "project_scope": '+repr(identity)+'}')
     stock_call = '_RemoteComposition.managed_codex, _lineage["existing_lineage"](), max_turn_seconds=60)'
     if stock_scope is None:
         # A subscription identity is not a project scope. Only this route is held.
@@ -103,6 +142,18 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
         stock_replacement = ('_RemoteComposition.managed_codex, '
             '__import__("types").SimpleNamespace(**' + repr(stock_scope) + '), max_turn_seconds=60)')
     text = once(text, stock_call, stock_replacement)
+    if type(normal_with_assess) is not bool:
+        raise ValueError('Explicit normal lifecycle selection required')
+    if normal_with_assess:
+        text=once(text,'**_launch_options, assess_only=True, **_author_options,',
+                  '**_launch_options, assess_only=False, allow_assess_admission=True, **_author_options,')
+    if policies is not None:
+        declarations=stage_declarations(policies)
+        before='        _enrolled = _site["install_assessment"](\n'
+        mapping=', '.join(repr(name)+': _StagePolicy('+repr(p['role'])+', frozenset('+repr(p['required_capabilities'])+'), False)'
+                          for name,p in sorted(declarations.items()))
+        text=once(text,before,'        from uif.stokowski_native_provider_runner import NativeStagePolicy as _StagePolicy\n'
+                  +'        _assessment_options["native_stage_policies"] = {'+mapping+'}\n'+before)
     output = {}
     effects = []
     stage = record['stage']
@@ -113,9 +164,12 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
         output['forward/' + key] = after
         if before is not None:
             output['rollback/' + key] = before
-        effects.append({'member': key, 'target': target,
+        prior_meta=metadata_by_target.get(target) if before is not None else None
+        next_meta=prior_meta if before is not None else {'uid':0,'gid':1000 if key.startswith('assess/') else 0,
+                                                       'mode':0o440 if key.startswith('assess/') else 0o444,'acl':None}
+        effects.append({'member': key, 'target': target, 'before_metadata':prior_meta,'after_metadata':next_meta,
                         'before_sha256': digest(before) if before is not None else None,
-                        'after_sha256': digest(after), 'rollback': 'restore-preimage' if before is not None else 'retain-unselected'})
+                        'after_sha256': digest(after), 'rollback': 'restore-preimage' if before is not None else 'restore-verified-absence'})
 
     for relative, (before, after) in sorted(modules.items()):
         if (not re.fullmatch('[a-zA-Z0-9_/]+[.]py', relative)
@@ -126,6 +180,35 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
             text = _rebind_adapter(text, relative, digest(before), digest(after))
         member('package/' + relative, stage + '/venv/lib/python3.12/site-packages/uif/' + relative, before, after)
     compile(text, 'launch.py', 'exec')
+    if (delivery_owner_source is None)!=(delivery_owner_sha256 is None):
+        raise ValueError('Both independent delivery owner source and pin required')
+    if delivery_owner_source is not None:
+        if (type(delivery_owner_source) is not bytes or len(delivery_owner_source)>90000
+                or digest(delivery_owner_source)!=delivery_owner_sha256):
+            raise ValueError('Delivery owner source differs from its reviewed pin')
+        tree=ast.parse(delivery_owner_source)
+        factories=[node for node in tree.body if isinstance(node,ast.FunctionDef)
+                   and node.name=='build_foo_delivery_ports']
+        if len(factories)!=1:
+            raise ValueError('Expected one enrolled delivery owner factory')
+        before='    if author_runtime is None:\n'
+        loader=f'''    # Selected independent delivery owner; no account/credential is invented.
+    from hashlib import sha256 as _DeliveryHash
+    from uif.stokowski_foo_delivery_site import FooDeliveryPorts as _FooDeliveryPorts
+    _delivery_source = {delivery_owner_source!r}
+    if _DeliveryHash(_delivery_source).hexdigest() != {delivery_owner_sha256!r}:
+        raise ValueError("Enrolled delivery owner source pin changed")
+    _delivery_owner = {{"__name__": "_uif_enrolled_delivery_owner"}}
+    exec(compile(_delivery_source, "<enrolled Foo delivery owner>", "exec"), _delivery_owner)
+    _delivery_ports = _delivery_owner["build_foo_delivery_ports"](
+        composition=composition, orchestration=orchestrator, publication=publication, release=release)
+    if type(_delivery_ports) is not _FooDeliveryPorts:
+        raise ValueError("Enrolled delivery owner returned invalid typed ports")
+    release = replace(release, delivery_ports=_delivery_ports)
+'''
+        successor_site=once(successor_site.decode(),before,loader+before).encode()
+        # The outer selected load is bound to the final complete owner site.
+        text=once(text,repr(digest(successor_site.replace(loader.encode(),b'',1))),repr(digest(successor_site)))
     compile(successor_site, site_name, 'exec')
     result = text.encode()
     selected = dict(record, launcher_sha256=digest(result))
@@ -138,6 +221,15 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
     manifest = {'schema': 'uif.foo-dynamic-release/1', 'effects': effects,
                 'selected_site_predecessor': {'name': prior_name, 'sha256': prior_pin},
                 'stock_scope': 'existing-pinned-scope' if stock_scope is not None else 'route-held-missing-independent-scope',
+                'normal_with_assess':normal_with_assess,
+                'release_kind':'normal-target' if normal_with_assess else 'paused-assess-incremental',
+                'full_delivery_ready':False,
+                'missing_legitimate_owners':((['writable-author-owner-site'] if '_author_site_pin = None' in text else [])
+                    + (['independent-delivery-owner-package'] if delivery_owner_source is None else [])) if normal_with_assess else [],
+                'delivery_owner_sha256':delivery_owner_sha256,
+                'stage_declarations_sha256': digest(json.dumps(policies,sort_keys=True,separators=(',', ':')).encode()) if policies is not None else None,
+                'project_scope_sha256': digest(json.dumps(identity, sort_keys=True, separators=(',', ':')).encode()) if identity is not None else None,
+                'stock_scope_sha256': digest(json.dumps(stock_scope, sort_keys=True, separators=(',', ':')).encode()) if stock_scope is not None else None,
                 'state_effects': False, 'installed': False,
                 'preservation': 'no database, held original, pause, enrollment, credential or service-unit mutation'}
     output['manifest.json'] = json.dumps(manifest, sort_keys=True, indent=2).encode()
@@ -168,9 +260,17 @@ def main():
         'provider_pool.py', 'stokowski_mixed_routing.py', 'stokowski_foo_openai_assess_feed.py',
         'stokowski_foo_stock_catalogue.py', 'stokowski_native_assess_recovery.py'}}
     successor_site = render_site(inputs['assess_predecessor'], digest(inputs['assess_predecessor']), successor_sources=sources)
+    delivery_source=pinned(**cfg['delivery_owner']) if cfg.get('delivery_owner') else None
     scope = json.loads(pinned(**cfg['stock_scope'])) if cfg.get('stock_scope') else None
+    project_scope=json.loads(pinned(**cfg['project_scope'])) if cfg.get('project_scope') else scope
+    policies=json.loads(pinned(**cfg['stage_declarations'])) if cfg.get('stage_declarations') else None
+    target_paths=[Path(cfg['launcher']['path']),Path(cfg['selection']['path'])]
+    target_paths.extend(Path(e['target']) for e in cfg.get('modules',[]) if e.get('installed') is not None)
+    metadata_by_target={str(p):metadata(p) for p in target_paths}
     out = render(inputs['launcher'], inputs['selection'], inputs['assess_predecessor'], successor_site,
-                 site_name=cfg.get('site_name', 'ordinary_assessment_site.optional-v9.py'), modules=modules, stock_scope=scope)
+                 site_name=cfg.get('site_name', 'ordinary_assessment_site.optional-v9.py'), modules=modules, stock_scope=scope,
+                 policies=policies,metadata_by_target=metadata_by_target,normal_with_assess=cfg.get('normal_with_assess',False),
+                 delivery_owner_source=delivery_source,delivery_owner_sha256=digest(delivery_source) if delivery_source is not None else None,project_scope=project_scope)
     # Create-only private stage, never writes the source/target paths.
     args.output.mkdir(mode=0o700)
     for relative, raw in out.items():

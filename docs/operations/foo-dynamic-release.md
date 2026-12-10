@@ -1,0 +1,105 @@
+# Foo Native dynamic release overlay
+
+`tools/delivery/render_foo_dynamic_release.py` renders from the exact current
+protected launcher, selected Assess owner site, selector, and installed package
+preimages. It does not reconstruct installation from the dated source snapshot.
+It emits private forward payloads, rollback bytes and an immutable effect manifest.
+It neither installs nor invokes an owner, model, claim or publication.
+
+Use an independently reviewed input JSON. Every input object uses
+`{"path":"/existing/input","expected":"<independently recorded SHA-256>"}`.
+Required fields are `launcher`, `selection`, `assess_predecessor`, and `modules`.
+Each module has `relative`, the exact fixed-stage `target`, `installed` (an input
+object, or null only for observed absence), and `successor` (an input object).
+The renderer retains installed-only files and never copies the complete repository
+package over the live installation. Changed package pins in the protected Assess
+site and guarded launcher are rebound through their specific reviewed assertions.
+
+Optional independently pinned inputs are:
+
+- `project_scope`: the independently pinned existing three public project fields
+  `workspace_id`, `project_id`, `repository`. It is passed separately to the site
+  before provider callbacks; it remains usable if both lineage and stock setup
+  fail, and confers no account rights.
+- `stock_scope`: the existing predecessor's three public projection fields
+  `workspace_id`, `project_id`, `repository`. Check these against current Native
+  project/workspace readback and Linear. The real stock account, entitlement,
+  original and isolation checks remain in the installed owner helper. Missing
+  independent scope holds only this stock route; it never causes a runtime
+  OpenRouter account read to establish stock project scope.
+- `stage_declarations`: schema `uif.native-stage-policies/1`, with `states` mapping
+  state names to `role`, `required_capabilities` array and `legacy:false`. Roles
+  are `assess`, `author`, `review`, `publish`. These declarations reach the actual
+  selected site's workflow-loader policy. Omission retains explicit managed
+  defaults, which must cover every actual parsed agent state.
+- `delivery_owner`: protected owner source defining one
+  `build_foo_delivery_ports(*, composition, orchestration, publication, release)`.
+  The final selected site embeds and verifies these exact bytes, requires an exact
+  `FooDeliveryPorts`, and joins them before the mixed runtime binds. This is the
+  production loader seam for existing independent review, publisher and terminal
+  ports. It creates no credentials, publisher custody or Linear authority.
+- `normal_with_assess:true`: explicitly selects the source-bound normal lifecycle
+  with `allow_assess_admission=True`. Genuine no-write Assess admission remains
+  separate from writable Author admission. Default false preserves the accepted
+  Assess-only selection. No Author owner is inferred from this option.
+
+```sh
+python3 tools/delivery/render_foo_dynamic_release.py \
+  --inputs /private/reviewed-inputs.json --output /private/new-candidate
+```
+
+`tools/delivery/apply_foo_dynamic_release.py` is a separately reviewed bounded
+Native-only bootstrap installer. Before mutation the host owner installs its
+exact reviewed bytes under protected root custody. It accepts only the existing
+fixed Native stage, selector, protected Assess directory and UIF Python package;
+it cannot change service units, Control, local authority, credentials or databases.
+The generic deployed Foo `u/admin/foo_root_jobs` runner in workspace `foo` can
+invoke that protected installer under the owner's existing scoped authorization.
+Use the supported `run_script` transport and preserve its original job identity;
+the disabled legacy fixed wrapper is not the route.
+
+Capture an independently pinned `uif.foo-dynamic-baseline/1` record from the
+actual current operation using the installer's read-only `live()`, `unit()`,
+`workflows()`, `startup_witness()` and `roster_readback()` functions. Its keys are
+`holds`, `unit`, `workflows`, `startup`, `roster`. Hold and retry originals appear
+only as digests, never copied private identifiers. Native status is tied to the
+actual kernel listener and systemd PID/InvocationID; startup journal evidence and
+the existing roster reader are independently process-bound. Roster candidates
+and observed readers remain distinct from per-attempt eligibility.
+
+```sh
+python3 tools/delivery/apply_foo_dynamic_release.py --action preflight \
+  --bundle /private/new-candidate --manifest-sha256 "$reviewed_manifest" \
+  --baseline /private/current-baseline.json --baseline-sha256 "$reviewed_baseline" \
+  --operation-id "$original_release_operation"
+```
+
+Preflight is read-only, including for a stopped Native. It checks the immutable
+payloads, protected startup/member pins, effective unit and UID, actual loaded
+workflow, exact held-original digests, paused controls, zero actual pool
+reservations and zero tracked tasks. A stopped preflight reports no live readiness.
+
+After independent review, the sole rollout writer uses the same arguments and
+original with the protected installer and `--action apply`. It takes an exclusive
+protected installation lock, journals the original, stops only Native, rechecks
+custody, installs the complete closure and paired selector, restarts that unit and
+verifies selected bytes, process, workflow, original holds and existing provider
+sources. Existing POSIX owner/group/mode/access ACL are preserved. New protected
+Assess sites use root:user 0440 with no inherited access ACL.
+
+`--action rollback` uses the same original operation and pinned bundle/baseline.
+It restores exact predecessor bytes and metadata and restores recorded absence
+of new files only after matching their exact postimage/custody. Unknown or changed
+bytes are never deleted. Cold rollback after a broken boot requires the same
+original's recorded intent and acknowledged stop; it checks protected persisted
+workflow/checkpoint hashes before any restart. It does not require the broken
+successor's UI. Lost stop acknowledgment or contradictory current state requires
+same-original reconciliation. Phase receipts and originals survive failure.
+A repeated terminal read validates the baseline and actual selected bytes before
+returning the original receipt.
+
+Focused tests include renderer pin/owner/policy negatives, target bounds, changed
+originals and pool reservations, partial-write cold rollback after simulated boot
+failure, and receipt-only repeated observation. They do not prove live rollout,
+full Author delivery, reboot survival or autonomous BAU. Preserve all project
+holds and owner publication requirements during qualification.

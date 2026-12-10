@@ -59,10 +59,14 @@ Missing sender enrollment or capabilities hold the affected managed stage.
 OpenRouter's initial catalogue read/derivation and its protected account
 authority are isolated from the other enrolled routes. A failed account check
 withdraws its hosted assessment routes. A verified stock assessor can supply
-the existing project scope if OpenRouter lineage cannot be read. The outer
-launcher must itself supply independently enrolled stock inputs; its older
-`build_assessor(... existing_lineage())` call still depends on the protected
-OpenRouter lineage and is a distinct composition obligation.
+the existing project scope if OpenRouter lineage cannot be read. Independently
+of all provider callbacks, the enclosing protected launcher also supplies
+`project_scope` from its existing verified Native/Linear projection. This is
+an exact dictionary of `workspace_id`, `project_id` and `repository` only.
+When both OpenRouter lineage and stock inputs are unavailable, this scope
+allows separately enrolled Workers/OpenAI feeds to mount. It supplies no
+account identity, credentials, OpenRouter authority or provider enrollment.
+Any available provider lineage must match the supplied project scope.
 
 Workers source loading and feed mounting are optional. A failed mount retains
 the independently pinned original observer if its source loaded, while source

@@ -24,6 +24,32 @@ def enrolled_fixture():
 
 
 class AssessmentSiteReleaseTests(TestCase):
+    def test_project_scope_rejects_account_fields_foreign_project_and_provider_mismatch(self):
+        source = enrolled_fixture()
+        namespace = {}
+        exec(compile(render_site(source, sha256(source).hexdigest()), "successor", "exec"), namespace)
+        scope = {"workspace_id": "fixture-workspace", "project_id": "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0",
+                 "repository": "maldous/uif"}
+        cases = ({**scope, "account_sha256": "1" * 64}, {**scope, "project_id": "foreign"},
+                 {**scope, "workspace_id": ""}, scope)
+        for selected in cases:
+            with self.subTest(scope=selected):
+                class Core:
+                    def _load_workflow(self):
+                        return []
+
+                    async def _run_worker(self, *args, **kwargs):
+                        raise AssertionError("Legacy worker entered")
+
+                with self.assertRaises(ValueError):
+                    namespace["install_assessment"](
+                        derive=lambda **_: self.fail("No account rights may derive from project scope"),
+                        lineage=lambda: SimpleNamespace(**{**scope, "workspace_id": "different-workspace"}),
+                        discovery=object(), orchestrator=SimpleNamespace(Orchestrator=Core),
+                        publication=object(), project_scope=selected,
+                    )
+                self.assertFalse(Core._uif_managed_workflow_binding.ready)
+
     def test_failed_real_site_startup_cannot_leave_legacy_worker_available(self):
         namespace = {}
         source = enrolled_fixture()
@@ -68,7 +94,11 @@ class AssessmentSiteReleaseTests(TestCase):
     def test_workers_mount_failure_retains_original_observer(self):
         self.test_optional_provider_startup_failure_retains_stock_and_recovery(workers_mount=True)
 
-    def test_optional_provider_startup_failure_retains_stock_and_recovery(self, workers_mount=False):
+    def test_double_provider_failure_preserves_independently_enrolled_workers(self):
+        self.test_optional_provider_startup_failure_retains_stock_and_recovery(independent_provider=True)
+
+    def test_optional_provider_startup_failure_retains_stock_and_recovery(
+            self, workers_mount=False, independent_provider=False):
         source = enrolled_fixture()
         namespace = {}
         exec(compile(render_site(source, sha256(source).hexdigest()), "successor", "exec"), namespace)
@@ -102,6 +132,27 @@ class AssessmentSiteReleaseTests(TestCase):
 async def observe_original(*args, **kwargs):
     raise OSError('original remains unavailable')
 """
+        if independent_provider:
+            free_source = b"""from uif.provider_pool import ProviderRoute
+from uif.stokowski_dynamic_roster import ProviderEnrollment, EnrolledModelSource, QualifiedModel
+def project(*args):
+    raise AssertionError('A startup observation never projects an issue request')
+async def reserve(*args):
+    raise AssertionError('A startup observation never reserves inference')
+def mount_owner_model_set(release, *, roster, uid, credential_epoch, owner_sha):
+    owner = release.observe_owner
+    route = ProviderRoute('workers-test-assess', 'cloudflare', 'workers-ai', 'fixture-model',
+        owner_sha, '2'*64, credential_epoch, '4'*64, owner.workspace_id,
+        owner.project_id, owner.repository, frozenset({'assess'}))
+    enrollment = ProviderEnrollment(route.provider, route.client, route.client_build_sha256,
+        route.account_sha256, route.credential_epoch_sha256, route.workspace_id,
+        route.project_id, route.repository, route.roles)
+    accept = roster.bind_source(EnrolledModelSource(enrollment, project, None, reserve))
+    accept((QualifiedModel(route, object(), 130),), observed_at=100, expires_at=130)
+    return release
+async def observe_original(*args, **kwargs):
+    raise OSError('Fixture original remains unavailable')
+"""
 
         class MissingProviderPath:
             def __init__(self, value):
@@ -110,7 +161,7 @@ async def observe_original(*args, **kwargs):
             def read_bytes(self):
                 if self.value.endswith("stokowski_native_assess_recovery.py"):
                     return b"test-recovery"
-                if workers_mount and self.value.endswith("stokowski_workers_ai_free_cutoff.py"):
+                if (workers_mount or independent_provider) and self.value.endswith("stokowski_workers_ai_free_cutoff.py"):
                     return free_source
                 raise FileNotFoundError("optional provider absent")
 
@@ -153,22 +204,34 @@ async def observe_original(*args, **kwargs):
                 lineage=lambda: (_ for _ in ()).throw(FileNotFoundError()),
                 discovery=NormalProviderDiscovery((), clock=lambda: 100, interval=30, timeout=1),
                 orchestrator=orchestration, publication=object(),
-                stock_assessment_inputs=inputs,
+                stock_assessment_inputs=None if independent_provider else inputs,
+                project_scope={"workspace_id": route.workspace_id, "project_id": route.project_id,
+                               "repository": route.repository} if independent_provider else None,
                 author_runtime=SimpleNamespace(install_roster=install_roster),
             )
         release = captured["release"]
         self.assertEqual(release.native_stage_policies, dict(NATIVE_STAGE_POLICIES))
         self.assertEqual(release.native_managed_projects, frozenset({"UIF"}))
         self.assertTrue(Core._uif_managed_workflow_binding.ready)
-        self.assertIs(release.stock_assessment.owner, release.observe_owner)
-        if workers_mount:
+        if independent_provider:
+            self.assertIsNone(release.stock_assessment)
+            self.assertEqual([row.route.provider for _, row in release.model_roster._current().values()], ["cloudflare"])
+            self.assertEqual(release.observe_owner.routes, ())
+            self.assertIsNone(release.ordinary_assessment_authority)
+        else:
+            self.assertIs(release.stock_assessment.owner, release.observe_owner)
+        if workers_mount or independent_provider:
             self.assertTrue(callable(captured["recovery"]["workers"]))
         else:
             self.assertIsNone(captured["recovery"]["workers"])
         self.assertIsNone(captured["recovery"]["openai"])
         self.assertEqual(count, 0)
-        self.assertNotIn("feed mounted", log.getvalue())
-        self.assertIn("feed unavailable" if workers_mount else "source unavailable", log.getvalue())
+        if independent_provider:
+            self.assertIn("Workers Free Assess model-set feed mounted", log.getvalue())
+            self.assertIn("OpenRouter assessment lineage unavailable", log.getvalue())
+        else:
+            self.assertNotIn("feed mounted", log.getvalue())
+            self.assertIn("feed unavailable" if workers_mount else "source unavailable", log.getvalue())
 
     def test_successor_package_pins_are_derived_from_exact_bytes(self):
         source = enrolled_fixture()
