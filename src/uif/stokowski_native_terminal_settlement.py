@@ -59,11 +59,16 @@ class ProtectedNativeTerminalPort:
     checks Core custody; it is NOT a substitute for that owner boundary or an
     atomic Linear state predicate. read_original authenticates the same exact
     operation independently, including lost responses and explicit refusals.
+
+    Optional preflight performs readiness reads only and returns exactly True
+    when a fresh terminal effect may be contemplated. A wait/failure occurs
+    before intent persistence; retained originals never re-enter this hook.
     """
     project: str
     repository: str
     submit: Callable[[ProtectedNativeTerminalRequest], Awaitable[None]]
     read_original: Callable[[NativeTerminalOriginal], Awaitable[NativeTerminalReceipt | None]]
+    preflight: Callable[[NativeTerminalOriginal], Awaitable[bool]] | None = None
 
 
 def _terminal_target(target, config, resolve_linear_state):
@@ -95,7 +100,8 @@ def install_native_terminal_settlement(orchestrator, publication, port, *, resol
     """
     require((port is None or type(port) is ProtectedNativeTerminalPort
              and (port.project, port.repository) == (selected_project, selected_repository)
-             and callable(port.submit) and callable(port.read_original))
+             and callable(port.submit) and callable(port.read_original)
+             and (port.preflight is None or callable(port.preflight)))
             and (selected_project, selected_repository) == ('UIF', 'maldous/uif')
             and callable(resolve_linear_state) and (admits_issue is None or callable(admits_issue)),
             'native_terminal_owner_binding')
@@ -207,7 +213,14 @@ def install_native_terminal_settlement(orchestrator, publication, port, *, resol
             if retained is None:
                 require(initial.state not in owner.cfg.terminal_linear_states(),
                         'native_terminal_external_state_not_native_receipt')
-                # Persist before the owner sees the request. A crash here requires
+                if port.preflight is not None:
+                    require(await port.preflight(original) is True, 'native_terminal_readiness_pending')
+                    observed, initial = await evidence()
+                    require(observed == original and not record.get('attempted')
+                            and 'native_terminal_original' not in record
+                            and initial.state not in owner.cfg.terminal_linear_states(),
+                            'native_terminal_readiness_changed')
+                # Persist before the owner receives an effect request. A crash here requires
                 # reconciliation, never guessing that no write occurred.
                 record.update(native_terminal_original=asdict(original), attempted=True)
                 owner._save_settlement(issue, record)

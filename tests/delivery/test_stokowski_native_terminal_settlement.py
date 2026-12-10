@@ -1,7 +1,7 @@
 """Standalone owner-port qualification: no real Linear or authority writes."""
 import asyncio
 from copy import deepcopy
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -180,6 +180,92 @@ class TerminalSettlementTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('native_terminal_original', self.saves[0])
         self.assertEqual(self.fallback_calls, 0)
         self.tracker.update_issue_state.assert_not_awaited()
+
+    def install_preflight(self, preflight):
+        self.Core._resume_settlement = self.predecessor
+        install_native_terminal_settlement(self.Core, self.publication,
+            replace(self.port, preflight=preflight), resolve_linear_state=lambda key, _: key)
+
+    async def test_readiness_wait_is_pre_intent_and_later_poll_can_submit_once(self):
+        ready = False
+
+        async def preflight(original):
+            self.assertNotIn('native_terminal_original', self.record)
+            self.assertFalse(self.record.get('attempted', False))
+            self.assertEqual(original.candidate, self.binding['candidate'])
+            return ready
+
+        prepare = AsyncMock(side_effect=preflight)
+        self.install_preflight(prepare)
+        self.assertFalse(await self.settle())
+        self.assertNotIn('native_terminal_original', self.record)
+        self.assertNotIn('attempted', self.record)
+        self.submit.assert_not_awaited()
+        self.read.assert_not_awaited()
+        self.assertEqual(self.saves, [])
+        ready = True
+        self.assertTrue(await self.settle())
+        self.submit.assert_awaited_once()
+        self.assertEqual(prepare.await_count, 2)
+
+    async def test_cancelled_or_failed_readiness_never_creates_effect_intent(self):
+        prepare = AsyncMock(side_effect=ValueError('deployment readback not ready'))
+        self.install_preflight(prepare)
+        self.assertFalse(await self.settle())
+        self.assertNotIn('native_terminal_original', self.record)
+        self.assertNotIn('attempted', self.record)
+        prepare.side_effect = asyncio.CancelledError
+        with self.assertRaises(asyncio.CancelledError):
+            await self.settle()
+        self.assertNotIn('native_terminal_original', self.record)
+        self.assertNotIn('attempted', self.record)
+        self.submit.assert_not_awaited()
+
+    async def test_waiting_readiness_can_resume_on_a_cold_owner(self):
+        self.install_preflight(AsyncMock(return_value=False))
+        self.assertFalse(await self.settle())
+        saved = deepcopy(self.record)
+        self.assertNotIn('attempted', saved)
+        self.submit.assert_not_awaited()
+        # A new owner loads the same retained publication settlement. No
+        # terminal original was persisted and no effect was submitted.
+        self.setUp()
+        self.record.clear()
+        self.record.update(saved)
+        self.install_preflight(AsyncMock(return_value=True))
+        self.assertTrue(await self.settle())
+        self.submit.assert_awaited_once()
+
+    async def test_retained_unknown_original_skips_readiness_and_never_resubmits(self):
+        prepare = AsyncMock(return_value=True)
+        self.install_preflight(prepare)
+        self.submit_mode = 'lost'
+        self.assertFalse(await self.settle())
+        original = self.submitted[0]
+        prepare.side_effect = AssertionError('retained original must only reconcile')
+        self.assertFalse(await self.settle())
+        self.issue.state = 'Done'
+        self.receipt = self.make_receipt(original)
+        self.assertTrue(await self.settle())
+        prepare.assert_awaited_once()
+        self.submit.assert_awaited_once()
+
+    async def test_readiness_cannot_commit_after_custody_or_publication_changes(self):
+        async def preflight(_):
+            self.owner.pool.is_paused = lambda _: True
+            return True
+
+        self.install_preflight(preflight)
+        self.assertFalse(await self.settle())
+        self.assertNotIn('native_terminal_original', self.record)
+        self.submit.assert_not_awaited()
+
+    async def test_legacy_attempted_original_never_reenters_readiness(self):
+        prepare = AsyncMock(return_value=True)
+        self.install_preflight(prepare)
+        self.record['attempted'] = True
+        self.assertEqual(await self.settle(), 'predecessor')
+        prepare.assert_not_awaited()
 
     async def test_lost_ack_reconciles_same_original_without_resubmit(self):
         self.submit_mode = 'lost'
