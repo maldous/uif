@@ -7,11 +7,14 @@ No working-source file, issue comment or publication receipt is manufactured.
 from dataclasses import replace
 from functools import wraps
 import os
+import json
+from pathlib import Path
 import stat
 
 from uif.native_model_adapter import Unavailable
 from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
 from uif.stokowski_scoped_author_permission import scoped_author_admission
+from uif.stokowski_native_provider_runner import NativeStage
 
 
 def _state_namespace(admission):
@@ -90,6 +93,62 @@ def _install_source_view():
     OrdinaryRouteOwner.bind=bind
 
 
+
+def _scoped_prompt(prompt,runner,cfg,workspace,issue,attempt):
+    """Describe only the live typed Root grant already proven by permission."""
+    if runner!='codex' or cfg.permission_mode not in ('auto','workspace-write'):
+        return prompt
+    prefix='## Current native controller stage binding\n'
+    if not prompt.startswith(prefix):return prompt
+    try:binding=json.loads(prompt[len(prefix):].split('\n',1)[0])
+    except (ValueError,TypeError):raise Unavailable('Scoped Author prompt binding is malformed')
+    if binding.get('project')!='UIF' or binding.get('stage')!='investigate':return prompt
+    stage=NativeStage(issue.id,issue.identifier,'investigate','author',binding.get('run'),
+        attempt.attempt or 0,binding.get('scope_sha256'),cfg.permission_mode,Path(workspace),managed=True)
+    admission=scoped_author_admission(stage)
+    if admission is None:return prompt  # Unselected legacy work retains its inputs.
+    info=admission.workspace.stat(follow_symlinks=False)
+    if (admission.workspace.resolve(strict=True)!=admission.workspace
+            or (info.st_dev,info.st_ino)!=admission.workspace_directory
+            or binding.get('issue_uuid')!=issue.id or binding.get('identifier')!=issue.identifier):
+        raise Unavailable('Scoped Author prompt placement changed')
+    source=admission.assignment.source
+    observed={'schema':'uif.scoped-author-effective-input/1','issue_id':issue.id,
+        'identifier':issue.identifier,'scope_sha256':stage.scope_sha256,'stage':'investigate',
+        'run':stage.run,'attempt':stage.attempt,'effective_permission_mode':cfg.permission_mode,
+        'workspace':str(admission.workspace),'workspace_directory':list(admission.workspace_directory),
+        'approved_relative_paths':list(admission.approved_paths),'repository':source.repository,
+        'integration_branch':source.branch,'prepared_commit':source.head,'prepared_tree':source.tree,
+        'placement_sha256':admission.placement_sha256,
+        'authority':'existing enrolled Control writable decision and verified Native placement'}
+    task={'title':issue.title,'description':issue.description or ''}
+    return prompt+('\n\n## Effective enrolled Author input\n'+json.dumps(observed,sort_keys=True)
+        +'\nThe earlier configured plan declaration describes workflow configuration. '
+        'For THIS exact Author invocation, the enrolled owner has verified workspace-write '
+        'at the prepared source and inode above. Make product changes only to the exact '
+        'approved relative paths. This input describes the existing grant; it creates no '
+        'new authority. Keep all other sandbox, source, custody and lifecycle checks. '
+        'Do not write Git metadata, switch/reset/fetch source, access '
+        'credentials or perform network, publication, deployment, acceptance or Linear '
+        'state changes. The existing controller owns those separately. Run relevant '
+        'available local checks; report unavailable evidence honestly. Return the normal '
+        'structured stage report, including remaining original requirements. A completed '
+        'Author stage is not deployed or accepted delivery.\n'
+        +'\n## Exact current Linear user task\n'+json.dumps(task,ensure_ascii=False,sort_keys=True)+'\n')
+
+
+def _install_prompt_view(orchestration):
+    previous=orchestration.run_turn
+    if getattr(previous,'_scoped_root_prompt_view',False):return previous
+    @wraps(previous)
+    async def run(runner,cfg,hooks,prompt,workspace,issue,attempt,on_event=None,on_pid=None,env=None):
+        grounded=_scoped_prompt(prompt,runner,cfg,workspace,issue,attempt)
+        return await previous(runner,cfg,hooks,grounded,workspace,issue,attempt,
+            on_event=on_event,on_pid=on_pid,env=env)
+    run._scoped_root_prompt_view=True
+    orchestration.run_turn=run
+    return run
+
 def bind_scoped_source_ports(ports):
     """Wrap only the already-enrolled Foo post-roster permission installer."""
     from uif.stokowski_foo_author_runtime import FooAuthorRuntimePorts
@@ -97,7 +156,13 @@ def bind_scoped_source_ports(ports):
         raise ValueError('Expected the enrolled Foo scoped permission installer')
     install_permission=ports.install_permission
     def install(orchestration,publication,prepared):
+        # Install inside the permission wrapper: it establishes the actual
+        # typed admission and effective mode before this input is constructed.
+        previous=orchestration.run_turn
+        wrapper=_install_prompt_view(orchestration)
         installed=install_permission(orchestration,publication,prepared)
+        if installed is not True and orchestration.run_turn is wrapper:
+            orchestration.run_turn=previous
         if installed is True:_install_source_view()
         return installed
     return replace(ports,install_permission=install)
