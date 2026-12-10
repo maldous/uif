@@ -137,3 +137,52 @@ class CandidateCheckpointTests(IsolatedAsyncioTestCase):
    lambda *args:(self.issue.id,workspace,'0'*64,self.fx.route))
   with self.assertRaises(Unavailable):Core()._save_settlement(self.issue,record)
   self.assertEqual(len(calls),1)
+
+ async def test_stock_original_uses_real_remote_current_object_after_prior_checks(self):
+  from uif.stokowski_cloudflare.remote_authority import RemoteAuthority
+  from uif.stokowski_cloudflare.native_composition import NativeComposition
+  from uif.stokowski_normal_candidate_checkpoint import install_stock_author_original_retention
+  claim=self.composition.remote.read_claim.return_value;grant=self.admission.assignment
+  calls=[];remote_record=[claim]
+  def request(path,body,**kwargs):
+   calls.append((path,body))
+   if path=='/v1/claim/read':return asdict(remote_record[0])
+   self.assertEqual(path,'/v1/project/read')
+   key=grant.scope.key
+   return {'binding':{'project':'UIF','workspace_id':key.workspace_id,'project_id':key.project_id,
+    'repository_id':grant.scope.repository_id,'repository':grant.source.repository},'evidence_sha256':'a'*64}
+  remote=RemoteAuthority(NS(request=request),native=self.composition.remote.identity,quota_issuer=None,route=None,
+   repository_id='different-offmenu-repository',workspace_id=grant.scope.key.workspace_id,
+   project_id='different-offmenu-project',clock=lambda:datetime.now(timezone.utc))
+  original=remote.read_claim('UIF',claim.attempt_id,True)
+  latest=remote.read_claim('UIF',claim.attempt_id,True)
+  self.assertEqual(original,latest);self.assertIsNot(original,latest)
+  self.assertFalse(remote.verify_claim(remote.identity,original))
+  composition=object.__new__(NativeComposition);composition.remote=remote
+  composition._writable_author_runtime=NS(resolve_author_admission=lambda current:
+   self.admission if remote.verify_claim(remote.identity,current) else None)
+  composition._running=ContextVar('real-original-retention-test',default=(grant,original))
+  composition._uif_canary_stock_author_owner=NS(sender_ports=NS(read_terminal_route=lambda *args:self.fx.route))
+  workspace=self.root
+  class Core:
+   project_name='UIF'
+   def _settlement_path(self,issue):return workspace
+   def _save_settlement(self,issue,record):publication.save(workspace,Path('.stokowski/settlement.json'),record)
+  install_stock_author_original_retention(NS(Orchestrator=Core),publication,composition)
+  publication.save(workspace,Path('.stokowski/settlement.json'),{})
+  record={k:v for k,v in self.record.items() if k not in (ORDINARY_FIELD,'provider_receipt','session_id')}
+  record['provider_intent']={**record['provider_intent'],'selected_route':{**asdict(self.fx.route),'roles':sorted(self.fx.route.roles)}}
+  Core()._save_settlement(self.issue,record)
+  saved=publication.read(workspace,Path('.stokowski/settlement.json'))
+  self.assertEqual(saved[ORDINARY_FIELD]['disposition'],'unresolved')
+  self.assertEqual(saved[ORDINARY_FIELD]['intent'],record['provider_intent'])
+  self.assertTrue(remote.verify_claim(remote.identity,remote._verified_claim.get()))
+  self.assertEqual([path for path,_ in calls],['/v1/claim/read','/v1/project/read']*3)
+  # Same-principal current reads do not authorize a replacement fence or an
+  # expired original. Neither failure alters the genuine retained preimage.
+  before=(workspace/'.stokowski/settlement.json').read_bytes()
+  for changed in (replace(claim,lease=replace(claim.lease,fence=replace(claim.lease.fence,generation=2))),
+                  replace(claim,lease=replace(claim.lease,expires_at=1))):
+   remote_record[0]=changed
+   with self.assertRaises(Hold):Core()._save_settlement(self.issue,dict(record))
+   self.assertEqual((workspace/'.stokowski/settlement.json').read_bytes(),before)

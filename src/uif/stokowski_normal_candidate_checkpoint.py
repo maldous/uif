@@ -29,13 +29,20 @@ def install_stock_author_original_retention(orchestration,publication,compositio
         if owner.project_name!='UIF':return None
         pair=composition._running.get()
         if pair is None:return None
-        grant,claim=pair
+        grant,original=pair
         if grant.scope.key.issue_id!=issue.id:return None
         intent=record.get('provider_intent')
         if (record.get('state')!='investigate' or type(intent) is not dict
                 or (intent.get('role'),intent.get('client'))!=('author','codex')):
             return (issue.id,owner._settlement_path(issue),None,None)
+        require(type(original) is NativeClaim, 'normal_candidate_stock_original_claim')
+        # The inherited claim locates this original. RemoteAuthority verifies
+        # the exact object returned by its latest authenticated read; ordinary
+        # current/permission checks can legitimately supersede that object.
+        claim=composition.remote.read_claim(original.project,original.attempt_id,True)
         require(type(claim) is NativeClaim
+            and (claim.project,claim.attempt_id,claim.lease.fence)==
+                (original.project,original.attempt_id,original.lease.fence)
             and composition.remote.verify_claim(composition.remote.identity,claim) is True,
             'normal_candidate_stock_original_claim')
         admission=composition.resolve_writable_author_admission(claim)
