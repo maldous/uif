@@ -55,3 +55,15 @@ class NativeRetargetTests(unittest.TestCase):
                     [*sources,dict(sources[0])], [dict(sources[0],after_sha256='f'*64),sources[1]]):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 r.organic_predecessor(role,dict(deployment,effects=bad),canonical)
+
+    def test_terminal_wrapper_retargets_only_its_pinned_predecessor(self):
+        raw=("from pathlib import Path\nBASE=Path("+repr(str(r.OUTER_TARGET.parent))+")\nPREVIOUS='"+'1'*64
+             +"'\ndef previous():\n    path=BASE/'native-site.successor-placement-v1.py'\n    return path,PREVIOUS\n"
+             +"def get_inputs(**data):\n    return previous(),data\n").encode()
+        path,pin=r.terminal_role_predecessor(raw)
+        result=r.source_loader(raw,old_path=path.name,old_sha256=pin,new_path='native-site.coding-class-placement-v3.py',new_sha256='2'*64)
+        self.assertEqual(ast.dump(ast.parse(raw).body[-1]),ast.dump(ast.parse(result).body[-1]))
+        self.assertIn(b'native-site.coding-class-placement-v3.py',result)
+        self.assertIsNone(r.terminal_role_predecessor(b'def _owner():\n    return None\n'))
+        with self.assertRaises(ValueError):
+            r.terminal_role_predecessor(raw.replace(path.name.encode(),b'other.py'))

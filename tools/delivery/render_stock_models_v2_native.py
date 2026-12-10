@@ -119,3 +119,35 @@ def organic_predecessor(role_manifest, deployment, canonical):
     if not set(canonical).issubset(updated):
         raise ValueError("Organic deployment did not include both canonical sources")
     return {**role_manifest, "effects": list(targets.values())}
+
+
+def terminal_role_predecessor(raw):
+    """Identify the selected terminal wrapper's single protected predecessor."""
+    tree = ast.parse(checked_python(raw))
+    functions = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "previous"]
+    if not functions:
+        return None
+    if len(functions) != 1:
+        raise ValueError("Ambiguous terminal role predecessor")
+    def assignments_to(statements, name):
+        return [node.value for node in statements if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == name for target in node.targets)]
+
+    assignments = assignments_to(functions[0].body, "path")
+    if len(assignments) != 1:
+        raise ValueError("Missing terminal role predecessor path")
+    expr = assignments[0]
+    if not (isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Div) and
+            isinstance(expr.left, ast.Name) and expr.left.id == "BASE" and
+            isinstance(expr.right, ast.Constant) and expr.right.value == "native-site.successor-placement-v1.py"):
+        raise ValueError("Unknown terminal role predecessor")
+    bases = assignments_to(tree.body, "BASE")
+    expected_base = ast.parse(f"Path({str(OUTER_TARGET.parent)!r})", mode="eval").body
+    if len(bases) != 1 or ast.dump(bases[0]) != ast.dump(expected_base):
+        raise ValueError("Unexpected terminal role source directory")
+    import re
+    pins = assignments_to(tree.body, "PREVIOUS")
+    pin = pins[0].value if len(pins) == 1 and isinstance(pins[0], ast.Constant) else None
+    if not isinstance(pin, str) or not re.fullmatch(r"[0-9a-f]{64}", pin):
+        raise ValueError("Missing protected terminal role predecessor pin")
+    return OUTER_TARGET.parent / expr.right.value, pin
