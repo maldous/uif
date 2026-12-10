@@ -11,7 +11,10 @@ effects, then executes the complete Core workflow and distinct refill. It does
 not exercise the new standing Control issuer. The second and third scenarios execute
 that real issuer, SQLite authority, standing-scope guard, Unix serialization,
 Native proof installation and the actual scoped continuation through native
-report/worker exit into independent-review admission. It does not claim the
+report/worker exit into independent-review admission. Their local candidate is
+prepared by the real pre-Control checkpoint helper from the retained unresolved
+Author original and sealed Stock result; no manual checkpoint or report seed is
+used, and repeated preparation/Review entry preserves the same commit. It does not claim the
 entire downstream workflow ran under that new standing claim. Generation two
 registers a genuine false stopped completion in the fixture Authority, releases
 it, CAS-grants and reclaims, restores Review on the same fence, and verifies
@@ -485,8 +488,6 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
             result=await sender.invoke(fixture.call)
         self.assertEqual((root/'proof.md').read_text(),'proved postimage\n')
         self.assertIsNotNone(result.author_receipt)
-        binding=publication.checkpoint(root,issue,1,{
-            'role':'review','repo':'maldous/uif','base':'develop','origin':'https://github.com/maldous/uif.git'},[])
         info=root.stat()
         key=LinearKey(fixture.workspace_id,fixture.project_id,issue.id)
         scope=Scope('1447590493',key)
@@ -597,6 +598,58 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
             ('investigate',first.attempt_id),('independent-review','review-original'),('publish','publish-original')),
             True,False)
         plan=ApprovedNormalDeliveryPlan(admission,delivery)
+        composition=NativeComposition(remote,'/fixture/selected-native')
+        owner=orchestrator.Orchestrator(root.parent/'workflow.yaml','UIF')
+        owner.workflow=config.WorkflowDefinition(config.ServiceConfig(workspace=config.WorkspaceConfig(
+            root=str(root.parent)),tracker=config.TrackerConfig(project_slug='fixture'),
+            delivery={'repo':'maldous/uif','base':'develop','origin':'https://github.com/maldous/uif.git'},
+            states={'investigate':config.StateConfig(name='investigate',runner='codex',session='fresh',
+                permission_mode='auto',transitions={'complete':'independent-review'}),
+                'independent-review':config.StateConfig(name='independent-review',runner='codex',
+                    session='fresh',permission_mode='plan',publication={'role':'review'})}),'')
+        attempt=models.RunAttempt(issue.id,issue.identifier,state_name='investigate',session_id=result.session_id)
+        attempt.status='succeeded';attempt.result_text=result.text;attempt.workspace_path=str(root)
+        route={**asdict(fixture.route),'roles':sorted(fixture.route.roles)}
+        attempt.native_provider_receipt={'route_id':fixture.route.route_id,'client':fixture.route.client,
+            'model':fixture.route.model,'invocation':result.turn.invocation,'role':'author',
+            'selected_route':route,'session_id':result.session_id,
+            'author_workspace_receipt':encode_native_author_receipt(result.author_receipt).decode(),
+            'stock_author_proof':asdict(result.stock_author_proof)}
+        owner.running[issue.id]=attempt
+        owner._tasks[issue.id]=asyncio.current_task();owner.claimed.add(issue.id)
+        owner._issue_current_state[issue.id]='investigate';owner._issue_state_runs[issue.id]=1
+        # Use the installed Native receipt-preservation seam when hydrating the
+        # already captured terminal; do not fabricate a successful settlement.
+        self.enterContext(patch.object(orchestrator.Orchestrator,'_new_settlement',
+                                      orchestrator.Orchestrator._new_settlement))
+        install_provider_runner(orchestrator,publication,AsyncMock(return_value=None),
+                                managed_projects=frozenset({'UIF'}))
+        from uif.stokowski_trial_original import retain_trial_original
+        self.enterContext(patch.object(orchestrator.Orchestrator,'_save_settlement',orchestrator.Orchestrator._save_settlement))
+        retain_trial_original(orchestrator,publication,issue_id=issue.id,workspace=root,scope=scope_sha,route=fixture.route,ordinary=True)
+        original=owner._new_settlement(issue,attempt)
+        original.update(scoped_author_original={'attempt_id':first.attempt_id,'scope_sha256':scope_sha,
+            'workspace_sha256':admission.placement_sha256},scoped_author_delivery=True)
+        attempt.settlement_record=original
+        from stokowski.pool import ConcurrencyPool
+        owner.pool=ConcurrencyPool(global_cap=1,per_project_caps={'UIF':1})
+        self.assertTrue(owner.pool.try_claim('UIF'))
+        owner._slot_held.add(issue.id)
+        owner._linear=SimpleNamespace(fetch_issue=AsyncMock(return_value=issue),fetch_comments=AsyncMock(return_value=[]),
+            _graphql=AsyncMock(return_value={'issue':{'comments':{'nodes':[],'pageInfo':{'hasNextPage':False}}}}))
+        from uif.stokowski_normal_candidate_checkpoint import prepare_normal_author_candidate
+        async def prepare_candidate(owner,issue,attempt,admission):
+            return await prepare_normal_author_candidate(composition=composition,publication=publication,
+                port=fixture.port,owner=owner,issue=issue,attempt=attempt,admission=admission)
+        self.assertFalse((root/publication.BINDING).exists())
+        self.assertEqual(publication.read(root,Path('.stokowski/settlement.json'))[
+            'uif1359_ordinary_author_original']['disposition'],'unresolved')
+        binding=await prepare_candidate(owner,issue,attempt,admission)
+        prepared_head=fixture.git('rev-parse','HEAD')
+        self.assertEqual(binding['candidate'],prepared_head)
+        self.assertEqual(await prepare_candidate(owner,issue,attempt,admission),binding)
+        self.assertEqual(fixture.git('rev-parse','HEAD'),prepared_head)
+        self.assertFalse(attempt.report_posted)
         candidate=NativeNormalDeliveryCandidate(validated_git_publication_binding(binding),
             fixture.git('rev-parse','HEAD^{tree}'),first.attempt_id,
             sha256(encode_native_author_receipt(result.author_receipt)).hexdigest(),
@@ -642,7 +695,6 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
         verify_normal_delivery_continuation(proof,admission=admission,remote=remote,
             control_identity=control,installation_sha256=installation)
         self.assertEqual(remote.read_claim('UIF',issue.id,False).lease,original_claim.lease)
-        composition=NativeComposition(remote,'/fixture/selected-native')
         config_sha=sha256((root/'.git/config').read_bytes()).hexdigest()
         template={'project':'UIF','grant_sha256':proof.predecessor_grant_sha256,'assignment':{
             'attempts':[first.attempt_id],'scope_sha256':scope_sha,'source':asdict(source),
@@ -654,35 +706,6 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
             composition._provisioned_record=lambda *_:self.fail('Reclaimed restore consulted first provisioned row')
             composition.observe_writable_author_workspace=lambda claim,locator:(admission,{
                 'workspace':placement,'workspace_receipt_sha256':digest(placement)})
-        owner=orchestrator.Orchestrator(root.parent/'workflow.yaml','UIF')
-        owner.workflow=config.WorkflowDefinition(config.ServiceConfig(workspace=config.WorkspaceConfig(
-            root=str(root.parent)),tracker=config.TrackerConfig(project_slug='fixture'),
-            delivery={'repo':'maldous/uif','base':'develop','origin':'https://github.com/maldous/uif.git'},
-            states={'investigate':config.StateConfig(name='investigate',runner='codex',session='fresh',
-                permission_mode='auto',transitions={'complete':'independent-review'}),
-                'independent-review':config.StateConfig(name='independent-review',runner='codex',
-                    session='fresh',permission_mode='plan',publication={'role':'review'})}),'')
-        attempt=models.RunAttempt(issue.id,issue.identifier,state_name='investigate',session_id=result.session_id)
-        attempt.status='succeeded';attempt.result_text=result.text;attempt.workspace_path=str(root)
-        route={**asdict(fixture.route),'roles':sorted(fixture.route.roles)}
-        attempt.native_provider_receipt={'route_id':fixture.route.route_id,'client':fixture.route.client,
-            'model':fixture.route.model,'invocation':result.turn.invocation,'role':'author',
-            'selected_route':route,'session_id':result.session_id,
-            'author_workspace_receipt':encode_native_author_receipt(result.author_receipt).decode(),
-            'stock_author_proof':asdict(result.stock_author_proof)}
-        owner.running[issue.id]=attempt
-        owner._tasks[issue.id]=asyncio.current_task();owner.claimed.add(issue.id)
-        owner._issue_current_state[issue.id]='investigate';owner._issue_state_runs[issue.id]=1
-        # Use the installed Native receipt-preservation seam when hydrating the
-        # already captured terminal; do not fabricate a successful settlement.
-        self.enterContext(patch.object(orchestrator.Orchestrator,'_new_settlement',
-                                      orchestrator.Orchestrator._new_settlement))
-        install_provider_runner(orchestrator,publication,AsyncMock(return_value=None),
-                                managed_projects=frozenset({'UIF'}))
-        original=owner._new_settlement(issue,attempt)
-        original.update(scoped_author_original={'attempt_id':first.attempt_id,'scope_sha256':scope_sha,
-            'workspace_sha256':admission.placement_sha256},scoped_author_delivery=True)
-        attempt.settlement_record=original
         current=composition.install_normal_delivery(owner,issue,attempt,proof)
         self.assertEqual(current.lease,original_claim.lease)
         admitted=composition.ordinary_admissions('UIF',issue.id,scope_sha)
@@ -714,7 +737,8 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
         callbacks=bind_normal_delivery_runtime(composition=composition,installation_sha256=installation,
             control_identity=control,read_approved_plan=lambda hint:plan,
             review_owner_ready=lambda plan:True,publisher_owner_ready=lambda plan:True,
-            read_control=client,read_admission=lambda *_:admission,scope_for=publication.scope)
+            read_control=client,read_admission=lambda *_:admission,scope_for=publication.scope,
+            prepare_candidate=prepare_candidate,publication=publication)
         async def legacy_settle(*_):raise AssertionError('ordinary delivery entered Author-only settlement')
         policy={'provider_mode':'codex','projects':['UIF'],'accounts':dict(zip(
             ('UIF','OffMenu','ANQR','CIX','CQ'),(letter*32 for letter in 'abcde'))),'admissions':{}}
@@ -732,6 +756,9 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls.count(('control','/v1/ordinary/delivery/continue')),1)
         self.assertEqual(owner._issue_current_state[issue.id],'independent-review')
         self.assertTrue(posts)
+        self.assertEqual(fixture.git('rev-parse','HEAD'),prepared_head,
+            'Control reply recovery or Review entry created a second checkpoint')
+        self.assertEqual(publication.read(root,publication.BINDING),binding)
         retained=publication.read(root,Path('.stokowski/settlement.json'))
         self.assertEqual((retained['state'],retained['phase'],retained['target']),
                          ('investigate','complete','independent-review'))
