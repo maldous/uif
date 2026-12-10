@@ -1,3 +1,4 @@
+import { continueNormalDelivery, readNormalDelivery, readNormalCurrent, readNormalOriginal, readNormalInitialOriginal, normalDeliverySelected } from './normal-delivery.mjs';
 import { deriveFreshAssessmentCommentFromVerifiedOriginal, deriveInvestigationCommentFromVerifiedOriginal } from './fresh-assessment-report.mjs';
 import {
   need,
@@ -31,6 +32,8 @@ import * as sourceOverlay from './source-overlay.mjs';
 import { readOpenRouterKey, readOpenRouterGeneration, openRouterQuoteWindows } from './openrouter-metadata.mjs';
 
 const tables = [
+  'CREATE TABLE IF NOT EXISTS normal_deliveries (issue TEXT PRIMARY KEY, control_session TEXT NOT NULL, request_id TEXT NOT NULL, body TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS normal_delivery_receipts (peer TEXT NOT NULL, id TEXT NOT NULL, issue TEXT NOT NULL, fingerprint TEXT NOT NULL, PRIMARY KEY(peer,id))',
   ...sourceOverlay.sourceTables,
   'CREATE TABLE IF NOT EXISTS installation (singleton INTEGER PRIMARY KEY CHECK(singleton=1), realm TEXT NOT NULL, anchor TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS authorizations (kind TEXT NOT NULL,id TEXT NOT NULL,realm TEXT NOT NULL,PRIMARY KEY(kind,id))',
@@ -168,8 +171,12 @@ export class Authority {
       quotaVerifier,
       openRouter,
       trust = null,
+      normalDelivery = null,
+      normalDeliveryReleaseSHA = null,
     } = {},
   ) {
+    this.normalDelivery = normalDelivery;
+    this.normalDeliveryReleaseSHA = normalDeliveryReleaseSHA;
     this.store = storage;
     this.sql = storage.sql;
     // Runtime lookup is not part of the existing commissioning digest or trust anchor.
@@ -1237,6 +1244,18 @@ export class Authority {
       need(record, 'morgan_dispatch_absent', 404);
       return JSON.parse(record.body);
     }
+    if (path.startsWith('/v1/ordinary/delivery/'))
+      need(normalDeliverySelected(this),'normal_delivery_edition_unselected',503);
+    if (path === '/v1/ordinary/delivery/initial-original')
+      return readNormalInitialOriginal(this, body, peer);
+    if (path === '/v1/ordinary/delivery/original')
+      return readNormalOriginal(this, body, peer);
+    if (path === '/v1/ordinary/delivery/current')
+      return readNormalCurrent(this, body, peer);
+    if (path === '/v1/ordinary/delivery/read')
+      return readNormalDelivery(this, body, peer);
+    if (path === '/v1/ordinary/delivery/continue')
+      return continueNormalDelivery(this, path, body, peer);
     if (path === '/v1/grant') {
       only(peer, 'control');
       fields(body, 'request_id', 'grant', 'previous_sha256',

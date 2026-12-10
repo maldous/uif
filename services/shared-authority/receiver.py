@@ -2,6 +2,7 @@
 import base64, fcntl, hashlib, http.server, json, os, re, select, socket, socketserver
 import stat, struct, subprocess, sys, threading
 from pathlib import Path
+from foo_normal_delivery_pins import ROLES as NORMAL_DELIVERY_ROLES, pinned_normal_delivery_original, normal_delivery_standing
 
 os.umask(0o077)
 
@@ -269,6 +270,10 @@ def local_linear_bound(envelope):
             and type(value['linear_credential']) is str
             and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', value['linear_credential']) is not None)
 
+def normal_delivery_packet_required(path):
+    # Shared legacy routes retain their independently pinned original path.
+    return path in NORMAL_DELIVERY_ROLES and path not in ISSUER_ROLES
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def setup(self):
         self.request.settimeout(6); super().setup()
@@ -284,7 +289,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not re.fullmatch(r'/v1/[a-z/-]+',path) or (self.command=='GET')!=(path=='/v1/status'):
             return self.fail(404,'authority_route')
         linear_bound = getattr(self.server, 'linear_bound', False)
-        if path not in {'/v1/status','/v1/project/read','/v1/control','/v1/startup/read','/v1/transition/original','/v1/claim/read','/v1/claim/no-write','/v1/native/assignment/read','/v1/renew','/v1/completion/read','/v1/release',ASSESS_ATTEST,ASSESS_REGISTER,AUTHOR_ATTEST,AUTHOR_REGISTER} and path not in ISSUER_ROLES and not (linear_bound and path in LOCAL_LINEAR_ROUTES):
+        if path not in {'/v1/status','/v1/project/read','/v1/control','/v1/startup/read','/v1/transition/original','/v1/claim/read','/v1/claim/no-write','/v1/native/assignment/read','/v1/renew','/v1/completion/read','/v1/release',ASSESS_ATTEST,ASSESS_REGISTER,AUTHOR_ATTEST,AUTHOR_REGISTER} and path not in ISSUER_ROLES and path not in NORMAL_DELIVERY_ROLES and not (linear_bound and path in LOCAL_LINEAR_ROUTES):
             return self.fail(503,'candidate_paused')
         # Effects must bind actual sender/verifier ports, not the claim-only receiver.
         if path.startswith(('/v1/send','/v1/provider/','/v1/linear/')) and not (linear_bound and path in LOCAL_LINEAR_ROUTES):
@@ -301,7 +306,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if int(sizes[0])>cap: return self.fail(413,'authority_body_limit')
             data=self.rfile.read(int(sizes[0]))
             if len(data)!=int(sizes[0]): return self.fail(400,'authority_incomplete_body')
-            if path in ISSUER_ROLES and path != '/v1/transition/original' and not pinned_engineering_original(path, self.server.caller_uid, data):
+            legacy_packet = (path in ISSUER_ROLES and pinned_engineering_original(path,self.server.caller_uid,data))
+            normal_standing = (not legacy_packet and getattr(self.server,'normal_delivery_bound',False)
+                and self.server.caller_uid in NORMAL_DELIVERY_ROLES.get(path,()))
+            normal_packet = pinned_normal_delivery_original(path, self.server.caller_uid, data) or normal_standing
+            if normal_delivery_packet_required(path):
+                if not normal_packet:
+                    return self.fail(403,'normal_delivery_original_unbound')
+            if normal_packet:
+                try:
+                    unit = ('uif1348-control.service' if self.server.caller_uid == 983
+                            else 'stokowski-foo.service')
+                    caller_pid = struct.unpack('3i',self.request.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))[0]
+                    if caller_pid != service_pid(unit):
+                        return self.fail(403,'normal_delivery_owner_not_current')
+                except (OSError,ValueError,subprocess.SubprocessError):
+                    return self.fail(403,'normal_delivery_owner_not_current')
+            if path in ISSUER_ROLES and path != '/v1/transition/original' and not pinned_engineering_original(path, self.server.caller_uid, data) and not normal_packet:
                 return self.fail(403,'engineering_original_unbound')
             if path == '/v1/renew' and not pinned_atomic_renewal(data, self.server.caller_uid):
                 return self.fail(403,'engineering_renewal_unbound')
@@ -338,7 +359,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                               and set(request)=={'installation_sha256','session_id','request_id'}
                               and (request['request_id'] in ('foo-local-candidate-park-20261208','foo-local-native-select-7d054c2-epoch4')
                                    or pinned_engineering_original(path, self.server.caller_uid, data)))
-                if not control_read:
+                if control_read:
+                    normal_standing = False
+                if not control_read and not normal_packet:
                     settlement=(pinned_settlement(path, self.server.caller_uid, data, self.server.role_session)
                             or assess_pins.lookup(path, self.server.caller_uid, data, self.server.role_session)
                             or author_pins.lookup(path, self.server.caller_uid, data, self.server.role_session))
@@ -368,9 +391,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body=base64.b64encode(data).decode('ascii')
         with lock:
             try:
-                def call_engine(route, encoded, permit=None, *, peer=None):
+                def call_engine(route, encoded, permit=None, *, peer=None, normal_only=False):
                     child.stdin.write(json.dumps({'peer':self.server.role_peer if peer is None else peer,'path':route,
-                        'body':encoded,'permit':permit})+'\n')
+                        'body':encoded,'permit':permit,'normal_only':normal_only})+'\n')
                     child.stdin.flush()
                     if not select.select([child.stdout],[],[],5)[0]:
                         # A late reply cannot be paired with another request.
@@ -405,7 +428,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if (verified['status']!=200
                             or settlement_wire(settlement_json(readback))!=settlement_wire(settlement['completion'])):
                         return self.fail(409,'engineering_completion_unverified')
-                reply,blob=call_engine(path,body,self.headers.get('uif-dispatch-permit'))
+                reply,blob=call_engine(path,body,self.headers.get('uif-dispatch-permit'),
+                    normal_only=(self.command=='POST' and normal_standing))
                 if (settlement is not None and settlement['schema'] in (ASSESS_SETTLEMENT, AUTHOR_SETTLEMENT)
                         and reply['status'] == 200):
                     if path == '/v1/completion/read':
@@ -488,6 +512,7 @@ if __name__=='__main__':
             st=member.lstat(); os.chown(member,0,r['gid']);os.chmod(member,0o660)
             server.caller_uid=r['uid'];server.role_peer=r['peer']
             server.linear_bound=local_linear_bound(envelope)
+            server.normal_delivery_bound=normal_delivery_standing(envelope)
             server.role_session=envelope['configuration']['peers'][r['peer']]['session_id']
             servers.append((server,member,st.st_ino))
             threading.Thread(target=server.serve_forever,daemon=True).start()

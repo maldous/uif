@@ -67,6 +67,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm test
+          PYTHONPATH=. python3 -m unittest discover -s test -p 'test_*.py'
 
   offline-qualification:
     runs-on: ubuntu-24.04
