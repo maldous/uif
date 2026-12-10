@@ -578,7 +578,26 @@ class NativeComposition:
         require(observe is None or (callable(observe) and not asyncio.iscoroutinefunction(observe)
                 and not asyncio.iscoroutinefunction(getattr(observe, '__call__', None))),
                 'authority_writable_author_runtime_binding')
+        retirement = getattr(runtime, 'read_author_retirement', None)
+        require(retirement is None or (callable(retirement)
+                and not asyncio.iscoroutinefunction(retirement)
+                and not asyncio.iscoroutinefunction(getattr(retirement, '__call__', None))),
+                'authority_writable_author_runtime_binding')
         self._writable_author_runtime = runtime
+
+    def read_author_retirement(self, claim):
+        """Forward an authenticated current claim to its enrolled archive reader.
+
+        The optional owner port authenticates the actual prior closed original.
+        This accessor creates no retirement, claim, file or operation identity.
+        """
+        runtime = self._writable_author_runtime
+        reader = getattr(runtime, 'read_author_retirement', None)
+        if (not callable(reader) or type(claim) is not NativeClaim
+                or self.remote.verify_claim(self.remote.identity, claim) is not True
+                or claim.lease.expires_at <= self.remote.clock().timestamp()):
+            return None
+        return reader(claim)
 
     def resolve_writable_author_admission(self, claim):
         """Read enrolled retained custody for an already authenticated same-role claim.
