@@ -33,6 +33,14 @@ class WritablePolicyLookup:
     read_pin: object
 
 
+@dataclass(frozen=True)
+class RetainedWritablePolicyLookup:
+    """Historical observation only; never accepted by a publishing binder."""
+
+    read_plan: object
+    read_pin: object
+
+
 def bind_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_sha256,
                                     workspace_root, observe_source):
     """Consume an already-authorized, root-protected policy, never its contents as a pin.
@@ -41,6 +49,29 @@ def bind_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_
     policy hashes. Canonical source/bytes are independently observed through
     the enrolled owner, not taken from paths in the policy.
     """
+    return _bind_foo_writable_policy_reader(
+        policy_path=policy_path, policy_sha256=policy_sha256, installation_sha256=installation_sha256,
+        workspace_root=workspace_root, observe_source=observe_source, retained=False,
+    )
+
+
+def bind_retained_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_sha256,
+                                             workspace_root, observe_retained_source):
+    """Observe the pinned original policy against its protected historical source.
+
+    The owner verifies the original SourcePin and bundle independently. A newer
+    develop ref may coexist with that original; this reader grants no new write,
+    advance, publication, or replacement admission. The source observer may
+    supply current_develop=None when it does not reobserve the current ref.
+    """
+    return _bind_foo_writable_policy_reader(
+        policy_path=policy_path, policy_sha256=policy_sha256, installation_sha256=installation_sha256,
+        workspace_root=workspace_root, observe_source=observe_retained_source, retained=True,
+    )
+
+
+def _bind_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_sha256,
+                                     workspace_root, observe_source, retained):
     require(isinstance(policy_path, Path) and isinstance(workspace_root, Path)
             and callable(observe_source), "foo_writable_policy_bind")
     path = _absolute(str(policy_path))
@@ -80,7 +111,8 @@ def bind_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_
         require(hint.scope_sha256 == entry.plan.attempt.scope_sha256, "foo_writable_policy_scope")
         observed = observe_source(source)
         require(type(observed) is CurrentOrdinarySource and type(observed.source) is SourcePin
-                and observed.source == source and observed.current_develop == source.base,
+                and observed.source == source
+                and (retained or observed.current_develop == source.base),
                 "foo_writable_policy_source")
         checkout = ReviewedOrdinaryWorkspace(entry.plan, observed.bundle, observed.bundle_sha256,
                                             entry.approved_workspace_sha256)
@@ -97,7 +129,8 @@ def bind_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_
         found = get(hint)
         return None if found is None else found[1]
 
-    return WritablePolicyLookup(read_plan, read_pin)
+    lookup = RetainedWritablePolicyLookup if retained else WritablePolicyLookup
+    return lookup(read_plan, read_pin)
 
 
 @dataclass(frozen=True)
@@ -117,9 +150,20 @@ def bind_foo_writable_admission_leaves(*, root, installation_sha256, workspace_r
     the enrolled exact workspace readback. Native's existing admission
     adapter independently checks the live authority grant before dispatch.
     """
+    return _bind_foo_writable_admission_leaves(
+        root=root, installation_sha256=installation_sha256, workspace_root=workspace_root,
+        native_uid=native_uid, policy=policy, read_control_original=read_control_original,
+        observe_native_placement=observe_native_placement, read_only=read_only, retained=False,
+    )
+
+
+def _bind_foo_writable_admission_leaves(*, root, installation_sha256, workspace_root, native_uid,
+                                       policy, read_control_original=None, observe_native_placement=None,
+                                       read_only=False, retained=False):
     require(isinstance(root, Path) and isinstance(workspace_root, Path)
             and type(native_uid) is int and native_uid > 0
-            and type(policy) is WritablePolicyLookup and type(read_only) is bool
+            and type(policy) is (RetainedWritablePolicyLookup if retained else WritablePolicyLookup)
+            and type(read_only) is bool and (not retained or read_only)
             and all(callable(port) for port in (policy.read_plan, policy.read_pin))
             and (read_only or all(callable(port) for port in (
                 read_control_original, observe_native_placement))),
@@ -186,6 +230,13 @@ def bind_foo_writable_admission_leaves(*, root, installation_sha256, workspace_r
             admission, expected = render(hint, approved, pin, record["placement_sha256"],
                                          tuple(record["workspace_directory"]))
             require(expected == raw and policy.read_pin(hint) == pin, "foo_writable_leaf_changed")
+            if retained:
+                observed = observe_native_placement(admission)
+                _placement(admission, workspace_root, native_uid, observed)
+                require(policy.read_pin(hint) == pin, "foo_writable_leaf_changed")
+                with _protected_directory(root, 0) as fd:
+                    require(_read_record_at(fd, hint.issue_id + ".json", 0) == raw,
+                            "foo_writable_leaf_changed")
             return admission
         except (OSError, ValueError, TypeError, KeyError):
             return None
@@ -203,4 +254,19 @@ def bind_foo_writable_admission_reader(*, root, installation_sha256, workspace_r
     return bind_foo_writable_admission_leaves(
         root=root, installation_sha256=installation_sha256, workspace_root=workspace_root,
         native_uid=native_uid, policy=policy, read_only=True,
+    )
+
+
+def bind_retained_foo_writable_admission_reader(*, root, installation_sha256, workspace_root,
+                                                native_uid, policy, observe_retained_workspace):
+    """Read only an unchanged historical leaf and its retained prepared identity.
+
+    The caller must still reconcile the existing claim/effect original before
+    recovery. This read supplies neither fresh grant admission nor a publisher.
+    """
+    require(callable(observe_retained_workspace), "foo_writable_retained_workspace_reader")
+    return _bind_foo_writable_admission_leaves(
+        root=root, installation_sha256=installation_sha256, workspace_root=workspace_root,
+        native_uid=native_uid, policy=policy, observe_native_placement=observe_retained_workspace,
+        read_only=True, retained=True,
     )

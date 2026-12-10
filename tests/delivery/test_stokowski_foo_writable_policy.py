@@ -1,11 +1,12 @@
 from contextlib import nullcontext
 from dataclasses import asdict, replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
 from uif.effect_authority import Scope, SourcePin
-from uif.handoff_store import Hold, digest
+from uif.handoff_store import Hold, digest, wire
 from uif.quota_handoff import LinearKey
 from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from uif.stokowski_cloudflare.ordinary_admission_evidence import ApprovedOrdinaryAdmission, CurrentOrdinarySource
@@ -16,6 +17,8 @@ from uif.stokowski_cloudflare.remote_authority import NativeAssignment
 from uif.stokowski_control_writable_provision import ReviewedWritableControlPlan
 from uif.stokowski_foo_writable_policy import (
     bind_foo_writable_policy_reader, bind_foo_writable_admission_leaves,
+    bind_retained_foo_writable_policy_reader, bind_retained_foo_writable_admission_reader,
+    bind_foo_writable_admission_reader,
 )
 from uif.stokowski_writable_native_admission import WritableNativeAuthorAdmission
 
@@ -99,3 +102,82 @@ class FooWritablePolicyTest(unittest.TestCase):
                         self.leaf.publish(self.hint)
         write.assert_not_called()
         self.observe_placement.assert_not_called()
+
+    def retained_policy(self):
+        return bind_retained_foo_writable_policy_reader(
+            policy_path=Path("/etc/uif/writable.json"), policy_sha256=digest(self.envelope),
+            installation_sha256=self.installation, workspace_root=self.root,
+            observe_retained_source=self.source,
+        )
+
+    def test_retained_policy_reobserves_original_after_develop_moves_without_fresh_admission(self):
+        retained = self.retained_policy()
+        original = self.source.return_value
+        for current in ("9" * 40, None):
+            self.source.return_value = replace(original, current_develop=current)
+            with patch(_MOD + ".protected_record", return_value=self.envelope):
+                with self.assertRaisesRegex(Hold, "foo_writable_policy_source"):
+                    self.policy.read_plan(self.hint)
+                self.assertEqual(retained.read_plan(self.hint), self.approved)
+                self.assertEqual(retained.read_pin(self.hint), digest(self.approved.proof()))
+        for wrong in (replace(original, bundle_sha256="8" * 64),
+                      replace(original, source=replace(original.source, base="9" * 40))):
+            self.source.return_value = wrong
+            with patch(_MOD + ".protected_record", return_value=self.envelope), self.assertRaises(Hold):
+                retained.read_plan(self.hint)
+
+    def test_retained_lookup_cannot_bind_a_fresh_reader_or_publisher(self):
+        retained = self.retained_policy()
+        with self.assertRaises(Hold):
+            bind_foo_writable_admission_reader(
+                root=self.leaf_root, installation_sha256=self.installation,
+                workspace_root=self.root, native_uid=1000, policy=retained,
+            )
+        with self.assertRaises(Hold):
+            bind_foo_writable_admission_leaves(
+                root=self.leaf_root, installation_sha256=self.installation,
+                workspace_root=self.root, native_uid=1000, policy=retained,
+                read_control_original=self.read_control, observe_native_placement=self.observe_placement,
+            )
+
+    def test_retained_leaf_requires_original_bytes_decision_and_real_prepared_directory(self):
+        with TemporaryDirectory() as temporary:
+            self.root = Path(temporary) / "native"
+            self.root.mkdir(mode=0o700)
+            workspace = self.root / "UIF-42"
+            workspace.mkdir(mode=0o700)
+            info = workspace.stat()
+            receipt = {"path": str(workspace), "device": info.st_dev, "inode": info.st_ino,
+                       "git_config_sha256": "6" * 64, "prepared_tree_sha256": "7" * 64}
+            placement = {"workspace": receipt, "workspace_receipt_sha256": digest(receipt)}
+            self.admission = replace(self.admission, workspace=workspace,
+                                     workspace_directory=(info.st_dev, info.st_ino),
+                                     placement_sha256=digest(receipt))
+            self.envelope["entries"][0]["ordinary"]["workspace_root"] = str(self.root)
+            self.source.return_value = replace(self.source.return_value, current_develop="9" * 40)
+            retained = self.retained_policy()
+            observe = Mock(return_value=placement)
+            read = bind_retained_foo_writable_admission_reader(
+                root=self.leaf_root, installation_sha256=self.installation,
+                workspace_root=self.root, native_uid=info.st_uid, policy=retained,
+                observe_retained_workspace=observe,
+            )
+            row = {"schema": "uif.foo-writable-native-admission/1",
+                   "installation_sha256": self.installation,
+                   "decision_sha256": digest(self.approved.proof()),
+                   "admission": asdict(self.admission) | {"workspace": str(workspace)}}
+            raw = wire(row)
+            with (patch(_MOD + ".protected_record", return_value=self.envelope),
+                  patch(_MOD + "._protected_directory", return_value=nullcontext(10)),
+                  patch(_MOD + "._read_record_at", return_value=raw) as leaf,
+                  patch(_MOD + "._publish_at") as publish):
+                self.assertEqual(read("UIF", self.hint.issue_id, self.hint.scope_sha256), self.admission)
+                observe.assert_called_once_with(self.admission)
+                publish.assert_not_called()
+                leaf.side_effect = [raw, wire(row | {"decision_sha256": "9" * 64})]
+                self.assertIsNone(read("UIF", self.hint.issue_id, self.hint.scope_sha256))
+                leaf.side_effect = None
+                observe.return_value = {"workspace": receipt | {"inode": info.st_ino + 1},
+                                        "workspace_receipt_sha256": digest(receipt)}
+                self.assertIsNone(read("UIF", self.hint.issue_id, self.hint.scope_sha256))
+                publish.assert_not_called()
