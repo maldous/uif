@@ -1,6 +1,6 @@
 # Dynamic model selection: delivery gaps and go-live plan
 
-Canary evidence through **10 December 2026, 16:20 UTC** (11 December AEDT).
+Canary evidence through **10 December 2026, 16:29 UTC** (11 December AEDT).
 Implementation reviewed at `6dfaad514a0a605cb952bc1295325d1f50a86195` on
 `feature/uif-1359-dynamic-stock-models`. This is the continuation plan for that
 feature, alongside its [model-set contract](stock-model-set-v2.md). Linear
@@ -98,6 +98,17 @@ sender and retained receipt reader for that name.
 | Foo v2 owner and protected model policy | The source-qualified companion uses the selected Foo private policy, its enrolled writer and the same included account. Its separate retained reader can resolve an existing v1 Author original by its exact receipt identity. Selection on the running Native service is pending. |
 | Catalogue and coding capability | A same-peer metadata read observed eight available models. Five had provider-declared coding capability, text input and a supported reasoning effort. The prepared Author policy includes `gpt-6-sol`, `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.2-sol` and `gpt-6.2-astra`. Runtime discovery and included quota still determine availability on each admission. This observation started zero model turns. |
 | Full normal delivery | Native has demonstrated intake, selection, claim and dispatch for the first issue. The stopped attempt was released with its original identity, and Foo has installed a successor plan. Track model execution, independent review, publication, deployment and terminal settlement against the actual successor attempt. |
+
+A further Stock owner can admit a newly appearing coding model from the
+authenticated account catalogue without editing a name table. It checks text
+input, provider-declared coding capability, supported reasoning effort, the
+enrolled private interpreter and included account allowance. On withdrawal it
+retains the exact port for existing originals. At 16:29 UTC the reader queried
+the actual enrolled Foo service and found the same five coding models with
+included usage available. The read exercised account, catalogue and quota
+metadata and started zero model turns. The combined release package has been
+rehearsed against the prepared Native role. Foo has yet to select this edition
+for a writable issue.
 
 The model-set branch includes the normal delivery changes through bootstrap
 revision `1030d0d`. Its joined delivery suite ran 2,421 tests with 55 environment skips.

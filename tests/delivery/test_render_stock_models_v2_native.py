@@ -25,3 +25,33 @@ class NativeRetargetTests(unittest.TestCase):
         scope={};exec(compile(result,'<test>','exec'),scope)
         self.assertEqual(scope['PUBLIC_CANARY_FILES'],frozenset((Path('/old'),*r.NEW_PUBLIC_FILES)))
         with self.assertRaises(ValueError):r.acceptance(result)
+
+    def test_coding_class_only_selects_scoped_class_sender_and_three_public_leaves(self):
+        raw=("name='stock_sender.scope-v1.py'\npin='"+r.V1_SENDER_PIN
+             +"'\nobserve_workspace=lambda admission:observe_for(admission,True)\n").encode()
+        result=r.native_inner(raw,sender_sha256='b'*64,coding_class=True)
+        self.assertIn(repr(r.CLASS_SENDER_TARGET.name).encode(),result)
+        self.assertNotIn(repr(r.SENDER_TARGET.name).encode(),result)
+        raw=b"from pathlib import Path\nPUBLIC_CANARY_FILES=frozenset((Path('/old'),))\n"
+        scope={}
+        exec(compile(r.acceptance(raw,coding_class=True),'<test>','exec'),scope)
+        self.assertEqual(scope['PUBLIC_CANARY_FILES'],frozenset((Path('/old'),*r.CLASS_PUBLIC_FILES)))
+        self.assertTrue(scope['PUBLIC_CANARY_FILES'].isdisjoint(r.NEW_PUBLIC_FILES))
+
+    def test_organic_predecessor_preserves_role_and_replaces_accepted_sources(self):
+        names = ('stokowski_native_provider_runner.py','stokowski_ordinary_route_owner.py')
+        canonical = {'/native/'+name:'b'*64 for name in names}
+        sources = [dict(member='package/'+Path(target).name,target=target,
+                        before_sha256='a'*64,after_sha256=pin) for target,pin in canonical.items()]
+        launch = dict(member='launch.py',target='/native/launch.py',before_sha256='b'*64,after_sha256='c'*64)
+        role = dict(normal_role_selection={'site':'/native/role'},effects=[
+            dict(launch,after_sha256='b'*64),dict(member='package/keep.py',target='/native/keep.py',after_sha256='e'*64)])
+        deployment = dict(schema='uif.foo-dynamic-release/1',state_effects=False,effects=[*sources,launch])
+        merged = r.organic_predecessor(role,deployment,canonical)
+        self.assertEqual(merged['normal_role_selection'],role['normal_role_selection'])
+        self.assertEqual(merged['effects'][0],launch)
+        self.assertEqual(merged['effects'][1],role['effects'][1])
+        for bad in ([sources[0],launch], [*sources,dict(launch,before_sha256='d'*64)],
+                    [*sources,dict(sources[0])], [dict(sources[0],after_sha256='f'*64),sources[1]]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                r.organic_predecessor(role,dict(deployment,effects=bad),canonical)
