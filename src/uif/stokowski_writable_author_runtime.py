@@ -292,6 +292,9 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
             require(last[0].request_id==key_for(prior)
                     and last[1]==admission_record(prior,last[2],baseline)
                     and last[2]==admission.assignment.previous.fence,"writable_author_predecessor_chain")
+            from .stokowski_pre_send_frame_retirement import retirement_journal_names
+            markers |= retirement_journal_names(admission.workspace,admission.workspace_directory,proofs,
+                remote,remote.status()['installation_sha256'])
             return prior,baseline,markers
         ancestors = (prior,) if reader is None else reader(admission.project,
             admission.assignment.scope.key.issue_id, admission.assignment.scope_sha256)
@@ -325,6 +328,14 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
                 require(all(name == "uif-original-effects" and item.name in allowed for item in entries),
                         "writable_author_existing_provider_original")
 
+    def no_pending_framework_frame(admission):
+        if not (admission.workspace/'.stokowski/settlement.json').exists():return True
+        if admission.assignment.previous is None:return False
+        from .stokowski_pre_send_frame_retirement import validated_retired_frame
+        import stokowski.publication as publication
+        return validated_retired_frame(publication,admission.workspace,admission.workspace_directory,
+            admission.assignment.previous.fence,remote,remote.status()['installation_sha256'])
+
     def live_unentered_original(admission):
         """Read the retained claim; no acquisition or original replay."""
         require(os.geteuid() == native_uid and type(admission) is WritableNativeAuthorAdmission
@@ -335,7 +346,7 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
         fence, baseline = retained_fence(admission, claim)
         require(claim.lease.fence == fence, "writable_author_retained_fence")
         # Provider intent is durable before a possible model send.
-        require(not (admission.workspace / ".stokowski/settlement.json").exists(),
+        require(no_pending_framework_frame(admission),
                 "writable_author_existing_provider_original")
         marker = key_for(admission) + ".author-only-admission"
         if admission.assignment.previous is None:
@@ -409,6 +420,7 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
             claim = observed
         else:
             predecessor = None
+            require(no_pending_framework_frame(admission),"writable_author_existing_provider_original")
             if grant.previous is not None:
                 predecessor, baseline, allowed = reclaimed_ancestor_markers(admission)
                 require_ancestor_journals(admission,allowed)
