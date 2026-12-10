@@ -21,6 +21,44 @@ from .stokowski_writable_author_heartbeat import _joined_read
 from .stokowski_writable_native_admission import WritableNativeAuthorAdmission
 
 
+def install_stock_author_original_retention(orchestration,publication,composition):
+    """Retain the actual Stock reservation at Core's existing before-send save."""
+    from .provider_pool import ProviderRoute
+    from .stokowski_trial_original import retain_dynamic_ordinary_original
+    def binding(owner,issue,record):
+        if owner.project_name!='UIF':return None
+        pair=composition._running.get()
+        if pair is None:return None
+        grant,claim=pair
+        if grant.scope.key.issue_id!=issue.id:return None
+        intent=record.get('provider_intent')
+        if (record.get('state')!='investigate' or type(intent) is not dict
+                or (intent.get('role'),intent.get('client'))!=('author','codex')):
+            return (issue.id,owner._settlement_path(issue),None,None)
+        require(type(claim) is NativeClaim
+            and composition.remote.verify_claim(composition.remote.identity,claim) is True,
+            'normal_candidate_stock_original_claim')
+        admission=composition.resolve_writable_author_admission(claim)
+        if admission is None and type(record.get('provider_receipt')) is dict:
+            # A returned result must still reach Core's durable save if its
+            # live authority expired meanwhile. This selects no new route and
+            # only carries the already retained original forward unchanged.
+            return issue.id,owner._settlement_path(issue),None,None
+        require(type(admission) is WritableNativeAuthorAdmission
+            and admission.workspace==owner._settlement_path(issue)
+            and admission.assignment.scope_sha256==record.get('scope_sha256')==publication.scope(issue),
+            'normal_candidate_stock_original_admission')
+        enrolled=getattr(composition,'_uif_canary_stock_author_owner',None)
+        require(enrolled is not None,'normal_candidate_stock_original_owner')
+        route=enrolled.sender_ports.read_terminal_route(admission,intent)
+        require(type(route) is ProviderRoute and (route.provider,route.client,route.roles)==
+            ('codex','codex',frozenset({'author'}))
+            and intent.get('selected_route')=={**asdict(route),'roles':sorted(route.roles)},
+            'normal_candidate_stock_original_route')
+        return issue.id,admission.workspace,admission.assignment.scope_sha256,route
+    retain_dynamic_ordinary_original(orchestration,publication,binding)
+
+
 def _member(key, suffix=''):
     return key+'.normal-candidate'+suffix
 
