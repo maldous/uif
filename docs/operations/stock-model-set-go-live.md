@@ -191,18 +191,21 @@ selection. The exact provider terminal outcome remains unknown.
 
 Native and Control are running on Foo. UIF has one open slot, occupied by the
 unresolved UIF-1382 original. Native Linear still lists both issues as Ready.
-Its dependency makes UIF-1383 ineligible. The following work can proceed in
-parallel until a fresh attempt becomes eligible.
+Its dependency makes UIF-1383 ineligible. On 10 December Matthew explicitly
+chose to keep the fourth UIF-1382 attempt on hold. Preserve its single
+verified launch, checkout, unknown outcome and occupied slot. This decision
+puts a fresh attempt and the second pickup on hold. Tool-runner diagnosis
+and isolated qualification can proceed independently.
 
 | Owner | Work now | Acceptance |
 | --- | --- | --- |
 | Provider owner | Restore command execution inside the enrolled writer’s workspace and check its effective permissions. Persist the original invocation, thread, turn, final answer and authenticated workspace receipt at the stages where the sender receives them. | A deterministic command succeeds under the selected service's real restrictions. An isolated test covers loss of the start reply and the terminal reply, restart, and duplicate dispatch. A real subsequent Author must still produce its own result. |
-| Existing operator, Control and Native | Read the provider record and workspace, keep the single verified launch and reconcile the original fence. If the recoverable result remains absent, obtain the owner’s disposition for this specific writable attempt. Preserve all work and verify zero pending effects before a declined release. | Native independently reads the original release. Control can authorize one distinct attempt against it. Varying the model or restarting the service cannot erase the observed launch. |
+| Existing operator, Control and Native | Retain the fourth original under the owner’s hold. The exact thread is unloaded and the retained checkout has no product changes. | The original settlement, slot and launch remain associated with UIF-1382. Any future change of disposition requires the owner to lift this specific hold. |
 | Delivery and release owners | Prepare verification against the eventual candidate while the provider work proceeds. The two accepted runtime modules must be deployed and exercised using the exact protected source after publication. | The source receipt identifies the merged revision. The deployed process reads the same revision, and the bounded verification supplies the issue’s required launch, concurrency, restart, recovery and historical evidence. |
 | Source producer and Linear owner | Keep the second issue’s standing source reader and terminal observer ready. Verify source, permissions and dependency status at the next poll. | Native observes the accepted first release and Linear Done, prepares UIF-1383 from current source, and records a distinct automatic second claim. |
 
-After the original has a qualified disposition, follow the real delivery path
-in this order.
+If the owner later lifts the hold and the original is reconciled, the remaining
+delivery sequence is as follows.
 
 1. Let normal polling grant and claim UIF-1382. Revalidate the available coding
    model and its included capacity at the actual send. Capture the output and
