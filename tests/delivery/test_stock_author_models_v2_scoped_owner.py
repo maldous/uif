@@ -130,3 +130,11 @@ class RetainedPreviousOwnerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Hold,'actual-denial'):
             await self.combined.read_author('stage','review')
         self.previous.read_author.assert_not_awaited()
+
+    async def test_future_dynamic_route_is_selected_from_current_retained_registry(self):
+        self.dynamic.models.routes += (NS(route_id='future-class-route',client='codex',model='future-model'),)
+        self.record['uif1359_ordinary_author_original']['intent']={
+            'route_id':'future-class-route','client':'codex','model':'future-model'}
+        request=NS(workspace=Path('/native/UIF-1'))
+        self.assertEqual(await self.combined.read_author_original(request),'actual-v2-original')
+        self.previous.read_author_original.assert_not_awaited()

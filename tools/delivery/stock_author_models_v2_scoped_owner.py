@@ -94,9 +94,9 @@ def _retain_previous_owner(dynamic,previous,metadata):
     from uif.stokowski_foo_author_roster_site import FooAuthorSenderPorts
     from uif.stokowski_trial_original import ORDINARY_FIELD,read_settlement
     publication_holder={}
-    new_keys={(r.route_id,r.client,r.model) for r in dynamic.models.routes}
+    def new_keys():return {(r.route_id,r.client,r.model) for r in dynamic.models.routes}
     old_key=('canary-stock-author-'+metadata['model'].replace('.','-'),'codex',metadata['model'])
-    require(old_key not in new_keys,'stock_v2_previous_identity_overlap')
+    require(old_key not in new_keys(),'stock_v2_previous_identity_overlap')
     def prepare(base,publication):
         # Bind the same real retained port using an isolated, unscheduled roster.
         # Discard its discovery: v1 gets no new-admission source or polling job.
@@ -118,8 +118,10 @@ def _retain_previous_owner(dynamic,previous,metadata):
         intent=retained.get('intent') if type(retained) is dict else None
         if type(intent) is not dict:raise Unavailable('Retained stock original selector is unavailable')
         key=tuple(intent.get(k) for k in ('route_id','client','model'))
-        if key in new_keys:return dynamic
+        if key in new_keys():return dynamic
         if key==old_key:return previous
+        restore=getattr(dynamic,'restore_retained_selector',None)
+        if callable(restore) and restore(intent) is True:return dynamic
         raise Unavailable('Retained stock original identity is not enrolled')
     async def read_author(stage,review):
         # Both existing readers authenticate full same-original proofs. A None
