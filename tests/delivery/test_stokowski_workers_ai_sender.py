@@ -61,6 +61,25 @@ class DirectWorkersAISenderTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b'"model":"@cf/openai/gpt-oss-20b"', seen[0].body)
         self.assertNotIn(b"gateway", seen[0].body)
 
+    async def test_review_alias_retains_bound_role_and_turn(self):
+        seen = []
+        @asynccontextmanager
+        async def reserve(request):
+            async def send(bound):
+                seen.append(bound)
+                return WorkersAIReply(bound,'review-original',MODEL,'review result',3)
+            yield WorkersAIReservation(request,evidence(),0,MODEL_RESERVATIONS[MODEL],send)
+        stage = replace(STAGE,stage='review-again',role='review')
+        turn = replace(TURN,stage='review-again')
+        call = replace(self.call(),stage=stage,turn=turn)
+        result = await replace(self.sender(reserve),role='review')(call)
+        self.assertEqual(result.turn,turn)
+        self.assertEqual(len(seen),1)
+        with self.assertRaises(Unavailable):
+            await replace(self.sender(reserve),role='review')(
+                replace(call,stage=replace(stage,stage='investigate'),turn=replace(turn,stage='investigate')))
+        self.assertEqual(len(seen),1)
+
     async def test_pre_send_refusal_never_invokes_transport(self):
         sent = False
 

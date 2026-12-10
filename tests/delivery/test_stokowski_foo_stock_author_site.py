@@ -89,3 +89,87 @@ class StockAuthorSiteTest(TestCase):
                 self.sender, enrollment=replace(enrollment, roles=frozenset({"assess", "author"})))
         self.grant.assert_not_awaited()
         self.isolation.assert_not_awaited()
+
+
+from dataclasses import replace
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import AsyncMock, Mock, patch
+
+import test_stokowski_foo_writer_site as writer_fixtures
+from uif.stokowski_dynamic_roster import QualifiedModelRoster
+from uif.stokowski_foo_stock_author_site import (
+    StockAuthorMetadata, build_private_stock_author_sender_ports, read_private_stock_author_metadata,
+)
+from uif.stokowski_stock_thread_tools import StockThreadToolPolicy
+
+
+MOD = "uif.stokowski_foo_stock_author_site"
+
+
+class PrivateStockAuthorMetadataSiteTests(IsolatedAsyncioTestCase):
+    def fixture(self):
+        original = writer_fixtures.FooWriterSiteTests()
+        original.setUp()
+        base = replace(original.base, model_roster=QualifiedModelRoster(clock=lambda: 10))
+        grant, terminal = AsyncMock(), Mock()
+        options = {key: value for key, value in original.inputs.items() if key != "capture_authority"}
+        options.update(read_author_grant=grant, read_terminal_route=terminal,
+                       qualified_capabilities=frozenset({"author-general-coding"}),
+                       thread_tool_policy=StockThreadToolPolicy(frozenset()))
+        return original, base, grant, terminal, options
+
+    async def test_real_writer_assembly_feeds_roster_without_calls_or_static_replacement(self):
+        fixture, base, grant, terminal, options = self.fixture()
+        ports = build_private_stock_author_sender_ports(**options)
+        mounted = ports.prepare_release(base, Mock())
+        self.assertIsNone(mounted.stock_author)
+        self.assertEqual(mounted.observe_owner.routes, base.observe_owner.routes)
+        self.assertEqual(mounted.discovery.adapters, base.discovery.adapters)
+        grant.assert_not_called()
+        fixture.inputs["verify_enrolled_policy"].assert_not_called()
+        with patch(MOD + ".read_private_stock_author_metadata", new=AsyncMock(
+            return_value=StockAuthorMetadata(fixture.route, 10, 30),
+        )) as read:
+            result = await mounted.discovery.diagnostics[-1].read()
+        self.assertEqual(result, {"qualified_models": 1})
+        read.assert_awaited_once()
+        port = read.await_args.args[0]
+        self.assertIs(port.stock, fixture.stock)
+        self.assertIs(port.thread_tool_policy, options["thread_tool_policy"])
+        self.assertIs(ports.read_terminal_route, terminal)
+        grant.assert_not_awaited()
+
+    async def test_missing_control_source_rejects_assembly_without_ambient_fallback(self):
+        _, _, _, _, options = self.fixture()
+        with self.assertRaisesRegex(ValueError, "original readers"):
+            build_private_stock_author_sender_ports(**{**options, "read_author_grant": None})
+
+    async def test_metadata_checks_both_account_and_login_sides_without_turn(self):
+        fixture, base, _, _, options = self.fixture()
+        ports = build_private_stock_author_sender_ports(**options)
+        mounted = ports.prepare_release(base, Mock())
+        captured = []
+        async def capture(port, **_):
+            captured.append(port)
+            return None
+        with patch(MOD + ".read_private_stock_author_metadata", new=capture):
+            await mounted.discovery.diagnostics[-1].read()
+        port = captured[0]
+        fixture.stock._connection_error = ConnectionError
+        connection = AsyncMock()
+        fixture.stock._connect = Mock(return_value=AsyncMock())
+        fixture.stock._connect.return_value.__aenter__.return_value = connection
+        rpc = AsyncMock()
+        with (patch(MOD + "._socket_identity", return_value=1),
+              patch(MOD + "._binary_matches", return_value=True),
+              patch(MOD + "._StockRPC", return_value=rpc),
+              patch(MOD + "._verify_private_login", new_callable=AsyncMock) as login,
+              patch(MOD + "._account", new_callable=AsyncMock) as account,
+              patch(MOD + "._read_pages", new=AsyncMock(return_value={fixture.route.model}))):
+            result = await read_private_stock_author_metadata(port, clock=lambda: 10)
+        self.assertEqual(result, StockAuthorMetadata(fixture.route, 10, 40))
+        self.assertEqual(login.await_count, 2)
+        self.assertEqual(account.await_count, 2)
+        self.assertTrue(all(call.kwargs == {"allowance": True} for call in account.await_args_list))
+        self.assertEqual([call.args[0] for call in rpc.request.await_args_list], ["initialize"])
+        self.assertEqual(rpc.request.await_args.args[1]["capabilities"], {"experimentalApi": True})

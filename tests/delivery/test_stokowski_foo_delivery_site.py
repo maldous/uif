@@ -11,6 +11,7 @@ from uif.provider_pool import PoolRequest, PoolSelection, ProviderRoute, RouteAv
 from uif.quota_handoff import LinearKey
 from uif.stokowski_foo_delivery_site import (
     FooDeliveryPorts, FooGitPublisher, FooIndependentReviewer,
+    FooDynamicReviewer,
     bind_foo_git_publisher, bind_foo_independent_reviewer, compose_foo_delivery_release,
 )
 from uif.stokowski_mixed_routing import MixedRoutingRelease, bind_mixed_routing
@@ -20,6 +21,9 @@ from uif.stokowski_native_provider_runner import NativeIssueObservation, NativeR
 from uif.stokowski_hosted_readonly import HostedReadOnlySender
 from uif.stokowski_local_candidate_review import LocalCandidateReview
 from uif.stokowski_ordinary_route_owner import OrdinaryRouteOwner
+from uif.stokowski_dynamic_roster import ProviderEnrollment, QualifiedModel, QualifiedModelRoster
+from uif.stokowski_provider_observer import OwnerProviderRequest
+from uif.provider_pool import select_route
 
 
 class FooDeliverySiteTests(unittest.IsolatedAsyncioTestCase):
@@ -150,6 +154,74 @@ class FooDeliverySiteTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(type(selected_publish.invoke),NativeGitPublisherSender)
         self.assertIs(install.call_args.kwargs['stage_policies'],policy)
         sender.invoke.assert_not_awaited()
+
+    async def test_dynamic_review_membership_add_drop_return_preserves_reserved_original(self):
+        now = [10]
+        route = replace(self.route, route_id='dynamic-review-model', provider='cloudflare', client='workers-ai',
+                        model='independent-model', account_sha256='9'*64, roles=frozenset({'review'}))
+        enrollment = ProviderEnrollment(route.provider, route.client, route.client_build_sha256,
+            route.account_sha256, route.credential_epoch_sha256, route.workspace_id,
+            route.project_id, route.repository, frozenset({'review'}))
+        rows = [()]
+        roster = QualifiedModelRoster(clock=lambda:now[0])
+        discovery = NormalProviderDiscovery((), clock=lambda:now[0], interval=30, timeout=2)
+
+        def project(evidence, request):
+            return RouteAvailability(evidence, request, 'available', now[0], now[0]+20,
+                                     'a'*64, True, True, True)
+
+        read_sender = AsyncMock(side_effect=lambda stage, choice:
+            HostedReadOnlySender(choice.route, 'review', AsyncMock()))
+        source = FooDynamicReviewer(enrollment, AsyncMock(side_effect=lambda:rows[0]), project,
+                                    read_sender, AsyncMock())
+        base = replace(self.base, discovery=discovery, model_roster=roster,
+                       authorize_dynamic_routes=AsyncMock(side_effect=lambda _,stage,routes:routes))
+        mounted = compose_foo_delivery_release(base, object(), FooDeliveryPorts(reviewer_sources=(source,)))
+        diagnostic = mounted.discovery.diagnostics[0]
+        stage = replace(self.stage, stage='review-alias', role='review')
+        self.route = route
+        request = replace(self.choice(stage=stage).observation.request,
+                          author_account_sha256='8'*64,author_model='original-author')
+
+        async def owner(stage, routes):
+            return OwnerProviderRequest(stage, replace(request,route_ids=tuple(r.route_id for r in routes)),
+                                        routes,False,False)
+
+        observe = roster.bind_observer(owner)
+        await diagnostic.read()
+        self.assertEqual((await observe(stage)).routes,())
+        now[0] += 1
+        rows[0] = (QualifiedModel(route,route,now[0]+20),)
+        await diagnostic.read()
+        snapshot = await observe(stage)
+        selected = select_route(snapshot.request,routes=snapshot.routes,observations=snapshot.observations,
+                                now=now[0],owner_paused=False,pending_original=False,
+                                registered_clients=snapshot.registered_clients)
+        self.assertEqual(selected.route,route)
+        # The real reservation retains the complete immutable Core review input.
+        review = NativeReviewReservation(stage,NativeIssueObservation(stage.issue_id,'UIF-1','Active','Title',None),
+                                         b'{}',b'[]',b'{}',b'{}','a'*64,AsyncMock())
+        original = await roster.reserve(stage,selected,review)
+        self.assertEqual(original.invocation,self.operation)
+        now[0] += 1
+        rows[0] = ()
+        await diagnostic.read()
+        self.assertEqual((await observe(stage)).routes,())
+        self.assertIsNone(await roster.reserve(stage,selected,review))
+        self.assertEqual(original.invocation,self.operation)
+        self.assertEqual(original.selected_route,route)
+        now[0] += 1
+        rows[0] = (QualifiedModel(route,route,now[0]+20),)
+        await diagnostic.read()
+        self.assertEqual((await observe(stage)).routes,(route,))
+        # The same current model is still ineligible to review its own author.
+        request = replace(request,author_account_sha256=route.account_sha256,author_model=route.model)
+        snapshot = await observe(stage)
+        denied = select_route(snapshot.request,routes=snapshot.routes,observations=snapshot.observations,
+                              now=now[0],owner_paused=False,pending_original=False,
+                              registered_clients=snapshot.registered_clients)
+        self.assertIsNone(denied.route)
+        read_sender.assert_awaited_once()
 
 
 if __name__ == '__main__':

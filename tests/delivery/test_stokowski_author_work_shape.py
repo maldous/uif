@@ -105,6 +105,24 @@ class WorkShapeTests(IsolatedAsyncioTestCase):
         self.assertEqual(narrow.required_capabilities, frozenset({BOUNDED_TEXT_EDIT}))
         self.assertEqual(self.select(narrow), self.narrow)
 
+    async def test_managed_author_role_enrollment_cannot_replace_general_coding_proof(self):
+        self.stage = replace(self.stage, managed=True)
+        required = await self.request(None, use_hook=False)
+        # The narrow route has the Author role and a real availability row,
+        # but its independently proved work shape is insufficient for general work.
+        self.assertIsNone(self.select(replace(required, enrolled_routes=(self.narrow,))))
+        adapter = SimpleNamespace(
+            route=self.general,
+            project=lambda evidence, request: RouteAvailability(
+                self.general, request, "available", 4, 15, "f" * 64, True, True, True,
+            ),
+            capabilities=None,
+        )
+        observed = observe_provider_request(
+            self.stage, required, (adapter,), lambda _: "cached", lambda: 10,
+        )
+        self.assertEqual(observed.observations, ())
+
     async def test_opted_in_author_without_enrolled_route_has_no_configured_fallback(self):
         read = Mock()
         owner = replace(self.owner, routes=(), read_author_work_shape=read)

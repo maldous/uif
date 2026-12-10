@@ -20,7 +20,7 @@ _UNIT = "stokowski-foo.service"
 _SCHEMA = "uif.foo-local-roster/1"
 _SIZE = 96 * 1024
 _ROWS = 128
-_ROLES = frozenset({"assess", "author"})
+_ROLES = frozenset({"assess", "author", "review"})
 _SAFE_LABEL = re.compile(r"[A-Za-z0-9@][A-Za-z0-9@./_:-]{0,191}")
 _ID = re.compile(r"[0-9a-f]{32}")
 _READER_STATES = frozenset({
@@ -98,23 +98,35 @@ def snapshot(roster, discovery, reserved_ids, *, invocation_id, pid):
         raise ValueError("Unavailable roster clock")
     total = 0
 
-    def counted():
+    def counted(*, count):
         nonlocal total
         for row in _rows(roster, discovery, reserved_ids, now=now):
-            total += 1
+            if count:
+                total += 1
             yield row
 
-    # Fair bounded output in a large catalogue: reserve half for each role.
-    # The two iterators are in-memory only and do not trigger readers.
+    # These bounded scans use cached observations only and never trigger readers.
+    # Preserve the original 64-per-role limits when Review has no observations.
+    # When Review appears, divide the same total bound fairly between all three.
     def sort_key(row):
-        return (row["provider"] or "", row["client"] or "", row["model"] or "", row["source"])
+        return (row["provider"] or "", row["client"] or "", row["model"] or "", row["source"],
+                row["state"], row["reason"], row["valid_until"] if _time(row["valid_until"]) else -1)
+    roles = sorted(_ROLES)
+    candidates = {
+        role: heapq.nsmallest(_ROWS,
+            (row for row in counted(count=index == 0) if row["role"] == role), key=sort_key)
+        for index, role in enumerate(roles)
+    }
     rows = []
-    for role in sorted(_ROLES):
-        rows.extend(heapq.nsmallest(_ROWS // 2,
-                    (row for row in counted() if row["role"] == role), key=sort_key))
+    for index, role in enumerate(roles):
+        if candidates["review"]:
+            quota = _ROWS // len(roles) + (index < _ROWS % len(roles))
+        else:
+            quota = _ROWS // 2
+        rows.extend(candidates[role][:quota])
     return {"schema": _SCHEMA, "pid": pid, "invocation_id": invocation_id,
             "snapshot_at": now, "per_attempt_checked": False,
-            "truncated": total // len(_ROLES) > len(rows), "routes": rows}
+            "truncated": total > len(rows), "routes": rows}
 
 
 def _directory_fd():

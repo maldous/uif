@@ -95,7 +95,7 @@ class TerminalSettlementTests(unittest.IsolatedAsyncioTestCase):
         self.owner._tasks[self.issue.id] = asyncio.current_task()
         return await self.owner._resume_settlement(self.issue, self.attempt)
 
-    def install_release(self, *, selected=True, terminal=True):
+    def install_release(self, *, selected=True, terminal=True, legacy=False):
         try:
             from stokowski.config import LinearStatesConfig, _resolve_linear_state_name
         except ImportError:
@@ -112,7 +112,7 @@ class TerminalSettlementTests(unittest.IsolatedAsyncioTestCase):
             'maldous/uif', 'a'*40, (), frozenset({'author', 'publish'}))
         release = MixedRoutingRelease(discovery, native_owner,
             delivery_ports=FooDeliveryPorts(terminal=self.port if terminal else None),
-            native_stage_policies={'publish': NativeStagePolicy('publish')},
+            native_stage_policies={'publish': NativeStagePolicy('publish', legacy=legacy)},
             native_managed_projects=frozenset({'UIF'}) if selected else None)
         self.Core._resume_settlement = self.predecessor
         with patch('uif.stokowski_mixed_routing.install_provider_roster'), \
@@ -140,6 +140,17 @@ class TerminalSettlementTests(unittest.IsolatedAsyncioTestCase):
         self.submit.assert_not_awaited()
         self.owner._observe_terminal.assert_not_called()
         self.assertEqual(self.fallback_calls, 0)
+
+    async def test_unselected_release_cannot_enroll_terminal_owner_port(self):
+        with self.assertRaisesRegex(ValueError, 'terminal owner binding'):
+            self.install_release(selected=False, terminal=True)
+        self.submit.assert_not_awaited()
+
+    async def test_installed_release_preserves_explicit_legacy_stage(self):
+        self.install_release(legacy=True, terminal=False)
+        self.assertEqual(await self.settle(), 'predecessor')
+        self.submit.assert_not_awaited()
+        self.read.assert_not_awaited()
 
     async def test_installed_unselected_release_preserves_legacy_path(self):
         self.install_release(selected=False, terminal=False)

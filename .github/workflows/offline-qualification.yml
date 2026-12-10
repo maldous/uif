@@ -21,6 +21,7 @@ name: UIF offline qualification
       - tools/agents/**
       - tools/delivery/**
       - src/**
+      - services/shared-authority/**
       - tests/agents/**
       - tests/delivery/**
       - pyproject.toml
@@ -41,6 +42,7 @@ name: UIF offline qualification
       - tools/agents/**
       - tools/delivery/**
       - src/**
+      - services/shared-authority/**
       - tests/agents/**
       - tests/delivery/**
       - pyproject.toml
@@ -49,6 +51,23 @@ permissions:
   contents: read
 
 jobs:
+  authority-contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Run authority receiver contracts
+        working-directory: services/shared-authority
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
   offline-qualification:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

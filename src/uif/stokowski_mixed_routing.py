@@ -124,6 +124,10 @@ def bind_mixed_routing(release: MixedRoutingRelease):
     """Build the normal launcher callback from enrolled, exact routes."""
     if type(release) is not MixedRoutingRelease:
         raise ValueError("Expected enrolled mixed routing configuration")
+    if release.native_terminal_port is not None and (
+        release.native_managed_projects != frozenset({"UIF"}) or release.native_stage_policies is None
+    ):
+        raise ValueError("Native terminal owner requires the selected managed UIF edition")
     if release.delivery_ports is not None:
         from .stokowski_foo_delivery_site import FooDeliveryPorts, compose_foo_delivery_release
         if type(release.delivery_ports) is not FooDeliveryPorts:
@@ -548,10 +552,21 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                 or release.native_stage_policies is not None
                 and release.native_managed_projects == frozenset({"UIF"})):
             from .stokowski_native_terminal_settlement import install_native_terminal_settlement
+
+            def admits_terminal(owner, issue):
+                attempt = owner.running.get(issue.id)
+                record = getattr(attempt, "settlement_record", None)
+                if type(record) is not dict:
+                    return False
+                policy = release.native_stage_policies.get(record.get("state"))
+                return (getattr(policy, "role", None) == "publish"
+                        and getattr(policy, "legacy", True) is False)
+
             install_native_terminal_settlement(
                 orchestrator.Orchestrator, publication, release.native_terminal_port,
                 resolve_linear_state=getattr(orchestrator, "_resolve_linear_state_name", None),
                 selected_project="UIF", selected_repository="maldous/uif",
+                admits_issue=admits_terminal,
             )
 
     return install

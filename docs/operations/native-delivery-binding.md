@@ -13,8 +13,18 @@ authenticated retained-author resolver. The resolver returns
 port. It must resolve the retained original even when that Author model has
 disappeared from the current catalogue. A current model listing cannot supply
 that enrollment. The existing native workspace receipt and complete candidate
-checks still run before and after review. Reviewer account, model and session
-must remain distinct from the Author.
+checks still run before and after review. Reviewer lineage must satisfy the
+existing account, model, credential and session independence checks.
+
+For changing membership on an existing enrolled reviewer account, supply
+`FooDeliveryPorts.reviewer_sources` with `FooDynamicReviewer` owners. Their
+complete role-qualified snapshots enter the existing `QualifiedModelRoster`
+through its normal discovery lifecycle. An empty snapshot withdraws new
+admission; unknown evidence expires without inventing an empty result. Dropping
+or returning a model does not replace a previously reserved original. The
+existing `authorize_dynamic_routes` callback must explicitly admit Review as
+well as any other enrolled roles. No additional scheduler or catalogue-based
+enrollment is created.
 
 `FooGitPublisher` supplies its enrolled adapter, the existing
 `GitHubPublisherExecutionBinding`, revision-bound `UIFCheckRequirementsSource`

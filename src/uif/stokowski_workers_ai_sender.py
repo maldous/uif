@@ -84,7 +84,8 @@ class WorkersAISender:
             type(self.route) is not FreeRoute
             or self.route.gateway_id is not None
             or self.route.model not in MODEL_RESERVATIONS
-            or stage.role != self.role or ROLES.get(stage.stage) != self.role
+            or self.role not in ROLES.values() or stage.role != self.role
+            or ROLES.get(stage.stage, stage.role) != self.role
             or stage.permission_mode != "plan"
             or (turn.issue_id, turn.stage, turn.run, turn.attempt)
             != (stage.issue_id, stage.stage, stage.run, stage.attempt)

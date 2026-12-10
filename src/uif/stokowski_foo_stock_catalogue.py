@@ -92,7 +92,7 @@ async def read_enrolled_stock_catalogue(port):
                 rpc = _StockRPC(connection, stock.route.plan_type)
                 await rpc.request("initialize", {
                     "clientInfo": {"name": "uif-stock-model-catalogue", "version": "1"},
-                    "capabilities": {"experimentalApi": False},
+                    "capabilities": {"experimentalApi": type(port) is StockNativeAuthorPort},
                 })
                 await connection.send(wire({"method": "initialized"}).decode())
                 if type(port) is StockNativeAuthorPort:

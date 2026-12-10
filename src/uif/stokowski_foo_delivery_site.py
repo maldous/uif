@@ -7,11 +7,12 @@ preflight, settlement and tracker effects under their original operations.
 """
 
 from dataclasses import asdict, dataclass, replace
+from math import isfinite
 from typing import Callable
 
 from .native_model_adapter import Unavailable
 from .handoff_store import digest
-from .provider_discovery import Adapter, NormalProviderDiscovery
+from .provider_discovery import Adapter, MetadataAdapter, NormalProviderDiscovery
 from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability
 from .stokowski_github_publisher_runtime import (
     GitHubPublisherExecutionBinding, UIFCheckRequirementsSource,
@@ -26,6 +27,8 @@ from .stokowski_native_provider_runner import NativeReviewReservation, NativeSta
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
 from .stokowski_native_terminal_settlement import ProtectedNativeTerminalPort
 from .stokowski_uif1359_composition import native_review_context
+from .stokowski_dynamic_roster import EnrolledModelSource, ProviderEnrollment, QualifiedModel, QualifiedModelRoster
+from .quota_handoff import FRESH_SECONDS, SHA
 
 
 @dataclass(frozen=True)
@@ -49,10 +52,23 @@ class FooGitPublisher:
 
 
 @dataclass(frozen=True)
+class FooDynamicReviewer:
+    """An existing isolated account owner; catalogue names never enroll it."""
+    enrollment: ProviderEnrollment
+    read_qualified: Callable
+    project: Callable
+    read_sender: Callable
+    read_author: Callable
+    capabilities: Callable | None = None
+    max_prompt_bytes: int = 65536
+
+
+@dataclass(frozen=True)
 class FooDeliveryPorts:
     reviewers: tuple[FooIndependentReviewer, ...] = ()
     publisher: FooGitPublisher | None = None
     terminal: ProtectedNativeTerminalPort | None = None
+    reviewer_sources: tuple[FooDynamicReviewer, ...] = ()
 
 
 def _selected(stage, choice, route):
@@ -153,6 +169,65 @@ def _review_sender_matches(sender, route):
     return False
 
 
+def enroll_foo_dynamic_reviewer(base, publication, owner):
+    """Refresh review membership through the existing qualified Native roster."""
+    if (type(owner) is not FooDynamicReviewer or type(owner.enrollment) is not ProviderEnrollment
+            or type(base.model_roster) is not QualifiedModelRoster
+            or owner.enrollment.roles != frozenset({"review"})
+            or (owner.enrollment.provider, owner.enrollment.client) not in {
+                ("openrouter", "opencode"), ("groq", "opencode"),
+                ("cloudflare", "workers-ai"), ("openai-responses", "responses"),
+            }
+            or not all(type(value) is str and SHA.fullmatch(value) for value in (
+                owner.enrollment.client_build_sha256, owner.enrollment.account_sha256,
+                owner.enrollment.credential_epoch_sha256,
+            ))
+            or not all(callable(fn) for fn in (owner.read_qualified, owner.project,
+                                              owner.read_sender, owner.read_author))
+            or owner.capabilities is not None and not callable(owner.capabilities)
+            or type(owner.max_prompt_bytes) is not int or not 0 < owner.max_prompt_bytes <= 65536):
+        raise ValueError("Expected an enrolled dynamic isolated reviewer")
+    enrollment, roster = owner.enrollment, base.model_roster
+    native = base.observe_owner
+    if (enrollment.workspace_id, enrollment.project_id, enrollment.repository) != (
+        native.workspace_id, native.project_id, native.repository,
+    ):
+        raise ValueError("Dynamic reviewer differs from Native ownership")
+    last = -1
+
+    async def refresh():
+        nonlocal last
+        rows = await owner.read_qualified()
+        now = roster.clock()
+        if (type(rows) is not tuple or type(now) not in (int, float) or not isfinite(now) or now <= last
+                or any(type(row) is not QualifiedModel or not enrollment.permits(row.route)
+                       or row.route.roles != frozenset({"review"}) or row.evidence is None
+                       or type(row.expires_at) not in (int, float) or not isfinite(row.expires_at)
+                       or not now < row.expires_at <= now + FRESH_SECONDS for row in rows)):
+            return None
+        accept(rows, observed_at=now, expires_at=max(
+            (row.expires_at for row in rows), default=now + FRESH_SECONDS,
+        ))
+        last = now
+        return {"qualified_models":len(rows)}
+
+    async def reserve(stage, choice, review=None):
+        if (type(choice) is not PoolSelection or not enrollment.permits(choice.route)
+                or choice.route.roles != frozenset({"review"})):
+            return None
+        port = FooIndependentReviewer(Adapter(choice.route, owner.read_qualified, owner.project),
+                                      owner.read_sender, owner.read_author, owner.max_prompt_bytes)
+        return await bind_foo_independent_reviewer(publication, port)(stage, choice, review)
+
+    accept = roster.bind_source(EnrolledModelSource(enrollment, owner.project, owner.capabilities, reserve))
+    discovery = base.discovery
+    diagnostic = 'dynamic-review-' + digest({**asdict(enrollment), 'roles':sorted(enrollment.roles)})[:24]
+    return replace(base, discovery=NormalProviderDiscovery(
+        discovery.adapters, clock=discovery.clock, interval=discovery.interval, timeout=discovery.timeout,
+        diagnostics=(*discovery.diagnostics, MetadataAdapter(diagnostic, refresh, lambda value, **_:value)),
+    ))
+
+
 def compose_foo_delivery_release(base, publication, ports):
     """Compose only explicit enrolled ports, preserving all unrelated routing."""
     from .stokowski_mixed_routing import MixedRoutingRelease
@@ -163,12 +238,17 @@ def compose_foo_delivery_release(base, publication, ports):
             or any(type(port) is not FooIndependentReviewer for port in ports.reviewers)
             or ports.publisher is not None and type(ports.publisher) is not FooGitPublisher):
         raise ValueError("Expected the protected Foo delivery release")
+    if (type(ports.reviewer_sources) is not tuple
+            or any(type(source) is not FooDynamicReviewer for source in ports.reviewer_sources)):
+        raise ValueError("Expected protected dynamic reviewer sources")
     owner, discovery = base.observe_owner, base.discovery
     terminal = ports.terminal
     if terminal is not None and (
         type(terminal) is not ProtectedNativeTerminalPort
         or (terminal.project, terminal.repository) != ('UIF', 'maldous/uif')
         or owner.repository != terminal.repository
+        or base.native_managed_projects != frozenset({'UIF'})
+        or base.native_stage_policies is None
         or not callable(terminal.submit) or not callable(terminal.read_original)
         or base.native_terminal_port is not None
     ):
@@ -201,7 +281,7 @@ def compose_foo_delivery_release(base, publication, ports):
         if assessment.owner is not owner:
             raise ValueError("Foo delivery differs from existing assessment ownership")
         assessment = replace(assessment, owner=enrolled)
-    return replace(
+    prepared = replace(
         base, observe_owner=enrolled, stock_assessment=assessment,
         protected_publisher=publisher,
         native_terminal_port=terminal if terminal is not None else base.native_terminal_port,
@@ -211,3 +291,10 @@ def compose_foo_delivery_release(base, publication, ports):
             interval=discovery.interval, timeout=discovery.timeout, diagnostics=discovery.diagnostics,
         ),
     )
+    if ports.reviewer_sources:
+        if type(prepared.model_roster) is not QualifiedModelRoster:
+            raise ValueError("Dynamic reviewer requires the existing Native roster")
+        with prepared.model_roster.prepare_enrollment():
+            for source in ports.reviewer_sources:
+                prepared = enroll_foo_dynamic_reviewer(prepared, publication, source)
+    return prepared

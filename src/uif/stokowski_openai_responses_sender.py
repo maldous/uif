@@ -72,7 +72,8 @@ class OpenAIResponsesSender:
         stage, turn = call.stage, call.turn
         if (
             type(self.route) is not ApiRoute or self.route.operation != "responses.create"
-            or stage.role != self.role or stage.stage not in ROLES or ROLES[stage.stage] != self.role
+            or self.role not in ROLES.values() or stage.role != self.role
+            or ROLES.get(stage.stage, stage.role) != self.role
             or stage.permission_mode != "plan"
             or (turn.issue_id, turn.stage, turn.run, turn.attempt)
             != (stage.issue_id, stage.stage, stage.run, stage.attempt)

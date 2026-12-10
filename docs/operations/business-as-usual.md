@@ -25,6 +25,33 @@ launcher, provider roles and application snapshot again when operating on Foo.
 The staged Author tools need an independently enrolled sender and an exact
 writable grant for the fresh issue. [Provider readback](https://linear.app/maldous/issue/UIF-1390#comment-992d0a90-7a96-42ca-8b0d-921b6c2960c8)
 
+### Bringing ordinary UIF delivery online
+
+The first two jobs are [UIF-1382](https://linear.app/maldous/issue/UIF-1382)
+and [UIF-1383](https://linear.app/maldous/issue/UIF-1383). Re-read both
+issues, their dependencies and current owners before admission. Use the launch
+limit issue first and the recovery documentation issue as the waiting job
+while each remains relevant. If either has already been delivered, select
+another eligible ordinary UIF issue in Linear and record the reason there.
+
+| Work that can run in parallel | Finished when |
+| --- | --- |
+| Provider owner and Native runtime connect the current model catalogue to each model-using workflow state. | Assess, writable Author and independent Review each select a qualified account, model and capability set. Removing a model withdraws new reservations and preserves in-flight originals. Control, Git and tracker effects use their existing deterministic paths. |
+| Control and workspace owners bind the first issue's source, allowed paths, private writer and grant. | The selected Author can change the approved files checked out from the admitted base. The same claim and exact resulting commit pass into independent review. |
+| Delivery owners connect independent review, protected Git publication, Linear reporting and terminal settlement. | A reviewer from an independent lineage accepts the candidate. The protected publisher verifies the merged commit, and Native reads the matching Linear report and terminal outcome for the original issue. [Delivery bindings](native-delivery-binding.md) |
+| The release owner prepares the paired launcher and selector for the currently installed Foo stage. | Independent readback matches the new release and its role bindings. Recovery restores the previous selection while preserving all current claims and held originals. The existing restoration runbook carries the private inputs. |
+
+One release writer installs the verified selection with lanes paused. Re-read
+the effective unit, Native and Control listeners, selected workflow, fresh
+roster, occupied slots and every held original. Enable only UIF for the first
+job, with one available UIF slot; leave the second eligible and waiting. Follow
+the first job through the configured workflow and read back its reviewed Git
+result, Linear report, Done state and slot release. Observe whether that
+release admits the waiting issue automatically. If an outcome is unknown,
+reconcile its existing original before another submission. Expand UIF capacity
+only after the two issue histories demonstrate unattended pickup and refill.
+Record the production receipts on [UIF-1359](https://linear.app/maldous/issue/UIF-1359).
+
 ## 3 December 2026 cutover
 
 Foo ran one native Stokowski scheduler. Native Linear supplied intake. UIF

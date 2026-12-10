@@ -127,3 +127,31 @@ class RosterReadbackTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(value["truncated"])
         self.assertEqual(len(value["routes"]), 65)
         self.assertEqual(value["routes"][-1]["role"], "author")
+
+    def test_review_observed_and_held_rows_are_visible_without_publisher(self):
+        review = replace(self.route, route_id="independent-review", roles=frozenset({"review"}))
+        self.accept(review)((QualifiedModel(review, "private-review-evidence", 131),),
+                            observed_at=120, expires_at=135)
+        publisher = replace(self.route, route_id="deterministic-publisher", roles=frozenset({"publish"}))
+        self.discover.adapters += (Adapter(publisher, self.forbidden, self.forbidden),)
+        rows = self.view()["routes"]
+        self.assertEqual([r["role"] for r in rows], ["assess", "review"])
+        self.assertEqual(rows[-1]["state"], "fresh-roster-candidate")
+        self.assertNotIn("private-review-evidence", json.dumps(rows))
+        self.now = 132
+        self.assertEqual(self.view()["routes"][-1]["reason"], "observation-stale")
+
+    def test_three_large_role_catalogues_are_bounded_fair_and_deterministic(self):
+        self.discover.adapters = tuple(
+            Adapter(replace(self.fixed, route_id=f"{role}-{i}", model=f"{role}-{i}",
+                            roles=frozenset({role})), self.forbidden, self.forbidden)
+            for role in ("review", "author", "assess") for i in range(150)
+        )
+        first = self.view()
+        self.assertEqual(len(first["routes"]), 128)
+        counts = {role: sum(row["role"] == role for row in first["routes"])
+                  for role in ("assess", "author", "review")}
+        self.assertEqual(counts, {"assess": 43, "author": 43, "review": 42})
+        self.assertTrue(first["truncated"])
+        self.discover.adapters = tuple(reversed(self.discover.adapters))
+        self.assertEqual(first, self.view())

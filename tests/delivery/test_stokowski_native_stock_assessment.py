@@ -12,7 +12,8 @@ from uif.native_model_adapter import TurnKey, Unavailable, UnconfirmedTurn
 from uif.provider_pool import PoolRequest, PoolSelection, ProviderRoute, RouteAvailability
 from uif.quota_handoff import LinearKey
 from uif.stokowski_cloudflare.stock_codex import StockCodexBinding, StockCodexRoute, _StockRPC
-from uif.stokowski_native_provider_runner import ModelCall, NativeStage
+from uif.stokowski_native_provider_runner import ModelCall, NativeStage, provider_pool_reserver
+from uif.stokowski_provider_observer import OwnerProviderRequest, observe_provider_request
 from uif.stokowski_native_stock_assessment import (
     bind_stock_native_assessment, reserve_stock_native_assessment,
     stock_native_assessment_adapter,
@@ -119,6 +120,27 @@ class StockNativeAssessmentTests(IsolatedAsyncioTestCase):
         self.assertEqual(result.text, "Assessment")
         self.assertEqual(result.session_id, self.thread)
         self.assertEqual(len(self.sends()), 1)
+
+    async def test_managed_baseline_observes_and_reserves_but_extra_capability_requires_proof(self):
+        adapter = stock_native_assessment_adapter(self.port)
+        request, receive = self.protocol()
+        with request, receive:
+            evidence = await adapter.read()
+        self.assertIsNotNone(evidence)
+        stage = replace(self.stage, managed=True)
+
+        async def observe(current):
+            owner = OwnerProviderRequest(current, self.request, (self.route,), False, False)
+            return observe_provider_request(current, owner, (adapter,), lambda _: evidence, time.time)
+
+        async def reserve_route(current, choice):
+            return await reserve_stock_native_assessment(current, choice, self.port)
+        reserve = AsyncMock(side_effect=reserve_route)
+        pool = provider_pool_reserver(observe, reserve, AsyncMock(), pooled_lifecycle_roles=("assess",))
+        self.assertIsNotNone(await pool(stage))
+        self.assertIsNone(await pool(replace(stage, required_capabilities=frozenset({"tool-calls"}))))
+        self.assertEqual(reserve.await_count, 1)
+        self.assertEqual(self.sends(), [])
 
     async def test_wrong_profile_refuses_before_send(self):
         sender = await reserve_stock_native_assessment(self.stage, self.choice, self.port)
