@@ -12,6 +12,19 @@ class NativeRetargetTests(unittest.TestCase):
         self.assertEqual(ast.dump(ast.parse(raw).body[-1].body[-1]),ast.dump(ast.parse(result).body[-1].body[-1]))
         with self.assertRaises(ValueError):r.native_inner(raw.replace(b',True)',b',False)'),sender_sha256='1'*64)
         with self.assertRaises(ValueError):r.native_inner(raw+raw,sender_sha256='1'*64)
+    def test_candidate_aware_sender_requires_exact_previous_file_and_pin(self):
+        target = r.OWNER / "stock_sender.candidate-v1.py"
+        selected = {"target": str(target), "sha256": "1"*64}
+        raw = ("def load():\n    path=BASE/" + repr(target.name) + "\n    check(" + repr("1"*64) +
+               ")\n    return build(prepare_candidate=owner.prepare_candidate,"
+               "observe_workspace=lambda admission:observe_for(admission,True))\n").encode()
+        actual = r.native_inner(raw,sender_sha256="2"*64,coding_class=True,current_sender=selected)
+        self.assertIn(b"prepare_candidate=owner.prepare_candidate",actual)
+        self.assertIn(r.CLASS_SENDER_TARGET.name.encode(),actual)
+        with self.assertRaises(ValueError):
+            r.native_inner(raw,sender_sha256="2"*64,coding_class=True,current_sender={**selected,"sha256":"3"*64})
+        with self.assertRaises(ValueError):
+            r.native_inner(raw,sender_sha256="2"*64,coding_class=True,current_sender={**selected,"target":"/tmp/owner.py"})
     def test_protected_loader_requires_exact_old_path_and_pin_once(self):
         raw=b"from pathlib import Path\npath=Path('/exact/old.py')\nassert pin=='"+b'1'*64+b"'\n"
         result=r.source_loader(raw,old_path='/exact/old.py',old_sha256='1'*64,new_path='/exact/new.py',new_sha256='2'*64)

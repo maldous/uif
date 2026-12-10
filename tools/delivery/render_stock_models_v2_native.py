@@ -36,7 +36,7 @@ def checked_python(raw):
     return raw.decode()
 
 
-def native_inner(raw,*,sender_sha256,coding_class=False):
+def native_inner(raw,*,sender_sha256,coding_class=False,current_sender=None):
     """Change only the existing physical sender loader's leaf and source pin."""
     import re
     if not re.fullmatch('[0-9a-f]{64}',sender_sha256):raise ValueError('Sender source pin required')
@@ -45,8 +45,16 @@ def native_inner(raw,*,sender_sha256,coding_class=False):
     if 'observe_workspace=lambda admission:observe_for(admission,True)' not in text:
         raise ValueError('Full Native retained effect-time workspace observer required')
     sender=CLASS_SENDER_TARGET if coding_class else SENDER_TARGET
-    text=once(text,repr(V1_SENDER),repr(sender.name))
-    text=once(text,repr(V1_SENDER_PIN),repr(sender_sha256))
+    previous_name, previous_pin = V1_SENDER, V1_SENDER_PIN
+    if current_sender is not None:
+        if (not isinstance(current_sender, dict) or set(current_sender) != {"target", "sha256"}
+                or Path(current_sender["target"]) != OWNER / "stock_sender.candidate-v1.py"
+                or not re.fullmatch("[0-9a-f]{64}", current_sender["sha256"]) or not coding_class):
+            raise ValueError("Expected the selected candidate-aware Stock sender")
+        previous_name = Path(current_sender["target"]).name
+        previous_pin = current_sender["sha256"]
+    text=once(text,repr(previous_name),repr(sender.name))
+    text=once(text,repr(previous_pin),repr(sender_sha256))
     result=text.encode();checked_python(result)
     return result
 
