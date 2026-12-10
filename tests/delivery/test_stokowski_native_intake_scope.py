@@ -185,7 +185,7 @@ class ActualCoreScopeTests(unittest.IsolatedAsyncioTestCase):
         self.owner._reconcile=AsyncMock()
         await self.owner._tick()
         self.assertEqual([call.args[0].id for call in self.owner._dispatch.call_args_list],[A,B])
-        self.assertEqual(set(self.owner._last_issues),{A,B})
+        self.assertEqual(set(self.owner._last_issues),set(ALL))
         self.assertEqual(self.owner._queued,[])
     async def test_actual_poll_gate_response_can_reach_terminal_only_for_pair(self):
         self.reader.gate_mode=True;self.reader.empty_candidates=True
@@ -255,3 +255,125 @@ class ActualCoreScopeTests(unittest.IsolatedAsyncioTestCase):
         task.cancel()
         try:await task
         except asyncio.CancelledError:pass
+
+@unittest.skipIf(native is None,'requires actual retained production Core')
+class ActualColdHydrationTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        import json
+        from stokowski.config import ServiceConfig,StateConfig,WorkspaceConfig
+        from stokowski.pool import ConcurrencyPool
+        from stokowski.tracking import make_gate_comment
+        temporary=TemporaryDirectory();self.addCleanup(temporary.cleanup);self.root=Path(temporary.name)
+        self.settling=[models.Issue(f'20000000-0000-4000-8000-{n:012d}',f'UIF-S{n}',
+            'retained result',state='In Progress') for n in range(7)]
+        self.gates=[models.Issue(f'10000000-0000-4000-8000-{n:012d}',f'UIF-G{n}',
+            'retained management hold',state='Human Review') for n in range(83)]
+        self.staged=[models.Issue(key,f'UIF-{1382+n}','authorized staged work',state='Ready') for n,key in enumerate((A,B))]
+        rows=self.staged+self.settling+self.gates;by_id={i.id:i for i in rows}
+        comments={i.id:[{'body':make_gate_comment('management','waiting',run=n+3)}]
+                  for n,i in enumerate(self.gates)}
+        self.before={}
+        for n,issue in enumerate(self.settling):
+            path=self.root/issue.identifier/'.stokowski/settlement.json';path.parent.mkdir(parents=True)
+            record={'kind':'worker','phase':'report-unknown','issue_id':issue.id,'state':'investigate',
+                'run':n+2,'attempt':1,'session_id':'retained-session-'+str(n),'result_text':'retained private result',
+                'report_posted':False,'metrics':{'token_count':n+10}}
+            path.write_text(json.dumps(record));self.before[path]=path.read_bytes()
+        test=self
+        class Reader(NativeReader):
+            def __init__(self):self.snapshot_queries=[];self.comment_queries=[];self.gate_hydrations=[]
+            async def fetch_candidate_issues(self,project,states):return [i for i in rows if i.state in states]
+            async def fetch_issues_by_states(self,project,states):
+                if 'Human Review' in states:
+                    self.gate_hydrations.append(len(test.owner.running))
+                return [i for i in rows if i.state in states]
+            async def fetch_issue_snapshots(self,keys,*_):
+                self.snapshot_queries.append(tuple(keys));await asyncio.sleep(0.001)
+                return {key:(by_id[key],comments.get(key,[])) for key in keys}
+            async def fetch_comments(self,key):
+                self.comment_queries.append(key);return comments.get(key,[])
+            async def fetch_issue_states_by_ids(self,keys):return {key:by_id[key].state for key in keys}
+            async def fetch_issue(self,key,*_):return by_id[key]
+            post_comment=AsyncMock(side_effect=AssertionError('historical Linear comment'))
+            update_issue_state=AsyncMock(side_effect=AssertionError('historical Linear transition'))
+        settlement_effect=AsyncMock(side_effect=AssertionError('historical settlement resumed'))
+        class Owner(native.Orchestrator):
+            _resume_settlement=settlement_effect
+        self.reader=Reader();self.protected=_LinearClient(self.reader,SimpleNamespace())
+        self.owner=Owner(self.root/'workflow.yaml','UIF')
+        self.owner.workflow=SimpleNamespace(config=ServiceConfig(states={
+            'investigate':StateConfig(name='investigate',type='agent',runner='codex',linear_state='active'),
+            'management':StateConfig(name='management',type='gate',linear_state='review',allow_approval=False),
+            'done':StateConfig(name='done',type='terminal')},workspace=WorkspaceConfig(root=str(self.root))))
+        self.owner.cfg.linear_states.review='Human Review'
+        self.owner._load_workflow=lambda:[]
+        self.owner._ensure_linear_client=lambda:self.protected
+        self.owner._publication_comments=AsyncMock(side_effect=lambda key:comments.get(key,[]))
+        self.owner.pool=ConcurrencyPool(global_cap=64,per_project_caps={'UIF':1},paused={'UIF'})
+        self.owner._claim_slot=Mock(side_effect=AssertionError('paused claim'))
+        self.owner._dispatch=Mock(side_effect=AssertionError('paused dispatch'))
+        self.owner._save_settlement=Mock(side_effect=AssertionError('historical original rewritten'))
+        self.owner._transition=AsyncMock(side_effect=AssertionError('historical gate advanced'))
+        self.owner._refresh_management_holds=AsyncMock(wraps=self.owner._refresh_management_holds)
+        self.owner.ledger.path.parent.mkdir(parents=True,exist_ok=True)
+        self.owner.ledger.path.write_text('{"type":"gate","original":"keep unchanged"}\n')
+        self.ledger_before=self.owner.ledger.path.read_bytes()
+        self.owner.ledger._append=Mock(side_effect=AssertionError('historical ledger write'))
+        self.settlement_effect=settlement_effect
+        install_native_intake_scope(SimpleNamespace(Orchestrator=Owner),SimpleNamespace(LinearClient=Reader),
+            project='UIF',issues=(A,B))
+
+    async def assert_no_effects(self):
+        await asyncio.sleep(0)
+        await asyncio.gather(*self.owner._tasks.values())
+        self.settlement_effect.assert_not_awaited()
+        self.owner._claim_slot.assert_not_called();self.owner._dispatch.assert_not_called()
+        self.owner._transition.assert_not_awaited();self.owner._save_settlement.assert_not_called()
+        self.owner.ledger._append.assert_not_called()
+        self.reader.post_comment.assert_not_awaited();self.reader.update_issue_state.assert_not_awaited()
+        self.assertEqual(self.owner.ledger.path.read_bytes(),self.ledger_before)
+        self.assertEqual({path:path.read_bytes() for path in self.before},self.before)
+
+    async def test_first_real_paused_poll_restores_seven_results_and_eighty_three_gates_once(self):
+        import time
+        started=time.monotonic()
+        await self.owner._tick()
+        self.assertEqual(len(self.owner.running),7)
+        self.assertEqual({a.status for a in self.owner.running.values()},{'settling'})
+        self.assertEqual({a.settlement_record['phase'] for a in self.owner.running.values()},{'report-unknown'})
+        self.assertEqual(self.owner.claimed,{i.id for i in self.settling})
+        self.assertEqual(self.owner._pending_gates,{i.id:'management' for i in self.gates})
+        self.assertEqual({i.id:self.owner._issue_state_runs[i.id] for i in self.gates},
+                         {i.id:n+3 for n,i in enumerate(self.gates)})
+        self.assertEqual(self.reader.gate_hydrations,[7])
+        self.assertEqual(self.reader.comment_queries,[])
+        self.assertTrue(all(len(keys)<=16 for keys in self.reader.snapshot_queries))
+        self.assertEqual(len(self.reader.snapshot_queries),9) # 7 historical batches plus Core's two selected-pair reads.
+        self.assertLess(time.monotonic()-started,5)
+        self.assertEqual({r['issue_id'] for r in self.owner._queued},{A,B})
+        await self.assert_no_effects()
+        prior=len(self.reader.snapshot_queries)
+        await self.owner._tick()
+        self.assertEqual(self.reader.gate_hydrations,[7])
+        self.assertEqual(self.reader.snapshot_queries[prior:],[(A,B),(A,B)])
+        self.assertTrue(all({i.id for i in args[0]}.issubset({A,B})
+            for args,kwargs in self.owner._refresh_management_holds.await_args_list))
+        await self.assert_no_effects()
+
+    async def test_already_captured_older_gate_state_and_custody_are_not_reinterpreted(self):
+        issue=self.gates[0]
+        self.owner._pending_gates[issue.id]='captured-gate'
+        self.owner._issue_current_state[issue.id]='captured-stage'
+        self.owner._issue_state_runs[issue.id]=917
+        self.owner._issue_workflow[issue.id]='captured-workflow'
+        retained=SimpleNamespace(id=issue.id,identifier=issue.identifier,title='captured metadata')
+        self.owner._last_issues[issue.id]=retained
+        await self.owner._tick()
+        self.assertEqual(self.owner._pending_gates[issue.id],'captured-gate')
+        self.assertEqual(self.owner._issue_current_state[issue.id],'captured-stage')
+        self.assertEqual(self.owner._issue_state_runs[issue.id],917)
+        self.assertEqual(self.owner._issue_workflow[issue.id],'captured-workflow')
+        self.assertIs(self.owner._last_issues[issue.id],retained)
+        self.assertTrue(all(issue.id not in keys for keys in self.reader.snapshot_queries))
+        self.assertEqual(len(self.owner._pending_gates),83)
+        await self.assert_no_effects()
