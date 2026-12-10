@@ -178,50 +178,52 @@ deciding whether it can advance or retire. The one slot stays occupied during
 reconciliation.
 [Fourth attempt release plan](https://windmill.aldous.info/run/01a2614e-c8f0-c1a1-fe1d-c5097b933878?workspace=foo) · [UIF-1382](https://linear.app/maldous/issue/UIF-1382) · [UIF-1383](https://linear.app/maldous/issue/UIF-1383)
 
-## Essential remaining work
+At 19:05 UTC the enrolled provider identified the exact turn. It ran four
+local tool requests. All four returned interrupted. The provider later recorded
+thread teardown with no active turn and its exact-history API reported that
+the thread had unloaded. Native retained the invocation but has no final answer
+or candidate. A direct execution of `/bin/true` through the same provider
+workspace profile also failed. The sandbox could not initialize its isolated
+loopback interface. That reproduces a tool-runner fault independently of model
+selection. The exact provider terminal outcome remains unknown.
 
-Use the existing owners and carry already-authorized work through its real
-bindings. These are implementation/acceptance dependencies, not additional
-administrative approval checkpoints.
+## Deliver UIF-1382 and pick up UIF-1383
 
-| Work that can proceed in parallel | Concrete completion |
-| --- | --- |
-| Provider/Stock owner prepares v2 beside the selected canary | Pin the real bridge, source and per-model included-only/capability policy against the existing private account, binary, login epoch, socket, PID and effective tool policy. Refresh through the existing discovery loop; added/removed/returned models and account exhaustion produce the expected current rows without another poller or scheduler. Unknown models remain unqualified. |
-| Workflow/runtime owner checks actual stage coverage | Bind the selected workflow's model-using states to their declared roles and capability needs. Use the current source/placement/Control grant for each writable attempt. Preserve the exact retained per-model port for Review, publication and continuation after catalogue withdrawal or restart. No new arbitrary alias support is claimed merely because validation accepts a declaration. |
-| Delivery and release owners finish the current ordinary path | Reuse the real independent reviewer, publisher principal and per-workspace custody, report/terminal owner and deployed-acceptance readers. Prepare the actual eventual candidate's deployment/probe evidence after publication. A missing future witness holds terminal preflight before intent; it must not require implementing the canary issue in advance. |
-| Release owner prepares v2 selection and recovery | Build from the actual selected protected preimages, not this branch's dated installed assumptions. Keep versioned source/policy and exact rollback originals; use the existing bounded Native-only or coupled installer according to the actual changed components. Reconcile any uncertain original before another mutation. Preserve claims, held settlements, retries, ledger and effect journals. [Release procedure](foo-dynamic-release.md) |
+Native and Control are running on Foo. UIF has one open slot, occupied by the
+unresolved UIF-1382 original. Native Linear still lists both issues as Ready.
+Its dependency makes UIF-1383 ineligible. The following work can proceed in
+parallel until a fresh attempt becomes eligible.
 
-Once these joins are ready, the single rollout writer installs the exact prepared
-selection through the supported release path and reads back its real source,
-role bindings and current roster. Preserve **at most one open UIF execution
-slot**. Do not change the other projects' controls, take over their owners,
-clear historical holds, increase the shared 64-session ceiling, or manually
-create the second dispatch. The feature adds no reason to pause independent
-eligible work or wait for Morgan/Cloudflare availability.
+| Owner | Work now | Acceptance |
+| --- | --- | --- |
+| Provider owner | Restore command execution inside the enrolled writer’s workspace and check its effective permissions. Persist the original invocation, thread, turn, final answer and authenticated workspace receipt at the stages where the sender receives them. | A deterministic command succeeds under the selected service's real restrictions. An isolated test covers loss of the start reply and the terminal reply, restart, and duplicate dispatch. A real subsequent Author must still produce its own result. |
+| Existing operator, Control and Native | Read the provider record and workspace, keep the single verified launch and reconcile the original fence. If the recoverable result remains absent, obtain the owner’s disposition for this specific writable attempt. Preserve all work and verify zero pending effects before a declined release. | Native independently reads the original release. Control can authorize one distinct attempt against it. Varying the model or restarting the service cannot erase the observed launch. |
+| Delivery and release owners | Prepare verification against the eventual candidate while the provider work proceeds. The two accepted runtime modules must be deployed and exercised using the exact protected source after publication. | The source receipt identifies the merged revision. The deployed process reads the same revision, and the bounded verification supplies the issue’s required launch, concurrency, restart, recovery and historical evidence. |
+| Source producer and Linear owner | Keep the second issue’s standing source reader and terminal observer ready. Verify source, permissions and dependency status at the next poll. | Native observes the accepted first release and Linear Done, prepares UIF-1383 from current source, and records a distinct automatic second claim. |
 
-Use the current eligible first issue and distinct waiting issue in Linear;
-UIF-1382 then UIF-1383 are the existing bounded canary pair while still relevant.
-An already running single-model original stays with that owner/source. The v2
-recipe does not need to be inserted into it to let it finish. For a fresh v2
-attempt, observe actual permitted model selection and candidate capture, then
-follow the same original through independent review, protected Git checks/merge,
-its required deployment/readback, authenticated report/terminal outcome and slot
-release. Let ordinary Native polling admit the waiting job from the resulting
-current source. Record those actual receipts in the existing issue/runbook.
+After the original has a qualified disposition, follow the real delivery path
+in this order.
 
-Quota exhaustion must close dependent model admission immediately and retain
-unknown outcomes. Other genuinely qualified independent routes can continue
-through their existing grants. Switching models cannot reset the account's
-shared quota or cooldown. The shared local invocation mutex does not prove an
-unknown provider turn has ended. Test same-original recovery without resubmitting
-provider/publication effects; a disappeared model is not a replacement permit.
-Unrelated model-policy additions preserve existing route identity. A change to
-that model's own qualification, private policy or account retains the old
-owner/source recipe until its unresolved original is reconciled.
+1. Let normal polling grant and claim UIF-1382. Revalidate the available coding
+   model and its included capacity at the actual send. Capture the output and
+   the workspace changes under that invocation.
+2. Have the existing independent Review owner select an eligible model and
+   review exactly that candidate. An adverse verdict remains attached to its
+   candidate. Any repair needs a bounded successor and a new independent review.
+3. The Git publisher verifies the accepted candidate, required checks, merge
+   and canonical revision. The release owner applies the accepted change and
+   verifies the deployed revision and the issue-specific behaviors. Preserve
+   the original for any ambiguous Git or deployment effect.
+4. Native’s terminal owner submits the report under its original and reads back
+   the Linear transition to Done. Record the accepted release against the same
+   fence. Read UIF-1382 directly from Linear.
+5. Observe automatic pickup of UIF-1383 by the same scheduler. Record its fresh
+   issue, source, claim and stage. Check the single-slot limit on both sides of
+   the handoff.
 
-Only report verified normal delivery after the real histories above exist.
-Unattended BAU additionally needs the existing standalone supervisor/restart
-policy to recover actual failed executions and the same originals without the
-chat. `Restart=no` plus a successful manually supervised run does not establish
-that. This distinction does not block completing a qualified ordinary issue or
-preparing the separate dynamic-model extension.
+The previous scheduler counts of 110 and 87 concern UIF-1359 and UIF-1381.
+Report verified provider launches and attributable quota usage separately.
+A result from this canary cannot establish those historical measures. This
+milestone establishes normal delivery for the named pair. Unattended service
+qualification additionally requires a demonstrated restart and automatic
+recovery of ordinary work under the standing service. [Service contract](business-as-usual.md)
