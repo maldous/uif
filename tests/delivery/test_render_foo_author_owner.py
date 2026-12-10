@@ -25,7 +25,8 @@ class AuthorOwnerRenderTest(TestCase):
         source = RENDER(SOURCE, **args)
         self.assertEqual(source, RENDER(SOURCE, **args))
         with patch("uif.stokowski_foo_author_owner_site.build_foo_author_attempt_inputs") as build, \
-             patch("uif.stokowski_cloudflare.ordinary_foo_native_host_binding._source_reader") as reader:
+             patch("uif.stokowski_cloudflare.ordinary_foo_native_host_binding._source_reader") as reader, \
+             patch("uif.stokowski_foo_author_owner_site.bind_retained_author_source_reader") as retained:
             site = {}
             exec(compile(source, "<test protected owner>", "exec"), site)
             build.assert_not_called()
@@ -35,8 +36,10 @@ class AuthorOwnerRenderTest(TestCase):
         args.pop("sender_owner_sha256")
         records = args.pop("source_records")
         reader.assert_called_once_with(records)
+        retained.assert_called_once_with(records)
         build.assert_called_once_with(**args, native_uid=1000,
-            observe_source=reader.return_value, senders=("enrolled-owner",))
+            observe_source=reader.return_value, observe_retained_source=retained.return_value,
+            senders=("enrolled-owner",))
 
     def test_changed_source_or_async_factory_never_renders(self):
         args = self.args()
