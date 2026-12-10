@@ -128,7 +128,7 @@ def build_stock_sender_owner_v2(*, composition, metadata_path, model_policy_path
     prepare=models.sender_ports.prepare_release
     def prepare_release(base,publication):
         result=prepare(base,publication)
-        holder['lineage']=bind_stock_model_lineage(models,publication)
+        holder['lineage']=bind_stock_model_lineage(models,publication,composition=composition)
         return result
     def lineage():
         value=holder.get('lineage')
@@ -136,7 +136,10 @@ def build_stock_sender_owner_v2(*, composition, metadata_path, model_policy_path
         return value
     async def read_author(stage,review):return await lineage().read_author(stage,review)
     async def read_author_original(request):return await lineage().read_author_original(request)
-    def read_candidate(hint,admission):return lineage().read_candidate(hint,admission)
+    def read_candidate(hint,admission):return lineage().read_normal_candidate(hint,admission)
+    async def prepare_candidate(owner,issue,attempt,admission):
+        return await lineage().prepare_candidate(owner,issue,attempt,admission)
     return SimpleNamespace(sender_ports=FooAuthorSenderPorts(models.sender_ports.enrollment,prepare_release,
             models.sender_ports.read_terminal_route),read_author=read_author,
-            read_author_original=read_author_original,read_candidate=read_candidate,models=models)
+            read_author_original=read_author_original,read_candidate=read_candidate,
+            read_normal_candidate=read_candidate,prepare_candidate=prepare_candidate,models=models)

@@ -138,3 +138,17 @@ class RetainedPreviousOwnerTests(unittest.IsolatedAsyncioTestCase):
         request=NS(workspace=Path('/native/UIF-1'))
         self.assertEqual(await self.combined.read_author_original(request),'actual-v2-original')
         self.previous.read_author_original.assert_not_awaited()
+
+
+class CandidateRetainedOwnerTests(RetainedPreviousOwnerTests):
+    async def test_candidate_preparation_is_forwarded_only_to_exact_retained_owner(self):
+        from unittest.mock import AsyncMock
+        self.previous.prepare_candidate=AsyncMock(return_value='v1-sealed-candidate')
+        self.dynamic.prepare_candidate=AsyncMock(return_value='dynamic-sealed-candidate')
+        admission=NS(workspace=Path('/native/UIF-1'))
+        self.assertEqual(await self.combined.prepare_candidate('owner','issue','attempt',admission),'v1-sealed-candidate')
+        self.dynamic.prepare_candidate.assert_not_awaited()
+        self.record['uif1359_ordinary_author_original']['intent']['route_id']='v2-route'
+        self.assertEqual(await self.combined.prepare_candidate('owner','issue','attempt',admission),'dynamic-sealed-candidate')
+        self.assertEqual(self.previous.prepare_candidate.await_count,1)
+        self.assertEqual(self.dynamic.prepare_candidate.await_count,1)

@@ -20,9 +20,11 @@ class StockModelLineage:
     read_author: object
     read_author_original: object
     read_candidate: object
+    prepare_candidate: object = None
+    read_normal_candidate: object = None
 
 
-def bind_stock_model_lineage(models, publication):
+def bind_stock_model_lineage(models, publication, *, composition=None):
     if type(models) is not PrivateStockAuthorModels:
         raise ValueError('Actual prepared private stock model owner required')
 
@@ -121,4 +123,18 @@ def bind_stock_model_lineage(models, publication):
         return NativeNormalDeliveryCandidate(binding,tree,admission.assignment.attempts[0],
             sha256(result[1]).hexdigest(),admission.workspace_directory)
 
-    return StockModelLineage(read_author,read_author_original,read_candidate)
+    def read_normal(hint,admission):
+        from types import SimpleNamespace
+        from .stokowski_normal_candidate_checkpoint import read_normal_candidate
+        port=original_port(SimpleNamespace(workspace=admission.workspace))
+        return read_normal_candidate(publication=publication,port=port,hint=hint,admission=admission)
+
+    async def prepare_candidate(owner,issue,attempt,admission):
+        from types import SimpleNamespace
+        from .stokowski_normal_candidate_checkpoint import prepare_normal_author_candidate
+        if composition is None:raise Unavailable('Native candidate composition is not enrolled')
+        port=original_port(SimpleNamespace(workspace=admission.workspace))
+        return await prepare_normal_author_candidate(composition=composition,publication=publication,
+            port=port,owner=owner,issue=issue,attempt=attempt,admission=admission)
+
+    return StockModelLineage(read_author,read_author_original,read_candidate,prepare_candidate,read_normal)

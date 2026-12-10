@@ -203,3 +203,21 @@ class CodingClassTests(IsolatedAsyncioTestCase):
                 {'default_effort':'future-unknown','efforts':('future-unknown',)},
                 {'efforts':()}, {'input_modalities':('image',)}):
             with self.subTest(changed=changed):self.assertFalse(replace(valid,**changed).qualifies())
+
+
+class CandidateClassTests(CodingClassTests):
+    async def test_cold_candidate_preparation_uses_retained_route_without_admission_refresh(self):
+        from uif.stokowski_trial_original import ORDINARY_FIELD
+        admission=NS(workspace=Path('/native/UIF-1'))
+        intent={'route_id':'coding-future-coding-model','client':'codex','model':'future-coding-model'}
+        checkpoint=NS(prepare_candidate=AsyncMock(return_value='sealed-candidate'),read_normal_candidate=Mock(return_value='candidate-readback'))
+        with patch('uif.stokowski_trial_original.read_settlement',return_value={ORDINARY_FIELD:{'intent':intent}}),patch('uif.stokowski_foo_stock_model_lineage.bind_stock_model_lineage',return_value=checkpoint) as bind:
+            self.assertEqual(await self.owner.prepare_candidate('owner','issue','attempt',admission),'sealed-candidate')
+            port=self.owner.models.port_for_route(self.owner.models.routes[-1])
+            self.assertEqual(port.route.model,'future-coding-model')
+            self.assertEqual(self.owner.read_normal_candidate('hint',admission),'candidate-readback')
+            self.assertIs(self.owner.models.port_for_route(port.route),port)
+            self.assertEqual(self.base.model_roster._current(),{})
+            self.read.assert_not_awaited()
+            checkpoint.prepare_candidate.assert_awaited_once_with('owner','issue','attempt',admission)
+            self.assertTrue(bind.call_count>=2)

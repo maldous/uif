@@ -19,9 +19,9 @@ from uif.stokowski_cloudflare.remote_authority import protected_record
 BASE=Path('/etc/uif/ordinary-uif1348/canary-20261210/owner/control')
 PRIVATE_POLICY=BASE/'stock/private_stock_policy.scope-v1.py'
 PRIVATE_POLICY_SHA='df69b6f305c85d6393335ca973373260825aae51aff3da4ad57dd6e074745f8f'
-ENROLLED_SENDER=BASE/'stock_sender.scope-v1.py'
-ENROLLED_SENDER_SHA='91aea9621abfd8abc8fb95b89891df8fb92fc0d23ed4ea3865e511ee32f83224'
-RECIPE_SHA='a270eb952d3823252451229ac064123a62a9a8f4c4bf80b84c5aa9189f5c1b05'
+ENROLLED_SENDER=BASE/'stock_sender.candidate-v1.py'
+ENROLLED_SENDER_SHA='7879a694ef819f2d46e3ed221f989bb910951a537c70d14ef54f0387d2647793'
+RECIPE_SHA='8d660719cb9e75e7a836b5ac9dd228f53ade25b22fee212d8fcdd19cc480001c'
 RECIPE=Path('/opt/uif-stokowski/uif1382-canary-20261210/stock_author_models_v2.'+RECIPE_SHA[:8]+'.py')
 
 
@@ -132,9 +132,14 @@ def _retain_previous_owner(dynamic,previous,metadata):
         return await selected(request.workspace).read_author_original(request)
     def read_candidate(hint,admission):
         return selected(admission.workspace).read_candidate(hint,admission)
+    async def prepare_candidate(owner,issue,attempt,admission):
+        chosen=selected(admission.workspace)
+        prepare=getattr(chosen,'prepare_candidate',None)
+        require(callable(prepare),'stock_v2_candidate_owner_unavailable')
+        return await prepare(owner,issue,attempt,admission)
     return SimpleNamespace(sender_ports=FooAuthorSenderPorts(dynamic.sender_ports.enrollment,prepare,terminal),
         read_author=read_author,read_author_original=read_author_original,read_candidate=read_candidate,
-        models=dynamic.models)
+        read_normal_candidate=read_candidate,prepare_candidate=prepare_candidate,models=dynamic.models)
 
 
 def build_stock_sender_owner(*,composition,model_policy_path,model_policy_sha256,

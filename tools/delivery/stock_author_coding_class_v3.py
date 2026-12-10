@@ -72,7 +72,7 @@ def build_stock_sender_owner(*,composition,class_policy_path,class_policy_sha256
     # observation qualifies its model. It is not an admission by construction.
     clock_holder={'clock':lambda:0.}
     seed=make_sender(metadata['model'],frozenset({'author-general-coding'}),lambda:clock_holder['clock']())
-    dynamic=build_stock_coding_class(seed=seed,enrollment=enrollment,class_policy_sha256=class_policy_sha256,make_sender=make_sender,assert_class_current=assert_class_current)
+    dynamic=build_stock_coding_class(seed=seed,enrollment=enrollment,class_policy_sha256=class_policy_sha256,make_sender=make_sender,assert_class_current=assert_class_current,composition=composition)
     from uif.stokowski_foo_author_roster_site import FooAuthorSenderPorts
     original_prepare=dynamic.sender_ports.prepare_release
     def prepare(base_release,publication):

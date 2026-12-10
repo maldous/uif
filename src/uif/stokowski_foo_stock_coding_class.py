@@ -133,7 +133,7 @@ async def read_stock_coding_class(port,*,clock):
     except (Hold,OSError,KeyError,TypeError,ValueError,TimeoutError,stock._connection_error):return None
 
 
-def build_stock_coding_class(*,seed,enrollment,class_policy_sha256,make_sender,assert_class_current,max_cold_restores=256):
+def build_stock_coding_class(*,seed,enrollment,class_policy_sha256,make_sender,assert_class_current,max_cold_restores=256,composition=None):
     """Bind the protected class factory, preserving all constructed originals.
 
     make_sender(model, capabilities, clock) is enrolled source, never supplied
@@ -226,7 +226,7 @@ def build_stock_coding_class(*,seed,enrollment,class_policy_sha256,make_sender,a
         from .stokowski_foo_stock_model_lineage import bind_stock_model_lineage
         if 'publication' not in holder:raise Unavailable('Stock coding-class release is not prepared')
         snapshot=PrivateStockAuthorModels(sender_ports,models.port_for_route,models.routes)
-        return bind_stock_model_lineage(snapshot,holder['publication'])
+        return bind_stock_model_lineage(snapshot,holder['publication'],composition=composition)
     def workspace_selector(workspace):
         from .stokowski_trial_original import ORDINARY_FIELD,read_settlement
         record=read_settlement(holder['publication'],workspace)
@@ -246,7 +246,10 @@ def build_stock_coding_class(*,seed,enrollment,class_policy_sha256,make_sender,a
         return await lineage().read_author_original(request)
     def read_candidate(hint,admission):
         workspace_selector(admission.workspace)
-        return lineage().read_candidate(hint,admission)
+        return lineage().read_normal_candidate(hint,admission)
+    async def prepare_candidate(owner,issue,attempt,admission):
+        workspace_selector(admission.workspace)
+        return await lineage().prepare_candidate(owner,issue,attempt,admission)
     def restore_retained_selector(intent):
         if type(intent) is not dict:return False
         try:restore_selector(intent.get('model'),intent.get('route_id'))
@@ -254,4 +257,5 @@ def build_stock_coding_class(*,seed,enrollment,class_policy_sha256,make_sender,a
         return True
     from types import SimpleNamespace
     return SimpleNamespace(restore_retained_selector=restore_retained_selector,sender_ports=sender_ports,models=models,read_author=read_author,
-        read_author_original=read_author_original,read_candidate=read_candidate)
+        read_author_original=read_author_original,read_candidate=read_candidate,
+        read_normal_candidate=read_candidate,prepare_candidate=prepare_candidate)
