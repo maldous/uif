@@ -51,7 +51,7 @@ class CodingClassTests(IsolatedAsyncioTestCase):
         return FooStockAuthorSender('same-private',route,stock,lambda:20,lambda:'d'*64,AsyncMock(),'codex',60,
             Adapter(route,AsyncMock(),project,lambda *_:frozenset({'author-general-coding'})),AsyncMock(),self.tools)
     def snapshot(self,names,allowed=True):
-        return CodingClassSnapshot(self.seed.route,tuple(CodingModel(name,'Provider coding model',('text',),'medium',('medium',)) for name in names),allowed,self.now,self.now+30,20)
+        return CodingClassSnapshot(self.seed.route,tuple(CodingModel(name,'Provider model for coding',('text',),'medium',('medium',)) for name in names),allowed,self.now,self.now+30,20)
     async def test_future_coding_model_joins_actual_discovery_without_a_per_name_table(self):
         self.assertEqual(await self.refresh(),{'qualified_models':1})
         self.now+=1;self.read.return_value=self.snapshot(('model-a','brand-new-model'))
@@ -84,11 +84,11 @@ class CodingClassTests(IsolatedAsyncioTestCase):
     async def test_model_name_alone_does_not_grant_coding_or_other_roles(self):
         row=CodingModel('coding-model','fast response model',('text',),'medium',('medium',))
         self.assertFalse(row.qualifies())
-        self.assertTrue(replace(row,description='Fast CODING model').qualifies())
+        self.assertTrue(replace(row,description='Fast model for CODING').qualifies())
         self.assertFalse(replace(row,description='Not recommended for coding').qualifies())
         self.assertFalse(replace(row,model='../coding',description='coding').qualifies())
     async def test_bounded_model_metadata_parser_refuses_duplicate_or_alias_inference(self):
-        row=dict(id='a',model='a',hidden=False,description='Coding model',inputModalities=['text'],
+        row=dict(id='a',model='a',hidden=False,description='Model for coding',inputModalities=['text'],
             defaultReasoningEffort='medium',supportedReasoningEfforts=[dict(reasoningEffort='medium')])
         rpc=NS(request=AsyncMock(return_value={'data':[row], 'nextCursor':None}))
         self.assertTrue((await _read_class_pages(rpc))[0].qualifies())
@@ -123,7 +123,7 @@ class CodingClassTests(IsolatedAsyncioTestCase):
         route=replace(self.seed.route,account_sha256=digest('account'),credential_epoch_sha256=digest('session'))
         port=StockNativeAuthorPort(route,stock,lambda:20,lambda:route.credential_epoch_sha256,
             AsyncMock(),AsyncMock(),'codex',60,Path('/private'),self.tools)
-        row=dict(id='model-a',model='model-a',hidden=False,description='Coding model',inputModalities=['text'],
+        row=dict(id='model-a',model='model-a',hidden=False,description='Model for coding',inputModalities=['text'],
             defaultReasoningEffort='medium',supportedReasoningEfforts=[dict(reasoningEffort='medium')])
         calls=[]
         async def request(method,params):
@@ -188,3 +188,18 @@ class CodingClassTests(IsolatedAsyncioTestCase):
         self.now+=1;self.read.return_value=self.snapshot(('model-a','cold-one'))
         self.assertEqual(await self.refresh(),{'qualified_models':2})
         self.assertIsNotNone(self.owner.sender_ports.read_terminal_route(NS(),receipt('cold-three')))
+
+    async def test_coding_claim_requires_positive_provider_declaration_and_supported_reasoning(self):
+        valid=CodingModel('future','A capable model for complex coding and professional work.',('text',),'medium',('low','medium'))
+        self.assertTrue(valid.qualifies())
+        for description in ('This model is unsuitable for coding.', 'This model is unsuited for coding.',
+                'An unsuitable model for coding.', 'A model not intended for coding.',
+                'A model for coding tasks only.', 'A model that discusses coding performance.',
+                'A model for images and everyday work.', ''):
+            with self.subTest(description=description):
+                self.assertFalse(replace(valid,description=description).qualifies())
+        for changed in ({'default_effort':'none','efforts':('none',)},
+                {'default_effort':'medium','efforts':('low',)},
+                {'default_effort':'future-unknown','efforts':('future-unknown',)},
+                {'efforts':()}, {'input_modalities':('image',)}):
+            with self.subTest(changed=changed):self.assertFalse(replace(valid,**changed).qualifies())

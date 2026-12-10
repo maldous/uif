@@ -41,11 +41,17 @@ class CodingModel:
     efforts: tuple[str,...]
 
     def qualifies(self):
+        # The provider currently supplies no structured coding/tool capability
+        # flag. Require its explicit positive model-for-coding declaration,
+        # corroborated by text and a standard advertised reasoning default.
+        positive=r'\bmodel\s+(?:(?:is\s+)?(?:designed|optimized|built|intended|suited|suitable)\s+for|for)\s+(?:(?:complex|general|advanced|professional|software)\s+)*coding\b'
+        negative=r"\b(?:not|no|non|except|unsupported|unsuitable|unsuited|inappropriate|unfit|incapable|cannot|without|lacks?|lacking|avoid|discouraged|only)\b"
+        reasoning=frozenset({'minimal','low','medium','high','xhigh','max','ultra'})
         return (type(self.model) is str and NAME.fullmatch(self.model) is not None
-            and type(self.description) is str and re.search(r'\bcoding\b',self.description,re.IGNORECASE) is not None
-            and re.search(r'\b(?:not|no|non|except|unsupported)\b',self.description,re.IGNORECASE) is None
+            and type(self.description) is str and re.search(positive,self.description,re.IGNORECASE) is not None
+            and re.search(negative,self.description,re.IGNORECASE) is None
             and type(self.input_modalities) is tuple and all(type(value) is str for value in self.input_modalities) and 'text' in self.input_modalities
-            and type(self.default_effort) is str and bool(self.default_effort)
+            and type(self.default_effort) is str and self.default_effort in reasoning
             and type(self.efforts) is tuple and all(type(value) is str and bool(value) for value in self.efforts)
             and self.default_effort in self.efforts)
 
