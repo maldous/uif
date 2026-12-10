@@ -217,3 +217,16 @@ def build_private_stock_author_sender_ports(*, route, stock, release, owner_pid,
         return stock_author_model_roster_ports(source).prepare_release(base, publication)
 
     return FooAuthorSenderPorts(enrollment, prepare, read_terminal_route)
+
+
+# Retain the Author-specific public name while sharing the authenticated
+# account/model snapshot with separately enrolled read-only Assess sources.
+from .stokowski_foo_stock_catalogue import StockModelCatalogue as StockAuthorModelCatalogue
+from .stokowski_foo_stock_catalogue import read_enrolled_stock_model_catalogue
+
+
+async def read_private_stock_author_catalogue(port, *, clock):
+    """Read the private Author's complete same-peer model and included quota set."""
+    if type(port) is not StockNativeAuthorPort:
+        raise ValueError('Expected the enrolled private stock Author catalogue port')
+    return await read_enrolled_stock_model_catalogue(port,clock=clock)

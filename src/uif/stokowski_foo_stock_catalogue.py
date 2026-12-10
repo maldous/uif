@@ -9,10 +9,14 @@ import asyncio
 import re
 import socket
 import struct
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from math import isfinite
+import time
 
-from .handoff_store import Hold, wire
+from .handoff_store import Hold, digest, wire
 from .provider_discovery import MetadataAdapter, NormalProviderDiscovery
+from .provider_pool import ProviderRoute
+from .codex_quota_observation import parse_account_rate_limits
 from .stokowski_cloudflare.stock_codex import StockCodexBinding, _StockRPC
 from .stokowski_dynamic_roster import ProviderEnrollment
 from .stokowski_foo_stock_model_feed import (
@@ -110,9 +114,80 @@ async def read_enrolled_stock_catalogue(port):
         return None
 
 
-def bind_catalogued_stock_owner(owner, *, enrolled_peer):
+@dataclass(frozen=True)
+class StockModelCatalogue:
+    """Complete same-peer visible models plus actual included account allowance."""
+    route: ProviderRoute
+    models: frozenset[str]
+    ordinary_usage_allowed: bool
+    observed_at: float
+    expires_at: float
+    peer_pid: int
+
+
+async def read_enrolled_stock_model_catalogue(port, *, clock):
+    """Observe Author or Assess models/allowance without threads, turns or grants.
+
+    A proved account quota hold remains an observation, so the owner can
+    withdraw every dependent model immediately instead of caching eligibility.
+    Unknown/malformed quota or peer state remains unknown.
+    """
+    if (type(port) not in (StockNativeAssessmentPort,StockNativeAuthorPort)
+            or type(port.stock) is not StockCodexBinding or not callable(clock)):
+        raise ValueError('Expected the enrolled stock model account')
+    stock,route=port.stock,port.route
+    try:
+        async with asyncio.timeout(5):
+            async with stock._connect(stock.socket_path,uri='ws://localhost/rpc',proxy=None,
+                                      max_size=256*1024,close_timeout=1) as connection:
+                pid=_catalogue_peer(connection,port)
+                binary_matches=getattr(port,'binary_matches',_binary_matches)
+                if (port.credential_epoch()!=route.credential_epoch_sha256
+                        or not await asyncio.to_thread(binary_matches,pid,route.client_build_sha256)):
+                    return None
+                rpc=_StockRPC(connection,stock.route.plan_type)
+                await rpc.request('initialize',{
+                    'clientInfo':{'name':'uif-stock-model-account-set','version':'1'},
+                    'capabilities':{'experimentalApi':type(port) is StockNativeAuthorPort}})
+                await connection.send(wire({'method':'initialized'}).decode())
+                if type(port) is StockNativeAuthorPort:
+                    await _verify_private_login(rpc,port)
+                async def account_allowance():
+                    stock._verify_account(await rpc.request('account/read',{'refreshToken':False}))
+                    limits=await rpc.request('account/rateLimits/read',{})
+                    account=limits.get('accountId')
+                    if type(account) is not str or digest(account)!=route.account_sha256:
+                        return None
+                    observed=parse_account_rate_limits(wire(limits),account=account,
+                        limit_id=port.limit_id,now_epoch_seconds=int(time.time()))
+                    stock._verify_account(await rpc.request('account/read',{'refreshToken':False}))
+                    return observed
+                before=await account_allowance()
+                if before is None:
+                    return None
+                models=await _read_pages(rpc)
+                allowance=await account_allowance()
+                if allowance is None:
+                    return None
+                if type(port) is StockNativeAuthorPort:
+                    await _verify_private_login(rpc,port)
+                if (port.credential_epoch()!=route.credential_epoch_sha256
+                        or _catalogue_peer(connection,port)!=pid):
+                    return None
+        now=clock()
+        if type(now) not in (int,float) or not isfinite(now) or now<0:
+            return None
+        permitted=all(observed.ordinary_usage_allowed is True and observed.spend_control_reached is False
+                      and all(window.used_percent<100 for window in observed.windows)
+                      for observed in (before,allowance))
+        return StockModelCatalogue(route,models,permitted,now,now+30,pid)
+    except (Hold,OSError,KeyError,TypeError,ValueError,TimeoutError,stock._connection_error):
+        return None
+
+
+def bind_catalogued_stock_owner(owner, *, enrolled_peer, require_included_allowance=False):
     """Return a rolling owner whose genuine sender set follows the local catalogue."""
-    if (type(owner) is not FooStockModelOwner or type(owner.enrollment) is not ProviderEnrollment
+    if (type(require_included_allowance) is not bool or type(owner) is not FooStockModelOwner or type(owner.enrollment) is not ProviderEnrollment
             or not callable(owner.read_qualified)
             or type(enrolled_peer) not in (StockNativeAssessmentPort, StockNativeAuthorPort)
             or type(enrolled_peer.stock) is not StockCodexBinding
@@ -121,9 +196,18 @@ def bind_catalogued_stock_owner(owner, *, enrolled_peer):
         raise ValueError("Expected the exact protected stock catalogue peer")
 
     async def read_qualified():
-        models = await read_enrolled_stock_catalogue(enrolled_peer)
-        if models is None:
-            return None
+        snapshot = None
+        if require_included_allowance:
+            snapshot=await read_enrolled_stock_model_catalogue(enrolled_peer,clock=time.time)
+            if snapshot is None:
+                return None
+            if snapshot.ordinary_usage_allowed is not True:
+                return ()
+            models=snapshot.models
+        else:
+            models=await read_enrolled_stock_catalogue(enrolled_peer)
+            if models is None:
+                return None
         rows = await owner.read_qualified()
         if type(rows) is not tuple:
             return None
@@ -139,15 +223,18 @@ def bind_catalogued_stock_owner(owner, *, enrolled_peer):
                     != (peer.socket_path, peer.auth_scope_id, peer.route.user_id, peer.route.plan_type)):
                 return None
             if row.port.route.model in models:
-                exact.append(row)
+                exact.append(row if snapshot is None else replace(row, expires_at=min(row.expires_at,snapshot.expires_at)))
+        if snapshot is not None and time.time() >= snapshot.expires_at:
+            return None
         return tuple(exact)
 
     return replace(owner, read_qualified=read_qualified)
 
 
-def compose_stock_catalogued_assessment(base, *, owner, enrolled_peer):
+def compose_stock_catalogued_assessment(base, *, owner, enrolled_peer, require_included_allowance=False):
     """Connect authenticated catalogue refresh to the existing Assess roster."""
-    return stock_assess_model_feed(base, owner=bind_catalogued_stock_owner(owner, enrolled_peer=enrolled_peer))
+    return stock_assess_model_feed(base, owner=bind_catalogued_stock_owner(owner, enrolled_peer=enrolled_peer,
+        require_included_allowance=require_included_allowance))
 
 
 def compose_stock_catalogued_author(*, owner, enrolled_peer):

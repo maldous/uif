@@ -108,3 +108,24 @@ class CatalogueReadTest(IsolatedAsyncioTestCase):
                 "visible_models": 2, "enrolled_model": "model-a", "enrolled_model_visible": True,
                 "additional_models_enrolled": False,
             })
+
+
+class IncludedAccountCatalogueTest(IsolatedAsyncioTestCase):
+    fixture = CatalogueReadTest.fixture
+    async def test_explicit_quota_hold_withdraws_all_assess_models_without_reading_old_rows(self):
+        from uif.stokowski_foo_stock_catalogue import StockModelCatalogue
+        enr,peer=self.fixture()
+        read=AsyncMock(return_value=())
+        owner=bind_catalogued_stock_owner(FooStockModelOwner(enr,read),enrolled_peer=peer,
+                                         require_included_allowance=True)
+        snapshot=StockModelCatalogue(peer.route,frozenset({'model-a','model-b'}),False,100,130,20)
+        with patch(_MOD+'.read_enrolled_stock_model_catalogue',new=AsyncMock(return_value=snapshot)):
+            self.assertEqual(await owner.read_qualified(),())
+        read.assert_not_awaited()
+    async def test_unknown_account_quota_never_renews_assess_owner_rows(self):
+        enr,peer=self.fixture();read=AsyncMock(return_value=())
+        owner=bind_catalogued_stock_owner(FooStockModelOwner(enr,read),enrolled_peer=peer,
+                                         require_included_allowance=True)
+        with patch(_MOD+'.read_enrolled_stock_model_catalogue',new=AsyncMock(return_value=None)):
+            self.assertIsNone(await owner.read_qualified())
+        read.assert_not_awaited()
