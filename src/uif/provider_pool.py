@@ -14,15 +14,15 @@ from .handoff_store import digest
 from .quota_handoff import FRESH_SECONDS, SHA, TOKEN, LinearKey
 from .stokowski_ordinary_openrouter import ExactOpenRouterOffer, exact_free_model
 
-# Deliberately no OpenAI metered API, other OpenCode backends, or experimental
-# routes. Adding a route type needs independent review; adding a descriptor or
-# a credential reference alone cannot enable a provider.
+# Routes still require an exact owner enrollment and sender. The capped
+# Responses lane is distinct from the included-only grant lane.
 _CLIENT = {
     "codex": "codex",
     "cloudflare": "workers-ai",
     "groq": "opencode",
     "openrouter": "opencode",
     "openai-responses": "responses",
+    "openai-responses-capped": "responses",
 }
 _ROLES = frozenset({"assess", "author", "review", "publish"})
 _INTENTS = frozenset({"new", "continuation", "retry"})
@@ -95,6 +95,15 @@ class PoolRequest:
 
 
 @dataclass(frozen=True)
+class CappedResponsesBudget:
+    """Authenticated owner readback; not account balance or a provider cutoff."""
+
+    daily_limit_microusd: int
+    remaining_microusd: int
+    max_request_microusd: int
+
+
+@dataclass(frozen=True)
 class RouteAvailability:
     route: ProviderRoute
     request: PoolRequest
@@ -107,6 +116,7 @@ class RouteAvailability:
     can_reserve: bool
     responses_grant: IncludedResponsesGrant | None = None
     openrouter_offer: ExactOpenRouterOffer | None = None
+    capped_responses: CappedResponsesBudget | None = None
 
 
 @dataclass(frozen=True)
@@ -209,6 +219,12 @@ def _route_hold(route, request, registered_clients):
         return "route-invalid"
     if route.provider == "openrouter" and not _match(_OPENROUTER_FREE_MODEL, route.model):
         return "openrouter-free-model-required"
+    if route.provider == "openai-responses-capped" and (
+        route.client != "responses" or route.roles != frozenset({"assess"})
+        or route.repository != "maldous/uif" or request.role != "assess"
+        or request.intent != "new"
+    ):
+        return "capped-responses-assess-only"
     if route.provider == "openai-responses":
         call = request.responses
         if (type(call) is not IncludedResponsesRequest or call.opt_in is not True
@@ -293,6 +309,23 @@ def _availability_hold(observation, route, request, now, *, registered=False):
     # The provider adapter, not a shared cost flag, establishes availability
     # for signed-in Codex and Groq. Keep the existing Cloudflare ceiling and
     # the separately scoped OpenRouter free-key and Responses API policies.
+    if route.provider == "openai-responses-capped":
+        quote = observation.capped_responses
+        if (type(quote) is not CappedResponsesBudget
+                or observation.included_only is not False
+                or observation.fallback_disabled is not True
+                or observation.can_reserve is not True
+                or observation.responses_grant is not None
+                or observation.openrouter_offer is not None
+                or any(type(v) is not int for v in (quote.daily_limit_microusd,
+                                                     quote.remaining_microusd,
+                                                     quote.max_request_microusd))
+                or quote.daily_limit_microusd != 1_000_000
+                or not 0 < quote.max_request_microusd <= quote.remaining_microusd <= quote.daily_limit_microusd):
+            return "capped-responses-owner-budget-unconfirmed"
+        return None
+    if observation.capped_responses is not None:
+        return "capped-responses-budget-out-of-scope"
     if observation.fallback_disabled is not True or (
         (registered or route.provider in {"cloudflare", "openrouter", "openai-responses"})
         and observation.included_only is not True

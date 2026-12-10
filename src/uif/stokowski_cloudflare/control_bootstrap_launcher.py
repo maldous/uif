@@ -16,9 +16,10 @@ from .control_bootstrap import (
     ControlBootstrapOriginal, FixedControlBootstrap, register_control_bootstrap,
 )
 from .ordinary_grant_caller import FirstOrdinaryGrant
-from .remote_authority import AccessTransport, protected_record
+from .remote_authority import AccessTransport, UnixAuthorityTransport, protected_record
 
 _CARRIER_SCHEMA = 'uif.control-bootstrap-carrier/1'
+_LOCAL_CARRIER_SCHEMA = 'uif.control-bootstrap-local-carrier/1'
 _ORIGINAL_SCHEMA = 'uif.control-bootstrap-registration/1'
 _MODES = ('register', 'verify', 'grant', 'observe')
 
@@ -52,19 +53,22 @@ def invoke(mode, *, config_path, config_sha256):
     """Use one independently pinned owner envelope. No free-form transport."""
     require(mode in _MODES, 'bootstrap_launcher_mode')
     cfg = protected_record(_absolute(config_path))
-    require(cfg.keys() == {'schema', 'origin', 'credential_file', 'owner_uid',
-                           'original_directory', 'registration_sha256', 'original'}
-            and type(cfg['origin']) is str and cfg['schema'] == _CARRIER_SCHEMA
+    common = {'schema', 'owner_uid', 'original_directory', 'registration_sha256', 'original'}
+    local = cfg.get('schema') == _LOCAL_CARRIER_SCHEMA
+    require((local and cfg.keys() == common | {'local_socket', 'peer_uid', 'directory_uid'}
+             or cfg.get('schema') == _CARRIER_SCHEMA
+             and cfg.keys() == common | {'origin', 'credential_file'} and type(cfg['origin']) is str)
             and digest(cfg) == pinned_sha(config_sha256),
             'bootstrap_carrier_config_changed')
     original = _original(cfg['original'])
     directory = _absolute(cfg['original_directory'])
-    credential = _absolute(cfg['credential_file'])
+    address = _absolute(cfg['local_socket'] if local else cfg['credential_file'])
     inputs = dict(expected_sha256=cfg['registration_sha256'],
                   launcher_bytes=Path(__file__).read_bytes(), owner_uid=cfg['owner_uid'])
     if mode == 'register':
         return register_control_bootstrap(directory, original, **inputs)
-    transport = AccessTransport(cfg['origin'], credential)
+    transport = (UnixAuthorityTransport(address, peer_uid=cfg['peer_uid'], directory_uid=cfg['directory_uid'])
+                 if local else AccessTransport(cfg['origin'], address))
     action = FixedControlBootstrap(directory, original, transport, **inputs)
     return {'verify': action.verify, 'grant': action.grant, 'observe': action.observe}[mode]()
 

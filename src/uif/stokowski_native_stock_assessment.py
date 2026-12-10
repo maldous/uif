@@ -12,6 +12,8 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from math import isfinite
 import re
+import socket
+import struct
 import time
 import uuid
 
@@ -22,7 +24,7 @@ from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability
 from .quota_handoff import FRESH_SECONDS
 from .stokowski_cloudflare.stock_codex import StockCodexBinding, _COOLDOWN, _StockRPC
 from .stokowski_native_provider_runner import ModelCall, ReservedSender
-from .stokowski_native_stock_author import _account, _binary_matches, _socket_identity
+from .stokowski_native_stock_author import _account, _binary_matches
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
 
 
@@ -36,6 +38,9 @@ class StockNativeAssessmentPort:
     assert_isolated: object
     limit_id: str
     max_turn_seconds: int
+    peer_uid: int = 1000
+    binary_matches: object = _binary_matches
+    prepare_plan_cwd: object = None
 
 
 @dataclass(frozen=True)
@@ -50,7 +55,8 @@ class StockAssessmentEvidence:
 
 
 def bind_stock_native_assessment(owner, *, route, stock, owner_pid, credential_epoch,
-                                 assert_isolated, limit_id, max_turn_seconds):
+                                 assert_isolated, limit_id, max_turn_seconds, peer_uid=1000, binary_matches=_binary_matches,
+                                 prepare_plan_cwd=None):
     """Bind one ordinary read-only assessment route to its protected stock account."""
     if (
         type(owner) is not OrdinaryRouteOwner or type(route) is not ProviderRoute
@@ -61,16 +67,29 @@ def bind_stock_native_assessment(owner, *, route, stock, owner_pid, credential_e
         or type(owner.assessment_source) is not str
         or re.fullmatch(r"[0-9a-f]{40}", owner.assessment_source) is None
         or not all(callable(callback) for callback in (
-            owner_pid, credential_epoch, assert_isolated,
+            owner_pid, credential_epoch, assert_isolated, binary_matches,
         ))
+        or (prepare_plan_cwd is not None and not callable(prepare_plan_cwd))
+        or type(peer_uid) is not int or peer_uid <= 0
         or type(limit_id) is not str or not limit_id
         or type(max_turn_seconds) is not int or not 1 <= max_turn_seconds <= 3600
     ):
         raise ValueError("Expected the enrolled protected stock assessment route")
     return StockNativeAssessmentPort(
         route, stock, owner, owner_pid, credential_epoch, assert_isolated,
-        limit_id, max_turn_seconds,
+        limit_id, max_turn_seconds, peer_uid, binary_matches, prepare_plan_cwd,
     )
+
+
+def _assessment_peer(connection, port):
+    sock = connection.transport.get_extra_info("socket")
+    if sock.family != socket.AF_UNIX:
+        raise ValueError("Expected the protected local assessment listener")
+    raw = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"))
+    pid, uid, _gid = struct.unpack("iII", raw)
+    if pid <= 0 or uid != port.peer_uid or port.owner_pid() != pid:
+        raise ValueError("Protected stock assessment peer differs")
+    return pid
 
 
 def _assessment_thread_matches(thread, workspace, model):
@@ -92,9 +111,9 @@ async def _observe(port, clock):
     async with asyncio.timeout(5):
         async with stock._connect(stock.socket_path, uri="ws://localhost/rpc", proxy=None,
                                   max_size=256 * 1024, close_timeout=1) as connection:
-            pid = _socket_identity(connection, port.owner_pid)
+            pid = _assessment_peer(connection, port)
             if (port.credential_epoch() != route.credential_epoch_sha256
-                    or not await asyncio.to_thread(_binary_matches, pid, route.client_build_sha256)):
+                    or not await asyncio.to_thread(port.binary_matches, pid, route.client_build_sha256)):
                 return None
             rpc = _StockRPC(connection, stock.route.plan_type)
             await rpc.request("initialize", {
@@ -104,7 +123,7 @@ async def _observe(port, clock):
             await connection.send(wire({"method": "initialized"}).decode())
             await _account(rpc, port, allowance=True)
             if (port.credential_epoch() != route.credential_epoch_sha256
-                    or _socket_identity(connection, port.owner_pid) != pid):
+                    or _assessment_peer(connection, port) != pid):
                 return None
     observed = clock()
     if type(observed) not in (int, float) or not isfinite(observed) or observed < 0:
@@ -148,19 +167,20 @@ def stock_native_assessment_adapter(port, *, clock=time.time):
     return Adapter(port.route, read, project)
 
 
-async def _assessment_result(port, call, reservation):
+async def _assessment_result(port, call, reservation, *, assessment_cwd=None):
     stock, route = port.stock, port.route
-    workspace = str(call.stage.workspace)
+    checked_cwd = call.stage.workspace if assessment_cwd is None else assessment_cwd
+    workspace = str(checked_cwd)
     entered = False
     try:
         async with asyncio.timeout(port.max_turn_seconds):
             async with stock._connect(stock.socket_path, uri="ws://localhost/rpc", proxy=None,
                                       max_size=256 * 1024, close_timeout=1) as connection:
-                pid = _socket_identity(connection, port.owner_pid)
+                pid = _assessment_peer(connection, port)
                 if (
                     port.credential_epoch() != route.credential_epoch_sha256
-                    or not await asyncio.to_thread(_binary_matches, pid, route.client_build_sha256)
-                    or await port.assert_isolated(call.stage.workspace, pid) is not True
+                    or not await asyncio.to_thread(port.binary_matches, pid, route.client_build_sha256)
+                    or await port.assert_isolated(checked_cwd, pid) is not True
                 ):
                     raise ValueError("Protected Codex assessment executable differs")
                 rpc = _StockRPC(connection, stock.route.plan_type)
@@ -186,9 +206,9 @@ async def _assessment_result(port, call, reservation):
                 await _account(rpc, port, allowance=True)
                 await call.assert_current()
                 if (
-                    _socket_identity(connection, port.owner_pid) != pid
+                    _assessment_peer(connection, port) != pid
                     or port.credential_epoch() != route.credential_epoch_sha256
-                    or await port.assert_isolated(call.stage.workspace, pid) is not True
+                    or await port.assert_isolated(checked_cwd, pid) is not True
                 ):
                     raise ValueError("Stock Codex assessment owner changed before send")
                 await call.assert_current()
@@ -206,10 +226,10 @@ async def _assessment_result(port, call, reservation):
                     raise ValueError("Stock Codex assessment terminal is unavailable")
                 await _account(rpc, port, allowance=False)
                 if (
-                    _socket_identity(connection, port.owner_pid) != pid
+                    _assessment_peer(connection, port) != pid
                     or port.credential_epoch() != route.credential_epoch_sha256
-                    or not await asyncio.to_thread(_binary_matches, pid, route.client_build_sha256)
-                    or await port.assert_isolated(call.stage.workspace, pid) is not True
+                    or not await asyncio.to_thread(port.binary_matches, pid, route.client_build_sha256)
+                    or await port.assert_isolated(checked_cwd, pid) is not True
                 ):
                     raise ValueError("Stock Codex assessment owner changed after send")
                 await call.assert_current()
@@ -266,7 +286,12 @@ async def reserve_stock_native_assessment(stage, choice, port):
         if reservation is None:
             raise Unavailable("Stock assessment admission unavailable before turn submission")
         try:
-            return await _assessment_result(port, call, reservation)
+            if port.prepare_plan_cwd is None:
+                return await _assessment_result(port, call, reservation)
+            async with port.prepare_plan_cwd(call) as assessment_cwd:
+                return await _assessment_result(
+                    port, call, reservation, assessment_cwd=assessment_cwd,
+                )
         finally:
             port.stock.release_dispatch(reservation)
 

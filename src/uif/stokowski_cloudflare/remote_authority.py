@@ -11,13 +11,15 @@ from contextvars import ContextVar
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from http.client import HTTPException, HTTPSConnection
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from io import BytesIO
 from math import ceil
 import os
 from pathlib import Path
 import re
+import socket
 import stat
+import struct
 from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
@@ -172,6 +174,9 @@ class AccessTransport:
         self.host = _origin(origin)
         self._credential_file = Path(credential_file)
         self._systemd_credential_unit = systemd_credential_unit
+        self._init_protocol(monotonic_clock)
+
+    def _init_protocol(self, monotonic_clock=None):
         self._dispatch_permit = ContextVar("fresh_assessment_dispatch_permit", default=None)
         self._recipient_permit = ContextVar('recipient_recovery_permit', default=None)
         require(monotonic_clock is None or callable(monotonic_clock), 'authority_advisory_clock')
@@ -274,9 +279,7 @@ class AccessTransport:
         self._advisory_read(path, data)
         return self._request(path, data, timeout=timeout, allow_absent=allow_absent, provider=provider)
 
-    def _request(self, path, data=None, *, timeout=4, allow_absent=False, provider=False):
-        require(path == '/v1/claim/no-write' or re.fullmatch(r'/v1/[a-z/]+', path),
-                'authority_route')
+    def _auth_headers(self):
         if self._systemd_credential_unit is None:
             record = protected_record(self._credential_file, secret=True)
         else:
@@ -286,9 +289,21 @@ class AccessTransport:
                 all(isinstance(v, str) and 0 < len(v) <= 1024 and v.isascii()
                     and all(33 <= ord(c) <= 126 for c in v) for v in record.values()),
                 'authority_credential_format')
-        headers = {'CF-Access-Client-Id': record['client_id'],
+        return {'CF-Access-Client-Id': record['client_id'],
                    'CF-Access-Client-Secret': record['client_secret'],
                    'Accept': 'application/json', 'Content-Type': 'application/json'}
+
+    def _connection(self, timeout):
+        return HTTPSConnection(self.host, timeout=timeout)
+
+    def _request(self, path, data=None, *, timeout=4, allow_absent=False, provider=False):
+        require(path in ('/v1/claim/no-write', '/v1/completion/assess-only/attest',
+                         '/v1/completion/assess-only/register')
+                or (type(self) is UnixAuthorityTransport and path in (
+                    '/v1/completion/author-only/register', '/v1/completion/author-only/attest'))
+                or re.fullmatch(r'/v1/[a-z/]+', path),
+                'authority_route')
+        headers = self._auth_headers()
         permit = self._dispatch_permit.get()
         if permit is not None and path in {'/v1/send', '/v1/linear/comment'}:
             claim = permit.claim
@@ -301,7 +316,7 @@ class AccessTransport:
         recipient = self._recipient_permit.get()
         if recipient is not None:
             recipient.authorize(path, data, headers)
-        conn = HTTPSConnection(self.host, timeout=timeout)
+        conn = self._connection(timeout)
         try:
             conn.request('GET' if data is None else 'POST', path,
                          body=None if data is None else wire(data), headers=headers)
@@ -580,6 +595,67 @@ def unstarted_transition(grant, identity, realm, body):
         'installation_sha256': realm, 'session_id': identity.session_id, 'request_id': request_id,
         'request_kind': kind, 'request_sha256': digest({'kind': kind, 'request': dict(body, authority=asdict(identity))}),
     }
+
+
+class _UnixAuthorityConnection(HTTPConnection):
+    def __init__(self, path, uid, timeout):
+        super().__init__('localhost', timeout=timeout)
+        self.path, self.uid = path, uid
+
+    def connect(self):
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.settimeout(self.timeout)
+            sock.connect(str(self.path))
+            fmt = '3i'
+            _, uid, _ = struct.unpack(fmt, sock.getsockopt(
+                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize(fmt)))
+            require(uid == self.uid, 'authority_unix_peer')
+        except BaseException:
+            sock.close()
+            raise
+        self.sock = sock
+
+
+class UnixAuthorityTransport(AccessTransport):
+    """Use the same authority protocol over a fixed, peer-checked Unix socket.
+
+    Deployment must bind a distinct receiver socket for each enrolled role.
+    There is deliberately no HTTPS or credential fallback.
+    """
+    def __init__(self, path, *, peer_uid, directory_uid):
+        self._init_protocol()
+        self._unix_path = Path(path)
+        require(self._unix_path.is_absolute() and '..' not in self._unix_path.parts
+                and type(peer_uid) is int and peer_uid >= 0
+                and type(directory_uid) is int and directory_uid >= 0,
+                'authority_unix_address')
+        self._unix_uid = peer_uid
+        self._unix_dir_uid = directory_uid
+
+    def _auth_headers(self):
+        return {'Accept': 'application/json', 'Content-Type': 'application/json'}
+
+    def _connection(self, timeout):
+        directory = self._unix_path.parent
+        try:
+            info = directory.lstat()
+            member = self._unix_path.lstat()
+        except OSError:
+            raise AuthorityUnavailable('authority_unix_socket_unavailable') from None
+        require(directory.resolve(strict=True) == directory
+                and stat.S_ISDIR(info.st_mode) and info.st_uid == self._unix_dir_uid
+                and not info.st_mode & 0o022
+                and stat.S_ISSOCK(member.st_mode) and member.st_uid == self._unix_uid
+                and not member.st_mode & 0o002,
+                'authority_unix_custody')
+        return _UnixAuthorityConnection(self._unix_path, self._unix_uid, timeout)
+
+
+def is_authority_transport(value):
+    """Accept only the two reviewed transport classes, not subclasses or proxies."""
+    cls = type(value)
+    return cls is AccessTransport or cls is UnixAuthorityTransport
 
 
 class RemoteAuthority:

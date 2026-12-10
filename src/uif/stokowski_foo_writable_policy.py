@@ -1,0 +1,272 @@
+"""Read a real independently pinned Foo Author policy and publish its admission.
+
+Ordinary policy, provider authorization and workspace metadata never supply
+write paths. This uses the existing protected record and immutable root leaf
+primitives; it does not generate policy from a ticket or claim.
+"""
+
+from dataclasses import asdict, dataclass, replace
+import os
+from pathlib import Path
+
+from .effect_authority import SourcePin, pinned_sha
+from .handoff_store import decode, digest, require, wire
+from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+from .stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinarySource
+from .stokowski_cloudflare.ordinary_control_inputs import _absolute, _plan
+from .stokowski_cloudflare.ordinary_provisioning import _protected_directory, _publish_at, _read_record_at
+from .stokowski_cloudflare.remote_authority import protected_record
+from .stokowski_cloudflare.ordinary_provisioning_caller import ReviewedOrdinaryWorkspace
+from .stokowski_control_writable_provision import ReviewedWritableControlPlan
+from .stokowski_native_author_receipt import _approved_paths
+from .stokowski_writable_native_admission import WritableNativeAuthorAdmission, _placement
+
+_POLICY = "uif.foo-writable-author-policy/1"
+_LEAF = "uif.foo-writable-native-admission/1"
+_PROJECT = "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
+_REPOSITORY = "1447590493"
+
+
+@dataclass(frozen=True)
+class WritablePolicyLookup:
+    read_plan: object
+    read_pin: object
+
+
+@dataclass(frozen=True)
+class RetainedWritablePolicyLookup:
+    """Historical observation only; never accepted by a publishing binder."""
+
+    read_plan: object
+    read_pin: object
+
+
+def bind_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_sha256,
+                                    workspace_root, observe_source):
+    """Consume an already-authorized, root-protected policy, never its contents as a pin.
+
+    Both Foo owners must use the same independently retained installation and
+    policy hashes. Canonical source/bytes are independently observed through
+    the enrolled owner, not taken from paths in the policy.
+    """
+    return _bind_foo_writable_policy_reader(
+        policy_path=policy_path, policy_sha256=policy_sha256, installation_sha256=installation_sha256,
+        workspace_root=workspace_root, observe_source=observe_source, retained=False,
+    )
+
+
+def bind_retained_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_sha256,
+                                             workspace_root, observe_retained_source):
+    """Observe the pinned original policy against its protected historical source.
+
+    The owner verifies the original SourcePin and bundle independently. A newer
+    develop ref may coexist with that original; this reader grants no new write,
+    advance, publication, or replacement admission. The source observer may
+    supply current_develop=None when it does not reobserve the current ref.
+    """
+    return _bind_foo_writable_policy_reader(
+        policy_path=policy_path, policy_sha256=policy_sha256, installation_sha256=installation_sha256,
+        workspace_root=workspace_root, observe_source=observe_retained_source, retained=True,
+    )
+
+
+def _bind_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_sha256,
+                                     workspace_root, observe_source, retained):
+    require(isinstance(policy_path, Path) and isinstance(workspace_root, Path)
+            and callable(observe_source), "foo_writable_policy_bind")
+    path = _absolute(str(policy_path))
+    _absolute(str(workspace_root))
+    policy_pin, installation = pinned_sha(policy_sha256), pinned_sha(installation_sha256)
+
+    def get(hint):
+        require(type(hint) is OrdinaryAdmissionCandidate, "foo_writable_policy_hint")
+        if hint.project != "UIF":
+            return None
+        envelope = protected_record(path)
+        require(type(envelope) is dict and envelope.keys() == {"schema", "installation_sha256", "entries"}
+                and envelope["schema"] == _POLICY and envelope["installation_sha256"] == installation
+                and type(envelope["entries"]) is list and digest(envelope) == policy_pin,
+                "foo_writable_policy_pin")
+        selected = {}
+        for row in envelope["entries"]:
+            require(type(row) is dict and row.keys() == {"ordinary", "approved_paths", "decision_sha256"}
+                    and type(row["approved_paths"]) is list
+                    and all(type(path) is str for path in row["approved_paths"]),
+                    "foo_writable_policy_entry")
+            entry = _plan(row["ordinary"])
+            attempt = entry.plan.attempt
+            key = attempt.scope.key.issue_id
+            require(key not in selected and entry.plan.project == "UIF" and entry.plan.stage == "investigate"
+                    and attempt.scope.key.project_id == _PROJECT and attempt.scope.repository_id == _REPOSITORY
+                    and attempt.source.repository == "maldous/uif" and attempt.source.branch == "develop"
+                    and entry.workspace_root == workspace_root and entry.installation_sha256 == installation,
+                    "foo_writable_policy_scope")
+            pinned_sha(row["decision_sha256"])
+            selected[key] = (entry, _approved_paths(row["approved_paths"]), row["decision_sha256"])
+        item = selected.get(hint.issue_id)
+        if item is None:
+            return None
+        entry, paths, decision_sha = item
+        source = entry.plan.attempt.source
+        require(hint.scope_sha256 == entry.plan.attempt.scope_sha256, "foo_writable_policy_scope")
+        observed = observe_source(source)
+        require(type(observed) is CurrentOrdinarySource and type(observed.source) is SourcePin
+                and observed.source == source
+                and (retained or observed.current_develop == source.base),
+                "foo_writable_policy_source")
+        checkout = ReviewedOrdinaryWorkspace(entry.plan, observed.bundle, observed.bundle_sha256,
+                                            entry.approved_workspace_sha256)
+        plan = ReviewedWritableControlPlan(checkout, entry.grant, paths)
+        require(digest(checkout.preimage()) == entry.approved_workspace_sha256
+                and digest(plan.proof()) == decision_sha, "foo_writable_policy_decision")
+        return plan, decision_sha
+
+    def read_plan(hint):
+        found = get(hint)
+        return None if found is None else found[0]
+
+    def read_pin(hint):
+        found = get(hint)
+        return None if found is None else found[1]
+
+    lookup = RetainedWritablePolicyLookup if retained else WritablePolicyLookup
+    return lookup(read_plan, read_pin)
+
+
+@dataclass(frozen=True)
+class WritableAdmissionLeaves:
+    read: object
+    publish: object
+
+
+def bind_foo_writable_admission_leaves(*, root, installation_sha256, workspace_root, native_uid,
+                                       policy, read_control_original=None, observe_native_placement=None,
+                                       read_only=False):
+    """The authorized root writer publishes; Native only reads the immutable leaf.
+
+    read_control_original must independently authenticate the post-grant
+    Control observation for this hint; it must not echo the caller's proposed
+    admission or read an unverified file. observe_native_placement must use
+    the enrolled exact workspace readback. Native's existing admission
+    adapter independently checks the live authority grant before dispatch.
+    """
+    return _bind_foo_writable_admission_leaves(
+        root=root, installation_sha256=installation_sha256, workspace_root=workspace_root,
+        native_uid=native_uid, policy=policy, read_control_original=read_control_original,
+        observe_native_placement=observe_native_placement, read_only=read_only, retained=False,
+    )
+
+
+def _bind_foo_writable_admission_leaves(*, root, installation_sha256, workspace_root, native_uid,
+                                       policy, read_control_original=None, observe_native_placement=None,
+                                       read_only=False, retained=False):
+    require(isinstance(root, Path) and isinstance(workspace_root, Path)
+            and type(native_uid) is int and native_uid > 0
+            and type(policy) is (RetainedWritablePolicyLookup if retained else WritablePolicyLookup)
+            and type(read_only) is bool and (not retained or read_only)
+            and all(callable(port) for port in (policy.read_plan, policy.read_pin))
+            and (read_only or all(callable(port) for port in (
+                read_control_original, observe_native_placement))),
+            "foo_writable_leaf_bind")
+    _absolute(str(root))
+    _absolute(str(workspace_root))
+    installation = pinned_sha(installation_sha256)
+
+    def render(hint, approved, pin, placement_sha, directory):
+        attempt = approved.checkout.plan.attempt
+        plan = approved.checkout.plan
+        grant_sha = digest(approved.grant.body()["grant"])
+        target = workspace_root / plan.issue_identifier
+        require(approved is not None and type(directory) is tuple and len(directory) == 2
+                and all(type(part) is int and part > 0 for part in directory)
+                and plan.project == hint.project and attempt.scope.key.issue_id == hint.issue_id
+                and attempt.scope_sha256 == hint.scope_sha256
+                and digest(approved.proof()) == pinned_sha(pin), "foo_writable_leaf_scope")
+        admission = WritableNativeAuthorAdmission(
+            hint.project, plan.issue_identifier, replace(attempt, expected_grant_sha256=grant_sha),
+            target, directory, approved.approved_paths, pinned_sha(placement_sha))
+        row = {
+            "schema": _LEAF, "installation_sha256": installation, "decision_sha256": pin,
+            "admission": asdict(admission) | {"workspace": str(target)},
+        }
+        return admission, wire(row)
+
+    def publish(hint):
+        require(os.getresuid() == (0, 0, 0) and type(hint) is OrdinaryAdmissionCandidate
+                and hint.project == "UIF", "foo_writable_leaf_writer")
+        approved, pin = policy.read_plan(hint), policy.read_pin(hint)
+        require(type(approved) is ReviewedWritableControlPlan, "foo_writable_leaf_plan_absent")
+        original = read_control_original(hint, approved)
+        require(type(original) is WritableNativeAuthorAdmission, "foo_writable_leaf_control_original")
+        expected, raw = render(hint, approved, pin, original.placement_sha256, original.workspace_directory)
+        require(original == expected, "foo_writable_leaf_control_scope")
+        placement = observe_native_placement(hint, approved, expected)
+        _placement(expected, workspace_root, native_uid, placement)
+        with _protected_directory(root, 0) as fd:
+            require(policy.read_pin(hint) == pin
+                    and read_control_original(hint, approved) == expected,
+                    "foo_writable_leaf_control_changed")
+            _publish_at(fd, hint.issue_id + ".json", raw, 0)
+        return expected
+
+    def read(project, issue_id, scope_sha):
+        if project != "UIF":
+            return None
+        try:
+            hint = OrdinaryAdmissionCandidate(project, issue_id, scope_sha)
+            with _protected_directory(root, 0) as fd:
+                raw = _read_record_at(fd, hint.issue_id + ".json", 0)
+            if raw is None:
+                return None
+            row = decode(raw)
+            require(type(row) is dict and row.keys() ==
+                {"schema", "installation_sha256", "decision_sha256", "admission"},
+                "foo_writable_leaf_shape")
+            record = row["admission"]
+            require(type(record) is dict and type(record.get("workspace_directory")) is list,
+                    "foo_writable_leaf_shape")
+            approved, pin = policy.read_plan(hint), policy.read_pin(hint)
+            require(type(approved) is ReviewedWritableControlPlan, "foo_writable_leaf_plan_absent")
+            admission, expected = render(hint, approved, pin, record["placement_sha256"],
+                                         tuple(record["workspace_directory"]))
+            require(expected == raw and policy.read_pin(hint) == pin, "foo_writable_leaf_changed")
+            if retained:
+                observed = observe_native_placement(admission)
+                _placement(admission, workspace_root, native_uid, observed)
+                require(policy.read_pin(hint) == pin, "foo_writable_leaf_changed")
+                with _protected_directory(root, 0) as fd:
+                    require(_read_record_at(fd, hint.issue_id + ".json", 0) == raw,
+                            "foo_writable_leaf_changed")
+            return admission
+        except (OSError, ValueError, TypeError, KeyError):
+            return None
+
+    return read if read_only else WritableAdmissionLeaves(read, publish)
+
+
+def bind_foo_writable_admission_reader(*, root, installation_sha256, workspace_root, native_uid, policy):
+    """Expose only Native's read of the root-published immutable admission.
+
+    Unlike the installer binder this needs no privileged publishing callbacks
+    and returns no writer. Live assignment and exact placement still require
+    independent revalidation by bind_native_author_admission at dispatch.
+    """
+    return bind_foo_writable_admission_leaves(
+        root=root, installation_sha256=installation_sha256, workspace_root=workspace_root,
+        native_uid=native_uid, policy=policy, read_only=True,
+    )
+
+
+def bind_retained_foo_writable_admission_reader(*, root, installation_sha256, workspace_root,
+                                                native_uid, policy, observe_retained_workspace):
+    """Read only an unchanged historical leaf and its retained prepared identity.
+
+    The caller must still reconcile the existing claim/effect original before
+    recovery. This read supplies neither fresh grant admission nor a publisher.
+    """
+    require(callable(observe_retained_workspace), "foo_writable_retained_workspace_reader")
+    return _bind_foo_writable_admission_leaves(
+        root=root, installation_sha256=installation_sha256, workspace_root=workspace_root,
+        native_uid=native_uid, policy=policy, observe_native_placement=observe_retained_workspace,
+        read_only=True, retained=True,
+    )

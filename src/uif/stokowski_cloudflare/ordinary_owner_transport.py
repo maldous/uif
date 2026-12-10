@@ -20,6 +20,7 @@ _LIMIT = 8192
 _ACK = b'{"received":true}'
 _ADMISSION = 'ordinary-admission'
 _ADMISSION_BATCH = 'ordinary-admission-batch'
+_ASSESS_ADMISSION = 'ordinary-admin-assess-admission'
 ADMISSION_BATCH_LIMIT = 16
 _COMPLETION = 'ordinary-completion'
 _REVIEW = 'ordinary-independent-review'
@@ -27,7 +28,23 @@ REVIEWER_DECISION_WAKE = 'ordinary-reviewer-decision-wake'
 CONTROL_OUTCOME_WAKE = 'ordinary-control-outcome-wake'
 _SETTLEMENT_WAKE_TYPES = frozenset((REVIEWER_DECISION_WAKE, CONTROL_OUTCOME_WAKE))
 _COMPLETION_SIGNAL_TYPES = frozenset((_COMPLETION, _REVIEW, *_SETTLEMENT_WAKE_TYPES))
-_TYPES = {_ADMISSION: OrdinaryAdmissionCandidate, _COMPLETION: OrdinaryCompletionSignal,
+@dataclass(frozen=True)
+class AssessAdmissionHint:
+    """Locator only. Control resolves the independently protected approval."""
+    issue_id: str
+    scope_sha256: str
+    attempt_id: str
+
+    def __post_init__(self):
+        from .ordinary_provisioning import _UUID
+
+        require(type(self.issue_id) is str and _UUID.fullmatch(self.issue_id),
+                'ordinary_admin_assess_issue')
+        pinned_sha(self.scope_sha256)
+        token(self.attempt_id)
+
+
+_TYPES = {_ADMISSION: OrdinaryAdmissionCandidate, _ASSESS_ADMISSION: AssessAdmissionHint, _COMPLETION: OrdinaryCompletionSignal,
           _REVIEW: OrdinaryCompletionSignal,
           REVIEWER_DECISION_WAKE: OrdinaryCompletionSignal,
           CONTROL_OUTCOME_WAKE: OrdinaryCompletionSignal}
@@ -224,7 +241,15 @@ def native_owner_ports(*, admission, completion, release_sha256, timeout=5, revi
     return admit, complete
 
 
-def owner_ingress(*, kind, native_uid, release_sha256, receive, timeout=5, batch_consume=None):
+def request_assess_admission(*, endpoint, release_sha256, hint, timeout=50):
+    """Notify the existing enrolled Control admission socket; never dispatch."""
+    require(type(endpoint) is OwnerEndpoint and type(timeout) is int and 1 <= timeout <= 60,
+            'ordinary_admin_assess_sender')
+    _notify(endpoint, pinned_sha(release_sha256), _ASSESS_ADMISSION, hint, timeout)
+
+
+def owner_ingress(*, kind, native_uid, release_sha256, receive, timeout=5, batch_consume=None,
+                  assess_consume=None):
     """Serve one connected AF_UNIX stream from an existing owner listener.
 
     The existing mounted resolver supplies authority and independently
@@ -237,6 +262,8 @@ def owner_ingress(*, kind, native_uid, release_sha256, receive, timeout=5, batch
             'ordinary_owner_transport_binding')
     require(batch_consume is None or (kind == _ADMISSION and callable(batch_consume)),
             'ordinary_owner_transport_batch_binding')
+    require(assess_consume is None or (kind == _ADMISSION and callable(assess_consume)),
+            'ordinary_admin_assess_ingress')
 
     def serve(connection):
         with connection:
@@ -244,8 +271,11 @@ def owner_ingress(*, kind, native_uid, release_sha256, receive, timeout=5, batch
                     'ordinary_owner_transport_socket')
             _peer_equals(connection, uid)
             body = _read_deadline(connection, timeout)
-            record = decode(body, limit=_LIMIT) if batch_consume is not None else None
-            if type(record) is dict and record.get('kind') == _ADMISSION_BATCH:
+            record = decode(body, limit=_LIMIT) if (batch_consume or assess_consume) else None
+            variant = record.get('kind') if type(record) is dict else None
+            if assess_consume is not None and variant == _ASSESS_ADMISSION:
+                assess_consume(_hint(body, _ASSESS_ADMISSION, release))
+            elif batch_consume is not None and variant == _ADMISSION_BATCH:
                 batch_consume(_batch_hints(body, record, release))
             else:
                 receive(_hint(body, kind, release))

@@ -105,6 +105,18 @@ class CommissionedServiceTest(unittest.TestCase):
         self.assertNotIn(forward.PRIOR_STAGE.encode(), rendered)
         self.assertIn(b'managed_codex_factory=_BuildManagedCodex', rendered)
 
+    def test_local_commissioned_renderer_requires_the_exact_published_socket(self):
+        pin = ('/run/uif-fixture/native.sock', 0, 0)
+        produced = self.build((HEAD, TREE), local_socket=pin)
+        compile(produced, 'commissioned-local', 'exec')
+        self.assertIn(f'expected_local_socket={pin!r}'.encode(), produced)
+        self.assertIn(b'uif.stokowski-local-authority/1', produced)
+        self.assertNotIn(b'uif.stokowski-remote-authority/1', produced)
+        with self.assertRaisesRegex(ValueError, 'explicit commissioned release'):
+            self.build(local_socket=pin)
+        with self.assertRaisesRegex(ValueError, 'exact local'):
+            self.build((HEAD, TREE), local_socket=(pin[0], False, 0))
+
     def test_reviewed_owner_factory_mounts_codex_without_a_workers_ai_route(self):
         factory = b"""from uif.openai_quota_admission import CodexRoute
 from .managed_codex import ManagedCodexBinding

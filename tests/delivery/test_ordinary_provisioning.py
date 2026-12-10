@@ -141,6 +141,44 @@ class OrdinaryProvisioningTest(unittest.TestCase):
             self.assertIsNone(lookup(issue))
             self.assertEqual(dict(view.items()), {'legacy': {'source':'original'}})
 
+    def test_exact_uif_assess_plan_round_trips_without_write_or_successor(self):
+        from uif.handoff_store import wire
+        from uif.stokowski_cloudflare import native_provisioned_assignments as consumer
+
+        old = self.plan.attempt
+        scope = Scope('1447590493', replace(old.scope.key,
+            project_id='ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0'))
+        plan = replace(self.plan, stage='assess', attempt=replace(old, scope=scope))
+        original = replace(self.original, scope=scope)
+        record = module.provisioning_record(plan, original, self.observed,
+            identity=self.native, installation=self.realm, root=self.workspace)
+        context = dict(schema=module.PROVISIONING_SCHEMA, limit=module.PROVISIONING_LIMIT,
+            identity=self.native, epoch=2, workspace_id=scope.key.workspace_id)
+        verified = consumer.verify_record(wire(record), scope.key.issue_id, **context)
+        self.assertEqual(set(verified['admissions']), {'assess'})
+        self.assertEqual(verified['admissions']['assess']['write_roots'], [])
+        self.assertEqual(verified['assignment']['attempts'], ['attempt'])
+        self.assertEqual(verified['assignment']['review_of'], {})
+        verified['admissions']['assess']['write_roots'] = ['src']
+        with self.assertRaisesRegex(Hold, 'ordinary_provisioning_admissions'):
+            consumer.verify_record(wire(verified), scope.key.issue_id, **context)
+
+    def test_assess_plan_rejects_other_project_repo_base_and_write_scope(self):
+        old = self.plan.attempt
+        scope = Scope('1447590493', replace(old.scope.key,
+            project_id='ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0'))
+        plan = replace(self.plan, stage='assess', attempt=replace(old, scope=scope))
+        for attrs in (
+            dict(project='OffMenu'),
+            dict(attempt=old),
+            dict(attempt=replace(plan.attempt, source=replace(old.source, branch='topic'))),
+            dict(attempt=replace(plan.attempt, source=replace(old.source, repository='maldous/offmenu'))),
+            dict(read_paths=('src',)),
+            dict(stage='independent-review'),
+        ):
+            with self.subTest(attrs=attrs), self.assertRaises(Hold):
+                replace(plan, **attrs)
+
     def test_release_candidates_do_not_check_realm_for_unrelated_or_finished_rows(self):
         from uif.stokowski_cloudflare import native_provisioned_assignments as consumer
         self.publish()

@@ -107,7 +107,8 @@ function fixture() {
     linearAuthorization: 'fixture',
     quotaVerifier: async () => ctx.observation,
   };
-  ctx.restart = () => new Authority(storage, config, options);
+  ctx.restart = () => new Authority(storage, config, {...options, normalDelivery:ctx.normalDelivery,
+    normalDeliveryReleaseSHA:ctx.normalDeliveryReleaseSHA});
   ctx.a = ctx.restart();
   ctx.call = (role, path, body, permit) => ctx.a.handle('/v1/' + path, body, peers[role], permit);
   ctx.resume = () =>
@@ -661,6 +662,37 @@ test('Linear comment has deterministic destination identity, exact result readba
   await assert.rejects(f.call('native', 'linear/state', {}), /atomic_state_cas_unavailable/);
   await assert.rejects(f.call('native', 'publication', {}), /sole_git_publisher_required/);
   assert.equal(f.calls.length, 1);
+});
+
+test('Linear comment survives caller crash before ACK without a second destination effect', async () => {
+  const f = fixture(), lease = await admitted(f), attempt_id = 'attempt', body = 'same original report';
+  const operation = {fence:lease.fence, original_id:'comment-crash-before-ack',
+    payload_sha256:await digest({kind:'uif.linear-comment/1',attempt_id,issue_id:scope.key.issue_id,body})};
+  f.respond = async req => {
+    const {variables:{input}} = await req.json();
+    return Response.json({data:{commentCreate:{success:true,
+      comment:{id:input.id,body:input.body,issue:{id:input.issueId}}}}});
+  };
+  const result = await f.call('native','linear/comment',{operation,attempt_id,body});
+  // Reconstruct after dropping the successful reply, preserving SQLite.
+  f.a = f.restart();
+  assert.deepEqual(await f.call('native','linear/receipt',{operation}),result);
+  assert.equal((await f.call('native','original',{operation})).state,'terminal');
+  await assert.rejects(f.call('native','linear/comment',{operation,attempt_id,body}));
+  assert.equal(f.calls.length,1);
+});
+
+test('Linear lost destination response remains unknown across restart and cannot resend', async () => {
+  const f = fixture(), lease = await admitted(f), attempt_id = 'attempt', body = 'uncertain original report';
+  const operation = {fence:lease.fence, original_id:'comment-destination-unknown',
+    payload_sha256:await digest({kind:'uif.linear-comment/1',attempt_id,issue_id:scope.key.issue_id,body})};
+  f.respond = async () => {throw Error('destination response lost');};
+  await assert.rejects(f.call('native','linear/comment',{operation,attempt_id,body}), /external_effect_unknown/);
+  f.a = f.restart();
+  assert.equal((await f.call('native','original',{operation})).state,'unknown');
+  await assert.rejects(f.call('native','linear/receipt',{operation}), /unresolved/);
+  await assert.rejects(f.call('native','linear/comment',{operation,attempt_id,body}));
+  assert.equal(f.calls.length,1);
 });
 
 test('quota submitter cannot replace original telemetry, roll back a same-day upper or bypass missing verifier', async () => {
@@ -4339,4 +4371,264 @@ test('ordinary no-write attestation rejects expiry, replacement, and ambiguous o
       /uncertain_original_effect|ordinary_report_outcome_not_absent/);
     assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
   }
+});
+
+async function assessOnlyCompletionFixture({ project = 'UIF', repository = 'maldous/uif',
+  branch = 'develop', permissions = {}, protectedClaim = true } = {}) {
+  const ctx = fixture();
+  await ctx.resume();
+  const { binding, issue, pin } = projectFixture(project, repository);
+  const selected = { ...pin, branch };
+  await ctx.call('control', 'project/enroll', projectEnrollment(binding));
+  const attemptId = 'uif-assess-only';
+  const request = await ctx.addGrant(issue, attemptId, start + 500, {}, undefined, undefined,
+    selected, { allow_comments: false, allow_uploads: false, attempt_ids: [attemptId],
+      sessions: [ctx.peers.native.session_id], ...permissions });
+  const grant = ctx.a.grant(issue, selected, ctx.peers.native);
+  const grantSha = await digest(grant);
+  const original = await ctx.call('native', 'claim',
+    protectedClaim ? { ...request, expected_grant_sha256: grantSha } : request);
+  const body = { request_id: 'uif-assess-only-completion', fence: original.lease.fence,
+    attempt_id: attemptId, claim_request_id: original.request_id, grant_sha256: grantSha,
+    run: 1, intent_sha256: hex('2'), result_sha256: hex('3') };
+  const reportId = await digest({ attempt: attemptId, issue: issue.key.issue_id,
+    slot: '_publish_run_report', kind: 'comment' });
+  const attest = (overrides = {}) => ctx.call('control', 'completion/assess-only/attest', { ...body, ...overrides });
+  return { ctx, issue, original, body, attest, reportId };
+}
+
+test('UIF Assess-only completion is Control-only, exact, and releases without another attempt or effect', async () => {
+  const { ctx, original, body, attest } = await assessOnlyCompletionFixture();
+  await assert.rejects(ctx.call('native', 'completion/assess-only/attest', body), /peer_role_not_granted/);
+  await assert.rejects(ctx.a.handle('/v1/completion/assess-only/attest', body, {
+    ...ctx.peers.control, session_id: 'unenrolled-control',
+  }), /peer_role_not_granted/);
+  await assert.rejects(attest({ claim_request_id: 'wrong-original' }), /assess_only_completion_original_changed/);
+  await assert.rejects(attest({ attempt_id: 'wrong-attempt' }), /assess_only_completion_original_changed/);
+  await assert.rejects(attest({ grant_sha256: hex('f') }), /assess_only_completion_original_changed/);
+  await assert.rejects(attest({ report_operation: null }), /invalid_fields/);
+  const completion = { fence: body.fence, accepted: true, receipt_sha256: await digest({
+    schema: 'uif.assess-only-no-write-completion/1', fence: body.fence,
+    attempt_id: body.attempt_id, run: body.run, intent_sha256: body.intent_sha256,
+    result_sha256: body.result_sha256, report: { kind: 'suppressed' },
+  }) };
+  assert.deepEqual(await attest(), { completion });
+  assert.equal(ctx.a.row('SELECT state FROM claims').state, 'active');
+  await assert.rejects(attest({ request_id: 'uif-other-result', result_sha256: hex('4') }),
+    /completion_already_bound/);
+  ctx.a = ctx.restart();
+  assert.deepEqual(await ctx.call('native', 'completion/read', { current: original.lease }), completion);
+  const release = { request_id: await digest({ release: completion }), completion };
+  const released = await ctx.call('native', 'release', release);
+  assert.deepEqual(await ctx.call('native', 'release', release), released);
+  assert.deepEqual(await attest(), { completion });
+  await assert.rejects(attest({ result_sha256: hex('4') }), /original_request_changed/);
+  assert.equal(ctx.a.row('SELECT state FROM claims').state, 'released');
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM attempts').n, 1);
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM effects').n, 0);
+  assert.equal(ctx.calls.length, 0);
+});
+
+test('Assess-only terminal failure completes in a distinct domain and releases without workflow effects', async () => {
+  const { ctx, original, body, attest } = await assessOnlyCompletionFixture();
+  const { request_id, ...success } = body;
+  const failed = { ...success, disposition: 'provider-terminal-failure' };
+  const unsigned = { schema: 'uif.assess-only-failure-attestation/1', ...failed };
+  const request = { ...failed, request_id: await digest(unsigned) };
+  await assert.rejects(attest({ ...request, request_id }), /invalid_assess_only_failure_attestation/);
+  const completion = { fence: body.fence, accepted: true, receipt_sha256: await digest({
+    schema: 'uif.assess-only-no-write-failure-completion/1', fence: body.fence,
+    attempt_id: body.attempt_id, run: body.run, intent_sha256: body.intent_sha256,
+    result_sha256: body.result_sha256, disposition: 'provider-terminal-failure', report: { kind: 'suppressed' },
+  }) };
+  assert.deepEqual(await attest(request), { completion });
+  await assert.rejects(attest(), /completion_already_bound/);
+  ctx.a = ctx.restart();
+  assert.deepEqual(await ctx.call('native', 'completion/read', { current: original.lease }), completion);
+  const release = { request_id: await digest({ release: completion }), completion };
+  const released = await ctx.call('native', 'release', release);
+  assert.deepEqual(await ctx.call('native', 'release', release), released);
+  assert.deepEqual(await attest(request), { completion });
+  assert.equal(ctx.a.row('SELECT state FROM claims').state, 'released');
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM attempts').n, 1);
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM effects').n, 0);
+  assert.equal(ctx.calls.length, 0);
+});
+
+test('Assess-only attestation refuses other scopes, writable or multi-attempt grants, and external report evidence', async () => {
+  for (const scopeOptions of [{ project: 'Third-Project' }, { repository: 'maldous/not-uif' },
+    { branch: 'feature' }]) {
+    const { ctx, attest } = await assessOnlyCompletionFixture(scopeOptions);
+    await assert.rejects(attest(), /assess_only_completion_scope/);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
+  }
+  for (const permissions of [{ allow_comments: true }, { allow_uploads: true },
+    { allow_provider: false }, { sessions: ['native-session', 'morgan-session'] },
+    { attempt_ids: ['uif-assess-only', 'another-attempt'] }]) {
+    const { ctx, attest } = await assessOnlyCompletionFixture({ permissions, protectedClaim: false });
+    await assert.rejects(attest(), /assess_only_completion_no_write_unverified/);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
+  }
+  const { ctx, attest, reportId } = await assessOnlyCompletionFixture();
+  ctx.a.put('INSERT INTO destination_results VALUES (?,?)', reportId, '{}');
+  await assert.rejects(attest(), /assess_only_report_outcome_not_absent/);
+  assert.equal(ctx.a.row('SELECT state FROM claims').state, 'active');
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 0);
+});
+
+test('UIF Author-only completion binds a retained terminal and distinct candidate without workflow effects', async () => {
+  const {ctx, original, body} = await assessOnlyCompletionFixture();
+  const fact = {fence: body.fence, attempt_id: body.attempt_id, claim_request_id: body.claim_request_id,
+    grant_sha256: body.grant_sha256, original_sha256: hex('a'), candidate_sha256: hex('b')};
+  const receipt_sha256 = await digest({schema:'uif.author-only-completion/1', ...fact, successor:null});
+  const request = {schema:'uif.author-only-attestation/1', ...fact, receipt_sha256};
+  const packet = {...request, request_id: await digest(request)};
+  await assert.rejects(ctx.call('native','completion/author-only/attest',packet), /peer_role_not_granted/);
+  await assert.rejects(ctx.call('control','completion/author-only/attest',
+    {...packet,candidate_sha256:hex('d')}), /author_only_completion_digest/);
+  const completion = {fence:body.fence,accepted:true,receipt_sha256};
+  assert.deepEqual(await ctx.call('control','completion/author-only/attest',packet), {completion});
+  assert.deepEqual(await ctx.call('control','completion/author-only/attest',packet), {completion});
+  assert.deepEqual(await ctx.call('native','completion/read',{current:original.lease}), completion);
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM effects').n, 0);
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM attempts').n, 1);
+  assert.equal(ctx.a.row('SELECT state FROM claims').state, 'active');
+});
+
+async function selectNormalEdition(ctx) {
+  ctx.normalDeliveryReleaseSHA=hex('8');
+  ctx.normalDelivery={schema:'uif.foo-normal-delivery-standing/1',installation_sha256:ctx.a.realm,
+    release_sha256:ctx.normalDeliveryReleaseSHA,native_session:ctx.peers.native.session_id,
+    control_session:ctx.peers.control.session_id};
+  ctx.a=ctx.restart(); await ctx.a.realmReady;
+}
+
+test('normal delivery extends one protected original atomically and preserves its exact claim receipt', async () => {
+  const {ctx,issue,original,body} = await assessOnlyCompletionFixture({permissions:{result_retention:{
+    max_response_bytes:65536,max_retained_results:1,readers:['native-session'],evidence_sha256:hex('a')}}});
+  await selectNormalEdition(ctx);
+  const old=ctx.a.grant(issue,original.lease.fence.source,ctx.peers.native);
+  const captured={binding:{issue_id:issue.key.issue_id,repo:old.source.repository,base:old.source.branch,
+    integration_baseline:old.source.base},author_attempt_id:body.attempt_id,author_terminal_sha256:hex('f'),candidate_tree:git('e')};
+  const candidate=await digest(captured);
+  const attempts=[body.attempt_id,'normal-review','normal-publish'];
+  const grant={...old,attempt_ids:attempts,allow_comments:true,
+    review_of:{[attempts[1]]:attempts[0]},result_retention:{...old.result_retention,
+      max_retained_results:3,evidence_sha256:await digest({original_evidence:old.result_retention.evidence_sha256,
+        candidate_sha256:candidate})}};
+  const request={request_id:'normal-delivery-1',previous_sha256:await digest(old),grant,
+    current:original.lease,expected_attempt_id:attempts[0],candidate_sha256:candidate,candidate:captured,
+    approval_sha256:hex('e'),author_terminal_sha256:hex('f'),
+    stage_attempts:[['investigate',attempts[0]],['independent-review',attempts[1]],['publish',attempts[2]]]};
+  await assert.rejects(ctx.call('native','ordinary/delivery/continue',request),/peer_role_not_granted/);
+  const receipt=await ctx.call('control','ordinary/delivery/continue',request);
+  assert.deepEqual(receipt,{grant_sha256:await digest(grant)});
+  assert.deepEqual(await ctx.call('native','ordinary/delivery/read',{installation_sha256:ctx.a.realm,
+    control_request_id:request.request_id,issue_id:issue.key.issue_id}),receipt);
+  assert.deepEqual(await ctx.call('control','ordinary/delivery/continue',request),receipt);
+  const current=await ctx.call('native','claim/read',{project:'UIF',identifier:issue.key.issue_id,by_attempt:false});
+  assert.deepEqual(current.lease,original.lease);
+  assert.equal(current.attempt_id,attempts[0]);
+  const initial={scope:issue,source:old.source,request_id:original.request_id,
+    attempt_id:attempts[0],expected_coordinator_epoch:2,reconstruction_sha256:old.reconstruction_sha256,
+    expected_grant_sha256:await digest(old)};
+  assert.deepEqual(await ctx.call('native','claim/observe',initial),original);
+  const {normalDeliveryScope,reserveNormalDeliveryOriginal}=await import('../normal-delivery.mjs');
+  const advance={request_id:'normal-review-cas',current:original.lease,
+    expected_attempt_id:attempts[0],attempt_id:attempts[1]};
+  const selectedIssue=await normalDeliveryScope(ctx.a,'/v1/claim/attempt',advance,ctx.peers.native);
+  await reserveNormalDeliveryOriginal(ctx.a,selectedIssue,'/v1/claim/attempt',advance,ctx.peers.native);
+  const moved=await ctx.call('native','claim/attempt',advance);
+  // Simulate loss immediately after the actual effect, before the old
+  // post-effect receipt-index insertion point. Reservation already survived.
+  ctx.a=ctx.restart(); await ctx.a.realmReady;
+  const lookup={installation_sha256:ctx.a.realm,session_id:ctx.peers.native.session_id,request_id:advance.request_id};
+  assert.equal(await normalDeliveryScope(ctx.a,'/v1/transition/original',lookup,ctx.peers.native),selectedIssue);
+  assert.deepEqual(await ctx.call('native','transition/original',lookup),moved);
+  await assert.rejects(reserveNormalDeliveryOriginal(ctx.a,'other-issue','/v1/claim/attempt',advance,ctx.peers.native),
+    /normal_delivery_request_collision/);
+
+  await assert.rejects(ctx.call('control','ordinary/delivery/continue',{
+    ...request,candidate_sha256:hex('b')}),/original_request_changed|normal_delivery_candidate/);
+  assert.equal(ctx.calls.length,0);
+});
+
+test('standing normal scopes retain two issue lineages across restart and refuse cross-issue stages', async () => {
+  const {normalDeliveryScope}=await import('../normal-delivery.mjs');
+  const ctx=fixture(); await ctx.resume();
+  const uif=projectFixture('UIF','maldous/uif');
+  await ctx.call('control','project/enroll',projectEnrollment(uif.binding));
+  await selectNormalEdition(ctx);
+  const registered=[];
+  for (const index of [1,2]) {
+    const issue={...uif.issue,key:{...uif.issue.key,issue_id:crypto.randomUUID()}};
+    const author='standing-author-'+index, review='standing-review-'+index, publish='standing-publish-'+index;
+    const claim=await ctx.addGrant(issue,author,start+500,{},undefined,undefined,uif.pin,{
+      sessions:['native-session'],attempt_ids:[author],allow_comments:false,allow_uploads:false,
+      result_retention:{max_response_bytes:65536,max_retained_results:1,readers:['native-session'],evidence_sha256:hex('a')}});
+    const old=ctx.a.grant(issue,uif.pin,ctx.peers.native);
+    const original=await ctx.call('native','claim',{...claim,expected_grant_sha256:await digest(old)});
+    const candidate={binding:{issue_id:issue.key.issue_id,repo:uif.pin.repository,base:uif.pin.branch,
+      integration_baseline:uif.pin.base},author_attempt_id:author,author_terminal_sha256:hex('f'),candidate_tree:git('e')};
+    const candidateSHA=await digest(candidate);
+    const grant={...old,attempt_ids:[author,review,publish],allow_comments:true,review_of:{[review]:author},
+      result_retention:{...old.result_retention,max_retained_results:3,evidence_sha256:await digest({
+        original_evidence:old.result_retention.evidence_sha256,candidate_sha256:candidateSHA})}};
+    const body={request_id:'standing-full-'+index,previous_sha256:await digest(old),grant,current:original.lease,
+      expected_attempt_id:author,candidate_sha256:candidateSHA,candidate,approval_sha256:hex('b'),
+      author_terminal_sha256:hex('f'),stage_attempts:[['investigate',author],['independent-review',review],['publish',publish]]};
+    await ctx.call('control','ordinary/delivery/continue',body);
+    registered.push({body,review:{current:original.lease,author_attempt_id:author,review_attempt_id:review}});
+  }
+  ctx.a=ctx.restart(); await ctx.a.realmReady;
+  for (const entry of registered) {
+    assert.equal(await normalDeliveryScope(ctx.a,'/v1/review/read',entry.review,ctx.peers.native),
+      uif.issue.key.workspace_id+':'+entry.body.grant.scope.key.issue_id);
+  }
+  await assert.rejects(normalDeliveryScope(ctx.a,'/v1/review/read',{
+    ...registered[0].review,review_attempt_id:registered[1].review.review_attempt_id},ctx.peers.native),
+    /normal_delivery_review_changed/);
+  assert.equal(ctx.calls.length,0);
+});
+
+test('unselected and mismatched authority editions keep normal endpoints closed', async () => {
+  const ctx=fixture(); await ctx.resume();
+  for (const path of ['continue','read','current'])
+    await assert.rejects(ctx.call('control','ordinary/delivery/'+path,{}),/normal_delivery_edition_unselected/);
+  await selectNormalEdition(ctx);
+  ctx.a.normalDeliveryReleaseSHA=hex('9');
+  await assert.rejects(ctx.call('control','ordinary/delivery/continue',{}),/normal_delivery_edition_unselected/);
+  ctx.a.normalDeliveryReleaseSHA=ctx.normalDelivery.release_sha256;
+  ctx.a.normalDelivery={...ctx.normalDelivery,installation_sha256:hex('1')};
+  await assert.rejects(ctx.call('control','ordinary/delivery/continue',{}),/normal_delivery_edition_unselected/);
+});
+
+test('standing initial original distinguishes absence, pre-effect reservation, outcome, and legacy collision', async () => {
+  const {reserveNormalDeliveryOriginal}=await import('../normal-delivery.mjs');
+  const ctx=fixture(); await ctx.resume();
+  const uif=projectFixture('UIF','maldous/uif');
+  await ctx.call('control','project/enroll',projectEnrollment(uif.binding));
+  await selectNormalEdition(ctx);
+  const grant={scope:uif.issue,source:uif.pin,sessions:['native-session'],attempt_ids:['fresh-normal-author'],
+    reconstruction_sha256:hex('c'),valid_until:start+500,allow_comments:false,allow_uploads:false,
+    allow_provider:true,review_of:{},result_retention:{max_response_bytes:65536,max_retained_results:1,
+      readers:['native-session'],evidence_sha256:hex('a')}};
+  const original={request_id:'fresh-normal-grant',previous_sha256:null,grant};
+  const probe=()=>ctx.call('control','ordinary/delivery/initial-original',{original});
+  assert.equal(await probe(),null);
+  const id=uif.issue.key.workspace_id+':'+uif.issue.key.issue_id;
+  await reserveNormalDeliveryOriginal(ctx.a,id,'/v1/grant',original,ctx.peers.control);
+  assert.deepEqual(await probe(),{reserved:true});
+  const reply=await ctx.call('control','grant',original);
+  assert.deepEqual(await probe(),reply);
+  ctx.a=ctx.restart(); await ctx.a.realmReady;
+  assert.deepEqual(await probe(),reply);
+  const changed={...original,request_id:'legacy-collision'};
+  ctx.a.put('INSERT INTO receipts VALUES (?,?,?,?)',ctx.a.peerKey(ctx.peers.control),changed.request_id,
+    hex('f'),canonical({unrelated:'private-result'}));
+  await assert.rejects(reserveNormalDeliveryOriginal(ctx.a,id,'/v1/grant',changed,ctx.peers.control),
+    /normal_delivery_request_collision/);
+  assert.equal(ctx.a.row('SELECT 1 FROM normal_delivery_receipts WHERE peer=? AND id=?',
+    ctx.peers.control.session_id,changed.request_id),undefined);
+  assert.equal(ctx.calls.length,0);
 });

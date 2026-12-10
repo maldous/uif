@@ -34,7 +34,7 @@ from .ordinary_owner_transport import (
 from .ordinary_review_evidence import resolve_ordinary_review
 from .ordinary_review_journal import ReviewCustody
 from .ordinary_review_read_transport import bind_reviewer_verdict_read_client
-from .remote_authority import AccessTransport
+from .remote_authority import AccessTransport, UnixAuthorityTransport
 from .standing_policy_store import bind_standing_policy_snapshot
 
 
@@ -60,8 +60,8 @@ class FooControlMaterial:
     control_uid: int
     identity: AuthorityIdentity
     control_identity: AuthorityIdentity
-    authority_origin: str
-    credential_file: Path
+    authority_origin: str | None
+    credential_file: Path | None
     systemd_credential_unit: str | None
     workspace_roots: dict
     native_prepare_endpoint: OwnerEndpoint
@@ -77,6 +77,8 @@ class FooControlMaterial:
     projects: tuple
     custody: ReviewCustody
     native_completion_ready_endpoint: OwnerEndpoint | None = None
+    local_authority_endpoint: OwnerEndpoint | None = None
+    local_authority_directory_uid: int | None = None
 
     def __post_init__(self):
         release, installation = (pinned_sha(self.release_binding_sha256),
@@ -87,7 +89,15 @@ class FooControlMaterial:
                 and self.native_uid != self.control_uid
                 and type(self.identity) is AuthorityIdentity
                 and type(self.control_identity) is AuthorityIdentity
-                and type(self.authority_origin) is str and self.authority_origin.startswith('https://')
+                and ((self.local_authority_endpoint is None
+                      and self.local_authority_directory_uid is None
+                      and type(self.authority_origin) is str and self.authority_origin.startswith('https://')
+                      and isinstance(self.credential_file, Path))
+                     or (type(self.local_authority_endpoint) is OwnerEndpoint
+                         and type(self.local_authority_directory_uid) is int
+                         and self.local_authority_directory_uid >= 0
+                         and self.authority_origin is None and self.credential_file is None
+                         and self.systemd_credential_unit is None))
                 and (self.systemd_credential_unit is None or
                      (type(self.systemd_credential_unit) is str
                       and re.fullmatch(r'[A-Za-z0-9_.@-]+\.service', self.systemd_credential_unit)))
@@ -116,7 +126,9 @@ class FooControlMaterial:
                 and self.reviewer_verdict_endpoint.uid == self.custody.reviewer_uid
                 and (self.custody.native_uid, self.custody.reviewer_uid) !=
                     (self.native_uid, self.control_uid), 'ordinary_foo_control_site_material')
-        for path in (self.credential_file, self.writer_journal_root, self.decision_root,
+        if self.credential_file is not None:
+            _path(self.credential_file)
+        for path in (self.writer_journal_root, self.decision_root,
                      self.completion_root, self.standing_policy_snapshot, self.custody.directory):
             _path(path)
         require(all(isinstance(root, Path) and _path(root) for root in self.workspace_roots.values()),
@@ -241,6 +253,10 @@ def build_control_binding(*, material, sources):
 
 def _transport(material):
     require(type(material) is FooControlMaterial, 'ordinary_foo_control_site_binding')
+    if material.local_authority_endpoint is not None:
+        return UnixAuthorityTransport(material.local_authority_endpoint.path,
+            peer_uid=material.local_authority_endpoint.uid,
+            directory_uid=material.local_authority_directory_uid)
     args = {} if material.systemd_credential_unit is None else {
         'systemd_credential_unit': material.systemd_credential_unit,
     }
@@ -291,4 +307,14 @@ def get_inputs(*, assembly, stop):
     from .ordinary_foo_control_host_binding import load_control_host_binding
 
     material, sources = load_control_host_binding(assembly=assembly)
-    return {'binding': build_control_binding(material=material, sources=sources)}
+    binding = build_control_binding(material=material, sources=sources)
+    from .ordinary_role_assembly import AUTHOR_SETTLEMENT_SCHEMA
+    if assembly.schema in ('uif.ordinary-role-assembly/7', AUTHOR_SETTLEMENT_SCHEMA):
+        from dataclasses import replace
+        from .assess_only_completion import bind_foo_assess_control_wake
+        binding = replace(binding, assess_wake_ingress=bind_foo_assess_control_wake(material=material))
+    if assembly.schema == AUTHOR_SETTLEMENT_SCHEMA:
+        from .author_terminal_lifecycle import build_foo_author_settlement_lane
+        binding = replace(binding, author_settlement_ingress=build_foo_author_settlement_lane(
+            material=material, transport=binding.transport))
+    return {'binding': binding}

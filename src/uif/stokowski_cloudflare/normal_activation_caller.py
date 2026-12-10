@@ -15,7 +15,7 @@ from ..handoff_store import decode, require, wire
 from .native_composition import (
     _handoff_directory, _publish_private_original, _retained_handoff_bytes,
 )
-from .remote_authority import AccessTransport
+from .remote_authority import is_authority_transport
 from .startup_control_original import (
     NormalActivationOriginal, UNIT, observe_original, submit_original_attempt,
 )
@@ -39,7 +39,7 @@ class FixedNormalActivationCaller:
 
     def __init__(self, control_transport, *, control_identity, native_identity,
                  installation_sha256, original_directory, resolve_verified_installation):
-        require(type(control_transport) is AccessTransport
+        require(is_authority_transport(control_transport)
                 and type(control_identity) is AuthorityIdentity
                 and type(native_identity) is AuthorityIdentity
                 and control_identity.session_id != native_identity.session_id

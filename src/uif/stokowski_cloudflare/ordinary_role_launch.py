@@ -207,7 +207,8 @@ def run_role(*, role, manifest, manifest_sha256, site, site_sha256, recovery_int
     def make_ports(assembly):
         require(assembly.role == role and assembly.schema in (
                     'uif.ordinary-role-assembly/3', 'uif.ordinary-role-assembly/4',
-                    'uif.ordinary-role-assembly/5', 'uif.ordinary-role-assembly/6'),
+                    'uif.ordinary-role-assembly/5', 'uif.ordinary-role-assembly/6',
+                    'uif.ordinary-role-assembly/7', 'uif.ordinary-role-assembly/8'),
                 'ordinary_role_launch_manifest_role')
         site_inputs = _load_site_inputs(site, site_sha256)
         if role == 'native' and native_composition is not None:

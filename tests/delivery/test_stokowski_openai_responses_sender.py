@@ -61,6 +61,20 @@ class ResponsesSenderTests(unittest.IsolatedAsyncioTestCase):
         self.send.assert_awaited_once()
         self.assertEqual(self.assert_current.await_count, 3)
 
+    async def test_role_mapped_review_alias_retains_exact_turn(self):
+        call = replace(self.call,stage=replace(self.stage,stage='review-again'),
+                       turn=replace(self.call.turn,stage='review-again'))
+        result = await self.sender(call)
+        self.assertEqual(result.turn,call.turn)
+        self.send.assert_awaited_once()
+
+    async def test_known_stage_role_conflict_cannot_be_an_alias(self):
+        call = replace(self.call,stage=replace(self.stage,stage='assess'),
+                       turn=replace(self.call.turn,stage='assess'))
+        with self.assertRaises(Unavailable):
+            await self.sender(call)
+        self.send.assert_not_awaited()
+
     async def test_unproved_funding_and_foreign_project_never_send(self):
         original = self.evidence
         for sample in (

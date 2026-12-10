@@ -152,14 +152,14 @@ def bind_split_assignment_publication(*, control_uid, journal_root, identity, co
     from .native_composition import _retain_handoff_original
     from .ordinary_grant_caller import FixedOrdinaryGrantCaller
     from .ordinary_owner_dispatch import _dispatch_root
-    from .remote_authority import AccessTransport
+    from .remote_authority import is_authority_transport
 
     installation = pinned_sha(installation_sha256)
     require(_uid(control_uid) != 0 and os.getuid() == os.geteuid() == control_uid
             and isinstance(journal_root, Path) and journal_root.is_absolute()
             and journal_root != Path('/') and '..' not in journal_root.parts
             and type(identity) is AuthorityIdentity and type(control_identity) is AuthorityIdentity
-            and type(transport) is AccessTransport and callable(notify_writer)
+            and is_authority_transport(transport) and callable(notify_writer)
             and (identity.authority_id, identity.deployment_sha256, identity.policy_sha256) ==
                 (control_identity.authority_id, control_identity.deployment_sha256,
                  control_identity.policy_sha256)

@@ -6,11 +6,13 @@ import json
 import os
 from pathlib import Path
 import re
+from typing import Callable
 from uuid import uuid4
 
 from .native_model_adapter import Unavailable
 from .provider_pool import PoolRequest, ProviderRoute
 from .quota_handoff import LinearKey
+from .stokowski_author_work_shape import author_requirements
 from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from .stokowski_native_git_publisher import register_native_git_publication
 from .stokowski_native_provider_runner import NativeRunner, NativeStage
@@ -26,6 +28,7 @@ class OrdinaryRouteOwner:
     assessment_source: str
     routes: tuple[ProviderRoute, ...]
     native_roles: frozenset[str] | None = None
+    read_author_work_shape: Callable | None = None
 
     def admits_prepared_source(self, path, issue, record):
         """Match the exact selected UIF source before using its prepared workspace."""
@@ -49,6 +52,7 @@ class OrdinaryRouteOwner:
                    or (route.workspace_id, route.project_id, route.repository)
                    != (self.workspace_id, self.project_id, self.repository) for route in self.routes)
             or len({route.route_id for route in self.routes}) != len(self.routes)
+            or (self.read_author_work_shape is not None and not callable(self.read_author_work_shape))
             or (self.native_roles is not None and (
                 type(self.native_roles) is not frozenset
                 or not self.native_roles <= {"assess", "author", "review", "publish"}
@@ -74,6 +78,8 @@ class OrdinaryRouteOwner:
                 if stage.role in route.roles and (route not in scoped_routes or key == issue_scope)
             )
             if not routes:
+                if stage.role == "author" and self.read_author_work_shape is not None:
+                    return None
                 if self.native_roles is None or stage.role in self.native_roles:
                     return NativeRunner.CONFIGURED
                 return None
@@ -174,4 +180,13 @@ class OrdinaryRouteOwner:
             author_model=author["model"] if author else None,
             openrouter_author_credential_epoch_sha256=epoch,
         )
-        return OwnerProviderRequest(stage, request, routes, False, False)
+        required_capabilities = stage.required_capabilities
+        if stage.role == "author" and (self.read_author_work_shape is not None
+                                       or stage.required_capabilities or stage.managed):
+            # Only a protected startup owner may opt in. A one-path grant,
+            # an ordinary issue description, or a provider label is not
+            # independent approval of the narrower work shape.
+            approved = (self.read_author_work_shape(stage, source)
+                        if self.read_author_work_shape is not None else None)
+            required_capabilities |= author_requirements(stage, source, approved)
+        return OwnerProviderRequest(stage, request, routes, False, False, required_capabilities)

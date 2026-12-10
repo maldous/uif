@@ -171,8 +171,8 @@ def _author_run(call: ModelCall, context: ReviewContext, binding: dict) -> int:
         or settlement.get("identifier") != call.stage.issue_identifier
         or settlement.get("scope_sha256") != call.stage.scope_sha256
         or type(run) is not int or not 0 < run <= call.stage.run
-        or settlement.get("state") != "investigate" or settlement.get("kind") != "worker"
-        or settlement.get("phase") != "complete" or settlement.get("target") != "independent-review"
+        or settlement.get("kind") != "worker"
+        or settlement.get("phase") != "complete" or settlement.get("target") != call.stage.stage
         or settlement.get("report_posted") is not True
         or not isinstance(receipt, dict)
         or (receipt.get("route_id"), receipt.get("client"), receipt.get("model"), receipt.get("role"))
@@ -195,7 +195,7 @@ async def _review_input(publication, call: ModelCall, context: ReviewContext, bu
     binding = _read_binding(publication, path)
     scope = publication.scope(issue)
     routing = {
-        "issue": issue.identifier, "issue_id": issue.id, "state": "independent-review",
+        "issue": issue.identifier, "issue_id": issue.id, "state": stage.stage,
         "run": stage.run, "scope_sha256": scope,
         "human_context_sha256": publication.human_context(context.comments),
     }
@@ -338,8 +338,7 @@ class LocalCandidateReview:
     async def __call__(self, call: ModelCall) -> ModelResult:
         if (
             os.getuid() != 1000 or call.assert_current is None
-            or (call.stage.stage, call.stage.role, call.stage.permission_mode)
-            != ("independent-review", "review", "plan")
+            or (call.stage.role, call.stage.permission_mode) != ("review", "plan")
             or type(self.max_prompt_bytes) is not int
             or not 0 < self.max_prompt_bytes <= 65536
             or self.before_send is not None and not callable(self.before_send)

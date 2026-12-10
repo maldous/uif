@@ -7,6 +7,8 @@ or grant invocation.  A zero-entry snapshot is therefore a useful authenticated
 commissioning state without authorising any issue.
 """
 from collections import OrderedDict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 import os
 from pathlib import Path
@@ -14,13 +16,13 @@ from threading import Event, Lock
 
 from ..effect_authority import AuthorityIdentity, ClaimFence, pinned_sha
 from ..handoff_store import Hold, require
-from .ordinary_control_inputs import ApprovedPolicyHead
+from .ordinary_control_inputs import ApprovedPolicyHead, bind_snapshot_policy_reader
 from .ordinary_completion_reconcile import CompletionReconcileOutcome
 from .ordinary_completion_recovery import CompletionRecoveryPage
-from .ordinary_owner_transport import OwnerEndpoint
+from .ordinary_owner_transport import AssessAdmissionHint, OwnerEndpoint
 from .ordinary_owner_runtime import bind_split_control_admission
 from .native_composition import OrdinaryCompletionSignal
-from .remote_authority import AccessTransport
+from .remote_authority import AccessTransport, UnixAuthorityTransport, is_authority_transport
 from .standing_policy_store import bind_standing_policy_snapshot
 
 
@@ -131,7 +133,7 @@ class ControlLaunchBinding:
     control_uid: int
     identity: AuthorityIdentity
     control_identity: AuthorityIdentity
-    transport: AccessTransport
+    transport: AccessTransport | UnixAuthorityTransport
     workspace_roots: dict
     native_endpoint: OwnerEndpoint
     writer_endpoint: OwnerEndpoint
@@ -151,6 +153,8 @@ class ControlLaunchBinding:
     resolve_approved: object = None
     prepare_candidate: object = None
     prepare_candidates: object = None
+    assess_wake_ingress: object = None
+    author_settlement_ingress: object = None
 
     def __post_init__(self):
         release = pinned_sha(self.release_binding_sha256)
@@ -166,7 +170,7 @@ class ControlLaunchBinding:
                 and self.native_uid != self.control_uid
                 and type(self.identity) is AuthorityIdentity
                 and type(self.control_identity) is AuthorityIdentity
-                and type(self.transport) is AccessTransport
+                and is_authority_transport(self.transport)
                 and type(self.native_endpoint) is OwnerEndpoint
                 and self.native_endpoint.uid == self.native_uid
                 and type(self.writer_endpoint) is OwnerEndpoint
@@ -235,7 +239,49 @@ def verify_control_authority(binding):
             'coordinator_epoch': status['coordinator_epoch']}
 
 
-def build_control_admission(binding):
+def bind_explicit_assess_admission(*, read_explicit, ordinary_resolver):
+    """Scope approved-plan reads to the exact admin original, with no standing fallback."""
+    from .launcher import OrdinaryAdmissionCandidate
+    from .ordinary_admission_evidence import ApprovedOrdinaryAdmission
+
+    marker = ContextVar('ordinary_explicit_admin_assess', default=None)
+
+    def resolve(candidate):
+        current = marker.get()
+        if current is None:
+            return ordinary_resolver(candidate)
+        hint, expected, first = current
+        require(candidate == expected, 'ordinary_admin_assess_scope_changed')
+        approved = read_explicit(candidate)
+        require(type(approved) is ApprovedOrdinaryAdmission
+                and approved.plan.project == 'UIF' and approved.plan.stage == 'assess'
+                and approved.plan.read_paths == ()
+                and approved.plan.attempt.attempts == (hint.attempt_id,)
+                and approved.grant.attempt_id == hint.attempt_id
+                and (first is None or approved == first),
+                'ordinary_admin_assess_approval_absent_or_changed')
+        return approved
+
+    @contextmanager
+    def assess_scope(hint):
+        require(type(hint) is AssessAdmissionHint and marker.get() is None,
+                'ordinary_admin_assess_scope')
+        selected = OrdinaryAdmissionCandidate('UIF', hint.issue_id, hint.scope_sha256)
+        saved = marker.set((hint, selected, None))
+        try:
+            first = resolve(selected)  # Reject before custody or grant actions.
+            pinned = marker.set((hint, selected, first))
+            try:
+                yield selected
+            finally:
+                marker.reset(pinned)
+        finally:
+            marker.reset(saved)
+
+    return resolve, assess_scope
+
+
+def build_control_admission(binding, *, mount_assess_admin=False):
     """Build the sole Control admission ingress from the protected binding.
 
     The returned callback is served by the role driver.  This function only
@@ -247,10 +293,18 @@ def build_control_admission(binding):
             'ordinary_control_launch_role')
     observe_standing_policy(binding)
     verify_control_authority(binding)
+    require(type(mount_assess_admin) is bool, 'ordinary_admin_assess_scope')
     standing = {} if binding.resolve_approved is None else {
         'resolve_approved': binding.resolve_approved, 'prepare_candidate': binding.prepare_candidate}
     if binding.prepare_candidates is not None:
         standing['prepare_candidates'] = binding.prepare_candidates
+    if mount_assess_admin and 'UIF' in binding.projects:
+        explicit = bind_snapshot_policy_reader(snapshot_path=binding.standing_policy_snapshot,
+            baseline=binding.baseline, projects=binding.projects)
+        resolve, scope = bind_explicit_assess_admission(
+            read_explicit=explicit, ordinary_resolver=binding.resolve_approved or explicit)
+        standing['resolve_approved'] = resolve
+        standing['assess_scope'] = scope
     return bind_split_control_admission(
         release_binding_sha256=binding.release_binding_sha256,
         installation_sha256=binding.installation_sha256,
@@ -283,7 +337,7 @@ def build_control_role_ports(*, assembly, binding):
     custodian.  This composition keeps their input authority explicit and does
     not merge them with admission or use a synthetic replacement callback.
     """
-    from .ordinary_role_assembly import EnrolledAssembly
+    from .ordinary_role_assembly import AUTHOR_SETTLEMENT_SCHEMA, EnrolledAssembly
 
     require(type(assembly) is EnrolledAssembly and assembly.role == 'control'
             and assembly.uid == binding.control_uid
@@ -292,8 +346,21 @@ def build_control_role_ports(*, assembly, binding):
             'ordinary_control_launch_assembly')
     peers = dict(assembly.peer_uids)
     old = {'admission': binding.native_uid, 'completion': binding.native_uid}
-    if assembly.schema == 'uif.ordinary-role-assembly/6':
-        require(peers == {**old, 'review-ready': binding.reviewer_uid}
+    author_settlement = assembly.schema == AUTHOR_SETTLEMENT_SCHEMA
+    assess_wake = author_settlement or assembly.schema == 'uif.ordinary-role-assembly/7'
+    review_ready = assess_wake or assembly.schema == 'uif.ordinary-role-assembly/6'
+    if review_ready:
+        expected = {**old, 'review-ready': binding.reviewer_uid}
+        if assess_wake:
+            require(callable(binding.assess_wake_ingress), 'assess_wake_control_binding')
+            expected['assess-wake'] = binding.native_uid
+        if author_settlement:
+            from .author_terminal_lifecycle import CONTROL_AUTHOR_SETTLEMENT
+            require(dict(assembly.endpoints).get('author-settlement') ==
+                    OwnerEndpoint(CONTROL_AUTHOR_SETTLEMENT, binding.control_uid)
+                    and callable(binding.author_settlement_ingress), 'author_settlement_control_binding')
+            expected['author-settlement'] = binding.native_uid
+        require(peers == expected
                 and callable(binding.review_ready_ingress),
                 'ordinary_control_launch_review_ready_assembly')
     else:
@@ -301,8 +368,12 @@ def build_control_role_ports(*, assembly, binding):
         # protected assembly still exposes only its historical two ports.
         # Do not make that non-served callable a new startup requirement.
         require(peers == old, 'ordinary_control_launch_assembly')
-    admission = build_control_admission(binding)
+    admission = build_control_admission(binding, mount_assess_admin=assess_wake)
     ports = {'admission': admission, 'completion': binding.completion_ingress}
-    if assembly.schema == 'uif.ordinary-role-assembly/6':
+    if review_ready:
         ports['review-ready'] = binding.review_ready_ingress
+    if assess_wake:
+        ports['assess-wake'] = binding.assess_wake_ingress
+    if author_settlement:
+        ports['author-settlement'] = binding.author_settlement_ingress
     return ports, binding.recovery_tick

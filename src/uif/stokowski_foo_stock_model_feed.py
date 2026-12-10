@@ -1,0 +1,181 @@
+"""Feed independently enrolled stock Codex models into the existing Foo roster.
+
+A protected owner supplies a complete, authenticated model observation with
+a native port for each model. Catalogue labels alone cannot create a port,
+derive an account, renew quota, or downgrade the sandbox. This is source
+composition, not a new production account or sender enrollment.
+"""
+
+from dataclasses import asdict, dataclass, replace
+from math import isfinite
+from typing import Callable
+
+from .handoff_store import digest
+from .native_model_adapter import Unavailable
+from .provider_discovery import Adapter, MetadataAdapter, NormalProviderDiscovery
+from .provider_pool import PoolRequest, PoolSelection, ProviderRoute, RouteAvailability
+from .quota_handoff import FRESH_SECONDS, SHA, TOKEN
+from .stokowski_cloudflare.stock_codex import StockCodexBinding
+from .stokowski_dynamic_roster import EnrolledModelSource, ProviderEnrollment, QualifiedModel, QualifiedModelRoster
+from .stokowski_foo_author_roster_site import FooAuthorSenderPorts
+from .stokowski_mixed_routing import MixedRoutingRelease
+from .stokowski_native_provider_runner import NativeStage, ReservedSender
+from .stokowski_native_stock_assessment import StockNativeAssessmentPort, reserve_stock_native_assessment
+from .stokowski_native_stock_author import StockNativeAuthorPort, reserve_stock_native_author
+from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
+
+
+@dataclass(frozen=True)
+class FooStockModelObservation:
+    """One native port, its exact enrolled adapter and authenticated evidence."""
+
+    port: StockNativeAssessmentPort | StockNativeAuthorPort
+    adapter: Adapter
+    evidence: object
+    expires_at: float
+
+
+@dataclass(frozen=True)
+class FooStockModelOwner:
+    enrollment: ProviderEnrollment
+    # Async full snapshot; empty is a positive withdrawal, None is unknown.
+    read_qualified: Callable
+    # Required for Author: observe the retained exact route independently of
+    # model refresh, so an old original can settle after its model disappears.
+    read_terminal_route: Callable | None = None
+
+
+def _matches(item, enrollment, native_owner, role, now):
+    if (type(item) is not FooStockModelObservation
+            or type(item.port) is not (StockNativeAssessmentPort if role == "assess" else StockNativeAuthorPort)
+            or type(item.adapter) is not Adapter or item.adapter.route != item.port.route
+            or not callable(item.adapter.project)
+            or item.adapter.capabilities is not None and not callable(item.adapter.capabilities)
+            or not enrollment.permits(item.port.route)
+            or type(item.port.route.route_id) is not str or not TOKEN.fullmatch(item.port.route.route_id)
+            or item.port.route.roles != frozenset({role})
+            or type(item.port.stock) is not StockCodexBinding
+            or item.port.stock.route.model != item.port.route.model or item.evidence is None
+            or type(item.expires_at) not in (int, float) or not isfinite(item.expires_at)
+            or not now < item.expires_at <= now + FRESH_SECONDS):
+        return False
+    if role == "author":
+        return True
+    owner = item.port.owner
+    return type(owner) is OrdinaryRouteOwner and (
+        owner.workspace_root, owner.workspace_id, owner.project_id, owner.repository, owner.assessment_source
+    ) == (
+        native_owner.workspace_root, native_owner.workspace_id, native_owner.project_id,
+        native_owner.repository, native_owner.assessment_source,
+    )
+
+
+def _builder(owner, role):
+    if type(owner) is not FooStockModelOwner or type(owner.enrollment) is not ProviderEnrollment:
+        raise ValueError("Expected a protected stock Codex model owner")
+    enrolled = owner.enrollment
+    if ((enrolled.provider, enrolled.client, enrolled.repository, enrolled.roles)
+            != ("codex", "codex", "maldous/uif", frozenset({role}))
+            or not all(type(value) is str and SHA.fullmatch(value) for value in (
+                enrolled.client_build_sha256, enrolled.account_sha256, enrolled.credential_epoch_sha256,
+            ))
+            or not callable(owner.read_qualified)
+            or role == "author" and not callable(owner.read_terminal_route)):
+        raise ValueError("Expected an exact stock Codex role and enrolled account")
+
+    def prepare(base, _publication):
+        if (type(base) is not MixedRoutingRelease or type(base.model_roster) is not QualifiedModelRoster
+                or type(base.discovery) is not NormalProviderDiscovery
+                or type(base.observe_owner) is not OrdinaryRouteOwner
+                or (enrolled.workspace_id, enrolled.project_id, enrolled.repository) != (
+                    base.observe_owner.workspace_id, base.observe_owner.project_id, base.observe_owner.repository,
+                )):
+            raise ValueError("Stock model owner differs from the installed Foo project")
+        roster, discovery = base.model_roster, base.discovery
+        static_ids = {route.route_id for route in base.observe_owner.routes}
+        static_models = {route.model for route in base.observe_owner.routes
+                         if enrolled.permits(route) and route.roles == frozenset({role})}
+        diagnostic = "dynamic-stock-codex-" + role + "-" + digest(asdict(replace(enrolled, roles=())))[:20]
+        current, last = {}, -1
+        busy = False
+
+        async def refresh():
+            nonlocal current, last
+            rows = await owner.read_qualified()
+            now = roster.clock()
+            if (type(rows) is not tuple or type(now) not in (int, float) or not isfinite(now)
+                    or now <= last or any(not _matches(item, enrolled, base.observe_owner, role, now) for item in rows)):
+                return None
+            candidate = {item.port.route.route_id: item for item in rows}
+            if (len(candidate) != len(rows) or len({item.port.route.model for item in rows}) != len(rows)
+                    or set(candidate) & static_ids or any(item.port.route.model in static_models for item in rows)):
+                return None
+            accept(tuple(QualifiedModel(item.port.route, item, item.expires_at) for item in rows),
+                   observed_at=now, expires_at=max((item.expires_at for item in rows), default=now + FRESH_SECONDS))
+            current, last = candidate, now
+            return {"qualified_models": len(rows)}
+
+        def project(item, request):
+            if (type(request) is not PoolRequest or request.role != role or request.intent != "new"
+                    or not _matches(item, enrolled, base.observe_owner, role, roster.clock())):
+                return None
+            result = item.adapter.project(item.evidence, request)
+            if (type(result) is RouteAvailability and result.route == item.port.route and result.request == request
+                    and result.included_only is True and result.fallback_disabled is True):
+                return result
+            return None
+
+        def capabilities(item, request):
+            fn = item.adapter.capabilities
+            return fn(item.evidence, request) if fn is not None else None
+
+        async def reserve(stage, choice, review):
+            if (busy or review is not None or type(stage) is not NativeStage or stage.role != role
+                    or type(choice) is not PoolSelection or type(choice.route) is not ProviderRoute):
+                return None
+            item = current.get(choice.route.route_id)
+            if (item is None or item.port.route != choice.route or type(choice.observation) is not RouteAvailability
+                    or project(item, choice.observation.request) != choice.observation):
+                return None
+            fn = reserve_stock_native_assessment if role == "assess" else reserve_stock_native_author
+            selected = await fn(stage, choice, item.port)
+            if (type(selected) is not ReservedSender or not callable(selected.invoke)
+                    or (selected.stage, selected.route_id, selected.client, selected.model, selected.invocation)
+                    != (stage, choice.route.route_id, choice.route.client, choice.route.model,
+                        choice.observation.request.operation_id)):
+                return None
+
+            async def invoke(call):
+                # Multiple model bindings for this enrollment share a local
+                # place; per-model port reservation and live account checks
+                # still own the effect boundary and the unknown-outcome hold.
+                nonlocal busy
+                if busy or current.get(choice.route.route_id) is not item or roster.clock() >= item.expires_at:
+                    raise Unavailable("Stock Codex enrollment is busy or no longer qualified")
+                busy = True
+                try:
+                    return await selected.invoke(call)
+                finally:
+                    busy = False
+
+            return replace(selected, invoke=invoke, selected_route=choice.route)
+
+        mounted = replace(base, discovery=NormalProviderDiscovery(
+            discovery.adapters, clock=discovery.clock, interval=discovery.interval, timeout=discovery.timeout,
+            diagnostics=(*discovery.diagnostics, MetadataAdapter(diagnostic, refresh, lambda value, **_: value)),
+        ))
+        accept = roster.bind_source(EnrolledModelSource(enrolled, project, capabilities, reserve))
+        return mounted
+
+    return prepare
+
+
+def stock_assess_model_feed(base, *, owner):
+    """Return the Assess release with one protected rolling stock model feed."""
+    return _builder(owner, "assess")(base, None)
+
+
+def stock_author_model_roster_ports(owner):
+    """Compose protected model observations and independent terminal readback."""
+    prepare = _builder(owner, "author")
+    return FooAuthorSenderPorts(owner.enrollment, prepare, owner.read_terminal_route)

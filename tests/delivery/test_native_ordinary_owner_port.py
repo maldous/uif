@@ -118,6 +118,82 @@ class NativeOrdinaryOwnerPortTest(unittest.IsolatedAsyncioTestCase):
             authority_lifecycle=composition, ordinary_owner_admission=port)
         return fixture, Owner, decisions, (held, liar, gated, valid), protected_record, original, dispatch_spy
 
+    async def test_owner_publication_wakes_native_tick_without_waiting_for_poll(self):
+        for lost_ack in (False, True):
+            with self.subTest(lost_ack=lost_ack):
+                hints = []
+
+                async def owner_port(hint):
+                    hints.append(hint)
+                    fixture.publish()
+                    if lost_ack:
+                        raise TimeoutError('owner committed before reply was lost')
+
+                fixture, Owner, decisions, issues, _, _, _ = self.setup_native(port=owner_port)
+                owner = Owner()
+                valid = issues[-1]
+                owner.issues = [valid]
+                await owner._tick()
+                # No second caller tick: the authoritative assignment readback
+                # after notification must wake existing native intake itself.
+                for _ in range(10):
+                    if (valid.id, True) in decisions:
+                        break
+                    await asyncio.sleep(0)
+                self.assertIn((valid.id, True), decisions)
+                self.assertEqual(len(hints), 1)
+                self.assertEqual(fixture.calls.count('/v1/grant'), 1)
+                await owner.stop()
+
+    async def test_transport_ack_without_assignment_does_not_schedule_a_poll_loop(self):
+        hints = []
+
+        async def owner_port(hint):
+            hints.append(hint)
+            return {'admitted': True}
+
+        fixture, Owner, decisions, issues, _, _, _ = self.setup_native(port=owner_port)
+        owner = Owner()
+        owner.issues = [issues[-1]]
+        await owner._tick()
+        for _ in range(5):
+            await asyncio.sleep(0)
+        self.assertEqual(len(decisions), 1)
+        self.assertEqual(len(hints), 1)
+        self.assertEqual(fixture.calls, [])
+        await owner.stop()
+
+    async def test_refill_wake_during_scan_is_coalesced_into_a_following_scan(self):
+        async def owner_port(hint):
+            return None
+
+        _, Owner, decisions, issues, _, _, _ = self.setup_native(port=owner_port)
+        owner = Owner()
+        owner.issues = [issues[-1]]
+        started, release, scanned_again = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        refresh = Owner._refresh_management_holds
+        scans = 0
+
+        async def hold_first_scan(bound_owner, candidates, *, snapshots=None):
+            nonlocal scans
+            scans += 1
+            if scans == 1:
+                started.set()
+                await release.wait()
+            else:
+                scanned_again.set()
+            return await refresh(bound_owner, candidates, snapshots=snapshots)
+
+        Owner._refresh_management_holds = hold_first_scan
+        owner._uif_request_refill()
+        await asyncio.wait_for(started.wait(), 0.5)
+        owner._uif_request_refill()
+        owner._uif_request_refill()
+        release.set()
+        await asyncio.wait_for(scanned_again.wait(), 0.5)
+        await owner.stop()
+        self.assertEqual(scans, 2)
+
     async def test_fresh_candidate_uses_owner_publication_and_only_existing_readback_admits(self):
         hints = []
         async def owner_port(hint):

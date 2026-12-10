@@ -339,6 +339,26 @@ the author process, and bounded handling of the CLI's streaming tool requests.
 Verify the joined path with the actual CLI and a stub provider first. Source
 tests of the journal alone do not prove an enrolled worker.
 
+The protected mixed-launcher site can enroll that Author sender without also
+enrolling new Review or Publish components. Use `enroll_foo_openrouter_author`
+to compose the final `MixedRoutingRelease` with the enrolled exact
+`OrdinaryCoreAuthorScope` and matching port before installing it once. This
+preserves the existing assessment and other role configuration. The existing receiver renderer and
+unit renderer use `/run/uif-ordinary-author/<issue UUID>/owner.sock` for that
+exact scope; the UIF-1374 trial receiver is not a substitute. The author
+reservation requires the same prepared Native stage, scope and workspace,
+an exact tool-capable free model endpoint, and current free-account evidence.
+The protected relay retains the current original and verifies its generations.
+This registration neither grants writable intake nor starts a receiver. A fixed receiver's pinned configuration must
+supply `FooTrialSite(ordinary_owner=OrdinaryAuthorOwner(...), systemd=None)`
+with matching approved Native scope and the isolated owner launch callback.
+Omit a receiver-side account readback unless separately enrolled: Core can
+reuse its protected redacted account observer for the same credential epoch
+without copying a key to the child. The isolated launcher supplies its own child root and
+does not take a legacy snapshot directory. The ordinary receiver will not
+substitute the trial worker, relay, account reader or unit.
+
+
 ### Current UIF-1348 evidence checkpoint
 
 The current Foo selection is
@@ -798,6 +818,15 @@ owner supplies the private socket, account epoch, tool-policy readback and
 per-attempt capture authority. Verify the socket peer and daemon working
 directory on that private unit before selecting it.
 
+When the pinned site already composes live assessment and its provider limits,
+call `install_foo_writer_on_roster` once with that final mixed release and the
+writer's protected inputs. This appends the enrolled writer before installing
+the shared provider runner; it does not relabel any Assess adapter or alter the
+current reviewer or publisher. Leave live dispatch disabled for Author until
+Native has a distinct writable admission, a prepared workspace and the
+owner's matching file grant. An ordinary no-write grant, an open writer
+listener, or the assembled roster alone does not prove any of these.
+
 When the same site enrolls both the private writer and the current guarded
 reviewer, call `prepare_foo_writer_release` with the writer's protected inputs.
 Inside the site's single `install_model_runner(orchestrator, publication)` callback,
@@ -1200,3 +1229,29 @@ The live Native broker accepted UIF-1314's source. Its raw candidate read
 returned a local tracker or eligibility hold before authority admission.
 Keep both receipts and investigate the owner loop while preserving the
 original custody. [Admission investigation](https://linear.app/maldous/issue/UIF-1356) · [Settlement wake](https://linear.app/maldous/issue/UIF-1355)
+
+### Foo writable Control composition without issue intake
+
+For an enrolled Foo installation, `bind_foo_writable_site_policy` supplies
+role-specific Control, Native workspace, and installer factories. Bind each
+factory in its existing owner process using the same independently retained
+policy digest, installation identity, and UIF workspace root. Each role still
+supplies its own authenticated callbacks; do not copy Control credentials or
+privileges into Native. Binding factories has no issue or provider effects.
+
+An actual Author attempt supplies the reviewed issue/scope, exact source
+revision and bundle evidence, attempt and grant-original IDs, approved paths,
+and the independently pinned decision digest. Keep these unset until an
+eligible attempt is selected. The Native observer supplies the resulting live
+workspace device and inode; the enrolled Control and authority supply the
+matching grant readback. The installer cannot infer any of them from the
+policy path, and an empty policy is not a writable grant.
+
+For post-grant verification in the enrolled Control process, the same site's
+`control(..., observe_only=True)` binding accepts the exact independently
+reviewed plan and re-observes the existing Native workspace and retained grant.
+It does not request workspace preparation, create a grant journal, or issue a
+grant. A missing journal, receipt, or workspace is unresolved, not permission
+to replay. The installer still needs an authenticated Control readback port
+and independent workspace placement readback; it must not run the Control
+observer under root or take its authorization from a result file.

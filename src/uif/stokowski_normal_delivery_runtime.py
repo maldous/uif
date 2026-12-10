@@ -1,0 +1,49 @@
+"""Owner readiness and authenticated same-original Native continuation."""
+import asyncio
+from dataclasses import dataclass
+from .handoff_store import Hold, require
+from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+from .stokowski_control_normal_delivery import ApprovedNormalDeliveryPlan, verify_normal_delivery_continuation
+from .stokowski_writable_native_admission import WritableNativeAuthorAdmission
+
+@dataclass(frozen=True)
+class NormalDeliveryRuntimeCallbacks:
+    normal_delivery_ready: object
+    continue_dispatch: object
+    restore: object
+
+def bind_normal_delivery_runtime(*, composition, installation_sha256, control_identity,
+        read_approved_plan, review_owner_ready, publisher_owner_ready, read_control, read_admission, scope_for):
+    require(all(callable(p) for p in (read_approved_plan,review_owner_ready,publisher_owner_ready,
+        read_control,read_admission,scope_for)), 'normal_delivery_runtime_binding')
+    def ready(project,issue_id,scope_sha256):
+        try:
+            if project != 'UIF': return False
+            plan=read_approved_plan(OrdinaryAdmissionCandidate(project,issue_id,scope_sha256))
+            if type(plan) is not ApprovedNormalDeliveryPlan: return False
+            plan.assignment()
+            return review_owner_ready(plan) is True and publisher_owner_ready(plan) is True
+        except (Hold,OSError,ValueError,TypeError,KeyError): return False
+    def restore(owner,issue,scope_sha256):
+        hint=OrdinaryAdmissionCandidate(owner.project_name,issue.id,scope_sha256)
+        admission=read_admission(hint.project,hint.issue_id,hint.scope_sha256)
+        proof=read_control(hint,action='read')
+        verify_normal_delivery_continuation(proof,admission=admission,remote=composition.remote,
+            control_identity=control_identity,installation_sha256=installation_sha256,allow_stage_progression=True)
+        composition.restore_normal_delivery(owner,issue,proof)
+        return proof
+    async def continue_dispatch(owner,issue,attempt,admission,resume_native):
+        hint=OrdinaryAdmissionCandidate(owner.project_name,issue.id,scope_for(issue))
+        if admission is None:
+            admission=await asyncio.to_thread(read_admission,hint.project,hint.issue_id,hint.scope_sha256)
+        require(type(admission) is WritableNativeAuthorAdmission,'normal_delivery_original_admission_absent')
+        action='advance' if attempt.state_name=='investigate' else 'read'
+        proof=await asyncio.to_thread(read_control,hint,action=action)
+        await asyncio.to_thread(verify_normal_delivery_continuation,proof,admission=admission,
+            remote=composition.remote,control_identity=control_identity,installation_sha256=installation_sha256,
+            allow_stage_progression=action=='read')
+        return await resume_native(owner,issue,attempt,proof)
+    install=getattr(composition,"install_normal_delivery_reader",None)
+    require(callable(install),"normal_delivery_native_hydrator_unavailable")
+    install(restore)
+    return NormalDeliveryRuntimeCallbacks(ready,continue_dispatch,restore)

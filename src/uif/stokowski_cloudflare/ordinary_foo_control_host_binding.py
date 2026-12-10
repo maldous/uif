@@ -25,6 +25,7 @@ from .remote_authority import protected_record
 _CONFIG = Path('/etc/uif/ordinary-uif1348/control.json')
 _PIN_ENV = 'UIF_FOO_CONTROL_CONFIG_SHA256'
 _SCHEMA = 'uif.ordinary-foo-control-host/1'
+_LOCAL_SCHEMA = 'uif.ordinary-foo-control-local-host/1'
 
 
 def _path(value):
@@ -67,20 +68,24 @@ class NativeControlBroker:
 def _config():
     pin = pinned_sha(os.environ.get(_PIN_ENV, ''))
     value = protected_record(_CONFIG)
-    require(type(value) is dict and value.get('schema') == _SCHEMA and digest(value) == pin,
+    require(type(value) is dict and value.get('schema') in (_SCHEMA, _LOCAL_SCHEMA) and digest(value) == pin,
             'ordinary_foo_control_host_pin')
     return value
 
 
 def _material(value):
     try:
-        require(set(value) - {'automatic_intake'} == {
+        local = value.get('schema') == _LOCAL_SCHEMA
+        common = {
             'schema', 'release_binding_sha256', 'installation_sha256', 'coordinator_epoch',
-            'native_uid', 'control_uid', 'identity', 'control_identity', 'authority_origin',
-            'credential_file', 'systemd_credential_unit', 'workspace_roots', 'endpoints',
-            'writer_journal_root', 'decision_root', 'completion_root',
-            'standing_policy_snapshot', 'baseline', 'projects', 'custody'},
-            'ordinary_foo_control_host_shape')
+            'native_uid', 'control_uid', 'identity', 'control_identity', 'workspace_roots',
+            'endpoints', 'writer_journal_root', 'decision_root', 'completion_root',
+            'standing_policy_snapshot', 'baseline', 'projects', 'custody'}
+        fields = ({'local_authority_endpoint', 'local_authority_directory_uid'} if local else
+                  {'authority_origin', 'credential_file', 'systemd_credential_unit'})
+        require(value.get('schema') in (_SCHEMA, _LOCAL_SCHEMA)
+                and set(value) - {'automatic_intake'} == common | fields,
+                'ordinary_foo_control_host_shape')
         endpoints = value['endpoints']
         required_endpoints = {
             'native_prepare', 'native_workspace', 'native_completion',
@@ -105,8 +110,11 @@ def _material(value):
             coordinator_epoch=value['coordinator_epoch'], native_uid=value['native_uid'],
             control_uid=value['control_uid'], identity=_identity(value['identity']),
             control_identity=_identity(value['control_identity']),
-            authority_origin=value['authority_origin'], credential_file=_path(value['credential_file']),
-            systemd_credential_unit=value['systemd_credential_unit'],
+            authority_origin=None if local else value['authority_origin'],
+            credential_file=None if local else _path(value['credential_file']),
+            systemd_credential_unit=None if local else value['systemd_credential_unit'],
+            local_authority_endpoint=_endpoint(value['local_authority_endpoint']) if local else None,
+            local_authority_directory_uid=value['local_authority_directory_uid'] if local else None,
             workspace_roots={key:_path(path) for key, path in roots.items()},
             native_prepare_endpoint=_endpoint(endpoints['native_prepare']),
             native_workspace_endpoint=_endpoint(endpoints['native_workspace']),
@@ -136,7 +144,8 @@ def load_control_host_binding(*, assembly, broker=None):
             and assembly.installation_sha256 == material.installation_sha256,
             'ordinary_foo_control_host_assembly')
     ready = material.native_completion_ready_endpoint
-    require((ready is not None) == (assembly.schema == 'uif.ordinary-role-assembly/6')
+    require((ready is not None) == (assembly.schema in ('uif.ordinary-role-assembly/6', 'uif.ordinary-role-assembly/7',
+                                                       'uif.ordinary-role-assembly/8'))
             and (ready is None or ready.path == material.native_completion_endpoint.path.with_name(
                 'completion-ready.sock')), 'ordinary_foo_control_host_settlement_wake')
     if broker is None:

@@ -54,6 +54,66 @@ class FooTrialSiteTests(unittest.TestCase):
                                         publication)
             launch.assert_called_once()
 
+    def test_ordinary_receiver_uses_only_its_pinned_isolated_owner(self):
+        from dataclasses import asdict
+        from uif.native_model_adapter import UnconfirmedTurn
+        from uif.provider_pool import ProviderRoute
+        from uif.stokowski_ordinary_openrouter import ExactOpenRouterOffer
+        from uif.stokowski_trial_author_transport import OrdinaryAuthorEndpoint
+        from uif.stokowski_trial_core_binding import OrdinaryCoreAuthorScope
+        from uif.stokowski_trial_foo_site import OrdinaryAuthorOwner
+        from uif.stokowski_trial_openrouter_readback import KEY_SHA256
+
+        issue = "00000000-0000-4000-8000-000000000004"
+        scope_digest = "a" * 64
+        route = ProviderRoute(
+            "free", "openrouter", "opencode", "vendor/model-20261201:free",
+            "1" * 64, "2" * 64, KEY_SHA256, "3" * 64,
+            "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002",
+            "maldous/uif", frozenset({"author"}),
+        )
+        scope = OrdinaryCoreAuthorScope(
+            Path("/var/lib/uif-stokowski/native-core-workspaces/uif/UIF-1359"),
+            issue, "UIF-1359", scope_digest, "free", ("src/owned.py",), 1000, route,
+        )
+        endpoint = OrdinaryAuthorEndpoint(Path("/run/uif-ordinary-author") / issue / "owner.sock",
+                                          0, 1000, issue, scope_digest)
+        terminal = object()
+        callbacks = OrdinaryAuthorOwner(scope, Mock(return_value=terminal), Mock())
+        site = FooTrialSite(endpoint, scope, None, Path("/var/lib/uif-ordinary-author") / issue / "receipts",
+                            ordinary_owner=callbacks)
+        original = TrialAuthorOriginal(issue, scope_digest, 1, 0, "c" * 32)
+        source = TrialAuthorSource("b" * 40, (("src/owned.py", None),))
+        offer = ExactOpenRouterOffer(route.model, route.model.removesuffix(":free"), "Vendor", "vendor",
+                                     "endpoint", "author", "e" * 64, 10., 25.)
+        pinned = {"invocation": original.invocation, "route_id": route.route_id, "role": "author",
+                  "openrouter_offer": asdict(offer)}
+        prefix = "uif.stokowski_trial_foo_site"
+        with (
+            patch(prefix + ".os.geteuid", return_value=0),
+            patch(prefix + "._protected_directory"),
+            patch(prefix + ".bind_trial_author_systemd") as legacy,
+            patch(prefix + ".bind_trial_account_systemd") as legacy_account,
+            patch(prefix + ".bind_core_trial_receiver") as receiver,
+            patch(prefix + ".read_settlement", return_value={"provider_intent": pinned}),
+        ):
+            bind_foo_trial_site(site, object())
+            owner = receiver.call_args.args[3]
+            self.assertIs(receiver.call_args.kwargs["read_account"], callbacks.read_account)
+            self.assertTrue(callable(receiver.call_args.kwargs["verify_before_adopt"]))
+            self.assertIs(owner.launch(original, source, "current prompt"), terminal)
+            callbacks.launch.assert_called_once_with(original, source, "current prompt", offer=asdict(offer))
+            pinned["route_id"] = "wrong"
+            with self.assertRaises(UnconfirmedTurn):
+                owner.launch(original, source, "current prompt")
+            callbacks.launch.assert_called_once()
+            with self.assertRaises(ValueError):
+                bind_foo_trial_site(replace(site, ordinary_owner=None), object())
+            with self.assertRaises(ValueError):
+                bind_foo_trial_site(replace(site, endpoint=replace(endpoint, scope_sha256="f" * 64)), object())
+            legacy.assert_not_called()
+            legacy_account.assert_not_called()
+
     def test_dormant_units_and_argument_free_receiver_pin_exact_inputs(self):
         from uif.stokowski_trial_foo_site import render_foo_trial_receiver, render_foo_trial_units
 

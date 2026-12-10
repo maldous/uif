@@ -521,9 +521,11 @@ def bind_hosted_trial_sender(endpoint, route, role, *, readback=False, ordinary_
     return HostedReadOnlySender(route, role, invoke, ordinary_offer=ordinary_offer)
 
 
-def bind_hosted_account_reader(endpoint, *, offer=None, enrollment=None):
+def bind_hosted_account_reader(endpoint, *, offer=None, enrollment=None, worker_pid=None):
     """Read redacted quota evidence without sending a model prompt."""
     ordinary = type(endpoint) is OrdinaryHostedEndpoint
+    if worker_pid is not None and (not ordinary or endpoint.role != "assess" or not callable(worker_pid)):
+        raise ValueError("Pinned worker peer applies only to ordinary assessment")
     if ordinary and (
         type(offer) is not ExactOpenRouterOffer
         or endpoint.role == "review" and (type(enrollment) is not OrdinaryHostedReviewBinding or not enrollment.current_for("review", offer, 0))
@@ -533,10 +535,19 @@ def bind_hosted_account_reader(endpoint, *, offer=None, enrollment=None):
 
     def read():
         try:
+            expected_pid = worker_pid() if worker_pid is not None else None
+            if worker_pid is not None and (type(expected_pid) is not int or expected_pid <= 0):
+                return None
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
                 connection.settimeout(15)
                 connection.connect(str(endpoint.path))
                 _peer_equals(connection, endpoint.owner_uid)
+                if expected_pid is not None:
+                    pid, _, _ = struct.unpack("iII", connection.getsockopt(
+                        socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"),
+                    ))
+                    if pid != expected_pid:
+                        return None
                 request = {"action": "account-readback"}
                 if offer is not None:
                     request["offer"] = asdict(offer)
@@ -545,6 +556,8 @@ def bind_hosted_account_reader(endpoint, *, offer=None, enrollment=None):
                 connection.sendall(_encode(request))
                 connection.shutdown(socket.SHUT_WR)
                 result = json.loads(_read_deadline(connection, 15, limit=4096))
+                if worker_pid is not None and worker_pid() != expected_pid:
+                    return None
             return result["account"] if set(result) == {"account"} else None
         except Exception:
             return None

@@ -987,6 +987,83 @@ class NativeRemoteTest(unittest.TestCase):
             self.assertIs(composition, normal.return_value)
             self.assertIs(args, composition.startup_arguments.return_value)
 
+    def test_local_commissioned_startup_uses_only_pinned_unix_transport(self):
+        path, unit, stage = '/protected/native.json', 'stokowski-foo.service', 'local-stage'
+        pin = ('/run/uif-fixture/native.sock', 1001, 0)
+        socket = dict(zip(('path', 'peer_uid', 'directory_uid'), pin, strict=True))
+        config = dict(schema='uif.stokowski-local-authority/1', unit=unit, stage=stage,
+                      coordinator_epoch=2, native_identity=asdict(OWNER), route=None,
+                      local_socket=socket)
+        module = 'uif.stokowski_cloudflare.native_composition'
+
+        def challenge(_self, endpoint, params, *, timeout):
+            self.assertEqual((endpoint, timeout), ('/v1/startup/read', 4))
+            self.assertEqual((_self._unix_path.as_posix(), _self._unix_uid, _self._unix_dir_uid), pin)
+            return dict(asdict(OWNER), **params, coordinator_epoch=2,
+                        expires_at=int(time.time()) + 3)
+
+        with (
+            patch(module + '.protected_record', return_value=config) as read,
+            patch(module + '.AccessTransport', side_effect=AssertionError('No HTTPS transport')),
+            patch(module + '.UnixAuthorityTransport.request', autospec=True, side_effect=challenge) as query,
+        ):
+            mounted, args = load_guarded_startup(path, unit, stage, expected_local_socket=pin)
+            self.assertIsNone(mounted)
+            self.assertIs(args['commissioned_no_route'], True)
+            request = ('uif.stokowski.native-start/1', args['startup_binding'], time.monotonic_ns() + 5_000_000_000)
+            self.assertEqual(args['startup_verifier'](request)[2], 'mounted')
+            query.assert_called_once()
+            for changed in (config | {'local_socket': socket | {'peer_uid': True}},
+                            config | {'local_socket': socket | {'directory_uid': 1001}},
+                            config | {'origin': 'https://not-local.invalid'},
+                            config | {'schema': 'uif.stokowski-remote-authority/1'}):
+                read.return_value = changed
+                with self.assertRaisesRegex(Hold, 'authority_local_start_pin'):
+                    load_guarded_startup(path, unit, stage, expected_local_socket=pin)
+            with self.assertRaisesRegex(Hold, 'authority_installation_changed'):
+                args['startup_verifier'](request)
+            query.assert_called_once()
+
+    def test_local_dynamic_start_constructs_exact_authority_without_a_codex_binder(self):
+        path, unit, stage = '/protected/native.json', 'stokowski-foo.service', 'local-dynamic'
+        pin = ('/run/uif-fixture/native.sock', 1001, 0)
+        config = dict(schema='uif.stokowski-local-authority/1', unit=unit, stage=stage,
+            coordinator_epoch=2, native_identity=asdict(OWNER), route=None, reviewer_route=None,
+            local_socket=dict(zip(('path', 'peer_uid', 'directory_uid'), pin, strict=True)),
+            workspace_id=SCOPE.key.workspace_id, project_id=SCOPE.key.project_id,
+            repository_id=SCOPE.repository_id, assignments={})
+        module = 'uif.stokowski_cloudflare.native_composition'
+
+        def challenge(_self, endpoint, params, *, timeout):
+            self.assertEqual((endpoint, timeout), ('/v1/startup/read', 4))
+            self.assertEqual((_self._unix_path.as_posix(), _self._unix_uid, _self._unix_dir_uid), pin)
+            return dict(asdict(OWNER), **params, coordinator_epoch=2,
+                        expires_at=int(time.time()) + 3)
+
+        with (
+            patch(module + '.protected_record', return_value=config),
+            patch(module + '.AccessTransport', side_effect=AssertionError('No HTTPS transport')),
+            patch(module + '.UnixAuthorityTransport.request', autospec=True, side_effect=challenge) as query,
+        ):
+            mounted, args = load_guarded_startup(path, unit, stage, expected_local_socket=pin,
+                                                allow_local_dynamic_routing=True)
+            self.assertIs(type(mounted), NativeComposition)
+            self.assertIsNone(mounted.managed_codex)
+            self.assertIsNone(mounted.remote.route)
+            self.assertEqual(mounted.remote.routes, {})
+            self.assertNotIn('commissioned_no_route', args)
+            request = ('uif.stokowski.native-start/1', args['startup_binding'],
+                       time.monotonic_ns() + 5_000_000_000)
+            self.assertEqual(args['startup_verifier'](request)[2], 'mounted')
+            query.assert_called_once()
+            # The option constructs a protected local authority client only;
+            # it cannot select cloud authority or remove the socket binding.
+            with self.assertRaisesRegex(Hold, 'authority_local_dynamic_start_pin'):
+                load_guarded_startup(path, unit, stage, allow_local_dynamic_routing=True)
+            with self.assertRaisesRegex(Hold, 'authority_local_start_pin'):
+                load_guarded_startup(path, unit, stage, expected_local_socket=('/wrong.sock', 1001, 0),
+                                     allow_local_dynamic_routing=True)
+
     def test_commissioned_authority_hold_retries_only_read_and_reports_no_effects(self):
         from uif.stokowski_cloudflare import launcher
         from unittest.mock import patch

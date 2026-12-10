@@ -3,6 +3,7 @@
 from functools import wraps
 import json
 import os
+from dataclasses import asdict
 from pathlib import Path
 
 from .native_model_adapter import Unavailable
@@ -30,14 +31,28 @@ def read_settlement(publication, workspace):
 
 def retain_trial_original(orchestrator, publication, *, issue_id, workspace, scope, route, ordinary=False):
     """Wrap the existing owner save; preserve its checks and atomic writer."""
-    field = ORDINARY_FIELD if ordinary else _FIELD
+    def binding(owner, issue, record):
+        return (issue_id, workspace, scope, route) if issue.id == issue_id else None
+
+    _retain_author_original(orchestrator, publication, binding,
+                            field=ORDINARY_FIELD if ordinary else _FIELD)
+
+
+def retain_dynamic_ordinary_original(orchestrator, publication, binding):
+    """Consume only the scoped selection inherited by the Native worker."""
+    _retain_author_original(orchestrator, publication, binding, field=ORDINARY_FIELD, dynamic=True)
+
+
+def _retain_author_original(orchestrator, publication, binding, *, field, dynamic=False):
     native_save = orchestrator.Orchestrator._save_settlement
 
     @wraps(native_save)
     def save(owner, issue, record):
-        if issue.id != issue_id:
+        selected = binding(owner, issue, record)
+        if selected is None:
             return native_save(owner, issue, record)
-        if owner._settlement_path(issue) != workspace:
+        issue_id, workspace, scope, route = selected
+        if owner._settlement_path(issue) != workspace or issue.id != issue_id:
             raise Unavailable("Native trial settlement workspace changed")
 
         prior = read_settlement(publication, workspace)
@@ -54,6 +69,8 @@ def retain_trial_original(orchestrator, publication, *, issue_id, workspace, sco
             and record.get("issue_id") == issue_id
             and record.get("scope_sha256") == scope
             and type(intent) is dict
+            and (not dynamic or route is not None and intent.get("selected_route") ==
+                 {**asdict(route), "roles": sorted(route.roles)})
             and (intent.get("route_id"), intent.get("client"), intent.get("model"), intent.get("role"))
             == (route.route_id, route.client, route.model, "author")
         ):

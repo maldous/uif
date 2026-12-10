@@ -1,3 +1,4 @@
+import { continueNormalDelivery, readNormalDelivery, readNormalCurrent, readNormalOriginal, readNormalInitialOriginal, normalDeliverySelected } from './normal-delivery.mjs';
 import { deriveFreshAssessmentCommentFromVerifiedOriginal, deriveInvestigationCommentFromVerifiedOriginal } from './fresh-assessment-report.mjs';
 import {
   need,
@@ -31,6 +32,8 @@ import * as sourceOverlay from './source-overlay.mjs';
 import { readOpenRouterKey, readOpenRouterGeneration, openRouterQuoteWindows } from './openrouter-metadata.mjs';
 
 const tables = [
+  'CREATE TABLE IF NOT EXISTS normal_deliveries (issue TEXT PRIMARY KEY, control_session TEXT NOT NULL, request_id TEXT NOT NULL, body TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS normal_delivery_receipts (peer TEXT NOT NULL, id TEXT NOT NULL, issue TEXT NOT NULL, fingerprint TEXT NOT NULL, PRIMARY KEY(peer,id))',
   ...sourceOverlay.sourceTables,
   'CREATE TABLE IF NOT EXISTS installation (singleton INTEGER PRIMARY KEY CHECK(singleton=1), realm TEXT NOT NULL, anchor TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS authorizations (kind TEXT NOT NULL,id TEXT NOT NULL,realm TEXT NOT NULL,PRIMARY KEY(kind,id))',
@@ -168,8 +171,12 @@ export class Authority {
       quotaVerifier,
       openRouter,
       trust = null,
+      normalDelivery = null,
+      normalDeliveryReleaseSHA = null,
     } = {},
   ) {
+    this.normalDelivery = normalDelivery;
+    this.normalDeliveryReleaseSHA = normalDeliveryReleaseSHA;
     this.store = storage;
     this.sql = storage.sql;
     // Runtime lookup is not part of the existing commissioning digest or trust anchor.
@@ -1237,6 +1244,18 @@ export class Authority {
       need(record, 'morgan_dispatch_absent', 404);
       return JSON.parse(record.body);
     }
+    if (path.startsWith('/v1/ordinary/delivery/'))
+      need(normalDeliverySelected(this),'normal_delivery_edition_unselected',503);
+    if (path === '/v1/ordinary/delivery/initial-original')
+      return readNormalInitialOriginal(this, body, peer);
+    if (path === '/v1/ordinary/delivery/original')
+      return readNormalOriginal(this, body, peer);
+    if (path === '/v1/ordinary/delivery/current')
+      return readNormalCurrent(this, body, peer);
+    if (path === '/v1/ordinary/delivery/read')
+      return readNormalDelivery(this, body, peer);
+    if (path === '/v1/ordinary/delivery/continue')
+      return continueNormalDelivery(this, path, body, peer);
     if (path === '/v1/grant') {
       only(peer, 'control');
       fields(body, 'request_id', 'grant', 'previous_sha256',
@@ -2203,6 +2222,126 @@ export class Authority {
         need(!this.row('SELECT 1 FROM effects WHERE id=?', reportId) &&
           !this.row('SELECT 1 FROM destination_results WHERE id=?', reportId),
           'ordinary_report_outcome_not_absent');
+        const key = canonical(fence), blob = canonical(completion);
+        const previous = this.row('SELECT completion FROM completions WHERE fence=?', key);
+        need(!previous || previous.completion === blob, 'completion_already_bound');
+        this.put('INSERT OR IGNORE INTO completions VALUES (?,?)', key, blob);
+        this.put('INSERT OR IGNORE INTO facts VALUES (?,?)', factId, canonical(fact));
+        this.stamp('fact', factId);
+        return { completion };
+      });
+    }
+    if (path === '/v1/completion/author-only/attest') {
+      // The independent enrolled Control ingress verifies the retained terminal
+      // and exact writable custody. This engine independently rechecks the
+      // lease and grant; the completion has no tracker or workflow successor.
+      only(peer, 'control');
+      need(Object.values(c.peers).some(p => p.role === 'control' && p.session_id === peer.session_id),
+        'peer_role_not_granted', 403);
+      fields(body, 'schema', 'request_id', 'fence', 'attempt_id', 'claim_request_id',
+        'grant_sha256', 'original_sha256', 'candidate_sha256', 'receipt_sha256');
+      const { schema, request_id, fence, attempt_id, claim_request_id, grant_sha256,
+        original_sha256, candidate_sha256, receipt_sha256 } = body;
+      need(schema === 'uif.author-only-attestation/1' && token(attempt_id) &&
+        token(claim_request_id) && [request_id, grant_sha256, original_sha256,
+          candidate_sha256, receipt_sha256].every(sha), 'invalid_author_only_completion', 400);
+      fenceShape(c, fence);
+      const binding = scopeSource(c, fence.scope, fence.source);
+      need(binding.project === 'UIF' && binding.repository === 'maldous/uif'
+        && fence.source.branch === 'develop', 'author_only_completion_scope', 403);
+      need(Object.values(c.peers).some(p => p.role === 'native' && p.session_id === fence.owner_session)
+        && peer.session_id !== fence.owner_session, 'original_owner_required', 403);
+      const original = { fence, attempt_id, claim_request_id, grant_sha256,
+        original_sha256, candidate_sha256 };
+      need(request_id === await digest({ schema, ...original, receipt_sha256 }) &&
+        receipt_sha256 === await digest({ schema: 'uif.author-only-completion/1',
+          ...original, successor: null }), 'author_only_completion_digest', 409);
+      const issue = issueKey(fence.scope);
+      const readGeneration = () => this.row('SELECT record FROM claim_generations WHERE issue=? AND generation=?',
+        issue, fence.generation)?.record;
+      const stored = readGeneration(), generation = stored === undefined ? null : JSON.parse(stored);
+      const originalGrantSHA = generation === null ? null : await digest(generation.grant);
+      const reportId = await digest({ attempt: attempt_id, issue: fence.scope.key.issue_id,
+        slot: '_publish_run_report', kind: 'comment' });
+      const completion = { fence, accepted: true, receipt_sha256 };
+      const fact = { kind: 'completion', completion }, factId = await digest(fact);
+      return this.receipt(peer, request_id, path, body, () => {
+        const { row } = this.ownerFence(fence.owner_session, fence);
+        const current = this.grant(fence.scope, fence.source, { session_id: fence.owner_session });
+        need(row.attempt === attempt_id && generation && readGeneration() === stored &&
+          generation.request_id === claim_request_id && equal(generation.lease.fence, fence) &&
+          originalGrantSHA === grant_sha256 && equal(generation.grant, current),
+          'author_only_completion_original_changed');
+        need(equal(current.attempt_ids, [attempt_id]) && equal(current.sessions, [fence.owner_session]) &&
+          current.allow_comments === false && current.allow_uploads === false && current.allow_provider === true &&
+          !current.fresh_assessment && Object.keys(current.review_of).length === 0,
+          'author_only_completion_effect_scope');
+        this.reconciled(fence.scope);
+        need(!this.row('SELECT 1 FROM effects WHERE id=?', reportId) &&
+          !this.row('SELECT 1 FROM destination_results WHERE id=?', reportId),
+          'author_only_report_outcome_not_absent');
+        const key = canonical(fence), blob = canonical(completion);
+        const previous = this.row('SELECT completion FROM completions WHERE fence=?', key);
+        need(!previous || previous.completion === blob, 'completion_already_bound');
+        this.put('INSERT OR IGNORE INTO completions VALUES (?,?)', key, blob);
+        this.put('INSERT OR IGNORE INTO facts VALUES (?,?)', factId, canonical(fact));
+        this.stamp('fact', factId);
+        return { completion };
+      });
+    }
+    if (path === '/v1/completion/assess-only/attest') {
+      // The enrolled Control caller independently binds these digests to
+      // retained roster evidence and a protected Assess-only admin admission.
+      // Native may observe or release the accepted fact, but cannot attest it.
+      only(peer, 'control');
+      need(Object.values(c.peers).some(p => p.role === 'control' && p.session_id === peer.session_id),
+        'peer_role_not_granted', 403);
+      const failed = body.disposition === 'provider-terminal-failure';
+      fields(body, 'request_id', 'fence', 'attempt_id', 'claim_request_id', 'grant_sha256',
+        'run', 'intent_sha256', 'result_sha256', ...(failed ? ['disposition'] : []));
+      if (failed) {
+        const { request_id, ...unsigned } = body;
+        need(request_id === await digest({ schema: 'uif.assess-only-failure-attestation/1', ...unsigned }),
+          'invalid_assess_only_failure_attestation', 400);
+      }
+      const { fence, attempt_id, claim_request_id, grant_sha256, run, intent_sha256, result_sha256 } = body;
+      need(token(attempt_id) && token(claim_request_id) && sha(grant_sha256) &&
+        sha(intent_sha256) && sha(result_sha256) && uint(run) && run > 0,
+        'invalid_assess_only_completion', 400);
+      fenceShape(c, fence);
+      const binding = scopeSource(c, fence.scope, fence.source);
+      need(binding.project === 'UIF' && binding.repository === 'maldous/uif'
+        && fence.source.branch === 'develop', 'assess_only_completion_scope', 403);
+      need(Object.values(c.peers).some(p => p.role === 'native' && p.session_id === fence.owner_session),
+        'original_owner_required', 403);
+      const issue = issueKey(fence.scope);
+      const readGeneration = () => this.row('SELECT record FROM claim_generations WHERE issue=? AND generation=?',
+        issue, fence.generation)?.record;
+      const before = readGeneration(), generation = before === undefined ? null : JSON.parse(before);
+      const originalGrantSHA = generation === null ? null : await digest(generation.grant);
+      const reportId = await digest({ attempt: attempt_id, issue: fence.scope.key.issue_id,
+        slot: '_publish_run_report', kind: 'comment' });
+      const completion = { fence, accepted: true, receipt_sha256: await digest({
+        schema: failed ? 'uif.assess-only-no-write-failure-completion/1' : 'uif.assess-only-no-write-completion/1',
+        fence, attempt_id, run, intent_sha256, result_sha256,
+        ...(failed ? { disposition: body.disposition } : {}), report: { kind: 'suppressed' },
+      }) };
+      const fact = { kind: 'completion', completion }, factId = await digest(fact);
+      return this.receipt(peer, body.request_id, path, body, () => {
+        const { row } = this.ownerFence(fence.owner_session, fence);
+        const current = this.grant(fence.scope, fence.source, { session_id: fence.owner_session });
+        need(row.attempt === attempt_id && generation && readGeneration() === before &&
+          generation.request_id === claim_request_id && equal(generation.lease.fence, fence) &&
+          originalGrantSHA === grant_sha256 && equal(generation.grant, current),
+          'assess_only_completion_original_changed');
+        need(equal(current.attempt_ids, [attempt_id]) && equal(current.sessions, [fence.owner_session]) &&
+          current.allow_comments === false && current.allow_uploads === false && current.allow_provider === true
+          && !current.fresh_assessment && Object.keys(current.review_of).length === 0,
+          'assess_only_completion_no_write_unverified');
+        this.reconciled(fence.scope);
+        need(!this.row('SELECT 1 FROM effects WHERE id=?', reportId) &&
+          !this.row('SELECT 1 FROM destination_results WHERE id=?', reportId),
+          'assess_only_report_outcome_not_absent');
         const key = canonical(fence), blob = canonical(completion);
         const previous = this.row('SELECT completion FROM completions WHERE fence=?', key);
         need(!previous || previous.completion === blob, 'completion_already_bound');

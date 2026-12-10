@@ -309,13 +309,18 @@ class OrdinaryAdmissionCandidate:
 def configure(runner, orchestration, publication, *, policy: Path, database: Path,
               read_account_recovery=None, read_account_usage=None,
               open_fenced_connection=None, allows_native_dispatch=None, authority_lifecycle=None,
-              provider_discovery=None, ordinary_owner_admission=None):
+              provider_discovery=None, ordinary_owner_admission=None, assess_only=False,
+              author_admission=None, bind_author_dispatch=None, settle_author_dispatch=None,
+              continue_author_dispatch=None, allow_assess_admission=False,
+              normal_delivery_ready=None):
     """Bind existing native ports from the protected launch composition.
 
     The optional asynchronous ordinary-admission port selects the enrolled
     owner action out of process; it must honor its original journal and
     transport deadline. The worker has no owner credentials and consumes
     only the protected native admission record, never the port's response.
+    In explicit Assess-only mode, Native still owns pause and capacity. New
+    ordinary dispatch is masked and existing retry timers retain their rows.
     """
     if provider_discovery is not None and type(provider_discovery) is not NormalProviderDiscovery:
         raise ValueError('Expected installed normal provider discovery')
@@ -326,13 +331,40 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     if mode not in {'cloudflare', 'codex', 'both'}:
         raise ValueError('Unknown Stokowski provider mode')
     managed_only = authority_lifecycle is not None and mode == 'codex'
+    if (type(assess_only) is not bool or (assess_only and (
+            not managed_only or not callable(getattr(authority_lifecycle, 'assess_only_admission', None))))):
+        raise ValueError('Assess-only mode requires the protected Native admission reader')
+    if (type(allow_assess_admission) is not bool or allow_assess_admission and (
+            not managed_only or not callable(getattr(authority_lifecycle, 'assess_only_admission', None)))):
+        raise ValueError('Normal Assess requires the protected Native admission reader')
+    author_ports = (author_admission, bind_author_dispatch, settle_author_dispatch)
+    protect_author_settlement = all(
+        iscoroutinefunction(getattr(orchestration.Orchestrator, name, None))
+        for name in ('_announce_state', '_publish_run_report', '_on_worker_exit', '_resume_settlement')
+    ) and callable(getattr(orchestration.Orchestrator, '_save_settlement', None))
+    if any(port is not None for port in author_ports):
+        if (not managed_only or not all(callable(port) for port in author_ports)
+                or not (iscoroutinefunction(settle_author_dispatch)
+                        or iscoroutinefunction(getattr(settle_author_dispatch, '__call__', None)))):
+            raise ValueError('Scoped Author dispatch requires the enrolled Native claim and settlement ports')
+        from ..stokowski_writable_native_admission import WritableNativeAuthorAdmission
+        if not protect_author_settlement:
+            raise ValueError('Scoped Author dispatch requires Native durable worker and settlement hooks')
+    if (continue_author_dispatch is not None and (
+            not all(callable(port) for port in author_ports)
+            or not (iscoroutinefunction(continue_author_dispatch)
+                    or iscoroutinefunction(getattr(continue_author_dispatch, '__call__', None))))):
+        raise ValueError('Normal Author delivery requires its enrolled asynchronous continuation')
+    if normal_delivery_ready is not None and (
+            not callable(normal_delivery_ready) or iscoroutinefunction(normal_delivery_ready)
+            or iscoroutinefunction(getattr(normal_delivery_ready, '__call__', None))):
+        raise ValueError('Normal delivery requires an enrolled read-only owner readiness observer')
     owner_admit_batch = getattr(ordinary_owner_admission, 'batch', None)
     if ordinary_owner_admission is not None:
-        from .stock_codex import StockCodexBinding
-        if (not managed_only or type(authority_lifecycle.managed_codex) is not StockCodexBinding
+        if (not managed_only
                 or not (iscoroutinefunction(ordinary_owner_admission)
                         or iscoroutinefunction(getattr(ordinary_owner_admission, '__call__', None)))):
-            raise ValueError('Expected a trusted async ordinary owner admission port for stock Codex')
+            raise ValueError('Expected a trusted async ordinary owner admission port for Native')
         if owner_admit_batch is not None and not iscoroutinefunction(owner_admit_batch):
             raise ValueError('Expected a trusted async ordinary owner batch admission port')
     accounts = config['accounts']
@@ -397,8 +429,11 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         if type(authority_lifecycle) is not NativeComposition or (not managed_only and projects != {'OffMenu'}):
             raise ValueError('Workers AI remote authority requires the protected OffMenu project')
         if managed_only:
-            if authority_lifecycle.remote.routes or authority_lifecycle.managed_codex is None:
-                raise ValueError('Codex-only authority requires the installed managed sender')
+            if (authority_lifecycle.remote.routes
+                    or authority_lifecycle.managed_codex is None
+                    and not all(callable(port) for port in author_ports)
+                    and not allow_assess_admission):
+                raise ValueError('Native authority requires an installed scoped sender binding')
         elif mode != 'cloudflare' or strict_routes != authority_lifecycle.remote.routes:
             raise ValueError('Remote authority requires the exact protected OffMenu route')
 
@@ -450,6 +485,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     recipient = ContextVar('native_recipient_dispatch', default=None)
     openrouter_selection = ContextVar('native_openrouter_selection', default=None)
     polling = ContextVar('ordinary_owner_candidate_poll', default=None)
+    admin_assessment = ContextVar('native_admin_assessment', default=None)
+    admin_author = ContextVar('native_admin_author', default=None)
     recipient_prologue = None
     if (authority_lifecycle is not None and not managed_only
             and 'prepare_turn_thread' in NativeTurnBinding.__dataclass_fields__
@@ -938,7 +975,89 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             pass
         return False, None
 
+    def select_admin_assessment(owner, issue):
+        """Only the enrolled Native reader can choose an Assess-only original."""
+        if (owner.project_name != 'UIF'
+                or orchestration.state_key(issue.state) not in READY_STATES
+                or issue.id in owner.retry_attempts or issue.id in owner._input_hold_repairs
+                or owner._issue_state_runs.get(issue.id, 1) != 1
+                or owner._issue_current_state.get(issue.id) not in (None, 'investigate', 'assess')
+                or not original_eligible(owner, issue)):
+            return None
+        stage = owner._states_for(issue).get('assess')
+        if (stage is None or stage.type != 'agent' or not stage.admission_review
+                or stage.permission_mode != 'plan' or stage.session != 'fresh' or stage.publication
+                or getattr(stage.hooks, 'on_stage_enter', None)
+                or stage.runner not in {'codex', 'cloudflare'}):
+            return None
+        # Never consume a caller-supplied static admissions row here.
+        scope = publication.scope(issue)
+        try:
+            record = authority_lifecycle.assess_only_admission(owner.project_name, issue.id, scope)
+        except (OSError, ValueError, KeyError, RuntimeError):
+            return None
+        if (type(record) is not dict or set(record) != {
+                'project', 'scope_sha256', 'attempt', 'read_paths', 'write_roots'}
+                or record['project'] != owner.project_name or record['scope_sha256'] != scope
+                or type(record['attempt']) is not str or not record['attempt']
+                or record['read_paths'] != [] or record['write_roots'] != []):
+            return None
+        return record
+
+    def select_admin_author(owner, issue):
+        """Before taking a claim, re-read exact enrolled writable source."""
+        if (author_admission is None or owner.project_name != 'UIF'
+                or not assess_only and (continue_author_dispatch is None or normal_delivery_ready is None)
+                or owner.pool is None or owner.pool.is_paused(owner.project_name)
+                or orchestration.state_key(issue.state) not in (
+                    {orchestration.state_key(owner.cfg.linear_states.active)} if assess_only else
+                    {'todo', 'ready', orchestration.state_key(owner.cfg.linear_states.active)})
+                or issue.id in owner.retry_attempts or issue.id in owner._input_hold_repairs
+                or owner._issue_current_state.get(issue.id) not in (None, 'investigate')
+                or not original_eligible(owner, issue)):
+            return None
+        terminal = {orchestration.state_key(state) for state in owner.cfg.terminal_linear_states()}
+        if any(not blocker.state or orchestration.state_key(blocker.state) not in terminal
+               for blocker in issue.blocked_by):
+            return None
+        stage = owner._states_for(issue).get('investigate')
+        if (stage is None or stage.type != 'agent' or stage.permission_mode not in ('plan', 'workspace-write', 'auto')
+                or stage.session != 'fresh' or stage.publication
+                or getattr(stage, 'admission_review', False)
+                or type(stage.runner) is not str or not stage.runner
+                or getattr(stage.hooks, 'on_stage_enter', None) or getattr(owner.cfg.hooks, 'before_run', None)):
+            return None
+        scope = publication.scope(issue)
+        try:
+            if not assess_only and normal_delivery_ready(owner.project_name, issue.id, scope) is not True:
+                return None
+            admission = author_admission(owner.project_name, issue.id, scope)
+            if (type(admission) is WritableNativeAuthorAdmission
+                    and (admission.project, admission.issue_identifier, admission.assignment.scope.key.issue_id,
+                         admission.assignment.scope_sha256, admission.workspace)
+                    == (owner.project_name, issue.identifier, issue.id, scope,
+                        owner.cfg.workspace.resolved_root().resolve() / issue.identifier)
+                    and len(admission.assignment.attempts) == 1
+                    and admission.approved_paths):
+                return admission
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError):
+            pass
+        return None
+
     def eligible(owner, issue, **kwargs):
+        if (not assess_only and kwargs.get('retry_entry') is None
+                and owner.project_name in projects and native_allowed(owner, issue, selecting=True)
+                and select_admin_author(owner, issue) is not None):
+            return True
+        if (not assess_only and allow_assess_admission and kwargs.get('retry_entry') is None
+                and owner.project_name in projects and native_allowed(owner, issue, selecting=True)
+                and select_admin_assessment(owner, issue) is not None):
+            return True
+        if assess_only:
+            return (kwargs.get('retry_entry') is None and owner.project_name in projects
+                    and native_allowed(owner, issue, selecting=True)
+                    and (select_admin_assessment(owner, issue) is not None
+                         or select_admin_author(owner, issue) is not None))
         scan = polling.get()
         if (scan is not None and scan[0] is owner and scan[1] is asyncio.current_task()
                 and scan[3].get(issue.id) is issue):
@@ -948,6 +1067,9 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         if (owner.project_name not in projects or not native_allowed(owner, issue, selecting=True)
                 or not original_eligible(owner, issue, **kwargs)):
             return False
+        continuation = select_normal_delivery_stage(owner, issue)
+        if continuation is not None:
+            return True
         if restore_completed_successor(owner, issue, owner._issue_state_runs.get(issue.id)) is False:
             return False
         stages = admissions(owner, issue)
@@ -984,17 +1106,144 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                                                       'source_candidate_sha256', 'review_of'))
                 and not record['read_paths'] and not record['write_roots'])
 
+    def select_normal_delivery_stage(owner, issue):
+        reader = getattr(authority_lifecycle, 'normal_delivery_proof', None)
+        if assess_only or not callable(reader):
+            return None
+        try:
+            state, stage = dispatch_stage(owner, issue)
+            role = {'independent-review': 'review', 'publish': 'publish'}.get(state)
+            if (role is None or stage is None or stage.type != 'agent'
+                    or stage.permission_mode != 'plan' or stage.session != 'fresh'
+                    or not stage.publication or stage.publication.get('role') != role
+                    or stage.admission_review or getattr(stage.hooks, 'on_stage_enter', None)):
+                return None
+            scope = publication.scope(issue)
+            proof = reader(issue.id)
+            if proof is None:
+                restore = getattr(authority_lifecycle, 'request_normal_delivery_restore', None)
+                if callable(restore):
+                    restore(owner, issue, scope)
+                return None
+            if (proof.claim.project != owner.project_name or proof.assignment.scope_sha256 != scope
+                    or state not in dict(proof.stage_attempts)):
+                return None
+            return proof, state, stage
+        except (OSError, ValueError, KeyError, AttributeError, RuntimeError):
+            return None
+
+    def dispatch_admin_assessment(owner, issue, attempt_num):
+        # A stale dispatch invocation must not release a different worker's slot.
+        if issue.id in owner.running:
+            return None
+        if ((attempt_num is not None and (type(attempt_num) is not int or attempt_num != 0))
+                or issue.id not in owner._slot_held):
+            owner._release_slot(issue.id)
+            return None
+        task = owner._tasks.get(issue.id)
+        if task is not None and not task.done():
+            return None
+        record = select_admin_assessment(owner, issue)
+        if record is None:
+            owner._release_slot(issue.id)
+            return None
+        previous_state = owner._issue_current_state.get(issue.id)
+        selected = (owner, issue.id, record)
+        marker = admin_assessment.set(selected)
+        try:
+            # Skip the legacy Codex/Workers AI capacity and reservations.
+            # The installed mixed runner selects only its enrolled Assess
+            # routes after Native binds the exact claim and workspace.
+            with authority_lifecycle.bind_dispatch(
+                    owner, issue, record['scope_sha256'], record, stage='assess'):
+                owner._issue_current_state[issue.id] = 'assess'
+                return original_dispatch(owner, issue, attempt_num)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            if issue.id in owner.running:
+                raise
+            logger.warning('Native Assess-only admission held for %s (%s)',
+                           issue.identifier, type(error).__name__)
+            return None
+        finally:
+            admin_assessment.reset(marker)
+            if issue.id not in owner.running:
+                if previous_state is None:
+                    owner._issue_current_state.pop(issue.id, None)
+                else:
+                    owner._issue_current_state[issue.id] = previous_state
+                owner._release_slot(issue.id)
+
+    def dispatch_admin_author(owner, issue, attempt_num, admission):
+        if issue.id in owner.running:
+            return None
+        if ((attempt_num is not None and (type(attempt_num) is not int or attempt_num != 0))
+                or issue.id not in owner._slot_held):
+            owner._release_slot(issue.id)
+            return None
+        task = owner._tasks.get(issue.id)
+        if task is not None and not task.done():
+            return None
+        previous = owner._issue_current_state.get(issue.id)
+        marker = admin_author.set((owner, issue.id, admission))
+        try:
+            # Only the authority can accept a matching current claim and
+            # workspace. The same bound original is inherited by this task.
+            with bind_author_dispatch(owner, issue, admission):
+                owner._issue_current_state[issue.id] = 'investigate'
+                return original_dispatch(owner, issue, attempt_num)
+        except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+            if issue.id in owner.running:
+                raise
+            logger.warning('Native scoped Author admission held for %s (%s)',
+                           issue.identifier, type(error).__name__)
+            return None
+        finally:
+            admin_author.reset(marker)
+            if issue.id not in owner.running:
+                if previous is None:
+                    owner._issue_current_state.pop(issue.id, None)
+                else:
+                    owner._issue_current_state[issue.id] = previous
+                owner._release_slot(issue.id)
+
     def dispatch(owner, issue, attempt_num=None):
+        if assess_only and issue.id in owner.running:
+            return None
         if (owner.project_name not in projects or owner.pool is None
                 or owner.pool.is_paused(owner.project_name) or not native_allowed(owner, issue, selecting=True)):
             owner._release_slot(issue.id)
             return None
+        admission = select_admin_author(owner, issue)
+        if admission is not None:
+            return dispatch_admin_author(owner, issue, attempt_num, admission)
+        if assess_only or allow_assess_admission and select_admin_assessment(owner, issue) is not None:
+            return dispatch_admin_assessment(owner, issue, attempt_num)
         stages = admissions(owner, issue)
         if not stages:
             owner._release_slot(issue.id)
             return None
         state, stage = dispatch_stage(owner, issue)
         record = stages.get(state)
+        delivery = select_normal_delivery_stage(owner, issue)
+        if delivery is not None:
+            if (record is None or record['attempt'] != dict(delivery[0].stage_attempts)[state]
+                    or record.get('write_roots') or issue.id in owner.running
+                    or not original_eligible(owner, issue)):
+                owner._release_slot(issue.id)
+                return None
+            try:
+                with authority_lifecycle.bind_dispatch(owner, issue, record['scope_sha256'], record, stage=state):
+                    result = original_dispatch(owner, issue, attempt_num)
+                    selected = owner.running.get(issue.id)
+                    if selected is not None:
+                        selected.native_authority_attempt_id = record['attempt']
+                    return result
+            except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+                if issue.id in owner.running:
+                    raise
+                logger.warning('Normal delivery stage held for %s (%s)', issue.identifier, type(error).__name__)
+                owner._release_slot(issue.id)
+                return None
         retry = owner.retry_attempts.get(issue.id) if attempt_num == 0 else None
         allowed, selected_recipient = select_native(owner, issue, state, stage, record,
                                                     retry=retry, attempt_num=attempt_num)
@@ -1262,6 +1511,12 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
 
     def authorize(issue, attempt, workspace):
         owner = context.get()
+        if admin_author.get() is not None:
+            raise BudgetRefused('Scoped Author dispatch requires an enrolled Author roster sender')
+        if admin_assessment.get() is not None:
+            # An unavailable or missing mixed roster must not send this
+            # request through the generic configured Codex/Workers AI path.
+            raise BudgetRefused('Assess-only dispatch requires the enrolled Assess roster')
         if not native_allowed(owner, issue):
             raise BudgetRefused('Exclusive native Workers AI dispatch is unavailable')
         stages = admissions(owner, issue)
@@ -1455,6 +1710,177 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     orchestration.Orchestrator._is_eligible = eligible
     orchestration.Orchestrator._run_worker = worker
 
+    if protect_author_settlement:
+        owner_type = orchestration.Orchestrator
+        native_announce = owner_type._announce_state
+        native_report = owner_type._publish_run_report
+        native_exit = owner_type._on_worker_exit
+        native_save = owner_type._save_settlement
+        native_resume = owner_type._resume_settlement
+        delivery_resuming = ContextVar('normal_delivery_native_resume', default=None)
+
+        def selected_author(owner, issue):
+            resumed = delivery_resuming.get()
+            if resumed is not None and resumed[:2] == (owner, issue):
+                return False
+            selection = admin_author.get()
+            return selection is not None and selection[0] is owner and selection[1] == issue.id
+
+        def marked_author(attempt):
+            resumed = delivery_resuming.get()
+            if resumed is not None and resumed[2] is attempt:
+                return False
+            record = getattr(attempt, 'settlement_record', None)
+            return type(record) is dict and 'scoped_author_original' in record
+
+        async def resume_native_delivery(owner, issue, attempt, proof):
+            require(owner.running.get(issue.id) is attempt
+                    and owner._tasks.get(issue.id) is asyncio.current_task()
+                    and attempt.state_name == 'investigate'
+                    and owner._issue_current_state.get(issue.id) == 'investigate',
+                    'normal_delivery_native_owner_changed')
+            current = await asyncio.to_thread(
+                authority_lifecycle.install_normal_delivery, owner, issue, attempt, proof)
+            require(owner.running.get(issue.id) is attempt
+                    and owner._tasks.get(issue.id) is asyncio.current_task(),
+                    'normal_delivery_native_owner_changed')
+            pair = authority_lifecycle._running.set((proof.assignment, current))
+            checkpoint = authority_lifecycle._review_checkpoint_context.set((owner, issue,
+                admissions(owner, issue)['investigate']))
+            resumed = delivery_resuming.set((owner, issue, attempt))
+            try:
+                # Rejoin the installed Core report and transition functions.
+                # The authenticated expanded grant now owns those effects;
+                # a model/transport acknowledgement cannot reach this branch.
+                await native_report(owner, issue, attempt, proof.workspace, 'investigate')
+                if not getattr(attempt, 'report_posted', False):
+                    return False
+                require(attempt.status in {'succeeded', 'settling'},
+                        'normal_delivery_author_terminal_changed')
+                attempt.status = 'succeeded'
+                await native_exit(owner, issue, attempt)
+                return (owner.running.get(issue.id) is not attempt
+                        and owner._issue_current_state.get(issue.id) == 'independent-review')
+            finally:
+                delivery_resuming.reset(resumed)
+                authority_lifecycle._review_checkpoint_context.reset(checkpoint)
+                authority_lifecycle._running.reset(pair)
+
+        async def settle_scoped_author(owner, issue, attempt, admission):
+            record = getattr(attempt, 'settlement_record', None)
+            delivery = type(record) is dict and record.get('scoped_author_delivery') is True
+            settle = continue_author_dispatch if delivery else settle_author_dispatch
+            if settle is None:
+                return False
+            settled = (await settle(owner, issue, attempt, admission, resume_native_delivery)
+                       if delivery else await settle(owner, issue, attempt, admission))
+            record = getattr(attempt, 'settlement_record', None)
+            release_key = 'scoped_delivery_release_sha256' if delivery else 'scoped_author_release_sha256'
+            request = getattr(owner, '_uif_request_refill', None)
+            if (settled is True and type(record) is dict and record.get('phase') == 'complete'
+                    and type(record.get(release_key)) is str
+                    and re.fullmatch(r'[a-f0-9]{64}', record[release_key])
+                    and owner.running.get(issue.id) is not attempt and callable(request)):
+                # The enrolled callback has retained the exact release and
+                # completed Native bookkeeping. Wake the existing intake;
+                # never derive refill permission from a transport reply.
+                request()
+            return settled
+
+        def save_author_settlement(owner, issue, record):
+            if selected_author(owner, issue):
+                selection = admin_author.get()[2]
+                marker = {'attempt_id': selection.assignment.attempts[0],
+                          'scope_sha256': selection.assignment.scope_sha256,
+                          'workspace_sha256': selection.placement_sha256}
+                require(type(record) is dict and record.get('state') == 'investigate'
+                        and record.get('issue_id') == issue.id
+                        and record.get('scope_sha256') == marker['scope_sha256']
+                        and record.get('scoped_author_original', marker) == marker,
+                        'scoped_author_settlement_binding_changed')
+                record['scoped_author_original'] = marker
+                if not assess_only:
+                    require(record.get('scoped_author_delivery', True) is True,
+                            'scoped_author_delivery_changed')
+                    record['scoped_author_delivery'] = True
+                if record.get('provider_outcome') == 'not-invoked' and not record.get('scoped_author_release_sha256'):
+                    # Confirmed no-start still owes exact scoped Control settlement.
+                    record['phase'] = 'report-unknown'
+            proof_reader = getattr(authority_lifecycle, 'normal_delivery_proof', None)
+            if callable(proof_reader):
+                proof = proof_reader(issue.id)
+                if proof is not None:
+                    record['normal_delivery_control_request_id'] = proof.control_request_id
+                    record['normal_delivery_receipt_sha256'] = proof.receipt_sha256
+                    selected = dict(proof.stage_attempts).get(record.get('state'))
+                    if selected is not None:
+                        record['normal_delivery_authority_attempt_id'] = selected
+            return native_save(owner, issue, record)
+
+        async def resume_author_settlement(owner, issue, attempt):
+            record = getattr(attempt, 'settlement_record', None)
+            if (type(record) is dict and record.get('normal_delivery_control_request_id')
+                    and not marked_author(attempt)):
+                try:
+                    proof = authority_lifecycle.normal_delivery_proof(issue.id)
+                    if proof is None:
+                        authority_lifecycle.request_normal_delivery_restore(owner, issue, record['scope_sha256'])
+                        return False
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+                    return False
+            if marked_author(attempt):
+                # Recover only the marked Native/Control original, never the ordinary path.
+                return await settle_scoped_author(owner, issue, attempt, None)
+            return await native_resume(owner, issue, attempt)
+
+        async def announce_state(owner, issue, state, run, *args, **kwargs):
+            if selected_author(owner, issue):
+                return None
+            return await native_announce(owner, issue, state, run, *args, **kwargs)
+
+        async def publish_run_report(owner, issue, attempt, workspace, state, *args, **kwargs):
+            if selected_author(owner, issue) or marked_author(attempt):
+                return None  # Result is retained by the exact scoped exit port.
+            return await native_report(owner, issue, attempt, workspace, state, *args, **kwargs)
+
+        async def on_worker_exit(owner, issue, attempt):
+            if not selected_author(owner, issue):
+                if marked_author(attempt):
+                    return False
+                return await native_exit(owner, issue, attempt)
+            if (owner.running.get(issue.id) is not attempt
+                    or owner._tasks.get(issue.id) is not asyncio.current_task()
+                    or attempt.state_name != 'investigate'):
+                return None
+            if (getattr(attempt, 'native_author_no_start', None) == 'no-route'
+                    and getattr(attempt, 'settlement_record', None) is None):
+                record = owner._new_settlement(issue, attempt)
+                record['phase'] = 'report-unknown'
+                owner._save_settlement(issue, record)
+            # Never let a scoped Author terminal enter normal Review/Publish
+            # transitions or the unbounded retry handler. The protected
+            # settlement port owns terminal/no-start custody and reconciliation.
+            return await settle_scoped_author(owner, issue, attempt, admin_author.get()[2])
+
+        owner_type._announce_state = announce_state
+        owner_type._publish_run_report = publish_run_report
+        owner_type._on_worker_exit = on_worker_exit
+        owner_type._save_settlement = save_author_settlement
+        owner_type._resume_settlement = resume_author_settlement
+
+    if assess_only:
+        original_retry = orchestration.Orchestrator._handle_retry
+
+        async def handle_retry(owner, issue_id, expected=None):
+            if owner.project_name == 'UIF':
+                # The original handler reads Linear and can retire/replace a
+                # retry before it checks pool pause or dispatch eligibility.
+                # Assess-only admits fresh originals, not existing retries.
+                return None
+            return await original_retry(owner, issue_id, expected)
+
+        orchestration.Orchestrator._handle_retry = handle_retry
+
     if ordinary_owner_admission is not None:
         from .ordinary_owner_transport import ADMISSION_BATCH_LIMIT
 
@@ -1475,6 +1901,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         stopping_owners = set()
         tick_locks = {}
         refill_tasks = {}
+        refill_requested = set()
         admission_capacity = 64
 
         def observe_capacity(owner):
@@ -1523,8 +1950,22 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                                            issue.identifier, type(error).__name__)
                     finally:
                         for key, _, _, finished in batch:
-                            admission_entries.pop(key, None)
+                            entry = admission_entries.pop(key, None)
                             finished.set()
+                            if entry is None:
+                                continue
+                            owner, issue, _, _ = entry
+                            try:
+                                # A transport ACK (or lost ACK) is not admission.
+                                # Only the existing protected assignment reader
+                                # can make this issue eligible for the next tick.
+                                # Re-observe after either outcome so a committed
+                                # owner publication need not await a timer poll.
+                                if owner not in stopping_owners and admissions(owner, issue):
+                                    request_refill(owner)
+                            except (OSError, ValueError, KeyError, RuntimeError) as error:
+                                logger.warning('Ordinary admission readback deferred for %s (%s)',
+                                               issue.identifier, type(error).__name__)
             finally:
                 admission_drain_task = None
 
@@ -1545,6 +1986,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
 
         async def stop(owner):
             stopping_owners.add(owner)
+            refill_requested.discard(owner)
             refill = refill_tasks.pop(owner, None)
             if refill is not None:
                 refill.cancel()
@@ -1563,7 +2005,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             tick_locks.pop(owner, None)
 
         def fresh_ordinary_candidate(owner, issue):
-            if (owner.project_name not in projects or owner.pool is None
+            if (assess_only or owner.project_name not in projects or owner.pool is None
                     or owner.pool.is_paused(owner.project_name)
                     or not owner._has_slot()[0] or not native_allowed(owner, issue, selecting=True)
                     or not original_eligible(owner, issue)
@@ -1606,13 +2048,24 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     flush_tick_admissions(owner, pending)
 
         def request_refill(owner):
-            if (owner in stopping_owners or owner in refill_tasks or owner.pool is None
+            if (owner in stopping_owners or owner.pool is None
                     or owner.pool.is_paused(owner.project_name)):
+                return
+            # A second release/publication can arrive while a tick is reading
+            # Linear. Retain that wake until a scan beginning after it runs;
+            # dropping it here can strand an admitted successor until polling.
+            refill_requested.add(owner)
+            if owner in refill_tasks:
                 return
 
             async def refill():
                 try:
-                    await tick(owner)
+                    while owner in refill_requested:
+                        refill_requested.discard(owner)
+                        if (owner in stopping_owners or owner.pool is None
+                                or owner.pool.is_paused(owner.project_name)):
+                            return
+                        await tick(owner)
                 except (OSError, ValueError, RuntimeError) as error:
                     logger.warning('Ordinary refill deferred for %s (%s)',
                                    owner.project_name, type(error).__name__)
@@ -1656,7 +2109,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 # A Backlog observation can cache the assessment entry without
                 # starting a run. Use the current Todo snapshot to replace only
                 # that provisional state. Keep every tracked or retained run.
-                if (managed_only and orchestration.state_key(issue.state) in {'todo', 'ready'}
+                if (managed_only and not assess_only
+                        and orchestration.state_key(issue.state) in {'todo', 'ready'}
                         and owner._intake_snapshot_custody(issue.id)
                             == (None, None, False, None, 'assess', 1, None)
                         and issue.id not in owner.retry_attempts

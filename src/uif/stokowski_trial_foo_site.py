@@ -9,32 +9,104 @@ from pathlib import Path
 import re
 import socket
 import stat
+import struct
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from .native_model_adapter import OpenCodeProcess, UnconfirmedTurn
+from .provider_pool import ProviderRoute
 from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from .stokowski_openrouter_author_receipts import AuthorGenerationJournal, ORDINARY_AUTHOR_MAX_REQUESTS
 from .stokowski_trial_openrouter_readback import KEY_SHA256
-from .stokowski_trial_original import read_settlement
+from .stokowski_trial_original import ORDINARY_FIELD, read_settlement
 from .stokowski_trial_author_owner import TrialAuthorOwner
 from .stokowski_trial_author_systemd import TrialAuthorSystemd, bind_trial_account_systemd, bind_trial_author_systemd
 from .stokowski_trial_author_transport import OrdinaryAuthorEndpoint, TrialAuthorEndpoint
 from .stokowski_trial_core_binding import (
     CoreAuthorScope, CoreAuthorWorkspace, OrdinaryCoreAuthorScope, _verify_core_preimages, bind_core_trial_receiver,
-    read_core_author_reservation,
+    installed_core_main_pid, read_core_author_reservation,
 )
 
 _MAX_RECEIPT = 3 * 1024 * 1024
 
 
 @dataclass(frozen=True)
+class OrdinaryAuthorOwner:
+    """Only the pinned Foo site supplies this exact isolated owner."""
+
+    scope: OrdinaryCoreAuthorScope
+    launch: object
+    read_account: object | None = None
+
+
+@dataclass(frozen=True)
 class FooTrialSite:
     endpoint: TrialAuthorEndpoint
-    workspace: CoreAuthorWorkspace
-    systemd: TrialAuthorSystemd
+    workspace: CoreAuthorWorkspace | CoreAuthorScope | OrdinaryCoreAuthorScope
+    systemd: TrialAuthorSystemd | None
     receipt_directory: Path
     snapshot_directory: Path | None = None
+    ordinary_owner: OrdinaryAuthorOwner | None = None
 
+
+
+@dataclass(frozen=True)
+class OrdinaryAuthorReceiverFactory:
+    """Per-issue receiver resolves only enrolled owners, not requested models."""
+
+    endpoint: OrdinaryAuthorEndpoint
+    workspace: Path
+    receipt_directory: Path
+    resolve_owner: object
+
+
+def select_ordinary_foo_site(factory, publication):
+    """Select the protected owner named by Core's retained original.
+
+    Scope and route must agree with the independently enrolled owner's
+    response. This selection does not reserve, dispatch, or grant access.
+    Model, account, upstream and scope claims cannot come from the socket.
+    """
+    if (type(factory) is not OrdinaryAuthorReceiverFactory or os.geteuid() != 0
+            or type(factory.endpoint) is not OrdinaryAuthorEndpoint
+            or not isinstance(factory.workspace, Path)
+            or not callable(factory.resolve_owner)
+            or not re.fullmatch(r"UIF-[0-9]+", factory.workspace.name)
+            or factory.workspace.parent != Path("/var/lib/uif-stokowski/native-core-workspaces/uif")
+            or factory.receipt_directory != Path("/var/lib/uif-ordinary-author")
+            / factory.endpoint.issue_id / "receipts"):
+        raise ValueError("Ordinary author receiver factory differs from enrolled Native scope")
+    _protected_directory(factory.receipt_directory)
+    retained = read_settlement(publication, factory.workspace).get(ORDINARY_FIELD)
+    try:
+        if (type(retained) is not dict or (retained["issue_id"], retained["identifier"],
+                retained["workspace"], retained["scope"]) !=
+                (factory.endpoint.issue_id, factory.workspace.name,
+                 str(factory.workspace), factory.endpoint.scope_sha256)
+                or retained["disposition"] not in {"unresolved", "complete", "not-invoked"}):
+            raise ValueError
+        intent = retained["intent"]
+        raw_route = intent["selected_route"]
+        if type(raw_route) is not dict or raw_route.get("roles") != ["author"]:
+            raise ValueError
+        route = ProviderRoute(**{**raw_route, "roles": frozenset({"author"})})
+        offer = ExactOpenRouterOffer(**intent["openrouter_offer"])
+        if (route.repository, route.provider, route.client, intent["role"], intent["route_id"],
+                intent["model"], intent["client"], offer.model, offer.role) != (
+                "maldous/uif", "openrouter", "opencode", "author", route.route_id,
+                route.model, "opencode", route.model, "author"
+        ):
+            raise ValueError
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        raise UnconfirmedTurn("Ordinary author receiver has no exact retained Native original") from error
+
+    owner = factory.resolve_owner(route, offer)
+    if (type(owner) is not OrdinaryAuthorOwner or type(owner.scope) is not OrdinaryCoreAuthorScope
+            or not callable(owner.launch)
+            or (owner.scope.route, owner.scope.issue_id, owner.scope.scope_sha256, owner.scope.workspace,
+                owner.scope.publisher_uid) != (route, factory.endpoint.issue_id, factory.endpoint.scope_sha256,
+                                               factory.workspace, factory.endpoint.client_uid)):
+        raise UnconfirmedTurn("No independently enrolled owner for this retained Author route")
+    return FooTrialSite(factory.endpoint, owner.scope, None, factory.receipt_directory, ordinary_owner=owner)
 
 def _protected_directory(path, *, private=True):
     if not isinstance(path, Path) or not path.is_absolute() or path.resolve(strict=True) != path:
@@ -55,18 +127,31 @@ def bind_foo_trial_site(site, publication):
         or type(site.endpoint) is not (OrdinaryAuthorEndpoint if ordinary else TrialAuthorEndpoint)
         or site.endpoint.owner_uid != 0
         or type(site.workspace) not in {CoreAuthorScope, CoreAuthorWorkspace, OrdinaryCoreAuthorScope}
-        or (type(site.workspace) in {CoreAuthorScope, OrdinaryCoreAuthorScope}
-            and not isinstance(site.snapshot_directory, Path))
         or (ordinary and (
-            site.receipt_directory != Path("/var/lib/uif-ordinary-author") / site.workspace.issue_id / "receipts"
-            or site.snapshot_directory != Path("/opt/uif-stokowski/ordinary-author") / site.workspace.issue_id / "snapshot"
+            type(site.ordinary_owner) is not OrdinaryAuthorOwner
+            or site.ordinary_owner.scope != site.workspace
+            or not callable(site.ordinary_owner.launch)
+            or (site.ordinary_owner.read_account is not None
+                and not callable(site.ordinary_owner.read_account))
+            or site.systemd is not None or site.snapshot_directory is not None
+            or (site.endpoint.issue_id, site.endpoint.scope_sha256, site.endpoint.client_uid)
+            != (site.workspace.issue_id, site.workspace.scope_sha256, site.workspace.publisher_uid)
+            or site.receipt_directory != Path("/var/lib/uif-ordinary-author") / site.workspace.issue_id / "receipts"
         ))
-        or type(site.systemd) is not TrialAuthorSystemd
-        or len(site.systemd.release_artifacts) != 2
+        or (not ordinary and (
+            site.ordinary_owner is not None or type(site.systemd) is not TrialAuthorSystemd
+            or len(site.systemd.release_artifacts) != 2
+            or (type(site.workspace) is CoreAuthorScope and not isinstance(site.snapshot_directory, Path))
+        ))
     ):
         raise ValueError("Foo trial site lacks exact protected bindings")
     _protected_directory(site.receipt_directory)
-    launch = bind_trial_author_systemd(site.systemd)
+    if ordinary:
+        launch = site.ordinary_owner.launch
+        read_account = site.ordinary_owner.read_account
+    else:
+        launch = bind_trial_author_systemd(site.systemd)
+        read_account = bind_trial_account_systemd(site.systemd)
     if site.snapshot_directory is not None:
         _protected_directory(site.snapshot_directory.parent, private=False)
 
@@ -106,8 +191,13 @@ def bind_foo_trial_site(site, publication):
                     material.rename(snapshot)
         if ordinary:
             intent = read_settlement(publication, site.workspace.workspace)["provider_intent"]
-            if intent["invocation"] != original.invocation:
+            if (intent["invocation"], intent["route_id"], intent["role"]) != (
+                original.invocation, site.workspace.route_id, "author",
+            ):
                 raise UnconfirmedTurn("Ordinary author original changed before launch")
+            offer = ExactOpenRouterOffer(**intent["openrouter_offer"])
+            if (offer.model, offer.role) != (site.workspace.route.model, "author"):
+                raise UnconfirmedTurn("Ordinary author offer differs from its enrolled route")
             return launch(original, source, prompt, offer=intent["openrouter_offer"])
         return launch(original, source, prompt)
 
@@ -203,7 +293,7 @@ def bind_foo_trial_site(site, publication):
     owner = TrialAuthorOwner(site.endpoint.client_uid, reserve, launch_selected, adopt, status, no_start)
     receive = bind_core_trial_receiver(
         site.endpoint, site.workspace, publication, owner,
-        read_account=bind_trial_account_systemd(site.systemd),
+        read_account=read_account,
         verify_before_adopt=verify_generations if ordinary else None,
     )
 
@@ -227,6 +317,13 @@ def receive_foo_trial_socket(site, publication):
     with socket.socket(fileno=3) as connection:
         if connection.family != socket.AF_UNIX or connection.getsockname() != str(site.endpoint.path):
             raise ValueError("Foo trial site received a different socket")
+        if type(site) is OrdinaryAuthorReceiverFactory:
+            peer_pid, peer_uid, _ = struct.unpack("iII", connection.getsockopt(
+                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"),
+            ))
+            if peer_pid <= 0 or peer_uid != site.endpoint.client_uid or installed_core_main_pid() != peer_pid:
+                raise PermissionError("Ordinary author factory peer is not current Native Core")
+            site = select_ordinary_foo_site(site, publication)
         bind_foo_trial_site(site, publication)(connection)
 
 
@@ -251,6 +348,7 @@ from hashlib import file_digest, sha256
 import os
 from pathlib import Path
 import stat
+import struct
 import sys
 from types import ModuleType
 

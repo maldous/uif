@@ -8,7 +8,7 @@ from ..handoff_store import decode, digest, require, wire
 from .launcher import OrdinaryAdmissionCandidate
 from .native_composition import _retain_handoff_original
 from .ordinary_owner_dispatch import _dispatch_root
-from .remote_authority import AccessTransport
+from .remote_authority import is_authority_transport
 from .ordinary_admission_evidence import ApprovedOrdinaryAdmission, AuthenticatedOrdinaryWorkspace
 from .ordinary_admission_reconcile import WorkspaceAbsent
 from .ordinary_provisioning_caller import ReviewedOrdinaryProvisioning, ReviewedOrdinaryWorkspace
@@ -98,7 +98,7 @@ def bind_control_workspace_decision(*, resolve_authorized_plan, observe_native, 
     This action persists a decision for the existing immutable approved plan,
     never writes a workspace or sends a grant, and cannot widen the plan.
     """
-    require(type(control_identity) is AuthorityIdentity and type(transport) is AccessTransport
+    require(type(control_identity) is AuthorityIdentity and is_authority_transport(transport)
             and isinstance(root, Path) and root.is_absolute() and root != Path('/')
             and all(type(uid) is int and 0 <= uid < 2**32-1 for uid in (native_uid, control_uid))
             and native_uid != control_uid and os.geteuid() == control_uid,

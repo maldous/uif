@@ -133,6 +133,26 @@ class NativeGitPublisherTests(IsolatedAsyncioTestCase):
         self.assertEqual(result.turn, self.turn)
         publish.assert_not_awaited()
 
+    async def test_merge_before_lost_ack_recovers_same_original_without_second_write(self):
+        async def publish(_request):
+            # Destination accepted the original; the caller never received its
+            # acknowledgement and must recover it through canonical readback.
+            raise ConnectionError("lost acknowledgement after merge")
+
+        writer = AsyncMock(side_effect=publish)
+        first = NativeGitPublisherSender(self.registered, self.publication, writer)
+        self.publication.observations = ["absent"]
+        with self.assertRaises(UnconfirmedTurn):
+            await first(self.call)
+        self.publication.observations = ["merged"]
+        recovered = register_native_git_publication(
+            self.stage, runner=self.turn.runner, model=self.turn.model, publication=self.publication,
+        )
+        self.assertEqual(recovered, self.registered)
+        result = await NativeGitPublisherSender(recovered, self.publication, writer)(self.call)
+        self.assertEqual(result.turn.invocation, self.operation)
+        writer.assert_awaited_once()
+
     async def test_registration_rejects_non_full_or_mismatched_records(self):
         invalid = []
         source_free = json.loads(json.dumps(self.record))

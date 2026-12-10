@@ -7,12 +7,72 @@ without the initiating agent, an open chat or manual supervision. Use the
 [White Room recovery contract](../white-room/startup-and-recovery.md) for
 implementation, evidence and the applicable authorization boundaries.
 
-## Current Foo production cutover
+## Standalone Foo service
 
-Foo runs one native Stokowski scheduler. Native Linear supplies intake. UIF
-and OffMenu are enabled, and ANQR, CircularQuay, CIX and Cloud are paused. The enabled
-projects share a cap of 64 worker slots. Codex uses the included ChatGPT
-account. The production scheduler and current operating state are native to
+Native Stokowski owns ordinary UIF intake from Linear. Its local Control and
+Native roles use the Foo Unix authority. Provider selection is per model-using
+stage. A qualified inference provider can come and go independently of the
+scheduler. Morgan and Cloudflare control-plane services are outside this
+runtime. A protected publisher performs Git operations after independent
+review. The ordinary workflow verifies the Linear outcome and releases the
+original reservation before admitting a waiting issue.
+
+On 10 December 2026 at 09:35 UTC the service was running with all six project
+lanes paused, zero occupied slots and zero queued issues. Seven settling
+originals and two held retries survived. Assess had six provider candidates.
+Author had zero enrolled candidates. Inspect the effective unit, selected
+launcher, provider roles and application snapshot again when operating on Foo.
+The staged Author tools need an independently enrolled sender and an exact
+writable grant for the fresh issue. [Provider readback](https://linear.app/maldous/issue/UIF-1390#comment-992d0a90-7a96-42ca-8b0d-921b6c2960c8)
+
+At 10:36 UTC Foo installed the paused provider-startup release from
+`6c282bf86fdf04fd545ae40d854553f616743b1c`. Native started with all twelve
+selected file digests verified. Control and the local authority kept their
+original processes. The replacement reported three fresh Assess candidates,
+two successful reader observations and one held row. All six lanes remained
+paused, with the same seven settling originals and two held retries.
+The live Author roster was empty. [Deployment and readback](https://linear.app/maldous/issue/UIF-1359#comment-e5e9fbf4-d221-406c-8160-7f8a088b5d2b)
+
+### Bringing ordinary UIF delivery online
+
+The first two jobs are [UIF-1382](https://linear.app/maldous/issue/UIF-1382)
+and [UIF-1383](https://linear.app/maldous/issue/UIF-1383). Re-read both
+issues, their dependencies and current owners before admission. Use the launch
+limit issue first and the recovery documentation issue as the waiting job
+while each remains relevant. If either has already been delivered, select
+another eligible ordinary UIF issue in Linear and record the reason there.
+
+| Work that can run in parallel | Finished when |
+| --- | --- |
+| Provider owner and Native runtime connect the current model catalogue to each model-using workflow state. | Assess, writable Author and independent Review each select a qualified account, model and capability set. Removing a model withdraws new reservations and preserves in-flight originals. Control, Git and tracker effects use their existing deterministic paths. |
+| Control and workspace owners bind the first issue's source, allowed paths, private writer and grant. | The selected Author can change the approved files checked out from the admitted base. The same claim and exact resulting commit pass into independent review. |
+| Delivery owners connect independent review, protected Git publication, Linear reporting and terminal settlement. | A reviewer from an independent lineage accepts the candidate. The protected publisher verifies the merged commit, and Native reads the matching Linear report and terminal outcome for the original issue. [Delivery bindings](native-delivery-binding.md) |
+| The release owner prepares the paired launcher and selector for the currently installed Foo stage. | Independent readback matches the new release and its role bindings. Recovery restores the previous selection while preserving all current claims and held originals. The existing restoration runbook carries the private inputs. |
+
+One release writer installs the verified selection with lanes paused. Re-read
+the effective unit, Native and Control listeners, selected workflow, fresh
+roster, occupied slots and every held original. Enable only UIF for the first
+job, with one available UIF slot; leave the second eligible and waiting. Follow
+the first job through the configured workflow and read back its reviewed Git
+result, Linear report, Done state and slot release. Observe whether that
+release admits the waiting issue automatically. If an outcome is unknown,
+reconcile its existing original before another submission. Resolve the waiting
+issue's checkout from the current `develop` after the first merge. Expand UIF capacity
+only after the two issue histories demonstrate unattended pickup and refill.
+Record the production receipts on [UIF-1359](https://linear.app/maldous/issue/UIF-1359).
+
+The 10 December unit readback had `Restart=no`. To qualify unattended
+recovery, exercise the supported restart with an original in flight, read its
+outcome after reconstruction, and verify that neither the provider call nor
+publication repeats. Select and demonstrate the standalone supervisor's
+automatic recovery policy before reporting continuous service.
+
+## 3 December 2026 cutover
+
+Foo ran one native Stokowski scheduler. Native Linear supplied intake. UIF
+and OffMenu were enabled, and ANQR, CircularQuay, CIX and Cloud were paused. The enabled
+projects shared a cap of 64 worker slots. Codex used the included ChatGPT
+account. The production scheduler and operating state were native to
 Stokowski. Retain earlier orchestration and claim records as historical custody.
 Stokowski routes independent review, settles outcomes and refills capacity
 from eligible work. Keep the existing credential isolation in place and omit
@@ -49,7 +109,8 @@ their own operation receipts. [Terminal activation receipt](https://windmill.ald
   terminal settlement in Linear. An open PR is an intermediate milestone.
 
 The remaining sections describe the broader service contract and earlier
-rollout designs. Use this section for the current Foo production topology.
+rollout designs. Use the [standalone service edition](#standalone-foo-service)
+for UIF on Foo.
 
 ### Deterministic supervision surface
 

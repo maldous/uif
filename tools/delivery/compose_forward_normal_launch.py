@@ -16,7 +16,7 @@ from render_protected_polling_workflow import (
 
 from commissioned_normal_service import check_normal_stage, normal_entry_pins
 from compose_remote_native_launch import (
-    MAIN_HEADER, NORMAL_ADAPTER_CHECK, NORMAL_NATIVE_SOURCE_CHECK, render_startup,
+    MAIN_HEADER, NORMAL_ADAPTER_CHECK, NORMAL_NATIVE_SOURCE_CHECK, render_startup, parse_local_authority_socket,
 )
 
 
@@ -198,6 +198,27 @@ def _bind_selected_native_role(prefix, binding):
         finally:
             owner._load_workflow = _ordinary_load_workflow
 ''')
+    if binding['manifest'] == '/etc/uif/ordinary-uif1348/native-role.json':
+        ready = "        try:\n            return await _native_owner_start(owner)\n"
+        if registered.count(ready) != 1:
+            raise ValueError('unrecognized UIF Native lifecycle')
+        registered = registered.replace(ready, '''        try:
+            if owner.project_name != 'UIF':
+                return await _native_owner_start(owner)
+            from uif.stokowski_cloudflare.assess_observer_lifecycle import mount_native_assess_observers
+            import subprocess as _observer_process
+
+            def _owner_pid(service):
+                return int(_observer_process.check_output(
+                    ('/usr/bin/systemctl', 'show', '-p', 'MainPID', '--value', service),
+                    text=True, timeout=3).strip())
+
+            with mount_native_assess_observers(
+                    composition=_RemoteComposition, publication=publication, owner=owner,
+                    control_pid=lambda: _owner_pid('uif1348-control.service'),
+                    broker_pid=lambda: _owner_pid('uif-local-authority-candidate.service')):
+                return await _native_owner_start(owner)
+''')
     return registered.replace(entry, f'''{config}        from uif.stokowski_cloudflare.ordinary_role_launch import serve_selected_native_role
         with serve_selected_native_role(composition=_RemoteComposition, **{options!r}):
             runpy.run_module("stokowski",run_name="__main__")
@@ -205,7 +226,7 @@ def _bind_selected_native_role(prefix, binding):
 
 
 def compose(source, stage, pins, *, commissioned_source, managed_codex_pin, polling=None,
-            ordinary_owner_ports_pin=None, ordinary_native_role=None):
+            ordinary_owner_ports_pin=None, ordinary_native_role=None, local_socket=None):
     if sha256(source).hexdigest() != PREIMAGE:
         raise ValueError('Unrecognized #216 commissioned launcher bytes')
     stage = check_normal_stage(stage)
@@ -231,9 +252,9 @@ def compose(source, stage, pins, *, commissioned_source, managed_codex_pin, poll
         raise ValueError('Unrecognized #216 stage reference')
     if polling is not None:
         prefix = bind_polling_workflow(prefix, stage, **polling)
-    startup = render_startup(stage, pins, normal_entry_pins(stage, *commissioned_source),
+    startup = render_startup(stage, pins, normal_entry_pins(stage, *commissioned_source, local_socket=local_socket),
                              NORMAL_NATIVE_SOURCE_CHECK, NORMAL_ADAPTER_CHECK,
-                             repr(Path(stage).name), managed_codex_pin)
+                             repr(Path(stage).name), managed_codex_pin, local_socket=local_socket)
     if ordinary_owner_ports_pin is not None:
         if polling is None:
             raise ValueError('ordinary owner ports require reviewed polling scope')
@@ -368,6 +389,7 @@ def main():
     parser.add_argument('--ordinary-owner-ports-sha256', metavar='REVIEWED_SHA256')
     parser.add_argument('--ordinary-native-role', metavar='REVIEWED_BINDING_JSON')
     parser.add_argument('--ordinary-native-role-sha256', metavar='REVIEWED_SHA256')
+    parser.add_argument('--local-authority-socket', nargs=3, metavar=('PATH', 'PEER_UID', 'DIRECTORY_UID'))
     args = parser.parse_args()
     if (args.polling_inputs is None) != (args.polling_inputs_sha256 is None):
         parser.error('--polling-inputs and --polling-inputs-sha256 are required together')
@@ -380,7 +402,8 @@ def main():
     pins = (args.launcher_pin, args.composition_pin, args.transport_pin,
             args.source_pin, args.native_pin, args.turn_pin)
     kwargs = {'commissioned_source': args.commissioned_source,
-              'managed_codex_pin': args.managed_codex_pin}
+              'managed_codex_pin': args.managed_codex_pin,
+              'local_socket': parse_local_authority_socket(args.local_authority_socket)}
     if args.polling_inputs is None:
         rendered = compose(Path(args.preimage).read_bytes(), args.stage, pins, **kwargs)
         with Path(args.output).open('xb') as stream:

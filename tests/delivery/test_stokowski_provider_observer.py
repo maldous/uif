@@ -95,6 +95,20 @@ class NativeProviderObserverTest(unittest.IsolatedAsyncioTestCase):
         healthy.read.assert_awaited_once()
         other.read.assert_awaited_once()
 
+    async def test_native_stage_capabilities_cannot_be_omitted_by_owner_projection(self):
+        self.stage = replace(self.stage, required_capabilities=frozenset({"structured-report"}))
+        capable = self.adapter(self.route, capabilities=lambda evidence, request: frozenset())
+        discovery = self.discovery(capable)
+        owner = AsyncMock(return_value=self.request(self.route))
+        observe = bind_provider_observer(discovery, owner)
+
+        async def action():
+            snapshot = await observe(self.stage)
+            self.assertEqual(snapshot.required_capabilities, self.stage.required_capabilities)
+            self.assertIsNone(self.selected(snapshot).route)
+
+        await self.exercise(discovery, action)
+
     async def test_enrollment_is_exact_and_changes_without_static_model_list(self):
         current = self.adapter(self.route)
         additional = replace(self.route, route_id="updated", model="future/new-version:free")

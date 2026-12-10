@@ -37,6 +37,18 @@ class ModelResult:
     stock_author_proof: "StockNativeAuthorProof | None" = None
 
 
+@dataclass(frozen=True)
+class OpenAIAssessTerminalFailure:
+    """Authenticated read of an exact owner's retained terminal HTTP exchange."""
+
+    turn: TurnKey
+    attempt_key: str
+    original: str
+    http_status: int
+    response_sha256: str
+    reason: str
+
+
 class Unavailable(Exception):
     """No client was invoked."""
 

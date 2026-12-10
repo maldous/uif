@@ -48,6 +48,11 @@ Reuse accepted stages, current remote source and compatible checkpoint/operation
 evidence; preserve dirty work and custody. A quota reset or a green comparator
 never grants a claim, replays a session or authorizes publication.
 
+For standalone Stokowski on Foo, use the [native service edition](docs/operations/business-as-usual.md#standalone-foo-service).
+Native Linear supplies work. The Foo Control and Native roles own admission
+and settlement through the local authority. Apply the following cross-host
+coordination rules only to work selected for that edition.
+
 The [business-as-usual service contract](docs/operations/business-as-usual.md)
 defines unattended continuous delivery without this chat and the required live
 acceptance evidence.

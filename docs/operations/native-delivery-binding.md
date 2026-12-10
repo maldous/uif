@@ -1,0 +1,84 @@
+# Native Foo delivery bindings
+
+`MixedRoutingRelease.delivery_ports` mounts existing protected delivery owners
+independently of the selected Author. It does not issue stage grants, prepare a
+workspace, enable intake or grant repository/Linear access. Installation retains
+the existing single rollout writer and all paused and uncertain originals.
+
+The protected site supplies `FooDeliveryPorts` from
+`uif.stokowski_foo_delivery_site`. Each `FooIndependentReviewer` supplies an
+already enrolled `Adapter`, an exact selected read-only sender and an
+authenticated retained-author resolver. The resolver returns
+`EnrolledAuthorLineage(route)` for a hosted author, or the existing stock Author
+port. It must resolve the retained original even when that Author model has
+disappeared from the current catalogue. A current model listing cannot supply
+that enrollment. The existing native workspace receipt and complete candidate
+checks still run before and after review. Reviewer lineage must satisfy the
+existing account, model, credential and session independence checks.
+
+For changing membership on an existing enrolled reviewer account, supply
+`FooDeliveryPorts.reviewer_sources` with `FooDynamicReviewer` owners. Their
+complete role-qualified snapshots enter the existing `QualifiedModelRoster`
+through its normal discovery lifecycle. An empty snapshot withdraws new
+admission; unknown evidence expires without inventing an empty result. Dropping
+or returning a model does not replace a previously reserved original. The
+existing `authorize_dynamic_routes` callback must explicitly admit Review as
+well as any other enrolled roles. No additional scheduler or catalogue-based
+enrollment is created.
+
+`FooGitPublisher` supplies its enrolled adapter, the existing
+`GitHubPublisherExecutionBinding`, revision-bound `UIFCheckRequirementsSource`
+and authenticated exclusive repository-custody callback. It uses the existing
+`NativeGitPublisherSender` and protected `GitHubCliPublisher`. It keeps the
+publication intent's operation and canonically reads an existing merge instead
+of repeating a write after an acknowledgement is lost. A conflicting, changed
+or uncertain historical original remains held. Git publication does not prove
+the terminal Linear state.
+
+The selected site explicitly supplies `native_stage_policies` and
+`native_managed_projects=frozenset({'UIF'})`; the runner verifies declared roles
+and actual Core custody. Reviewer aliases retain their exact checkpoint state,
+Author settlement target and operation; they do not rewrite a checkpoint into
+another stage. Other configured projects retain their selected behavior.
+
+The local authority can optionally mount its existing exact-original Linear
+comment sender. The protected receiver envelope adds:
+
+```json
+{"local_effects":{"schema":"uif.foo-local-linear-comment-binding/1","linear_credential":"linear-api-key"}}
+```
+
+The named credential must already be supplied to the root-owned engine through
+the service's systemd credential directory. The engine checks protected file
+custody, accepts only its fixed authenticated Linear GraphQL origin, and retains
+the existing grant, operation, deterministic destination identity and durable
+receipt checks. The receiver opens only `/v1/linear/comment`,
+`/v1/linear/receipt` and `/v1/original` for this mount. Missing binding keeps
+physical egress closed; no provider inference or upload transport is enabled.
+Host networking and actual credential-owner enrollment must be qualified by the
+rollout owner. Neither token presence nor this source establishes that result.
+
+The ordinary issue-to-Done path additionally requires a real independently
+enrolled terminal owner. The historical `/v1/linear/state` and boolean tracker
+update remain refused without that supported binding. Use the dedicated
+[native terminal settlement contract](native-terminal-settlement.md), preserving
+the same original across restart and independently reading the destination.
+
+### Reproducing the joined qualification
+
+From the UIF checkout on Foo, run the following with the project's Python
+environment and Node 24. The fixture uses temporary Git workspaces and SQLite
+storage, starts its own Unix socket, and verifies the selected Core source.
+
+```sh
+PYTHONPATH=src:tests/delivery python3 -m unittest -v test_stokowski_full_native_delivery
+```
+
+One case exercises the real native scheduler with one UIF slot and two waiting
+issues. It writes a candidate, checks it with an independent reviewer, runs
+the protected publisher, records the terminal state and admits the second
+issue on the next scheduler tick. Provider replies and external GitHub and
+Linear effects are local fixtures. A second case exercises the same-claim
+Control handoff through the local receiver and SQLite authority. Use the
+production issue and destination receipts separately when qualifying live
+operation.

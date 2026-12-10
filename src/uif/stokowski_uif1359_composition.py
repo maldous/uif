@@ -109,6 +109,17 @@ class ProtectedPublisherPort:
 
 
 @dataclass(frozen=True)
+class EnrolledAuthorLineage:
+    """A protected owner resolves the exact sealed author, independently of selection.
+
+    This is not catalogue evidence or a writable grant. The normal native
+    workspace receipt and candidate checks below remain required for review.
+    """
+
+    route: ProviderRoute
+
+
+@dataclass(frozen=True)
 class UIF1359CompositionPorts:
     """All route descriptors are injected; this object is not a static roster."""
 
@@ -208,6 +219,73 @@ def _publisher_port_matches(port: ProtectedPublisherPort, stage: NativeStage, ro
     )
 
 
+async def reserve_openrouter_author_sender(stage, choice, *, port):
+    """Reserve only the selected existing OpenRouter author original."""
+    route = choice.route if type(choice) is PoolSelection else None
+    if type(route) is not ProviderRoute or type(port) is not OpenRouterAuthorPort:
+        return None
+    if not _author_port_matches(port, stage, route):
+        return None
+    operation = _operation(choice, route)
+    evidence = await port.evidence_for(choice.observation)
+    if not admissible(
+        port.admission_route, evidence, now=port.clock(),
+        observed_binary_sha256=port.observed_binary_sha256,
+        observed_configuration_sha256=port.observed_configuration_sha256,
+    ):
+        return None
+
+    async def invoke(call: ModelCall) -> ModelResult:
+        if call.stage != stage or call.assert_current is None:
+            raise Unavailable("OpenRouter author call lost native custody")
+        # Core records its provider intent only after its own current-stage
+        # fence.  Recheck immediately before the one admitted process call.
+        await call.assert_current()
+        author_stage = stage
+        if stage.permission_mode == "plan" and (
+            port.writable_stage == stage
+            or (port.is_writable_stage is not None and port.is_writable_stage(stage))
+        ):
+            if port.source_authority is None:
+                raise Unavailable("Writable source authority is unavailable")
+            author_stage = replace(stage, permission_mode="workspace-write")
+        prepared = None
+        if author_stage.permission_mode in {"auto", "workspace-write"}:
+            authority = await port.source_authority(call)
+            prepared = await prepare_author_workspace(
+                stage.workspace, author_stage, call.turn, route, authority, call.assert_current,
+                max_file_bytes=1024 * 1024,
+            )
+        async def execute(command):
+            if port.execute_original is not None:
+                return await port.execute_original(call, command)
+            return await port.execute(command)
+
+        result = await run_opencode_turn(
+            call.turn,
+            original=call.turn,
+            selected=(route.client, route.model),
+            route=port.admission_route,
+            evidence=evidence,
+            now=port.clock(),
+            observed_binary_sha256=port.observed_binary_sha256,
+            observed_configuration_sha256=port.observed_configuration_sha256,
+            prompt=call.prompt,
+            max_output_tokens=port.max_output_tokens,
+            transport=port.transport,
+            permission_mode=author_stage.permission_mode,
+            workspace=stage.workspace,
+            original_selection=None,
+            execute=execute,
+        )
+        if prepared is not None:
+            receipt = await capture_author_postimage(prepared, result, call.assert_current)
+            result = replace(result, author_receipt=receipt)
+        return result
+
+    return ReservedSender(stage, route.route_id, route.client, route.model, operation, invoke)
+
+
 async def reserve_uif1359_sender(
     stage: NativeStage,
     choice: PoolSelection,
@@ -231,67 +309,7 @@ async def reserve_uif1359_sender(
         raise Unavailable("UIF-1359 composition requires a selected route")
 
     if stage.role == "author":
-        port = ports.author
-        if not _author_port_matches(port, stage, route):
-            return None
-        operation = _operation(choice, route)
-        evidence = await port.evidence_for(choice.observation)
-        if not admissible(
-            port.admission_route, evidence, now=port.clock(),
-            observed_binary_sha256=port.observed_binary_sha256,
-            observed_configuration_sha256=port.observed_configuration_sha256,
-        ):
-            return None
-
-        async def invoke(call: ModelCall) -> ModelResult:
-            if call.stage != stage or call.assert_current is None:
-                raise Unavailable("OpenRouter author call lost native custody")
-            # Core records its provider intent only after its own current-stage
-            # fence.  Recheck immediately before the one admitted process call.
-            await call.assert_current()
-            author_stage = stage
-            if stage.permission_mode == "plan" and (
-                port.writable_stage == stage
-                or (port.is_writable_stage is not None and port.is_writable_stage(stage))
-            ):
-                if port.source_authority is None:
-                    raise Unavailable("Writable source authority is unavailable")
-                author_stage = replace(stage, permission_mode="workspace-write")
-            prepared = None
-            if author_stage.permission_mode in {"auto", "workspace-write"}:
-                authority = await port.source_authority(call)
-                prepared = await prepare_author_workspace(
-                    stage.workspace, author_stage, call.turn, route, authority, call.assert_current,
-                    max_file_bytes=1024 * 1024,
-                )
-            async def execute(command):
-                if port.execute_original is not None:
-                    return await port.execute_original(call, command)
-                return await port.execute(command)
-
-            result = await run_opencode_turn(
-                call.turn,
-                original=call.turn,
-                selected=(route.client, route.model),
-                route=port.admission_route,
-                evidence=evidence,
-                now=port.clock(),
-                observed_binary_sha256=port.observed_binary_sha256,
-                observed_configuration_sha256=port.observed_configuration_sha256,
-                prompt=call.prompt,
-                max_output_tokens=port.max_output_tokens,
-                transport=port.transport,
-                permission_mode=author_stage.permission_mode,
-                workspace=stage.workspace,
-                original_selection=None,
-                execute=execute,
-            )
-            if prepared is not None:
-                receipt = await capture_author_postimage(prepared, result, call.assert_current)
-                result = replace(result, author_receipt=receipt)
-            return result
-
-        return ReservedSender(stage, route.route_id, route.client, route.model, operation, invoke)
+        return await reserve_openrouter_author_sender(stage, choice, port=ports.author)
 
     if stage.role == "review":
         port = ports.reviewer
@@ -409,15 +427,14 @@ async def native_review_context(
     call: ModelCall,
     review: NativeReviewReservation,
     review_receipt: RouteAvailability,
-    author_port: OpenRouterAuthorPort | StockNativeAuthorPort,
+    author_port: OpenRouterAuthorPort | StockNativeAuthorPort | EnrolledAuthorLineage,
 ) -> ReviewContext:
     """Derive candidate and writer lineage from protected Core settlement bytes."""
     if type(call) is not ModelCall or type(review) is not NativeReviewReservation:
         raise Unavailable("Native review inputs are unavailable")
     if (
         call.stage != review.stage
-        or (call.stage.stage, call.stage.role, call.stage.permission_mode)
-        != ("independent-review", "review", "plan")
+        or (call.stage.role, call.stage.permission_mode) != ("review", "plan")
         or type(review_receipt) is not RouteAvailability
         or review_receipt.route.client != call.turn.runner
     ):
@@ -430,7 +447,7 @@ async def native_review_context(
     issue, stage = review.issue, review.stage
     expected_checkpoint = {
         "issue": issue.identifier, "issue_id": issue.id,
-        "state": "independent-review", "run": stage.run,
+        "state": stage.stage, "run": stage.run,
         "scope_sha256": stage.scope_sha256, "invocation": checkpoint.get("invocation"),
         "human_context_sha256": publication.human_context(comments),
     }
@@ -450,6 +467,9 @@ async def native_review_context(
     if stock_author:
         if author_route != author_port.route or checkpoint.get("kind") != "git":
             raise Unavailable("Settled stock writer does not bind this Git candidate")
+    elif type(author_port) is EnrolledAuthorLineage:
+        if author_port.route != author_route or author_route.provider == "codex":
+            raise Unavailable("Settled author route is not the enrolled author identity")
     elif type(author_port) is not OpenRouterAuthorPort or not _author_port_identity_matches(author_port, author_route):
         raise Unavailable("Settled author route is not the enrolled author identity")
     if (
@@ -457,10 +477,9 @@ async def native_review_context(
         or settlement.get("identifier") != issue.identifier
         or settlement.get("scope_sha256") != stage.scope_sha256
         or settlement.get("run") != stage.run
-        or settlement.get("state") != "investigate"
         or settlement.get("kind") != "worker"
         or settlement.get("phase") != "complete"
-        or settlement.get("target") != "independent-review"
+        or settlement.get("target") != stage.stage
         or settlement.get("report_posted") is not True
         or type(settlement.get("session_id")) is not str
         or not settlement["session_id"]
