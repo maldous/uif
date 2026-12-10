@@ -84,6 +84,8 @@ def target(member):
         return SELECTION
     if re.fullmatch(r'assess/ordinary_assessment_site[.][a-z0-9_-]+[.]py', member):
         return MAINTENANCE / Path(member).name
+    if member == 'package/stokowski_cloudflare/native_workspace_preparation.py':
+        return PACKAGE / 'stokowski_cloudflare/native_workspace_preparation.py'
     # Only Python modules in this existing UIF package. No arbitrary absolute,
     # adjacent-package, filesystem, service-unit or authority receiver targets.
     if re.fullmatch(r'package/(?:stokowski_cloudflare/)?(?:stokowski_[a-z0-9_]+|provider_pool|native_composition|launcher|ordinary_grant_caller)[.]py', member):
