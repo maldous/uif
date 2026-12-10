@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import ANY, AsyncMock, Mock, patch
 
 from uif.effect_authority import Scope, SourcePin
 from uif.quota_handoff import LinearKey
@@ -112,7 +112,8 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
                          Owner._resume_settlement)
         self.owner = Owner()
 
-    def mount(self, *, enable_author=True, assess_only=True, enable_continuation=True):
+    def mount(self, *, enable_author=True, assess_only=True, enable_continuation=True,
+              allow_assess_admission=False, owners_ready=True):
         protected = patch("uif.stokowski_cloudflare.launcher._protected_json", return_value=self.cfg)
         protected.start()
         self.addCleanup(protected.stop)
@@ -122,10 +123,14 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
                             settle_author_dispatch=self.terminal) if enable_author else {}
         if enable_author and not assess_only and enable_continuation:
             author_ports['continue_author_dispatch'] = self.terminal
+            author_ports['normal_delivery_ready'] = lambda project, issue_id, scope: (
+                owners_ready and project == 'UIF' and issue_id == self.issue.id
+                and scope == self.author.assignment.scope_sha256)
         with patch("uif.stokowski_cloudflare.launcher.install_native_runner") as runner:
             configure(SimpleNamespace(), self.orchestration, self.publication,
                       policy=Path("/unused"), database=Path(scratch.name)/"fixture.sqlite",
-                      authority_lifecycle=self.lifecycle, assess_only=assess_only, **author_ports)
+                      authority_lifecycle=self.lifecycle, assess_only=assess_only,
+                      allow_assess_admission=allow_assess_admission, **author_ports)
         return runner.call_args.kwargs["authorize_turn"]
 
     async def test_normal_todo_uses_exact_author_binding_with_codex_unavailable(self):
@@ -146,7 +151,7 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
         await self.owner._tasks[self.issue.id]
         self.assertEqual(self.events, ["enrolled-binding", "native-dispatch", "investigate"])
         self.terminal.assert_awaited_once_with(self.owner, self.issue,
-                                              self.owner.running[self.issue.id], self.author)
+                                              self.owner.running[self.issue.id], self.author, ANY)
         self.lifecycle.assess_only_admission.assert_not_called()
         for hook in self.defaults:
             hook.assert_not_called()
@@ -179,7 +184,7 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
         self.owner._uif_request_refill.assert_not_called()
         attempt = self.owner.running[self.issue.id]
 
-        async def complete(owner, issue, retained, admission):
+        async def complete(owner, issue, retained, admission, resume_native):
             self.assertIs(retained, attempt)
             retained.settlement_record.update(phase="complete", scoped_delivery_release_sha256="a" * 64)
             owner.running.pop(issue.id)
@@ -192,6 +197,15 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
     async def test_normal_issue_holds_without_enrolled_full_delivery_continuation(self):
         self.lifecycle.managed_codex = None
         self.mount(assess_only=False, enable_continuation=False)
+        self.assertFalse(self.owner._is_eligible(self.issue))
+        self.assertIsNone(self.owner._dispatch(self.issue))
+        self.admit.assert_not_called()
+        self.bind.assert_not_called()
+        self.terminal.assert_not_called()
+
+    async def test_normal_author_holds_before_spend_when_downstream_owner_is_absent(self):
+        self.lifecycle.managed_codex = None
+        self.mount(assess_only=False, owners_ready=False)
         self.assertFalse(self.owner._is_eligible(self.issue))
         self.assertIsNone(self.owner._dispatch(self.issue))
         self.admit.assert_not_called()
@@ -242,7 +256,14 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
         self.assertEqual(self.events, [])
 
     async def test_assess_stays_on_existing_native_admission_and_exit(self):
-        self.mount()
+        await self._exercise_existing_assess_admission()
+
+    async def test_source_selected_normal_mode_preserves_genuine_assess_without_codex(self):
+        self.lifecycle.managed_codex = None
+        await self._exercise_existing_assess_admission(normal=True)
+
+    async def _exercise_existing_assess_admission(self, *, normal=False):
+        self.mount(assess_only=not normal, allow_assess_admission=normal, enable_author=not normal)
         self.issue.state = "Todo"
         record = {"project": "UIF", "scope_sha256": self.author.assignment.scope_sha256,
                   "attempt": "approved-assess", "read_paths": [], "write_roots": []}

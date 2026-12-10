@@ -13,7 +13,7 @@ from .effect_authority import pinned_sha
 from .handoff_store import digest, require
 from .stokowski_cloudflare.native_composition import _handoff_directory
 from .stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial, _transport
-from .stokowski_cloudflare.ordinary_grant_caller import FixedOrdinaryGrantCaller
+from .stokowski_cloudflare.ordinary_grant_caller import FixedOrdinaryGrantCaller, StandingFirstOrdinaryGrantCaller
 from .stokowski_cloudflare.ordinary_owner_dispatch import mount_workspace_intake, mount_workspace_observer
 from .stokowski_cloudflare.ordinary_owner_transport import _ADMISSION, owner_ingress
 from .stokowski_cloudflare.ordinary_provisioning_caller import ReviewedOrdinaryWorkspace
@@ -30,7 +30,7 @@ _REPO = "1447590493"
 
 
 def bind_enrolled_foo_writable_control(*, material, read_approved_plan, pin_approved_plan,
-                                       observe_issue, observe_source, observe_only=False):
+                                       observe_issue, observe_source, observe_only=False, normal_delivery=False):
     """Use Control's selected authority transport and same-original journal.
 
     Retained grant journals are separate from root-owned workspace admission
@@ -39,7 +39,7 @@ def bind_enrolled_foo_writable_control(*, material, read_approved_plan, pin_appr
     the already-existing private journal and never creates it.
     """
     require(type(material) is FooControlMaterial and "UIF" in material.workspace_roots
-            and type(observe_only) is bool,
+            and type(observe_only) is bool and type(normal_delivery) is bool,
             "writable_foo_control_material")
     transport = _transport(material)
     root = material.decision_root
@@ -71,7 +71,8 @@ def bind_enrolled_foo_writable_control(*, material, read_approved_plan, pin_appr
                     os.fsync(fd)
             finally:
                 os.close(opened)
-        return FixedOrdinaryGrantCaller(
+        caller_type=StandingFirstOrdinaryGrantCaller if normal_delivery else FixedOrdinaryGrantCaller
+        return caller_type(
             transport, control_identity=material.control_identity,
             installation_sha256=material.installation_sha256, original_directory=root / name,
         )
@@ -86,6 +87,7 @@ def bind_enrolled_foo_writable_control(*, material, read_approved_plan, pin_appr
         read_approved_plan=read_approved_plan, pin_approved_plan=pin_approved_plan,
         observe_issue=observe_issue, observe_source=observe_source,
         grant_caller_for=grant_caller_for, observe_only=observe_only,
+        **({"normal_delivery":True} if normal_delivery else {}),
     )
 
 
@@ -159,7 +161,7 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
         observe_source=observe_source,
     )
 
-    def control(*, material, observe_issue, observe_only=False):
+    def control(*, material, observe_issue, observe_only=False, normal_delivery=False):
         require(type(material) is FooControlMaterial
                 and material.installation_sha256 == installation
                 and material.workspace_roots.get("UIF") == workspace_root,
@@ -168,6 +170,7 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
             material=material, read_approved_plan=policy.read_plan,
             pin_approved_plan=policy.read_pin, observe_issue=observe_issue,
             observe_source=observe_source, observe_only=observe_only,
+            **({"normal_delivery":True} if normal_delivery else {}),
         )
 
     def native(*, native_uid, control_uid, release_sha256, journal_root,

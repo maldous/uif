@@ -56,7 +56,7 @@ def build_author_ports(*, composition, orchestration, publication):
     inputs = site["build_enrolled_author_inputs"](
         composition=composition, orchestration=orchestration, publication=publication)
     required = {{"read_control_decision", "observe_workspace", "senders"}}
-    if type(inputs) is not dict or set(inputs) - {{"prepared_author"}} != required:
+    if type(inputs) is not dict or set(inputs) - {{"prepared_author", "continue_dispatch", "normal_delivery_ready", "normal_delivery_restore", "read_retained_control_decision"}} != required:
         raise ValueError("Enrolled Author owner did not return its typed ports")
     builder = bind_pinned_foo_author_site(
         manifest=_MANIFEST, manifest_sha256={manifest_sha256!r},

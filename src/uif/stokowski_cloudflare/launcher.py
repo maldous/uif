@@ -311,7 +311,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
               open_fenced_connection=None, allows_native_dispatch=None, authority_lifecycle=None,
               provider_discovery=None, ordinary_owner_admission=None, assess_only=False,
               author_admission=None, bind_author_dispatch=None, settle_author_dispatch=None,
-              continue_author_dispatch=None):
+              continue_author_dispatch=None, allow_assess_admission=False,
+              normal_delivery_ready=None):
     """Bind existing native ports from the protected launch composition.
 
     The optional asynchronous ordinary-admission port selects the enrolled
@@ -333,6 +334,9 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     if (type(assess_only) is not bool or (assess_only and (
             not managed_only or not callable(getattr(authority_lifecycle, 'assess_only_admission', None))))):
         raise ValueError('Assess-only mode requires the protected Native admission reader')
+    if (type(allow_assess_admission) is not bool or allow_assess_admission and (
+            not managed_only or not callable(getattr(authority_lifecycle, 'assess_only_admission', None)))):
+        raise ValueError('Normal Assess requires the protected Native admission reader')
     author_ports = (author_admission, bind_author_dispatch, settle_author_dispatch)
     protect_author_settlement = all(
         iscoroutinefunction(getattr(orchestration.Orchestrator, name, None))
@@ -351,6 +355,10 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             or not (iscoroutinefunction(continue_author_dispatch)
                     or iscoroutinefunction(getattr(continue_author_dispatch, '__call__', None))))):
         raise ValueError('Normal Author delivery requires its enrolled asynchronous continuation')
+    if normal_delivery_ready is not None and (
+            not callable(normal_delivery_ready) or iscoroutinefunction(normal_delivery_ready)
+            or iscoroutinefunction(getattr(normal_delivery_ready, '__call__', None))):
+        raise ValueError('Normal delivery requires an enrolled read-only owner readiness observer')
     owner_admit_batch = getattr(ordinary_owner_admission, 'batch', None)
     if ordinary_owner_admission is not None:
         if (not managed_only
@@ -423,7 +431,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         if managed_only:
             if (authority_lifecycle.remote.routes
                     or authority_lifecycle.managed_codex is None
-                    and not all(callable(port) for port in author_ports)):
+                    and not all(callable(port) for port in author_ports)
+                    and not allow_assess_admission):
                 raise ValueError('Native authority requires an installed scoped sender binding')
         elif mode != 'cloudflare' or strict_routes != authority_lifecycle.remote.routes:
             raise ValueError('Remote authority requires the exact protected OffMenu route')
@@ -998,7 +1007,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     def select_admin_author(owner, issue):
         """Before taking a claim, re-read exact enrolled writable source."""
         if (author_admission is None or owner.project_name != 'UIF'
-                or not assess_only and continue_author_dispatch is None
+                or not assess_only and (continue_author_dispatch is None or normal_delivery_ready is None)
                 or owner.pool is None or owner.pool.is_paused(owner.project_name)
                 or orchestration.state_key(issue.state) not in (
                     {orchestration.state_key(owner.cfg.linear_states.active)} if assess_only else
@@ -1020,6 +1029,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             return None
         scope = publication.scope(issue)
         try:
+            if not assess_only and normal_delivery_ready(owner.project_name, issue.id, scope) is not True:
+                return None
             admission = author_admission(owner.project_name, issue.id, scope)
             if (type(admission) is WritableNativeAuthorAdmission
                     and (admission.project, admission.issue_identifier, admission.assignment.scope.key.issue_id,
@@ -1038,6 +1049,10 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 and owner.project_name in projects and native_allowed(owner, issue, selecting=True)
                 and select_admin_author(owner, issue) is not None):
             return True
+        if (not assess_only and allow_assess_admission and kwargs.get('retry_entry') is None
+                and owner.project_name in projects and native_allowed(owner, issue, selecting=True)
+                and select_admin_assessment(owner, issue) is not None):
+            return True
         if assess_only:
             return (kwargs.get('retry_entry') is None and owner.project_name in projects
                     and native_allowed(owner, issue, selecting=True)
@@ -1052,6 +1067,9 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         if (owner.project_name not in projects or not native_allowed(owner, issue, selecting=True)
                 or not original_eligible(owner, issue, **kwargs)):
             return False
+        continuation = select_normal_delivery_stage(owner, issue)
+        if continuation is not None:
+            return True
         if restore_completed_successor(owner, issue, owner._issue_state_runs.get(issue.id)) is False:
             return False
         stages = admissions(owner, issue)
@@ -1087,6 +1105,32 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 and not any(key in record for key in ('project_intake', 'automatic_author',
                                                       'source_candidate_sha256', 'review_of'))
                 and not record['read_paths'] and not record['write_roots'])
+
+    def select_normal_delivery_stage(owner, issue):
+        reader = getattr(authority_lifecycle, 'normal_delivery_proof', None)
+        if assess_only or not callable(reader):
+            return None
+        try:
+            state, stage = dispatch_stage(owner, issue)
+            role = {'independent-review': 'review', 'publish': 'publish'}.get(state)
+            if (role is None or stage is None or stage.type != 'agent'
+                    or stage.permission_mode != 'plan' or stage.session != 'fresh'
+                    or not stage.publication or stage.publication.get('role') != role
+                    or stage.admission_review or getattr(stage.hooks, 'on_stage_enter', None)):
+                return None
+            scope = publication.scope(issue)
+            proof = reader(issue.id)
+            if proof is None:
+                restore = getattr(authority_lifecycle, 'request_normal_delivery_restore', None)
+                if callable(restore):
+                    restore(owner, issue, scope)
+                return None
+            if (proof.claim.project != owner.project_name or proof.assignment.scope_sha256 != scope
+                    or state not in dict(proof.stage_attempts)):
+                return None
+            return proof, state, stage
+        except (OSError, ValueError, KeyError, AttributeError, RuntimeError):
+            return None
 
     def dispatch_admin_assessment(owner, issue, attempt_num):
         # A stale dispatch invocation must not release a different worker's slot.
@@ -1172,7 +1216,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         admission = select_admin_author(owner, issue)
         if admission is not None:
             return dispatch_admin_author(owner, issue, attempt_num, admission)
-        if assess_only:
+        if assess_only or allow_assess_admission and select_admin_assessment(owner, issue) is not None:
             return dispatch_admin_assessment(owner, issue, attempt_num)
         stages = admissions(owner, issue)
         if not stages:
@@ -1180,6 +1224,26 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             return None
         state, stage = dispatch_stage(owner, issue)
         record = stages.get(state)
+        delivery = select_normal_delivery_stage(owner, issue)
+        if delivery is not None:
+            if (record is None or record['attempt'] != dict(delivery[0].stage_attempts)[state]
+                    or record.get('write_roots') or issue.id in owner.running
+                    or not original_eligible(owner, issue)):
+                owner._release_slot(issue.id)
+                return None
+            try:
+                with authority_lifecycle.bind_dispatch(owner, issue, record['scope_sha256'], record, stage=state):
+                    result = original_dispatch(owner, issue, attempt_num)
+                    selected = owner.running.get(issue.id)
+                    if selected is not None:
+                        selected.native_authority_attempt_id = record['attempt']
+                    return result
+            except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+                if issue.id in owner.running:
+                    raise
+                logger.warning('Normal delivery stage held for %s (%s)', issue.identifier, type(error).__name__)
+                owner._release_slot(issue.id)
+                return None
         retry = owner.retry_attempts.get(issue.id) if attempt_num == 0 else None
         allowed, selected_recipient = select_native(owner, issue, state, stage, record,
                                                     retry=retry, attempt_num=attempt_num)
@@ -1653,14 +1717,54 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         native_exit = owner_type._on_worker_exit
         native_save = owner_type._save_settlement
         native_resume = owner_type._resume_settlement
+        delivery_resuming = ContextVar('normal_delivery_native_resume', default=None)
 
         def selected_author(owner, issue):
+            resumed = delivery_resuming.get()
+            if resumed is not None and resumed[:2] == (owner, issue):
+                return False
             selection = admin_author.get()
             return selection is not None and selection[0] is owner and selection[1] == issue.id
 
         def marked_author(attempt):
+            resumed = delivery_resuming.get()
+            if resumed is not None and resumed[2] is attempt:
+                return False
             record = getattr(attempt, 'settlement_record', None)
             return type(record) is dict and 'scoped_author_original' in record
+
+        async def resume_native_delivery(owner, issue, attempt, proof):
+            require(owner.running.get(issue.id) is attempt
+                    and owner._tasks.get(issue.id) is asyncio.current_task()
+                    and attempt.state_name == 'investigate'
+                    and owner._issue_current_state.get(issue.id) == 'investigate',
+                    'normal_delivery_native_owner_changed')
+            current = await asyncio.to_thread(
+                authority_lifecycle.install_normal_delivery, owner, issue, attempt, proof)
+            require(owner.running.get(issue.id) is attempt
+                    and owner._tasks.get(issue.id) is asyncio.current_task(),
+                    'normal_delivery_native_owner_changed')
+            pair = authority_lifecycle._running.set((proof.assignment, current))
+            checkpoint = authority_lifecycle._review_checkpoint_context.set((owner, issue,
+                admissions(owner, issue)['investigate']))
+            resumed = delivery_resuming.set((owner, issue, attempt))
+            try:
+                # Rejoin the installed Core report and transition functions.
+                # The authenticated expanded grant now owns those effects;
+                # a model/transport acknowledgement cannot reach this branch.
+                await native_report(owner, issue, attempt, proof.workspace, 'investigate')
+                if not getattr(attempt, 'report_posted', False):
+                    return False
+                require(attempt.status in {'succeeded', 'settling'},
+                        'normal_delivery_author_terminal_changed')
+                attempt.status = 'succeeded'
+                await native_exit(owner, issue, attempt)
+                return (owner.running.get(issue.id) is not attempt
+                        and owner._issue_current_state.get(issue.id) == 'independent-review')
+            finally:
+                delivery_resuming.reset(resumed)
+                authority_lifecycle._review_checkpoint_context.reset(checkpoint)
+                authority_lifecycle._running.reset(pair)
 
         async def settle_scoped_author(owner, issue, attempt, admission):
             record = getattr(attempt, 'settlement_record', None)
@@ -1668,7 +1772,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             settle = continue_author_dispatch if delivery else settle_author_dispatch
             if settle is None:
                 return False
-            settled = await settle(owner, issue, attempt, admission)
+            settled = (await settle(owner, issue, attempt, admission, resume_native_delivery)
+                       if delivery else await settle(owner, issue, attempt, admission))
             record = getattr(attempt, 'settlement_record', None)
             release_key = 'scoped_delivery_release_sha256' if delivery else 'scoped_author_release_sha256'
             request = getattr(owner, '_uif_request_refill', None)
@@ -1701,9 +1806,28 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 if record.get('provider_outcome') == 'not-invoked' and not record.get('scoped_author_release_sha256'):
                     # Confirmed no-start still owes exact scoped Control settlement.
                     record['phase'] = 'report-unknown'
+            proof_reader = getattr(authority_lifecycle, 'normal_delivery_proof', None)
+            if callable(proof_reader):
+                proof = proof_reader(issue.id)
+                if proof is not None:
+                    record['normal_delivery_control_request_id'] = proof.control_request_id
+                    record['normal_delivery_receipt_sha256'] = proof.receipt_sha256
+                    selected = dict(proof.stage_attempts).get(record.get('state'))
+                    if selected is not None:
+                        record['normal_delivery_authority_attempt_id'] = selected
             return native_save(owner, issue, record)
 
         async def resume_author_settlement(owner, issue, attempt):
+            record = getattr(attempt, 'settlement_record', None)
+            if (type(record) is dict and record.get('normal_delivery_control_request_id')
+                    and not marked_author(attempt)):
+                try:
+                    proof = authority_lifecycle.normal_delivery_proof(issue.id)
+                    if proof is None:
+                        authority_lifecycle.request_normal_delivery_restore(owner, issue, record['scope_sha256'])
+                        return False
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+                    return False
             if marked_author(attempt):
                 # Recover only the marked Native/Control original, never the ordinary path.
                 return await settle_scoped_author(owner, issue, attempt, None)

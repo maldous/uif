@@ -139,6 +139,12 @@ class FixedOrdinaryGrantCaller:
     def __call__(self, original):
         require(type(original) is FirstOrdinaryGrant and original.worker_session != self._control.session_id,
                 'ordinary_grant_original_required')
+        return self._call_verified_original(original)
+
+    def _call_verified_original(self, original, *, path="/v1/grant"):
+        require(path in ("/v1/grant", "/v1/ordinary/delivery/continue"), "ordinary_grant_route")
+        # Separate enrolled owner actions validate their exact approved types.
+        # Public ordinary entry remains first-only.
         record = wire({'body': original.body(), 'control': asdict(self._control),
                        'installation_sha256': self._installation})
         require(len(record) <= _LIMIT, 'ordinary_grant_original_size')
@@ -171,10 +177,20 @@ class FixedOrdinaryGrantCaller:
         if not won:
             return self._after_reservation(original)
         try:
-            reply = self._transport.request('/v1/grant', original.body())
+            reply = self._transport.request(path, original.body())
         except AuthorityUnavailable:
             try:
                 return self._after_reservation(original)
             except Hold:
                 raise AuthorityUnavailable('ordinary_grant_original_outcome_unknown') from None
         return self._receipt(original, reply)
+
+class StandingFirstOrdinaryGrantCaller(FixedOrdinaryGrantCaller):
+    """Selected normal edition only; typed fresh absence is scope authenticated."""
+    def _observe(self, original):
+        require(type(original) is FirstOrdinaryGrant,'ordinary_grant_original_required')
+        reply=self._transport.request('/v1/ordinary/delivery/initial-original',
+            {'original':original.body()},allow_absent=True)
+        if reply=={'reserved':True}:
+            raise AuthorityUnavailable('ordinary_grant_original_outcome_unknown')
+        return None if reply is None else self._receipt(original,reply)

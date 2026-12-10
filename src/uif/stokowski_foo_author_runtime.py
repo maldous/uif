@@ -33,6 +33,8 @@ class FooAuthorRuntimePorts:
     prepare_release: object
     owner_lifecycle: object
     prepared_author: FooPreparedAuthorReservation | None = None
+    continue_dispatch: object | None = None
+    normal_delivery_ready: object | None = None
 
     def __post_init__(self):
         if (not callable(self.read_admission) or _async(self.read_admission)
@@ -40,6 +42,10 @@ class FooAuthorRuntimePorts:
                 or not callable(self.settle_dispatch) or not _async(self.settle_dispatch)
                 or not callable(self.prepare_release) or _async(self.prepare_release)
                 or not callable(self.owner_lifecycle) or _async(self.owner_lifecycle)
+                or self.normal_delivery_ready is not None and (
+                    not callable(self.normal_delivery_ready) or _async(self.normal_delivery_ready))
+                or self.continue_dispatch is not None and (
+                    not callable(self.continue_dispatch) or not _async(self.continue_dispatch))
                 or (self.prepared_author is not None and (
                     type(self.prepared_author) is not FooPreparedAuthorReservation
                     or not callable(self.prepared_author.reserve)
@@ -64,11 +70,16 @@ class FooAuthorStartup:
                 return self._ports.read_admission(project, issue_id, scope_sha256)
             return None
 
-        return {
+        ports = {
             "author_admission": admitted,
             "bind_author_dispatch": self._ports.bind_dispatch,
             "settle_author_dispatch": self._ports.settle_dispatch,
         }
+        if self._ports.continue_dispatch is not None:
+            ports["continue_author_dispatch"] = self._ports.continue_dispatch
+        if self._ports.normal_delivery_ready is not None:
+            ports["normal_delivery_ready"] = self._ports.normal_delivery_ready
+        return ports
 
     def prepare_roster(self, base, publication):
         """Attach Authority's sender to the final existing mixed release."""
@@ -87,6 +98,8 @@ class FooAuthorStartup:
         for field in (
             "guarded_review", "ordinary_hosted_reviews", "ordinary_publisher", "check_requirements",
             "openrouter_catalogue", "composition", "model_roster", "authorize_dynamic_routes",
+            "delivery_ports", "protected_publisher", "native_terminal_port",
+            "native_stage_policies", "native_managed_projects",
         ):
             if getattr(completed, field) is not getattr(base, field):
                 raise ValueError("Author composition changed an existing non-Author binding")
@@ -191,7 +204,7 @@ class FooAuthorStartup:
 
 def build_enrolled_foo_author_ports(*, composition, installation_sha256, release_sha256,
                                     read_control_decision, observe_workspace, resolve_terminal_route,
-                                    prepare_release, prepared_author=None):
+                                    prepare_release, prepared_author=None, continue_dispatch=None, normal_delivery_ready=None, normal_delivery_restore=None, read_retained_control_decision=None):
     """Compose the selected Foo role using only enrolled readers and senders.
 
     Called by the pinned outer owner site. The three site readers/factories are
@@ -210,6 +223,10 @@ def build_enrolled_foo_author_ports(*, composition, installation_sha256, release
     from .stokowski_writable_author_runtime import bind_writable_author_runtime
     from .stokowski_writable_native_admission import bind_native_author_admission
 
+    if normal_delivery_restore is not None:
+        if not callable(normal_delivery_restore) or _async(normal_delivery_restore):
+            raise ValueError("Expected the enrolled synchronous normal recovery reader")
+        composition.install_normal_delivery_reader(normal_delivery_restore)
     installation = pinned_sha(installation_sha256)
     release = pinned_sha(release_sha256)
     if (type(composition) is not NativeComposition
@@ -233,7 +250,8 @@ def build_enrolled_foo_author_ports(*, composition, installation_sha256, release
     runtime = bind_writable_author_runtime(
         composition=composition, native_uid=1000, read_admission=read_admission,
         observe_workspace=observe_workspace, resolve_terminal_route=resolve_terminal_route,
-        read_control_completion=read_completion, read_retained_decision=read_control_decision,
+        read_control_completion=read_completion,
+        read_retained_decision=read_retained_control_decision or read_control_decision,
     )
 
     def owner_lifecycle(owner):
@@ -244,5 +262,5 @@ def build_enrolled_foo_author_ports(*, composition, installation_sha256, release
 
     return FooAuthorRuntimePorts(
         read_admission, runtime.bind_author_dispatch, runtime.settle_author_dispatch,
-        prepare_release, owner_lifecycle, prepared_author,
+        prepare_release, owner_lifecycle, prepared_author, continue_dispatch, normal_delivery_ready,
     )

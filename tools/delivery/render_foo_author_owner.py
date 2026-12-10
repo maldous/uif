@@ -36,7 +36,7 @@ def render(sender_owner, *, sender_owner_sha256, policy_sha256, installation_sha
         raise ValueError("Expected the enrolled sender owner's synchronous factory")
     rendered = f'''"""Protected Native Author owner inputs; independent selection required."""
 from pathlib import Path
-from uif.stokowski_foo_author_owner_site import build_foo_author_attempt_inputs
+from uif.stokowski_foo_author_owner_site import build_foo_author_attempt_inputs, bind_retained_author_source_reader
 from uif.stokowski_cloudflare.ordinary_foo_native_host_binding import _source_reader
 
 _SENDER_OWNER = {source!r}
@@ -46,14 +46,15 @@ def build_enrolled_author_inputs(*, composition, orchestration, publication):
     exec(compile(_SENDER_OWNER, "<enrolled Author sender>", "exec"), site)
     supplied = site["build_enrolled_author_senders"](
         composition=composition, orchestration=orchestration, publication=publication)
-    if type(supplied) is not dict or set(supplied) - {{"prepared_author"}} != {{"senders"}}:
+    if type(supplied) is not dict or set(supplied) - {{"prepared_author", "continue_dispatch", "normal_delivery_ready", "normal_delivery_restore"}} != {{"senders"}}:
         raise ValueError("Author sender owner did not return protected sender ports")
     return build_foo_author_attempt_inputs(
         policy_path=Path({str(policy_path)!r}), policy_sha256={policy_sha256!r},
         installation_sha256={installation_sha256!r},
         admission_root=Path({str(admission_root)!r}), workspace_root=Path({str(workspace_root)!r}),
         journal_root=Path({str(journal_root)!r}), native_uid={native_uid!r},
-        observe_source=_source_reader(Path({str(source_records)!r})), **supplied)
+        observe_source=_source_reader(Path({str(source_records)!r})),
+        observe_retained_source=bind_retained_author_source_reader(Path({str(source_records)!r})), **supplied)
 '''.encode("utf-8")
     if len(rendered) > 90000:
         raise ValueError("Author owner exceeds the outer renderer bound")

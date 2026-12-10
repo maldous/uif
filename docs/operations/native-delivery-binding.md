@@ -63,3 +63,22 @@ enrolled terminal owner. The historical `/v1/linear/state` and boolean tracker
 update remain refused without that supported binding. Use the dedicated
 [native terminal settlement contract](native-terminal-settlement.md), preserving
 the same original across restart and independently reading the destination.
+
+### Reproducing the joined qualification
+
+From the UIF checkout on Foo, run the following with the project's Python
+environment and Node 24. The fixture uses temporary Git workspaces and SQLite
+storage, starts its own Unix socket, and verifies the selected Core source.
+
+```sh
+PYTHONPATH=src:tests/delivery python3 -m unittest -v test_stokowski_full_native_delivery
+```
+
+One case exercises the real native scheduler with one UIF slot and two waiting
+issues. It writes a candidate, checks it with an independent reviewer, runs
+the protected publisher, records the terminal state and admits the second
+issue on the next scheduler tick. Provider replies and external GitHub and
+Linear effects are local fixtures. A second case exercises the same-claim
+Control handoff through the local receiver and SQLite authority. Use the
+production issue and destination receipts separately when qualifying live
+operation.

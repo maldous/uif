@@ -72,7 +72,7 @@ def render_foo_author_enrollment(*, installation_sha256, release_sha256, senders
 
 def bind_pinned_foo_author_site(*, manifest, manifest_sha256, installation_sha256,
                                release_sha256, read_control_decision, observe_workspace,
-                               senders, prepared_author=None):
+                               senders, prepared_author=None, continue_dispatch=None, normal_delivery_ready=None, normal_delivery_restore=None, read_retained_control_decision=None):
     """Return the outer site's build_author_ports callback without starting it."""
     if (type(manifest) is not bytes or not 0 < len(manifest) <= 65536
             or not all(_pin(pin) for pin in
@@ -134,6 +134,10 @@ def bind_pinned_foo_author_site(*, manifest, manifest_sha256, installation_sha25
             release_sha256=release_sha256, read_control_decision=read_control_decision,
             observe_workspace=observe_workspace, senders=senders,
             **({"prepared_author": prepared_author} if prepared_author is not None else {}),
+            **({"continue_dispatch": continue_dispatch} if continue_dispatch is not None else {}),
+            **({"normal_delivery_ready": normal_delivery_ready} if normal_delivery_ready is not None else {}),
+            **({"normal_delivery_restore": normal_delivery_restore} if normal_delivery_restore is not None else {}),
+            **({"read_retained_control_decision": read_retained_control_decision} if read_retained_control_decision is not None else {}),
         )
 
     return build_author_ports

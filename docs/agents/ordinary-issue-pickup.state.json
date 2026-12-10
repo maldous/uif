@@ -2,6 +2,18 @@
   "schema": "uif.ordinary-issue-pickup-state/1",
   "transitions": [
     {
+      "id": "NATIVE-FOO-09",
+      "from_state": "ResultRetained",
+      "to_state": "Reviewed",
+      "context": "A standalone UIF Author has retained the complete candidate in the admitted checkout. Native still owns the first claim.",
+      "action": "Control checks the approved continuation against the original issue, paths, source, candidate and current claim. Native reads the receipt, advances the same issue to an independent reviewer and verifies the verdict against the exact candidate.",
+      "response": "An accepted full review admits the protected publisher. A changed candidate, missing receipt or held reviewer keeps the original in custody. After publication, verify the Linear report, terminal effect and release before attributing a waiting issue's pickup to refill.",
+      "evidence": {
+        "fixture": ["tests/delivery/test_stokowski_control_normal_delivery.py", "tests/delivery/test_stokowski_native_terminal_settlement.py"],
+        "required_live": "For the installed standalone release, record the first issue, retained Author commit and claim, independent review, protected GitHub merge and original Linear terminal receipt. Observe the distinct waiting issue with the UIF slot occupied, then its admission after release. UIF-1382 and UIF-1383 are the intended pair."
+      }
+    },
+    {
       "id": "NATIVE-FOO-08",
       "from_state": "Paused",
       "to_state": "Paused",

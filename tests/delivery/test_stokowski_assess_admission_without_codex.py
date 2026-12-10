@@ -1,7 +1,8 @@
 from types import SimpleNamespace
 import asyncio
+from dataclasses import asdict
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import unittest
 
@@ -44,6 +45,48 @@ class ProviderNeutralDynamicAssignmentTest(unittest.TestCase):
 
     def test_investigate(self):
         _check_protected_dynamic_no_write_assignment_without_codex("investigate", False)
+
+    def test_stale_continuation_cannot_poison_unrelated_installation_reads(self):
+        from test_native_remote_authority import make
+        _, remote = make()
+        composition = NativeComposition(remote, '/unused')
+        config = {'native_identity': asdict(remote.identity), 'quota_issuer': asdict(remote.quota_issuer),
+            'route': asdict(remote.route), 'reviewer_route': asdict(remote.routes['UIF']),
+            'workspace_id': remote.workspace_id, 'project_id': remote.project_id,
+            'repository_id': remote.repository_id, 'assignments': {}, 'coordinator_epoch': 1}
+        stale = SimpleNamespace(assignment=SimpleNamespace(attempts=('a', 'r', 'p')),
+            stage_attempts=(('investigate', 'a'), ('independent-review', 'r'), ('publish', 'p')))
+        composition._normal_deliveries['stale'] = (stale, {'project': 'UIF'}, None)
+        with patch('uif.stokowski_cloudflare.native_composition.protected_record', return_value=config), \
+                patch('uif.stokowski_cloudflare.native_composition._authority_transport_matches', return_value=True):
+            observed = composition.installation()
+            self.assertIn('stale', observed['assignments'])
+            self.assertIsNone(composition.assignment('UIF', 'unrelated', 'scope'))
+            self.assertIsNone(composition.assignment('UIF', 'stale', 'scope'))
+            self.assertEqual(composition.ordinary_admissions('UIF', 'stale', 'scope'), {})
+            with self.assertRaisesRegex(Hold, 'normal_delivery_proof_type'):
+                composition.normal_delivery_proof('stale')
+
+    def test_authority_stage_token_is_separate_from_provider_session_and_restores_exactly(self):
+        composition = NativeComposition(SimpleNamespace(routes={}), '/unused')
+        proof = SimpleNamespace(stage_attempts=(('investigate', 'author-token'),
+            ('independent-review', 'review-token'), ('publish', 'publish-token')),
+            control_request_id='control-original', receipt_sha256='a' * 64)
+        composition.normal_delivery_proof = Mock(return_value=proof)
+        issue = SimpleNamespace(id='issue')
+        attempt = SimpleNamespace(state_name='independent-review', session_id='actual-provider-thread',
+            native_authority_attempt_id='review-token', settlement_record={
+                'normal_delivery_control_request_id': 'control-original',
+                'normal_delivery_receipt_sha256': 'a' * 64,
+                'normal_delivery_authority_attempt_id': 'review-token'})
+        owner = SimpleNamespace(running={issue.id: attempt})
+        self.assertEqual(composition.authority_attempt_id(owner, issue, attempt), 'review-token')
+        del attempt.native_authority_attempt_id
+        self.assertEqual(composition.authority_attempt_id(owner, issue, attempt), 'review-token')
+        self.assertEqual(attempt.session_id, 'actual-provider-thread')
+        attempt.settlement_record['normal_delivery_authority_attempt_id'] = 'foreign-token'
+        with self.assertRaisesRegex(Hold, 'normal_delivery_stage_original_changed'):
+            composition.authority_attempt_id(owner, issue, attempt)
 
 
 class ProviderNeutralOrdinaryPrologueTest(unittest.IsolatedAsyncioTestCase):

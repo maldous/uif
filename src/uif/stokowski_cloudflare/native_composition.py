@@ -504,6 +504,10 @@ class NativeComposition:
         # or select this callback.
         self._ordinary_review_preparers = {}
         self._ordinary_pool_review_preparer = None
+        self._normal_deliveries = {}
+        self._normal_delivery_lock = RLock()
+        self._normal_delivery_reader = None
+        self._normal_delivery_restore_tasks = {}
 
     def installation(self):
         record = protected_record(self.path)
@@ -532,7 +536,105 @@ class NativeComposition:
                                             record['workspace_id'], prefilter=prefilter)
         record['assignments'] = AssignmentView(record['assignments'], lookup,
                                                 lambda: owner_record_ids(PROVISIONING_ROOT))
+        if self._normal_deliveries:
+            from ..stokowski_normal_delivery_native import assignment_data
+            updated = dict(record['assignments'])
+            with self._normal_delivery_lock:
+                retained_ids = tuple(self._normal_deliveries)
+            for issue_id in retained_ids:
+                retained = assignment_data(self, issue_id)
+                if retained is not None:
+                    updated[issue_id] = retained
+            record = {**record, 'assignments': AssignmentView(updated, lookup,
+                                             lambda: owner_record_ids(PROVISIONING_ROOT))}
         return record
+
+    def install_normal_delivery(self, owner, issue, attempt, proof):
+        from ..stokowski_normal_delivery_native import install
+        return install(self, owner, issue, attempt, proof)
+
+    def restore_normal_delivery(self, owner, issue, proof):
+        from ..stokowski_normal_delivery_native import install
+        return install(self, owner, issue, None, proof)
+
+    def install_normal_delivery_reader(self, reader):
+        require(callable(reader) and not asyncio.iscoroutinefunction(reader)
+                and not asyncio.iscoroutinefunction(getattr(reader, '__call__', None))
+                and self._normal_delivery_reader in (None, reader),
+                'normal_delivery_reader_binding')
+        self._normal_delivery_reader = reader
+
+    def request_normal_delivery_restore(self, owner, issue, scope_sha256):
+        """Read an existing Control original off-loop; never admit fresh work."""
+        reader = self._normal_delivery_reader
+        if reader is None or issue.id in self._normal_deliveries:
+            return False
+        key = (owner, issue.id, pinned_sha(scope_sha256))
+        if key in self._normal_delivery_restore_tasks:
+            return True
+        configured = getattr(getattr(getattr(owner, 'cfg', None), 'agent', None),
+                             'max_concurrent_agents', 1)
+        maximum = min(64, configured) if type(configured) is int and configured > 0 else 1
+        if len(self._normal_delivery_restore_tasks) >= maximum:
+            return False
+        if owner.pool is None or owner.pool.is_paused(owner.project_name):
+            return False
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return False
+
+        async def restore():
+            try:
+                proof = await asyncio.to_thread(reader, owner, issue, scope_sha256)
+                require(proof is not None and self.normal_delivery_proof(issue.id) == proof,
+                        'normal_delivery_restore_unconfirmed')
+                wake = getattr(owner, '_uif_request_refill', None)
+                if callable(wake) and owner.pool is not None and not owner.pool.is_paused(owner.project_name):
+                    wake()
+            except (Hold, OSError, ValueError, KeyError, TypeError, RuntimeError):
+                # Absence/uncertainty holds this retained unit. The ordinary
+                # scanner and other projects keep their existing scheduling.
+                return
+            finally:
+                self._normal_delivery_restore_tasks.pop(key, None)
+
+        self._normal_delivery_restore_tasks[key] = loop.create_task(restore())
+        return True
+
+    def normal_delivery_proof(self, issue_id):
+        from ..stokowski_normal_delivery_native import lookup
+        entry = lookup(self, issue_id)
+        return entry[0] if entry is not None else None
+
+    def authority_attempt_id(self, owner, issue, attempt):
+        normal = self.normal_delivery_proof(issue.id)
+        if normal is None:
+            return attempt.session_id
+        selected = dict(normal.stage_attempts).get(attempt.state_name)
+        record = getattr(attempt, 'settlement_record', None)
+        observed = getattr(attempt, 'native_authority_attempt_id', None)
+        if observed is None and type(record) is dict:
+            require(record.get('normal_delivery_control_request_id') == normal.control_request_id
+                    and record.get('normal_delivery_receipt_sha256') == normal.receipt_sha256,
+                    'normal_delivery_stage_original_changed')
+            observed = record.get('normal_delivery_authority_attempt_id')
+        require(type(selected) is str and observed == selected
+                and owner.running.get(issue.id) is attempt,
+                'normal_delivery_stage_original_changed')
+        return selected
+
+    def original_lease(self, grant):
+        normal = self.normal_delivery_proof(grant.scope.key.issue_id)
+        if normal is not None:
+            from ..stokowski_normal_delivery_native import lookup
+            lookup(self, grant.scope.key.issue_id)
+            require(normal.assignment == grant, 'normal_delivery_original_changed')
+            # Expanded role admission must never alter the fingerprint of the
+            # already committed first claim, including its original grant pin.
+            original = self._normal_deliveries[grant.scope.key.issue_id][2].assignment
+            return self.remote.original_lease(original)
+        return self.remote.original_lease(grant)
 
     @staticmethod
     def _is_assess_only_record(value):
@@ -560,6 +662,15 @@ class NativeComposition:
         return selected
 
     def ordinary_admissions(self, project, issue_id, scope_sha):
+        from ..stokowski_normal_delivery_native import admissions
+        try:
+            continuation = admissions(self, project, issue_id, scope_sha)
+        except (Hold, OSError, ValueError, KeyError, TypeError, RuntimeError):
+            if issue_id in self._normal_deliveries:
+                return {}  # This exact retained proof is held; peers may still poll.
+            raise
+        if continuation is not None:
+            return continuation
         record = self.installation()
         if 'assignments' not in record or issue_id in record['assignments']:
             return {}  # The already commissioned static original wins.
@@ -709,6 +820,17 @@ class NativeComposition:
         return self._ordinary_assignment(project, issue_id, scope_sha, installation)
 
     def _ordinary_assignment(self, project, issue_id, scope_sha, installation):
+        try:
+            continuation = self.normal_delivery_proof(issue_id)
+        except (Hold, OSError, ValueError, KeyError, TypeError, RuntimeError):
+            if issue_id in self._normal_deliveries:
+                return None
+            raise
+        if continuation is not None:
+            require(continuation.claim.project == project
+                    and continuation.assignment.scope_sha256 == scope_sha,
+                    'normal_delivery_scope_changed')
+            return continuation.assignment
         data = installation['assignments'].get(issue_id)
         if data is None or data.get('project', 'OffMenu') != project or data['scope_sha256'] != scope_sha:
             return None
@@ -1225,19 +1347,20 @@ class NativeComposition:
     def bind_dispatch(self, owner, issue, scope_sha, record, *, stage=None):
         grant = self.assignment(owner.project_name, issue.id, scope_sha)
         require(grant is not None and record['attempt'] in grant.attempts, 'authority_attempt_not_selected')
-        role = self.attempt_account(grant, record['attempt'])
+        normal = self.normal_delivery_proof(issue.id)
+        role = ('UIF' if stage == 'independent-review' else 'OffMenu') if normal is not None else self.attempt_account(grant, record['attempt'])
         expected_review = self.installation()['assignments'][issue.id].get('review_of', {}).get(record['attempt'])
         require(record.get('review_of') == expected_review
                 and record.get('reviewer_project') == ('UIF' if role == 'UIF' else None),
                 'authority_review_author_changed')
-        expected = self._review_postimage(owner, issue, grant, record) if role == 'UIF' else None
+        expected = self._review_postimage(owner, issue, grant, record) if role == 'UIF' or normal is not None else None
         path = self.verify_workspace(owner, issue, grant, review_postimage=expected)
         prior = None if grant.previous is not None else self.remote.read_claim(owner.project_name, issue.id, False)
         if grant.previous is not None:
             # The successor starts on separately prepared bytes. If it is
             # already issued, recover its exact original for later stages.
             try:
-                original = self.remote.original_lease(grant)
+                original = self.original_lease(grant)
             except Hold as error:
                 if str(error) != 'authority_original_reclaim_unverified':
                     raise
@@ -1305,7 +1428,13 @@ class NativeComposition:
                 verify_first_dispatch_applicability=verify_installed,
                 expected_intent_sha256=fresh['first_intent_sha256'])
         else:
-            if owner.project_name == 'OffMenu':
+            if normal is not None:
+                require(stage in {'independent-review', 'publish'}
+                        and dict(normal.stage_attempts).get(stage) == record['attempt']
+                        and not record.get('write_roots'), 'normal_delivery_stage_not_selected')
+                from ..stokowski_normal_delivery_native import advance
+                claim = advance(self, normal, record['attempt'])
+            elif owner.project_name == 'OffMenu':
                 claim = self.remote.acquire(grant, record['attempt'])
             else:
                 admin = stage == 'assess' and record == self.assess_only_admission(
@@ -1407,21 +1536,28 @@ class NativeComposition:
                 and record.get('session_id') == attempt.session_id and record.get('run') ==
                 owner._issue_state_runs.get(issue.id, 1), 'authority_original_settlement_identity')
         pair = self._running.get()
+        authority_attempt = self.authority_attempt_id(owner, issue, attempt)
         if pair is None:
             grant = self.assignment(owner.project_name, issue.id, record.get('scope_sha256'))
-            require(grant is not None and attempt.session_id in grant.attempts, 'authority_recovery_grant')
+            require(grant is not None and authority_attempt in grant.attempts, 'authority_recovery_grant')
             try:
-                claim = self.remote.read_claim(owner.project_name, attempt.session_id, True)
+                claim = self.remote.read_claim(owner.project_name, authority_attempt, True)
             except HistoricalClaimRequired:
                 raise _HistoricalSettlementRequired('authority_historical_original_required') from None
             require(claim is not None and claim.lease.fence.scope == grant.scope
                     and claim.lease.fence.source == grant.source
                     and claim.lease.fence.coordinator_epoch == grant.expected_coordinator_epoch,
                     'authority_recovery_fence')
-            require(self.remote.original_lease(grant).fence == claim.lease.fence,
+            require(self.original_lease(grant).fence == claim.lease.fence,
                     'authority_original_claim_not_current')
             expected = None
-            if attempt.state_name == 'independent-review':
+            normal = self.normal_delivery_proof(issue.id)
+            if normal is not None:
+                admitted = self.ordinary_admissions(owner.project_name, issue.id, grant.scope_sha256)
+                require(admitted.get(attempt.state_name, {}).get('attempt') == authority_attempt,
+                        'normal_delivery_stage_not_selected')
+                expected = self._review_postimage(owner, issue, grant, admitted[attempt.state_name])
+            elif attempt.state_name == 'independent-review':
                 author = self.installation()['assignments'][issue.id].get('review_of', {}).get(attempt.session_id)
                 require(author in grant.attempts, 'authority_recovery_review_author')
                 proof = self.remote.transport.request('/v1/review/read', {'current': asdict(claim.lease),
@@ -1436,7 +1572,7 @@ class NativeComposition:
             path = self.verify_workspace(owner, issue, grant, review_postimage=expected)
             self._first_workspace(path, grant, claim)
             pair = (grant, claim)
-        require(pair[0].scope.key.issue_id == issue.id and pair[1].attempt_id == attempt.session_id,
+        require(pair[0].scope.key.issue_id == issue.id and pair[1].attempt_id == authority_attempt,
                 'authority_late_settlement')
         value = self._running.set(pair)
         try:
@@ -1981,6 +2117,13 @@ class NativeComposition:
         return NativeOwnerCandidateEvidence(raw, current_sha, current.lease.fence)
 
     def requires_publisher(self, issue_id, selected):
+        normal = self.normal_delivery_proof(issue_id)
+        if normal is not None:
+            require(selected.get('binding') == asdict(normal.candidate.binding)
+                    and selected['binding']['kind'] == 'git'
+                    and type(selected.get('accepted_review')) is dict,
+                    'normal_delivery_publication_candidate_changed')
+            return False  # The separately enrolled Native publisher owns this exact turn.
         if selected['binding']['kind'] == 'git':
             return True
         overlays = self.installation()['assignments'][issue_id].get('source_overlays', {})
@@ -2126,7 +2269,7 @@ class NativeComposition:
                         'authority_original_handoff_changed')
                 current = self.remote.read_claim('OffMenu', intent['attempt_id'], True)
                 require(current is not None and intent['fence'] == asdict(current.lease.fence)
-                        and self.remote.original_lease(grant).fence == current.lease.fence,
+                        and self.original_lease(grant).fence == current.lease.fence,
                         'authority_handoff_no_longer_current')
                 if complete is not None:
                     # Both records use the existing canonical intent bytes.
@@ -2165,7 +2308,7 @@ class NativeComposition:
     def retain_settled(self, grant, claim, path):
         require(self._recipient_execution.get() is None, 'authority_recovery_later_stage_held')
         key = grant.claim(self.remote.identity).request_id
-        original = self.remote.original_lease(grant)
+        original = self.original_lease(grant)
         require(original.fence == claim.lease.fence, 'authority_original_settlement_fence')
         _preserve(path / '.git/uif-original-effects', key + '.settled', wire(asdict(original)))
 
@@ -2210,7 +2353,7 @@ class NativeComposition:
         require(pending.resolve(strict=True) == pending and pending.stat().st_size <= 4096,
                 'authority_retained_lease_path')
         lease = _lease(decode(pending.read_bytes(), limit=4096))
-        require(lease.fence == self.remote.original_lease(grant).fence,
+        require(lease.fence == self.original_lease(grant).fence,
                 'authority_release_original_fence')
         if publisher_handoff:
             # Cold recovery can already have both .received and .settled and
@@ -2302,6 +2445,9 @@ class NativeComposition:
             receipt = self.remote.release_verified(lease)
         if receipt is not None:
             _retain_handoff_original(directory, complete.name, wire(asdict(receipt)), 8192)
+            if grant.scope.key.issue_id in self._normal_deliveries:
+                from ..stokowski_normal_delivery_native import retire
+                retire(self, grant.scope.key.issue_id, receipt)
         return receipt
 
     def receive_late_completions(self, native_owner):
@@ -3974,6 +4120,16 @@ def install_sinks(orchestration, composition, *, ordinary_completion_signal=None
     original_client = orchestration.LinearClient
     require(not getattr(original_client, '_shared_receiver', False), 'authority_composition_already_installed')
     owner = orchestration.Orchestrator
+    retained_entry = getattr(owner, '_retains_recipient_entry', None)
+    if callable(retained_entry):
+        def retain_normal_delivery(native_owner, workspace_root, issue_identifier):
+            expected = Path(workspace_root) / issue_identifier
+            with composition._normal_delivery_lock:
+                retained = tuple(composition._normal_deliveries.values())
+            if any(proof.workspace == expected for proof, _, _ in retained):
+                return True  # Retention is not execution or publication permission.
+            return retained_entry(native_owner, workspace_root, issue_identifier)
+        owner._retains_recipient_entry = retain_normal_delivery
     from .source_free_terminal import SourceFreeTerminalRecovery
     terminal_recovery = SourceFreeTerminalRecovery(orchestration, composition)
     composition._source_free_terminal = terminal_recovery
@@ -4712,6 +4868,14 @@ def install_sinks(orchestration, composition, *, ordinary_completion_signal=None
             # worker would invite the old native callback to replay it.
             path = native_owner._settlement_path(issue)
             try:
+                normal = composition.normal_delivery_proof(issue.id)
+                if normal is not None and attempt.settlement_record.get('target') in dict(normal.stage_attempts):
+                    # Author and independent Review are accepted stages of the
+                    # same issue. Preserve their claim for the exact admitted
+                    # successor, instead of retiring the whole issue here.
+                    composition._private_postimages[issue.id] = await asyncio.to_thread(
+                        workspace_recovery_digest, path)
+                    return result
                 if attempt.state_name == 'independent-review':
                     target = native_owner._states_for(issue).get(attempt.settlement_record.get('target'))
                     destination = getattr(target, 'publication', None)
@@ -4787,7 +4951,9 @@ def install_sinks(orchestration, composition, *, ordinary_completion_signal=None
             # attempt or workspace. Its accepted owner handoff remains bound
             # to that original review, even after another stage is admitted.
             raise Hold('Reviewed source candidate awaits the existing sole publisher')
-        require(selected['binding']['kind'] == 'source-free', 'authority_unrecognized_publication_kind')
+        normal = composition.normal_delivery_proof(issue.id)
+        require(selected['binding']['kind'] == ('git' if normal is not None else 'source-free'),
+                'authority_unrecognized_publication_kind')
         return await original_preflight(native_owner, path, issue, run, authority)
 
     @wraps(original_reconcile)
