@@ -4,6 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+import sys
 from unittest.mock import AsyncMock, Mock, patch
 
 from uif.provider_discovery import NormalProviderDiscovery
@@ -56,12 +57,28 @@ class FooAuthorRuntimeTests(unittest.TestCase):
         self.admission.assert_called_once_with("UIF", "issue", "scope")
         self.settle.assert_not_awaited()
 
+    def test_scoped_permission_installer_runs_after_normal_roster_and_before_admission_is_armed(self):
+        events = []
+        def permission(orchestration, publication, prepared):
+            self.assertFalse(self.runtime._roster_mounted)
+            self.assertIs(prepared, self.bound)
+            events.append('permission')
+        self.runtime = FooAuthorStartup(replace(self.runtime._ports, install_permission=permission))
+        with patch('uif.stokowski_foo_author_runtime.bind_mixed_routing') as binder:
+            binder.return_value.side_effect = lambda *args: events.append('normal-roster')
+            self.runtime.install_roster(self.base, object(), object())
+        self.assertEqual(events, ['normal-roster', 'permission'])
+        self.assertTrue(self.runtime._roster_mounted)
+
     def test_failed_mixed_install_keeps_scoped_admission_unavailable(self):
+        permission = Mock()
+        self.runtime = FooAuthorStartup(replace(self.runtime._ports, install_permission=permission))
         with patch("uif.stokowski_foo_author_runtime.bind_mixed_routing", side_effect=ValueError):
             with self.assertRaises(ValueError):
                 self.runtime.install_roster(self.base, object(), object())
         self.assertIsNone(self.runtime.launcher_ports()["author_admission"]("UIF", "issue", "scope"))
         self.admission.assert_not_called()
+        permission.assert_not_called()
 
     def test_invalid_author_preparation_preserves_existing_assess_without_new_admission(self):
         self.prepare.return_value = self.base
@@ -186,9 +203,11 @@ class EnrolledFooAuthorFactoryTests(unittest.TestCase):
 
     def test_real_factory_uses_one_release_pin_and_exact_readers_without_starting(self):
         from uif.stokowski_foo_author_runtime import build_enrolled_foo_author_ports
+        from uif.stokowski_writable_author_runtime import WritableAuthorRuntime
 
         composition = self.setup_composition()
         decision, workspace, terminal, prepare = (Mock() for _ in range(4))
+        retained_workspace = Mock()
         release, installation = "a" * 64, "b" * 64
         mount_name = "uif.stokowski_cloudflare.author_terminal_lifecycle.mount_foo_native_author_observers"
         reader_name = "uif.stokowski_cloudflare.author_terminal_lifecycle.bind_foo_native_author_completion_reader"
@@ -197,8 +216,8 @@ class EnrolledFooAuthorFactoryTests(unittest.TestCase):
         with (
             patch(mount_name) as mount,
             patch(reader_name) as reader,
-            patch(runtime_name, return_value=SimpleNamespace(
-                bind_author_dispatch=Mock(), settle_author_dispatch=AsyncMock(),
+            patch(runtime_name, return_value=WritableAuthorRuntime(
+                Mock(), AsyncMock(), Mock(), Mock(), Mock(),
             )) as runtime,
             patch(admission_name) as preclaim,
         ):
@@ -206,6 +225,7 @@ class EnrolledFooAuthorFactoryTests(unittest.TestCase):
                 composition=composition, installation_sha256=installation,
                 release_sha256=release, read_control_decision=decision,
                 observe_workspace=workspace, resolve_terminal_route=terminal, prepare_release=prepare,
+                observe_retained_workspace=retained_workspace,
             )
             self.assertIsInstance(ports, FooAuthorRuntimePorts)
             preclaim.assert_called_once_with(
@@ -217,12 +237,24 @@ class EnrolledFooAuthorFactoryTests(unittest.TestCase):
             reader.assert_called_once_with(release_sha256=release)
             runtime.assert_called_once_with(
                 composition=composition, native_uid=1000, read_admission=preclaim.return_value,
-                observe_workspace=workspace, resolve_terminal_route=terminal,
+                observe_workspace=retained_workspace, resolve_terminal_route=terminal,
                 read_control_completion=reader.return_value, read_retained_decision=decision,
+                read_reclaimed_admission=None,
             )
             self.assertIs(ports.prepare_release, prepare)
             self.assertIs(ports.bind_dispatch, runtime.return_value.bind_author_dispatch)
             self.assertIs(ports.settle_dispatch, runtime.return_value.settle_author_dispatch)
+            self.assertIs(composition._writable_author_runtime, runtime.return_value)
+            self.assertIs(ports.read_admission, runtime.return_value.read_dispatch_admission)
+            permission = Mock()
+            prepared = SimpleNamespace(native_stage_policies={'investigate': object()},
+                                       native_managed_projects=frozenset({'UIF'}))
+            with patch.dict(sys.modules, {'uif.stokowski_scoped_author_permission':
+                    SimpleNamespace(install_scoped_author_permission=permission)}):
+                ports.install_permission('actual-orchestration', 'actual-publication', prepared)
+            permission.assert_called_once_with('actual-orchestration', 'actual-publication',
+                composition=composition, stage_policies=prepared.native_stage_policies,
+                managed_projects=prepared.native_managed_projects)
             mount.assert_not_called()
             for callback in (decision, workspace, terminal, prepare):
                 callback.assert_not_called()

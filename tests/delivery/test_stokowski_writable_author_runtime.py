@@ -59,6 +59,7 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
             cfg=SimpleNamespace(workspace=SimpleNamespace(resolved_root=lambda: self.root)),
             pool=SimpleNamespace(is_paused=Mock(return_value=False)))
         self.read_admission = Mock(return_value=self.admission)
+        self.retained_admission = Mock(return_value=self.admission)
         self.observe_workspace = Mock()
         self.read_control = AsyncMock(return_value=None)
         self.callbacks = self.restart()
@@ -76,11 +77,11 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
             base_commit=source.head, workspace_directory=inode, preimage=(SimpleNamespace(path="src/owned.py"),))
         self.evidence = self.workspace / ".git/uif-original-effects"
 
-    def restart(self):
+    def restart(self, **kwargs):
         return bind_writable_author_runtime(composition=self.composition, native_uid=1000,
             read_admission=self.read_admission, observe_workspace=self.observe_workspace,
             resolve_terminal_route=lambda admission, provider: self.route, read_control_completion=self.read_control,
-            read_retained_decision=self.read_admission)
+            read_retained_decision=self.retained_admission, **kwargs)
 
     def enter(self):
         self.remote.read_claim.side_effect = (None, self.claim)
@@ -113,12 +114,144 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.remote.acquire.assert_called_once_with(self.assignment, self.claim.attempt_id, project="UIF")
         self.assertEqual(placement.call_count, 2)
         self.assertIsNone(self.composition._running.get())
-        self.assertEqual(self.callbacks.resolve_author_admission(self.claim), self.admission)
+        with patch(_MODULE + "._placement"):
+            self.assertEqual(self.callbacks.resolve_author_admission(self.claim), self.admission)
         self.assertIsNone(self.callbacks.resolve_author_admission(
             replace(self.claim, attempt_id="wrong-attempt")))
         self.assertIsNone(self.callbacks.resolve_author_admission(
             replace(self.claim, lease=replace(self.claim.lease,
                 fence=replace(self.claim.lease.fence, generation=2)))))
+
+    async def test_same_live_unentered_original_restores_without_acquire_or_new_marker(self):
+        self.enter()
+        before = {p.name:p.read_bytes() for p in self.evidence.iterdir()}
+        self.read_admission.return_value = None
+        self.remote.acquire.reset_mock()
+        for cold in (False, True):
+            if cold:
+                self.callbacks = self.restart()
+            with patch(_MODULE + "._placement"):
+                self.assertEqual(self.callbacks.read_dispatch_admission("UIF", self.issue.id,
+                    self.assignment.scope_sha256), self.admission)
+                with self.callbacks.bind_author_dispatch(self.owner, self.issue, self.admission):
+                    self.assertEqual(self.composition._running.get(), (self.assignment, self.claim))
+        self.remote.acquire.assert_not_called()
+        self.assertEqual(before, {p.name:p.read_bytes() for p in self.evidence.iterdir()})
+        self.assertFalse((self.workspace / ".stokowski").exists())
+
+    async def test_retained_original_denies_changed_fence_expiry_or_unproven_workspace(self):
+        self.enter()
+        self.read_admission.return_value = None
+        self.remote.acquire.reset_mock()
+        reader = lambda:self.callbacks.read_dispatch_admission("UIF", self.issue.id,
+                                                              self.assignment.scope_sha256)
+        with patch(_MODULE + "._placement"):
+            for claim in (replace(self.claim, lease=replace(self.claim.lease, expires_at=999)),
+                          replace(self.claim, lease=replace(self.claim.lease,
+                              fence=replace(self.claim.lease.fence, generation=2))), None):
+                self.remote.read_claim.return_value = claim
+                self.assertIsNone(reader())
+            self.remote.read_claim.return_value = self.claim
+            (self.workspace / "changed.txt").write_text("changed")
+            self.assertIsNone(reader())
+            (self.workspace / "changed.txt").unlink()
+            (self.evidence / "possible-provider-original").write_text("unknown")
+            self.assertIsNone(reader())
+            (self.evidence / "possible-provider-original").unlink()
+            (self.workspace / ".stokowski").mkdir()
+            (self.workspace / ".stokowski/settlement.json").write_text('{"provider_intent":{}}')
+            self.assertIsNone(reader())
+        self.remote.acquire.assert_not_called()
+
+    async def test_retained_original_never_takes_over_active_task(self):
+        self.enter()
+        self.owner._tasks = {self.issue.id:SimpleNamespace(done=lambda:False)}
+        self.remote.acquire.reset_mock()
+        with patch(_MODULE + "._placement"), self.assertRaisesRegex(Hold,"writable_author_existing_native_original"):
+            with self.callbacks.bind_author_dispatch(self.owner,self.issue,self.admission):
+                self.fail("active task was taken over")
+        self.remote.acquire.assert_not_called()
+
+    async def test_normal_selection_reenters_live_original_and_reaches_worker(self):
+        from test_stokowski_scoped_author_launcher import ScopedAuthorLauncherTests
+        from uif.stokowski_cloudflare.native_composition import NativeComposition
+        from types import MethodType
+        self.enter()
+        self.read_admission.return_value = None
+        self.remote.acquire.reset_mock()
+        mounted = ScopedAuthorLauncherTests()
+        mounted.setUp()
+        self.addCleanup(mounted.doCleanups)
+        self.issue.state, self.issue.blocked_by = "Todo", []
+        mounted.issue, mounted.author, mounted.root = self.issue, self.admission, self.root
+        mounted.publication.scope = lambda _:self.assignment.scope_sha256
+        self.remote.routes = {}
+        mounted.lifecycle.remote = self.remote
+        mounted.lifecycle.current = MethodType(NativeComposition.current,mounted.lifecycle)
+        mounted.lifecycle.installation = lambda:{"assignments":{}, "coordinator_epoch":4,
+            "workspace_id":self.assignment.scope.key.workspace_id}
+        self.remote.observe_native_assignment = Mock(return_value={"authority":asdict(self.remote.identity),
+            "installation_sha256":"1"*64,"coordinator_epoch":4,"state":"owned"})
+        self.composition = mounted.lifecycle
+        self.callbacks = self.restart()
+        mounted.lifecycle.install_writable_author_runtime(self.callbacks)
+        mounted.admit, mounted.bind = self.callbacks.read_dispatch_admission, self.callbacks.bind_author_dispatch
+        mounted.owner._slot_held = {self.issue.id}
+        mounted.owner.claimed = set()
+        entered = []
+        async def worker(owner, issue, attempt):
+            self.assertIs(owner.running[issue.id],attempt)
+            self.assertEqual(self.composition.current(issue.id),self.claim)
+            entered.append(attempt.state_name)
+        mounted.orchestration.Orchestrator._run_worker = worker
+        with patch(_MODULE + "._placement"):
+            mounted.authorize = mounted.mount(assess_only=False)
+            self.assertTrue(mounted.owner._is_eligible(self.issue))
+            self.assertEqual(mounted.owner._dispatch(self.issue),"registered")
+            await mounted.owner._tasks[self.issue.id]
+        self.assertEqual(entered,["investigate"])
+        self.remote.acquire.assert_not_called()
+
+    async def test_generation_two_reclaims_then_restores_exact_original(self):
+        from uif.stokowski_writable_author_runtime import ReclaimedAuthorAdmissionSource
+        self.enter()
+        previous = self.admission
+        old_bytes = {p.name:p.read_bytes() for p in self.evidence.iterdir()}
+        assignment = replace(self.assignment, attempts=("successor-author",), reconstruction_sha256="8"*64,
+            previous=self.claim.lease, previous_completion_sha256="9"*64, expected_grant_sha256=None)
+        admission = replace(self.admission, assignment=assignment)
+        claim = replace(self.claim, attempt_id="successor-author", lease=replace(self.claim.lease,
+            fence=replace(self.claim.lease.fence, generation=2, lease_id="successor-lease")))
+        inputs = ReclaimedAuthorAdmissionSource(lambda *a:admission, lambda *a:admission, lambda *a:previous)
+        self.callbacks = self.restart(read_reclaimed_admission=inputs)
+        self.read_admission.return_value = None
+        self.remote.original_lease = Mock(side_effect=Hold("authority_original_reclaim_unverified"))
+        self.remote.acquire.reset_mock()
+        def acquire(*args,**kwargs):
+            self.remote.read_claim.return_value = claim
+            return claim
+        self.remote.acquire.side_effect = acquire
+        with patch(_MODULE + "._placement"):
+            self.assertEqual(self.callbacks.read_dispatch_admission("UIF",self.issue.id,
+                assignment.scope_sha256),admission)
+            with self.callbacks.bind_author_dispatch(self.owner,self.issue,admission):
+                self.assertEqual(self.composition._running.get(),(assignment,claim))
+            self.remote.acquire.assert_called_once_with(assignment,"successor-author",project="UIF")
+            self.remote.acquire.reset_mock()
+            self.remote.original_lease.side_effect = None
+            self.remote.original_lease.return_value = claim.lease
+            self.callbacks = self.restart(read_reclaimed_admission=inputs)
+            self.assertEqual(self.callbacks.read_dispatch_admission("UIF",self.issue.id,
+                assignment.scope_sha256),admission)
+            with self.callbacks.bind_author_dispatch(self.owner,self.issue,admission):
+                self.assertEqual(self.callbacks.resolve_author_admission(claim),admission)
+            self.remote.acquire.assert_not_called()
+            reviewed = replace(claim,attempt_id="independent-review")
+            self.assertEqual(self.callbacks.observe_author_workspace(reviewed,assignment),
+                             (admission,self.observe_workspace.return_value))
+        self.assertEqual(old_bytes,{p.name:p.read_bytes() for p in self.evidence.iterdir()
+                                   if p.name in old_bytes})
+        self.assertEqual(len(list(self.evidence.iterdir())),2)
 
     async def test_bad_admission_or_prior_claim_inhibits_acquisition(self):
         self.read_admission.return_value = None

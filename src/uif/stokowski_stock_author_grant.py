@@ -29,7 +29,23 @@ def _prepared_binding(publication, stage, route):
         if workspace.resolve(strict=True) != workspace:
             raise ValueError
         directory = _directory_identity(workspace)
-        record = publication._read_working_source(workspace)
+        from .stokowski_scoped_author_permission import scoped_author_admission
+        admission = scoped_author_admission(stage)
+        try:
+            record = publication._read_working_source(workspace)
+        except FileNotFoundError:
+            if admission is None:
+                raise
+            source = admission.assignment.source
+            if (
+                admission.workspace != workspace
+                or admission.workspace_directory != directory
+                or (source.repository, source.branch) != (route.repository, "develop")
+                or (route.workspace_id, route.project_id)
+                != (admission.assignment.scope.key.workspace_id, admission.assignment.scope.key.project_id)
+            ):
+                raise ValueError
+            return directory, source.head
         selection = record.get("selection")
         commit = selection.get("commit")
         if (
@@ -100,6 +116,14 @@ def bind_stock_author_grant(route, publication, read_grant):
         ):
             raise Unavailable("Protected stock author grant lacks exact source and confinement authority")
         _approved_paths(authority.approved_paths)
+        from .stokowski_scoped_author_permission import scoped_author_admission
+        admission = scoped_author_admission(stage)
+        if admission is not None and (
+            authority.source_base_commit != admission.assignment.source.head
+            or authority.workspace_directory != admission.workspace_directory
+            or authority.approved_paths != admission.approved_paths
+        ):
+            raise Unavailable("Protected stock author grant differs from the scoped writable admission")
         return authority
 
     return capture_authority

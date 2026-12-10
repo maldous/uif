@@ -8,11 +8,17 @@ This is offline evidence, never a deployed issuer or delivery receipt.
 
 The first scenario replaces the trusted local admission policy and external
 effects, then executes the complete Core workflow and distinct refill. It does
-not exercise the new standing Control issuer. The second scenario executes
+not exercise the new standing Control issuer. The second and third scenarios execute
 that real issuer, SQLite authority, standing-scope guard, Unix serialization,
 Native proof installation and the actual scoped continuation through native
 report/worker exit into independent-review admission. It does not claim the
-entire downstream workflow ran under that new standing claim. Its two process
+entire downstream workflow ran under that new standing claim. Generation two
+registers a genuine false stopped completion in the fixture Authority, releases
+it, CAS-grants and reclaims, restores Review on the same fence, and verifies
+Publish holds without reviewer terminal evidence. It then runs the actual hosted
+review adapter over the sealed candidate, captures its registered terminal,
+independently authorizes it through Control and restores Publish on the same
+fence. Its two process
 credentials and approved owner-input readers are explicit fixtures, so kernel
 role isolation and deployed owner enrollment remain unqualified by this file.
 """
@@ -405,13 +411,20 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((second_root/'proof.md').read_text(),'proved postimage\n')
 
     async def test_control_socket_actual_authority_installs_same_candidate_proof(self):
+        if await self._isolate(include_retained=False):return
+        await self._control_socket_candidate_proof(reclaimed=False)
+
+    async def test_reclaimed_control_socket_hosted_review_attests_and_restores_publish(self):
+        if await self._isolate(include_retained=False):return
+        await self._control_socket_candidate_proof(reclaimed=True)
+
+    async def _control_socket_candidate_proof(self, *, reclaimed):
         """Biggest new custody join; not a second fabricated full delivery.
 
         Real SQLite Authority, Control grant CAS/journal, IPC grammar and Native
         candidate verification join here. Separate Unix role credentials are
         fixture inputs; this cannot qualify production kernel role isolation.
         """
-        if await self._isolate(include_retained=False):return
         if not CORE.is_dir() or os.getuid()!=1000:self.skipTest('requires selected Core and UID1000')
         self.assertEqual(sha256((CORE/'stokowski/orchestrator.py').read_bytes()).hexdigest(),
                          '59b063610dea19c18b736d3949607712f4c3ad0d8187c9956e5d6019b29d0352')
@@ -422,7 +435,7 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
             'GIT_AUTHOR_NAME':'Fixture','GIT_AUTHOR_EMAIL':'fixture@example.invalid',
             'GIT_COMMITTER_NAME':'Fixture','GIT_COMMITTER_EMAIL':'fixture@example.invalid'},clear=True))
         from stokowski import config,models,orchestrator,publication
-        from uif.effect_authority import AuthorityIdentity,Scope,SourcePin
+        from uif.effect_authority import AuthorityIdentity,Scope,SourcePin,Completion,ReleaseRequest
         from uif.quota_handoff import LinearKey
         from uif.stokowski_cloudflare.remote_authority import AccessTransport,NativeAssignment,RemoteAuthority
         from uif.stokowski_cloudflare.native_composition import NativeComposition
@@ -431,7 +444,7 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
         from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
         from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
         from uif.stokowski_control_normal_delivery import (
-            ApprovedNormalDeliveryPlan,NativeNormalDeliveryCandidate,NormalDeliveryGrant,
+            ApprovedNormalDeliveryPlan,NativeNormalDeliveryCandidate,NormalDeliveryGrant,ReclaimedOrdinaryGrant,
             bind_control_normal_delivery,verify_normal_delivery_continuation,
         )
         from uif.stokowski_native_git_publisher import validated_git_publication_binding
@@ -445,6 +458,7 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(fixture.doCleanups)
         await fixture.setup_fixture()
         root,base=fixture.root,fixture.base
+        if reclaimed:root.chmod(0o700)
         issue=models.Issue(fixture.issue_id,'UIF-1','Candidate','Apply the exact tracked proof edit.',state='In Progress')
         scope_sha=publication.scope(issue)
         fixture.stage=replace(fixture.stage,run=1,attempt=0,scope_sha256=scope_sha)
@@ -500,20 +514,21 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
             except subprocess.TimeoutExpired:process.kill();process.wait(timeout=3)
             process.stdout.close();process.stderr.close()
         self.addCleanup(stop_engine)
-        lock=Lock();calls=[]
+        lock=Lock();calls=[];authority_errors=[]
         def engine(peer,path,body=None,**options):
             with lock:
                 calls.append((peer,path))
                 process.stdin.write(json.dumps({'peer':peer,'path':path,
                     'body':None if body is None else base64.b64encode(wire(body)).decode(),'permit':None,
-                    'normal_only':path.startswith('/v1/ordinary/delivery/') or path in {'/v1/grant','/v1/claim','/v1/claim/observe',
+                    'normal_only':not options.get('bootstrap',False) and (path.startswith('/v1/ordinary/delivery/') or path in {'/v1/grant','/v1/claim','/v1/claim/observe','/v1/claim/attempt','/v1/attempt/attest',
                         '/v1/ordinary/delivery/current','/v1/ordinary/delivery/read',
-                        '/v1/ordinary/delivery/continue','/v1/transition/original'}})+'\n')
+                        '/v1/ordinary/delivery/continue','/v1/transition/original'})})+'\n')
                 process.stdin.flush()
                 response=json.loads(process.stdout.readline())
             value=json.loads(base64.b64decode(response['body']))
             if response['status']==404 and options.get('allow_absent'):return None
-            if response['status']!=200:raise Hold(value['error'])
+            if response['status']!=200:
+                authority_errors.append((path,value['error']));raise Hold(path+': '+value['error'])
             return value
         engine('control','/v1/control',{'request_id':'fixture-start','expected_coordinator_epoch':1,'stopped':False})
         engine('control','/v1/project/enroll',{'request_id':'fixture-uif','expected_coordinator_epoch':2,
@@ -537,8 +552,45 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
             project_id=engine_config['project_id'],
             clock=lambda:datetime.now(timezone.utc))
         original_claim=remote.acquire(assignment,first.attempt_id,project='UIF')
+        stopped_claim=None
+        if reclaimed:
+            # Register the authentic false completion and release of the exact
+            # existing lease before granting/reclaiming generation two.
+            stopped_claim=original_claim
+            stopped={'schema':'uif.claimed-author-stopped-completion/1',
+                'disposition':'stopped-before-author','fence':asdict(stopped_claim.lease.fence),
+                'attempt_id':first.attempt_id,'claim_request_id':assignment.claim(native).request_id,
+                'grant_sha256':digest(first.body()['grant']),'admission_original_sha256':'1'*64,
+                'before_author_evidence_sha256':'2'*64,'workspace_quiescence_sha256':'3'*64}
+            completion=Completion(stopped_claim.lease.fence,False,digest(stopped))
+            engine('control','/v1/attest',{'request_id':'stopped-attest',
+                'fact':{'kind':'completion','completion':asdict(completion)}})
+            release_request=ReleaseRequest(native,completion,digest({'release':asdict(completion)}))
+            # Bootstrap completion is outside the new normal continuation lane;
+            # use the real authenticated generic release API, not an invented receipt.
+            released=remote._validated_release(release_request,engine('native','/v1/release',{
+                'request_id':release_request.request_id,'completion':asdict(completion)}))
+            old=first
+            first=ReclaimedOrdinaryGrant(**{**asdict(old),'scope':old.scope,'source':old.source,
+                'request_id':'reclaimed-grant','attempt_id':'reclaimed-author',
+                'reconstruction_sha256':'7'*64},previous=stopped_claim.lease,
+                previous_release=released,previous_grant_sha256=stopped['grant_sha256'],
+                stopped_predecessor=stopped)
+            engine('control','/v1/grant',first.body(),bootstrap=True)
+            assignment=replace(assignment,attempts=(first.attempt_id,),
+                reconstruction_sha256=first.reconstruction_sha256,previous=stopped_claim.lease,
+                previous_completion_sha256=completion.receipt_sha256,expected_grant_sha256=None)
+            original_claim=remote.acquire(assignment,first.attempt_id,project='UIF')
+            self.assertEqual(original_claim.lease.fence.generation,2)
+            self.assertNotEqual(original_claim.lease.fence.lease_id,stopped_claim.lease.fence.lease_id)
+        placement={'path':str(root),'device':info.st_dev,'inode':info.st_ino,
+            'git_config_sha256':sha256((root/'.git/config').read_bytes()).hexdigest(),
+            'prepared_tree_sha256':source.tree}
+        if reclaimed:
+            from uif.stokowski_cloudflare.native_composition import workspace_recovery_digest
+            placement['prepared_tree_sha256']=workspace_recovery_digest(root)
         admission=WritableNativeAuthorAdmission('UIF',issue.identifier,assignment,root,
-            (info.st_dev,info.st_ino),('proof.md',),'f'*64)
+            (info.st_dev,info.st_ino),('proof.md',),digest(placement))
         delivery=NormalDeliveryGrant(first,'delivery-original',(
             ('investigate',first.attempt_id),('independent-review','review-original'),('publish','publish-original')),
             True,False)
@@ -571,7 +623,7 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
         errors=[]
         def serve():
             try:
-                for _ in range(3):ingress(server.accept()[0])
+                for _ in range(5 if reclaimed else 3):ingress(server.accept()[0])
             except Exception as error:errors.append(error)
         with patch.object(ipc,'os',role_os),patch.object(ipc,'_peer_equals',side_effect=fixture_peer):
             thread=Thread(target=serve,name='fixture-control',daemon=True);thread.start()
@@ -596,6 +648,10 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
             'prepared_tree_sha256':source.tree,'workspace_binding':{
                 'path':str(root),'device':info.st_dev,'inode':info.st_ino}}}
         composition._provisioned_record=lambda *_:template
+        if reclaimed:
+            composition._provisioned_record=lambda *_:self.fail('Reclaimed restore consulted first provisioned row')
+            composition.observe_writable_author_workspace=lambda claim,locator:(admission,{
+                'workspace':placement,'workspace_receipt_sha256':digest(placement)})
         owner=orchestrator.Orchestrator(root.parent/'workflow.yaml','UIF')
         owner.workflow=config.WorkflowDefinition(config.ServiceConfig(workspace=config.WorkspaceConfig(
             root=str(root.parent)),tracker=config.TrackerConfig(project_slug='fixture'),
@@ -669,7 +725,7 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
                 settle_author_dispatch=legacy_settle,continue_author_dispatch=callbacks.continue_dispatch,
                 normal_delivery_ready=callbacks.normal_delivery_ready)
             self.assertTrue(await owner._resume_settlement(issue,attempt))
-            await asyncio.to_thread(thread.join,3)
+            if not reclaimed:await asyncio.to_thread(thread.join,3)
         self.assertFalse(errors,repr(errors))
         self.assertEqual(calls.count(('control','/v1/ordinary/delivery/continue')),1)
         self.assertEqual(owner._issue_current_state[issue.id],'independent-review')
@@ -679,6 +735,153 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
                          ('investigate','complete','independent-review'))
         self.assertEqual(composition.ordinary_admissions('UIF',issue.id,scope_sha)['independent-review']['attempt'],
                          'review-original')
+        if reclaimed:
+            from uif import stokowski_normal_delivery_native as normal
+            for stage in ('review-original',):
+                try:current=normal.advance(composition,composition.normal_delivery_proof(issue.id),stage)
+                except Hold as error:self.fail(str(error)+repr(authority_errors))
+                self.assertEqual(current.lease.fence,original_claim.lease.fence)
+                with patch.object(ipc,'os',role_os),patch.object(ipc,'_peer_equals',side_effect=fixture_peer):
+                    cold=await asyncio.to_thread(client,hint,action='read')
+                composition._normal_deliveries.clear()
+                composition.install_normal_delivery(owner,issue,None,cold)
+                self.assertEqual(composition.normal_delivery_proof(issue.id),cold)
+                self.assertEqual(cold.claim.attempt_id,stage)
+                self.assertIsNone(cold.assignment.expected_grant_sha256)
+            # This custody fixture has no independent review terminal. Prove
+            # Publish remains held by the real Authority, without synthetic
+            # reviewer attestation or Native-created successor permission.
+            with self.assertRaisesRegex(Hold,'prior_attempt_terminal_unverified'):
+                engine('native','/v1/claim/attempt',{'request_id':'forbidden-unattested-publish',
+                    'current':asdict(current.lease),'expected_attempt_id':'review-original',
+                    'attempt_id':'publish-original'})
+            self.assertEqual(authority_errors[-1],('/v1/claim/attempt','prior_attempt_terminal_unverified'))
+            self.assertEqual(remote.read_claim('UIF',issue.id,False).attempt_id,'review-original')
+            # Now execute the selected ordinary hosted review adapter using the
+            # actual sealed stock Author/candidate. Only the external provider
+            # completion/readback boundary is replaced, as in the other turns.
+            from uif.native_model_adapter import ModelResult,TurnKey
+            from uif.provider_pool import PoolRequest,PoolSelection
+            from uif.stokowski_native_provider_runner import ModelCall,_capture_native_review,NativeStage
+            from uif.stokowski_local_candidate_review import LocalCandidateReview
+            from uif.stokowski_uif1359_composition import native_review_context
+            from uif.stokowski_ordinary_hosted_review_recovery import (retain_ordinary_hosted_review,
+                retain_hosted_review_author,_provider_intent)
+            from uif.stokowski_normal_review_terminal import (build_native_normal_review_terminal,
+                normal_review_terminal_sha256,validate_normal_review_terminal)
+            import test_stokowski_ordinary_stock_reviewer as reviewer_fixture
+            rf=reviewer_fixture.OrdinaryStockReviewerTest();rf.setUp()
+            self.addCleanup(rf.doCleanups)
+            review_route=replace(rf.route,workspace_id=fixture.route.workspace_id,
+                project_id=fixture.route.project_id,repository=fixture.route.repository)
+            from uif.stokowski_trial_hosted_transport import OrdinaryHostedReviewBinding
+            from uif.stokowski_ordinary_hosted_ports import bind_ordinary_stock_reviewer_port
+            review_port=bind_ordinary_stock_reviewer_port(review_route,
+                enrollment=OrdinaryHostedReviewBinding(review_route,'3'*64),max_prompt_bytes=65536)
+            review_stage=NativeStage(issue.id,issue.identifier,'independent-review','review',1,0,scope_sha,'plan',root)
+            async def assert_review_current():
+                claimed=await asyncio.to_thread(remote.read_claim,'UIF',issue.id,False)
+                self.assertEqual(claimed.attempt_id,'review-original')
+                self.assertEqual(claimed.lease.fence,original_claim.lease.fence)
+            reservation=await _capture_native_review(owner,issue,review_stage,publication,assert_review_current)
+            request=PoolRequest(key,source.repository,
+                sha256(json.dumps(binding,sort_keys=True).encode()).hexdigest(),scope_sha,'a'*32,
+                'ordinary-software','review','new',(review_route.route_id,),
+                author_account_sha256=fixture.route.account_sha256,author_model=fixture.route.model)
+            observation=RouteAvailability(review_route,request,'available',rf.now-1,rf.now+30,'5'*64,
+                True,True,True,openrouter_offer=rf.offer)
+            review_turn=TurnKey(issue.id,'independent-review',1,0,request.operation_id,review_route.client,review_route.model)
+            report={'summary':'The exact tracked proof edit satisfies the complete issue.','verdict':'approve',
+                'claims':[{'claim':'Requested edit is present','evidence':'Full candidate proof.md postimage',
+                    'source':'proof.md'}], 'routing':{**binding,'scope':'full-original-issue',
+                    'scope_complete':True,'unresolved_findings':[],'remaining_human_decision':False}}
+            external_result=ModelResult(review_turn,'reviewer-generation',json.dumps(report))
+            review_record={'issue_id':issue.id,'identifier':issue.identifier,'state':'independent-review',
+                'run':1,'attempt':0,'scope_sha256':scope_sha,'kind':'worker','phase':'report-unknown',
+                'provider_intent':_provider_intent(review_route,review_turn,rf.offer)}
+            def retain_request(value):
+                review_record['ordinary_hosted_review_request']=value
+                retain_hosted_review_author(root,value,reservation)
+                publication.save(root,Path('.stokowski/settlement.json'),review_record)
+            port=FooIndependentReviewer(Adapter(review_route,AsyncMock(),lambda *_:observation),
+                AsyncMock(side_effect=AssertionError('Generic unregistered sender was selected')),
+                AsyncMock(return_value=fixture.port),read_hosted_reviewer=lambda *_:review_port)
+            async def external_review(call):
+                await call.assert_current()
+                return external_result
+            with patch('uif.stokowski_trial_hosted_transport.bind_hosted_trial_sender',return_value=external_review):
+                reserved=await bind_foo_independent_reviewer(publication,port)(review_stage,
+                    PoolSelection(review_route,observation,None),reservation)
+            self.assertIsNotNone(reserved)
+            self.assertEqual(reserved.selected_route,review_route)
+            reviewed=await reserved.invoke(ModelCall(review_turn,review_stage,'',None,None,
+                assert_review_current,retain_hosted_review_request=retain_request,owns_review_dispatch=lambda:True))
+            self.assertTrue(publication.retain_acceptance(root,issue,1,report))
+            review_record.update(phase='complete',target='publish',original_status='succeeded',report_posted=True,
+                report=report,result_text=reviewed.text,session_id=reviewed.session_id,
+                provider_receipt={**review_record['provider_intent'],'session_id':reviewed.session_id})
+            publication.save(root,Path('.stokowski/settlement.json'),review_record)
+            owner._states_for=lambda _: {'independent-review':SimpleNamespace(publication={'role':'review'}),
+                'publish':SimpleNamespace(publication={'role':'publish'})}
+            capture=build_native_normal_review_terminal(composition=composition,publication=publication,
+                owner=lambda _:owner,read_reviewers=lambda:(review_port,),
+                read_author=AsyncMock(return_value=fixture.port))
+            with patch('uif.stokowski_trial_hosted_transport.bind_ordinary_completion_readback',
+                    return_value=AsyncMock(return_value=external_result)):
+                terminal=await capture(hint)
+                self.assertEqual(await capture(hint),terminal)
+            # Refuse incomplete settlement and an authenticated-but-different
+            # original response before any Control attestation is issued.
+            review_record['phase']='transition'
+            publication.save(root,Path('.stokowski/settlement.json'),review_record)
+            with self.assertRaisesRegex(Hold,'normal_review_terminal_incomplete'):await capture(hint)
+            review_record['phase']='complete'
+            publication.save(root,Path('.stokowski/settlement.json'),review_record)
+            with patch('uif.stokowski_trial_hosted_transport.bind_ordinary_completion_readback',
+                    return_value=AsyncMock(return_value=replace(external_result,session_id='other-generation'))):
+                with self.assertRaisesRegex(Hold,'normal_review_terminal_result_changed'):await capture(hint)
+            unbound=build_native_normal_review_terminal(composition=composition,publication=publication,
+                owner=lambda _:owner,read_reviewers=lambda:(),read_author=AsyncMock(return_value=fixture.port))
+            with self.assertRaisesRegex(Hold,'normal_review_terminal_reviewer_unbound'):await unbound(hint)
+            validate_normal_review_terminal(terminal,cold)
+            self.assertEqual(terminal['review_result_sha256'],digest(asdict(reviewed)))
+            self.assertEqual(normal_review_terminal_sha256(terminal),digest(terminal))
+            from uif.stokowski_control_review_terminal import bind_normal_review_attestation
+            loop=asyncio.get_running_loop()
+            attest=bind_normal_review_attestation(read_continuation=advance.read_original,
+                read_terminal=lambda hint,proof:asyncio.run_coroutine_threadsafe(capture(hint),loop).result(5),
+                transport=control_transport,journal_root=journal,control_identity=control,
+                installation_sha256=installation,control_uid=os.geteuid())
+            with patch('uif.stokowski_trial_hosted_transport.bind_ordinary_completion_readback',
+                    return_value=AsyncMock(return_value=external_result)):
+                receipt=await asyncio.to_thread(attest,hint,normal_review_terminal_sha256(terminal))
+                self.assertEqual(await asyncio.to_thread(attest,hint,normal_review_terminal_sha256(terminal)),receipt)
+            current=await asyncio.to_thread(normal.advance,composition,cold,'publish-original')
+            self.assertEqual(current.lease.fence,original_claim.lease.fence)
+            with patch.object(ipc,'os',role_os),patch.object(ipc,'_peer_equals',side_effect=fixture_peer):
+                published=await asyncio.to_thread(client,hint,action='read')
+            composition._normal_deliveries.clear()
+            composition.install_normal_delivery(owner,issue,None,published)
+            self.assertEqual(published.claim.attempt_id,'publish-original')
+            self.assertEqual(composition.normal_delivery_proof(issue.id),published)
+            # Re-enter the actual cold settlement context, not only the map:
+            # workspace claim binding/source postimage and current fence must
+            # survive without a process-local running context.
+            composition.installation=lambda:{'assignments':{issue.id:normal.assignment_data(composition,issue.id)},
+                'workspace_root':str(root.parent),'coordinator_epoch':2,'workspace_id':key.workspace_id}
+            publish_attempt=models.RunAttempt(issue.id,issue.identifier,state_name='publish',session_id='publisher-original')
+            publish_attempt.settlement_record={'issue_id':issue.id,'state':'publish','run':1,
+                'scope_sha256':scope_sha,'session_id':publish_attempt.session_id,
+                'normal_delivery_control_request_id':published.control_request_id,
+                'normal_delivery_receipt_sha256':published.receipt_sha256,
+                'normal_delivery_authority_attempt_id':'publish-original'}
+            owner.running[issue.id]=publish_attempt
+            with composition.settlement_context(owner,issue,publish_attempt) as pair:
+                self.assertEqual(pair[1].attempt_id,'publish-original')
+                self.assertEqual(pair[1].lease.fence,original_claim.lease.fence)
+            self.assertEqual(calls.count(('control','/v1/attempt/attest')),1)
+            await asyncio.to_thread(thread.join,3)
+            self.assertEqual(calls.count(('control','/v1/ordinary/delivery/continue')),1)
 
 
 if __name__=='__main__':unittest.main()

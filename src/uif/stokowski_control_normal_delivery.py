@@ -3,7 +3,7 @@ from dataclasses import asdict, dataclass, replace
 import os
 from pathlib import Path
 
-from .effect_authority import AuthorityIdentity, Lease, pinned_sha
+from .effect_authority import AuthorityIdentity, Lease, ReleaseReceipt, ReleaseRequest, transition_request_sha256, pinned_sha
 from .handoff_store import decode, digest, require, wire
 from .quota_handoff import token
 from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
@@ -71,8 +71,53 @@ def bind_normal_delivery_plan_reader(*, policy_path, policy_sha256, installation
 
 
 @dataclass(frozen=True)
+class ReclaimedOrdinaryGrant(FirstOrdinaryGrant):
+    """Honest successor CAS original; never represented as a first claim."""
+    previous: Lease
+    previous_release: ReleaseReceipt
+    previous_grant_sha256: str
+    stopped_predecessor: dict
+
+    def __post_init__(self):
+        super().__post_init__()
+        pinned_sha(self.previous_grant_sha256)
+        require(type(self.previous) is Lease and type(self.previous_release) is ReleaseReceipt
+                and self.previous_release.completion.fence == self.previous.fence
+                and self.previous_release.completion.accepted is False
+                and self.previous.fence.scope == self.scope
+                and self.previous.fence.source == self.source
+                and self.previous.fence.owner_session == self.worker_session,
+                "normal_delivery_reclaimed_predecessor")
+        fence = self.previous.fence
+        identity = AuthorityIdentity(fence.authority_id, fence.deployment_sha256,
+                                     fence.policy_sha256, fence.owner_session)
+        completion = self.previous_release.completion
+        released = ReleaseRequest(identity, completion, digest({"release": asdict(completion)}))
+        require(self.previous_release.request_id == released.request_id
+                and self.previous_release.request_sha256 == transition_request_sha256(released),
+                "normal_delivery_reclaimed_release_original")
+        stopped = self.stopped_predecessor
+        require(type(stopped) is dict and set(stopped) == {
+            "schema", "disposition", "fence", "attempt_id", "claim_request_id", "grant_sha256",
+            "admission_original_sha256", "before_author_evidence_sha256", "workspace_quiescence_sha256"}
+            and stopped["schema"] == "uif.claimed-author-stopped-completion/1"
+            and stopped["disposition"] == "stopped-before-author"
+            and stopped["fence"] == asdict(self.previous.fence)
+            and stopped["grant_sha256"] == self.previous_grant_sha256
+            and digest(stopped) == self.previous_release.completion.receipt_sha256,
+            "normal_delivery_stopped_predecessor")
+        for name in ("admission_original_sha256", "before_author_evidence_sha256", "workspace_quiescence_sha256"):
+            pinned_sha(stopped[name])
+        token(stopped["attempt_id"])
+        token(stopped["claim_request_id"])
+
+    def body(self):
+        return {**super().body(), "previous_sha256": self.previous_grant_sha256}
+
+
+@dataclass(frozen=True)
 class NormalDeliveryGrant:
-    first: FirstOrdinaryGrant
+    first: FirstOrdinaryGrant | ReclaimedOrdinaryGrant
     request_id: str
     stage_attempts: tuple
     allow_comments: bool
@@ -85,7 +130,7 @@ class NormalDeliveryGrant:
 
     def __post_init__(self):
         token(self.request_id)
-        require(type(self.first) is FirstOrdinaryGrant and type(self.stage_attempts) is tuple
+        require(type(self.first) in (FirstOrdinaryGrant, ReclaimedOrdinaryGrant) and type(self.stage_attempts) is tuple
                 and len(self.stage_attempts) == 3
                 and all(type(row) is tuple and len(row) == 2 for row in self.stage_attempts)
                 and tuple(row[0] for row in self.stage_attempts) == STATES
@@ -111,6 +156,8 @@ class NormalDeliveryGrant:
             "result_retention": {**initial["result_retention"], "max_retained_results": 3,
                 "evidence_sha256": digest({"original_evidence": self.first.retention_evidence_sha256,
                     "candidate_sha256": self.candidate_sha256})}}}
+        if type(self.first) is ReclaimedOrdinaryGrant:
+            body["stopped_predecessor"] = self.first.stopped_predecessor
         if self.candidate_sha256 is not None:
             require(type(self.current) is Lease, "normal_delivery_initial_lease")
             require(type(self.candidate) is NativeNormalDeliveryCandidate
@@ -138,9 +185,14 @@ class ApprovedNormalDeliveryPlan:
         old, first = self.admission.assignment, self.grant.first
         require(type(old) is NativeAssignment and self.admission.project == "UIF"
                 and old.attempts == (first.attempt_id,)
-                and old.previous is None and old.previous_completion_sha256 is None
                 and old.first_intent_sha256 is None
-                and old.expected_grant_sha256 == digest(first.body()["grant"])
+                and ((type(first) is FirstOrdinaryGrant
+                      and old.previous is None and old.previous_completion_sha256 is None
+                      and old.expected_grant_sha256 == digest(first.body()["grant"]))
+                     or (type(first) is ReclaimedOrdinaryGrant
+                         and old.previous == first.previous
+                         and old.previous_completion_sha256 == first.previous_release.completion.receipt_sha256
+                         and old.expected_grant_sha256 is None))
                 and (old.scope, old.source, old.reconstruction_sha256)
                 == (first.scope, first.source, first.reconstruction_sha256)
                 and old.source.repository == "maldous/uif" and old.source.branch == "develop",
@@ -207,7 +259,12 @@ def _claim(plan, claim, native_identity, now):
             == (native_identity.authority_id, native_identity.deployment_sha256,
                 native_identity.policy_sha256, native_identity.session_id)
             and native_identity.session_id == plan.grant.worker_session
-            and claim.lease.expires_at > now, "normal_delivery_current_claim")
+            and claim.lease.expires_at > now
+            and ((type(plan.grant.first) is FirstOrdinaryGrant and claim.lease.fence.generation == 1)
+                 or (type(plan.grant.first) is ReclaimedOrdinaryGrant
+                     and claim.lease.fence.generation == plan.grant.first.previous.fence.generation + 1
+                     and claim.lease.fence.lease_id != plan.grant.first.previous.fence.lease_id)),
+            "normal_delivery_current_claim")
 
 
 class NormalDeliveryGrantCaller(FixedOrdinaryGrantCaller):
@@ -336,7 +393,7 @@ def verify_normal_delivery_continuation(proof, *, admission, remote, control_ide
             and proof.stage_attempts == tuple(zip(STATES, new.attempts))
             and (proof.workspace, proof.workspace_directory, proof.approved_paths)
             == (admission.workspace, admission.workspace_directory, admission.approved_paths)
-            and proof.predecessor_grant_sha256 == old.expected_grant_sha256
+            and proof.predecessor_grant_sha256 == digest(plan.grant.first.body()["grant"])
             and proof.candidate_sha256 == proof.grant.candidate_sha256 == candidate_sha
             and proof.control_request_id == proof.grant.request_id
             and proof.grant.approval_sha256 == digest(plan.proof())
@@ -396,7 +453,7 @@ def bind_enrolled_foo_normal_delivery_control(*, material, read_approved_plan, p
             original=approved.admission.assignment
             value=transport.request('/v1/ordinary/delivery/current', {
                 'scope':asdict(original.scope),'source':asdict(original.source),
-                'original_grant_sha256':original.expected_grant_sha256})
+                'original_grant_sha256':digest(approved.grant.first.body()['grant'])})
             require(type(value) is dict and set(value)=={'project','attempt_id','lease'},
                     'normal_delivery_control_claim_reply')
             observed[0]=NativeClaim(value['project'],value['attempt_id'],_lease(value['lease']))

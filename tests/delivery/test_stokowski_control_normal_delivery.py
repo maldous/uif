@@ -70,7 +70,7 @@ class NormalDeliveryControlTest(TestCase):
             self.assertEqual(body["request_id"], self.grant.request_id)
             return self.known
         self.assertEqual(path, "/v1/ordinary/delivery/continue")
-        self.assertEqual(body["previous_sha256"], p.admission.assignment.expected_grant_sha256)
+        self.assertEqual(body["previous_sha256"], digest(self.grant.first.body()["grant"]))
         self.assertEqual(body["grant"]["attempt_ids"], [row[1] for row in self.grant.stage_attempts])
         self.assertTrue((self.directory/"ordinary-grant.original").is_file())
         self.known = {"grant_sha256":digest(body["grant"])}
@@ -120,3 +120,47 @@ class NormalDeliveryControlTest(TestCase):
         with self.assertRaises(Hold):
             self.action(self.p.hint)
         self.assertNotIn("/v1/ordinary/delivery/continue",self.calls)
+
+
+class ReclaimedNormalDeliveryControlTest(NormalDeliveryControlTest):
+    def setUp(self):
+        from dataclasses import fields
+        from uif.effect_authority import Completion, ReleaseRequest, ReleaseReceipt, transition_request_sha256
+        from uif.stokowski_cloudflare.ordinary_grant_caller import FirstOrdinaryGrant
+        from uif.stokowski_control_normal_delivery import ReclaimedOrdinaryGrant
+        super().setUp()
+        previous = self.claim.lease
+        stopped = {"schema":"uif.claimed-author-stopped-completion/1",
+            "disposition":"stopped-before-author", "fence":asdict(previous.fence),
+            "attempt_id":self.p.assignment.attempts[0], "claim_request_id":"old-claim",
+            "grant_sha256":self.p.admission.assignment.expected_grant_sha256,
+            "admission_original_sha256":"1"*64,"before_author_evidence_sha256":"2"*64,
+            "workspace_quiescence_sha256":"3"*64}
+        completion = Completion(previous.fence,False,digest(stopped))
+        request = ReleaseRequest(self.native,completion,digest({"release":asdict(completion)}))
+        released = ReleaseReceipt(request.kind,request.request_id,transition_request_sha256(request),completion)
+        initial = replace(self.p.approved.grant,request_id="successor-control",attempt_id="successor-author",
+                          reconstruction_sha256="7"*64)
+        first = ReclaimedOrdinaryGrant(**{field.name:getattr(initial,field.name)
+            for field in fields(FirstOrdinaryGrant)},previous=previous,previous_release=released,
+            previous_grant_sha256=stopped["grant_sha256"],stopped_predecessor=stopped)
+        old = self.p.admission.assignment
+        self.p.admission = replace(self.p.admission,assignment=replace(old,attempts=(initial.attempt_id,),
+            reconstruction_sha256=initial.reconstruction_sha256,previous=previous,
+            previous_completion_sha256=completion.receipt_sha256,expected_grant_sha256=None))
+        self.grant = replace(self.grant,first=first,stage_attempts=(("investigate",initial.attempt_id),
+            ("independent-review","review-original"),("publish","publish-original")))
+        self.plan = ApprovedNormalDeliveryPlan(self.p.admission,self.grant)
+        self.claim = replace(self.claim,attempt_id=initial.attempt_id,lease=replace(previous,
+            fence=replace(previous.fence,generation=2,lease_id="reclaimed-lease")))
+        self.candidate = replace(self.candidate,author_attempt_id=initial.attempt_id)
+
+    def test_reclaimed_proof_preserves_release_and_exact_stopped_material(self):
+        proof=self.action(self.p.hint)
+        self.assertEqual(proof.assignment.previous,self.grant.first.previous)
+        self.assertEqual(proof.grant.body()["stopped_predecessor"],self.grant.first.stopped_predecessor)
+        self.assertEqual(proof.claim.lease.fence.generation,2)
+        self.assertIs(self.verify(proof),proof)
+        first=self.grant.first
+        with self.assertRaises(Hold):
+            replace(first,stopped_predecessor={**first.stopped_predecessor,"workspace_quiescence_sha256":"0"*64})

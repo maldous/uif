@@ -508,6 +508,7 @@ class NativeComposition:
         self._normal_delivery_lock = RLock()
         self._normal_delivery_reader = None
         self._normal_delivery_restore_tasks = {}
+        self._writable_author_runtime = None
 
     def installation(self):
         record = protected_record(self.path)
@@ -563,6 +564,101 @@ class NativeComposition:
                 and self._normal_delivery_reader in (None, reader),
                 'normal_delivery_reader_binding')
         self._normal_delivery_reader = reader
+
+    def install_writable_author_runtime(self, runtime):
+        """Enroll the existing owner's exact-original reader, never a local grant map."""
+        from ..stokowski_writable_author_runtime import WritableAuthorRuntime
+        require(type(runtime) is WritableAuthorRuntime
+                and callable(runtime.resolve_author_admission)
+                and not asyncio.iscoroutinefunction(runtime.resolve_author_admission)
+                and not asyncio.iscoroutinefunction(getattr(runtime.resolve_author_admission, '__call__', None))
+                and (self._writable_author_runtime is None or self._writable_author_runtime is runtime),
+                'authority_writable_author_runtime_binding')
+        observe = getattr(runtime, 'observe_author_workspace', None)
+        require(observe is None or (callable(observe) and not asyncio.iscoroutinefunction(observe)
+                and not asyncio.iscoroutinefunction(getattr(observe, '__call__', None))),
+                'authority_writable_author_runtime_binding')
+        self._writable_author_runtime = runtime
+
+    def resolve_writable_author_admission(self, claim):
+        """Read enrolled retained custody for an already authenticated same-role claim.
+
+        This is not fresh admission or a claim observer. Callers still verify
+        their current Native task/stage and effective authority at use.
+        """
+        runtime = self._writable_author_runtime
+        if (runtime is None or type(claim) is not NativeClaim
+                or self.remote.verify_claim(self.remote.identity, claim) is not True
+                or claim.lease.expires_at <= self.remote.clock().timestamp()):
+            return None
+        return runtime.resolve_author_admission(claim)
+
+    def observe_writable_author_workspace(self, claim, original_assignment=None):
+        """Read enrolled original placement after an authenticated current claim.
+
+        A cold normal-delivery caller supplies its independently verified Author
+        assignment. That query must still match the protected owner's reader;
+        it is never substituted for a current or newly issued Author claim.
+        """
+        runtime = self._writable_author_runtime
+        if (runtime is None or type(claim) is not NativeClaim
+                or self.remote.verify_claim(self.remote.identity, claim) is not True
+                or claim.lease.expires_at <= self.remote.clock().timestamp()):
+            return None
+        observe = getattr(runtime, 'observe_author_workspace', None)
+        return None if not callable(observe) else observe(claim, original_assignment)
+
+    def _writable_author_assignment(self, project, issue_id, scope_sha, installation):
+        """Resolve only the enrolled writable original inherited by this Native task."""
+        from ..stokowski_writable_native_admission import WritableNativeAuthorAdmission
+        runtime, pair = self._writable_author_runtime, self._running.get()
+        if runtime is None or pair is None:
+            return None
+        grant, original = pair
+        if (type(grant) is not NativeAssignment or type(original) is not NativeClaim
+                or (original.project, grant.scope.key.issue_id, grant.scope_sha256)
+                    != (project, issue_id, scope_sha)):
+            return None
+        require(len(grant.attempts) == 1 and grant.attempts[0] == original.attempt_id
+                and grant.first_intent_sha256 is None
+                and grant.expected_coordinator_epoch == installation['coordinator_epoch']
+                and grant.scope.key.workspace_id == installation['workspace_id'],
+                'authority_writable_author_original_changed')
+        if grant.previous is None:
+            require(grant.previous_completion_sha256 is None, 'authority_writable_author_original_changed')
+            pinned_sha(grant.expected_grant_sha256)
+        else:
+            from ..effect_authority import Lease
+            require(type(grant.previous) is Lease and grant.expected_grant_sha256 is None
+                    and grant.previous.fence.scope.key.claim_identity == grant.scope.key.claim_identity
+                    and original.lease.fence.generation == grant.previous.fence.generation + 1
+                    and original.lease.fence.lease_id != grant.previous.fence.lease_id,
+                    'authority_writable_author_original_changed')
+            pinned_sha(grant.previous_completion_sha256)
+        claim = self.remote.read_claim(project, original.attempt_id, True)
+        require(type(claim) is NativeClaim and self.remote.verify_claim(self.remote.identity, claim) is True
+                and (claim.project, claim.attempt_id, claim.lease.fence)
+                    == (original.project, original.attempt_id, original.lease.fence)
+                and claim.lease.fence.scope == grant.scope and claim.lease.fence.source == grant.source
+                and claim.lease.fence.coordinator_epoch == grant.expected_coordinator_epoch
+                and claim.lease.expires_at > self.remote.clock().timestamp(),
+                'authority_writable_author_claim_changed')
+        admission = self.resolve_writable_author_admission(claim)
+        require(type(admission) is WritableNativeAuthorAdmission
+                and admission.project == project and admission.assignment == grant,
+                'authority_writable_author_original_unverified')
+        # The existing assignment observer authenticates the effective source,
+        # reconstruction, attempt and epoch. The enrolled retained decision
+        # above supplies the exact protected grant pin and workspace original.
+        observed = self.remote.observe_native_assignment(grant, original.attempt_id)
+        require(type(observed) is dict and set(observed) == {
+                    'authority', 'installation_sha256', 'coordinator_epoch', 'state'}
+                and observed['authority'] == asdict(self.remote.identity)
+                and type(observed['coordinator_epoch']) is int
+                and observed['coordinator_epoch'] == grant.expected_coordinator_epoch
+                and observed['state'] == 'owned', 'authority_writable_author_original_changed')
+        pinned_sha(observed['installation_sha256'])
+        return grant
 
     def request_normal_delivery_restore(self, owner, issue, scope_sha256):
         """Read an existing Control original off-loop; never admit fresh work."""
@@ -817,7 +913,14 @@ class NativeComposition:
 
     def assignment(self, project, issue_id, scope_sha):
         installation = self.installation()
-        return self._ordinary_assignment(project, issue_id, scope_sha, installation)
+        selected = self._ordinary_assignment(project, issue_id, scope_sha, installation)
+        if issue_id in self._normal_deliveries:
+            return selected  # A held/expanded continuation cannot fall back to Author.
+        pair = self._running.get()
+        if selected is not None and (pair is None or selected == pair[0]):
+            return selected
+        writable = self._writable_author_assignment(project, issue_id, scope_sha, installation)
+        return writable if writable is not None else selected
 
     def _ordinary_assignment(self, project, issue_id, scope_sha, installation):
         try:
