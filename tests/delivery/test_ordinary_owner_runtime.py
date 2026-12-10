@@ -201,7 +201,7 @@ class StandingWritableAdmissionTests(unittest.TestCase):
         self.admission=WritableNativeAuthorAdmission('UIF','UIF-1382',assignment,self.root/'UIF-1382',
             (1,2),('src/approved.py',),'f'*64)
 
-    def mount(self,prepare):
+    def mount(self,prepare=None,*,prepare_batch=None):
         from uif.stokowski_cloudflare.ordinary_admission_evidence import OrdinaryAdmissionEvidence
         evidence=OrdinaryAdmissionEvidence(authorization=Mock(),observe_issue=Mock(),
             observe_source=Mock(),observe_workspace=Mock())
@@ -210,8 +210,8 @@ class StandingWritableAdmissionTests(unittest.TestCase):
                 evidence=evidence,observe_workspace=Mock(),prepare_workspace=Mock(),
                 workspace_roots={'UIF':self.root},identity=Mock(),transport=Mock(),
                 control_identity=Mock(),installation_sha256='2'*64,publish_owner=Mock(),
-                prepare_candidate=prepare)
-        return ingress.call_args.kwargs['receive']
+                prepare_candidate=prepare,prepare_candidates=prepare_batch)
+        return ingress.call_args.kwargs['receive' if prepare_batch is None else 'batch_consume']
 
     def test_authenticated_standing_original_finishes_without_legacy_grant_or_writer(self):
         prepare=Mock(return_value=self.admission)
@@ -247,3 +247,71 @@ class StandingWritableAdmissionTests(unittest.TestCase):
                 receive=self.mount(Mock(return_value=admission))
                 with self.assertRaises(Hold):receive(self.hint)
                 legacy.assert_not_called()
+
+    def second_original(self):
+        from dataclasses import replace
+        assignment=self.admission.assignment
+        scope=replace(assignment.scope,key=replace(assignment.scope.key,
+            issue_id='3d53f929-d54c-47ec-8266-88b10d26ea81'))
+        assignment=replace(assignment,scope=scope,scope_sha256='0'*64,attempts=('second-author',))
+        return (replace(self.hint,issue_id=scope.key.issue_id,scope_sha256=assignment.scope_sha256),
+            replace(self.admission,issue_identifier='UIF-1383',assignment=assignment,
+                workspace=self.root/'UIF-1383'))
+
+    def test_batch_returns_each_standing_original_without_another_grant(self):
+        second_hint,second=self.second_original()
+        hints=(self.hint,second_hint)
+        prepare=Mock(return_value=(self.admission,second))
+        with patch('uif.stokowski_cloudflare.ordinary_admission_reconcile.reconcile_ordinary_admission') as legacy:
+            consume=self.mount(prepare_batch=prepare)
+            result=consume(hints)
+        self.assertIs(result[0],self.admission)
+        self.assertIs(result[1],second)
+        prepare.assert_called_once_with(hints)
+        legacy.assert_not_called()
+
+    def test_batch_preserves_legacy_reconciliation_and_none_alongside_standing_original(self):
+        from uif.stokowski_cloudflare.ordinary_admission_evidence import ApprovedOrdinaryAdmission
+        second_hint,_=self.second_original()
+        approved=ApprovedOrdinaryAdmission(Mock(),Mock(),self.root,'a'*64,'b'*64)
+        hints=(self.hint,second_hint,second_hint)
+        with patch('uif.stokowski_cloudflare.ordinary_admission_reconcile.reconcile_ordinary_admission') as legacy:
+            consume=self.mount(prepare_batch=Mock(return_value=(self.admission,approved,None)))
+            result=consume(hints)
+        self.assertIs(result[0],self.admission)
+        self.assertIs(result[1],legacy.return_value)
+        self.assertIsNone(result[2])
+        legacy.assert_called_once()
+        self.assertEqual(legacy.call_args.args,(second_hint,))
+
+    def test_batch_validates_all_standing_rows_before_any_legacy_effect(self):
+        from dataclasses import replace
+        from uif.stokowski_cloudflare.ordinary_admission_evidence import ApprovedOrdinaryAdmission
+        second_hint,second=self.second_original()
+        approved=ApprovedOrdinaryAdmission(Mock(),Mock(),self.root,'a'*64,'b'*64)
+        invalid=(replace(second,assignment=replace(second.assignment,scope_sha256='9'*64)),
+            replace(second,workspace=Path('/foreign/uif/UIF-1383')),
+            replace(second,assignment=replace(second.assignment,expected_grant_sha256=None)))
+        for item in invalid:
+            with self.subTest(item=item),patch(
+                'uif.stokowski_cloudflare.ordinary_admission_reconcile.reconcile_ordinary_admission') as legacy:
+                consume=self.mount(prepare_batch=Mock(return_value=(approved,item)))
+                with self.assertRaises(Hold):consume((self.hint,second_hint))
+                legacy.assert_not_called()
+
+    def test_batch_reordered_unknown_or_incomplete_results_hold_without_legacy_effect(self):
+        second_hint,second=self.second_original()
+        results=((second,self.admission),(self.admission,),[self.admission,second],
+            (self.admission,{'admission':'untyped'}))
+        for rows in results:
+            with self.subTest(rows=rows),patch(
+                'uif.stokowski_cloudflare.ordinary_admission_reconcile.reconcile_ordinary_admission') as legacy:
+                consume=self.mount(prepare_batch=Mock(return_value=rows))
+                with self.assertRaises(Hold):consume((self.hint,second_hint))
+                legacy.assert_not_called()
+
+    def test_uncertain_batch_preparation_never_reconciles_a_second_grant(self):
+        with patch('uif.stokowski_cloudflare.ordinary_admission_reconcile.reconcile_ordinary_admission') as legacy:
+            consume=self.mount(prepare_batch=Mock(side_effect=Hold('standing_original_unknown')))
+            with self.assertRaisesRegex(Hold,'standing_original_unknown'):consume((self.hint,))
+            legacy.assert_not_called()
