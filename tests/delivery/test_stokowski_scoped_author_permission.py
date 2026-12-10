@@ -10,7 +10,7 @@ import runpy
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from uif.effect_authority import ClaimFence, Lease, Scope, SourcePin
 from uif.native_model_adapter import Unavailable
@@ -58,6 +58,9 @@ class ScopedPermissionTests(IsolatedAsyncioTestCase):
             def _new_settlement(owner,*args,**kwargs):
                 raise AssertionError('no model or settlement effect is expected')
             async def _run_worker(owner,issue,attempt):
+                if getattr(fixture,'use_actual_core_worker',False):
+                    import stokowski.orchestrator as actual
+                    return await actual.Orchestrator._run_worker(owner,issue,attempt)
                 return await fixture.core.run_turn('codex',fixture.config,fixture.hooks,'prompt',
                     fixture.workspace,issue,attempt)
         self.generic=AsyncMock(side_effect=AssertionError('configured stock fallback used'))
@@ -183,6 +186,34 @@ class ScopedPermissionTests(IsolatedAsyncioTestCase):
         self.assertEqual(choice.observation.request.source_sha256,sha256(self.assignment.source.head.encode()).hexdigest())
         self.assertEqual(choice.observation.request.scope_sha256,self.issue.scope)
         self.assertFalse((self.workspace/'.stokowski/working-source.json').exists())
+
+    async def test_actual_core_refetch_and_ready_transition_preserve_worker_custody(self):
+        import stokowski.orchestrator as actual
+        # Exercise the installed worker, including its real issue=current and
+        # Ready->In Progress assignments, before the genuine enrolled reserver.
+        self.use_actual_core_worker=True
+        refreshed=NS(**vars(self.issue))
+        client=NS(fetch_issue=AsyncMock(return_value=refreshed),update_issue_state=AsyncMock(return_value=True))
+        self.native._ensure_linear_client=lambda:client
+        self.native._observe_terminal=Mock(return_value=False)
+        self.native.cfg=NS(active_linear_states=lambda:['Ready'],claude=self.config,hooks=self.hooks,
+            workspace=NS(resolved_root=lambda:self.root),agent_env=lambda:{},
+            linear_states=NS(todo='Ready',active='In Progress'),tracker=NS(project_slug='fixture'))
+        self.native._prepare_project_environment=AsyncMock(side_effect=lambda path,env:env)
+        self.native._announce_state=AsyncMock();self.native._render_prompt_async=AsyncMock(return_value='prompt')
+        self.native._on_agent_event=Mock();self.native._on_child_pid=Mock();self.native._on_worker_exit=AsyncMock()
+        self.install()
+        with (patch.object(actual,'run_turn',self.core.run_turn),
+              patch.object(actual,'merge_state_config',return_value=(self.config,self.hooks)),
+              patch.object(actual,'ensure_workspace',AsyncMock(return_value=NS(path=self.workspace))),
+              patch.object(actual.artifacts_mod,'prepare',return_value=self.workspace/'.artifacts'),
+              patch.object(actual.report_mod,'discard'),patch.object(actual.publication_mod,'scope',self.publication.scope)):
+            await self.run_owned()
+        self.assertIsNot(refreshed,self.issue)
+        self.assertEqual(refreshed.state,'In Progress');self.assertEqual(self.issue.state,'Ready')
+        self.assertEqual(len(self.reservations),1)
+        self.assertEqual(self.reservations[0][0].permission_mode,'auto')
+        self.generic.assert_not_called()
         self.assertEqual(self.publication._read_working_source.call_count,3)
         self.publication._read_working_source.assert_called_with(self.workspace)
         self.assertTrue((self.workspace/'.stokowski').is_dir())
