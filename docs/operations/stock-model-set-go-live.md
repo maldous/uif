@@ -1,7 +1,7 @@
 # Dynamic model selection: delivery gaps and go-live plan
 
-Canary evidence through **10 December 2026, 17:19 UTC** (11 December AEDT).
-Implementation verified at `5b7bbf2` on
+Canary evidence through **10 December 2026, 18:06 UTC** (11 December AEDT).
+Implementation verified at `4ed0fb5` on
 `feature/uif-1359-dynamic-stock-models`. This is the continuation plan for that
 feature, alongside its [model-set contract](stock-model-set-v2.md). Linear
 remains the work/ownership authority. This document creates no intake queue,
@@ -95,9 +95,9 @@ sender and retained receipt reader for that name.
 | Artifact | Evidence and remaining boundary |
 | --- | --- |
 | This feature's v2 model owner and lineage readers | Initial source committed at `e4bd25f…`. In its first qualification, 71 focused offline tests ran, 70 passed and one pinned-Foo-Codex-fixture test was skipped. No live multi-model delivery was established. |
-| Foo v2 owner and protected model policy | The source-qualified companion uses the selected Foo private policy, its enrolled writer and the same included account. Its separate retained reader can resolve an existing v1 Author original by its exact receipt identity. Selection on the running Native service is pending. |
+| Foo v2 owner and protected model policy | The source-qualified companion uses the selected Foo private policy, its enrolled writer and the same included account. Its separate retained reader can resolve an existing v1 Author original by its exact receipt identity. Foo selected the candidate-aware coding-class owner at 18:00 UTC. The current service roster reports five coding models. |
 | Catalogue and coding capability | A same-peer metadata read observed eight available models. Five had provider-declared coding capability, text input and a supported reasoning effort. The prepared Author policy includes `gpt-6-sol`, `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.2-sol` and `gpt-6.2-astra`. Runtime discovery and included quota still determine availability on each admission. This observation started zero model turns. |
-| Full normal delivery | Native has demonstrated intake, selection, claim and dispatch for the first issue. The stopped attempt was released with its original identity, and Foo has installed a successor plan. Track model execution, independent review, publication, deployment and terminal settlement against the actual successor attempt. |
+| Full normal delivery | Native has demonstrated intake, selection, claim and dispatch for the first issue. Two pre-provider dispatches have now been released against their original identities. The one UIF slot is open. Verify the next actual model result, independent review, publication, deployed revision and terminal settlement. |
 
 A further Stock owner can admit a newly appearing coding model from the
 authenticated account catalogue without editing a name table. It checks text
@@ -107,12 +107,11 @@ retains the exact port for existing originals. At 16:29 UTC the reader queried
 the actual enrolled Foo service and found the same five coding models with
 included usage available. The read exercised account, catalogue and quota
 metadata and started zero model turns. At 17:19 UTC the release builder rendered the coding-class package from the
-installed Native role and its protected files. The next role change requires
-a fresh render against its selected files. Activation and an actual writable
-issue remain to be verified.
+installed Native role and its protected files. The combined package subsequently passed its file and role checks on Foo.
+An actual model result remains to be verified for the first writable issue.
 
 The model-set branch includes the normal delivery changes through bootstrap
-revision `56c81a7`. Its joined delivery suite ran 2,442 tests with 55 environment skips.
+revision `a83bee5`. Its joined delivery suite ran 2,498 tests with 55 environment skips.
 These results qualify the source combination. The operating record below
 tracks its deployment separately.
 
@@ -134,11 +133,16 @@ Linear, with UIF-1383 blocked by UIF-1382. The two observed attempts stopped
 before making a model call.
 [Foo successor installation](https://windmill.aldous.info/run/01a260df-07a8-4c78-b931-077a246dd4e3?workspace=foo) · [UIF-1382](https://linear.app/maldous/issue/UIF-1382/enforce-three-consecutive-stokowski-launches-per-issue-stage-and)
 
-The existing owners release the stopped lease and authorize a new attempt on
-the retained checkout. In parallel, the delivery owner verifies that Core saves
-the Author candidate before Control grants independent Review. The release
-owner prepares the deployment and issue-completion checks. Review, publication
-and deployment will use the actual candidate produced by the new attempt.
+The repaired Native service started at 18:00 UTC. The live roster
+listed five coding models, four assessment candidates and four independent
+review candidates. Each real attempt checks its selected model and allowance
+again at dispatch. Foo reopened the single UIF slot at 18:02 UTC. The local
+authority retained the second stopped release with `accepted=false`; the new
+attempt uses the same checkout. The integrated test exercised an actual Core
+and a simulated model result through Git candidate creation and recovery. The
+next live milestones are the coding result, independent review, publication,
+deployment and verified Linear transition.
+[Native installation](https://windmill.aldous.info/run/01a2611e-0b13-1ab9-5977-8705f7d6b562?workspace=foo) · [Second stopped release](https://windmill.aldous.info/run/01a26121-52a7-b804-b5ff-cc3390361026?workspace=foo)
 
 ## Essential remaining work
 
