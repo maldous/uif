@@ -64,6 +64,23 @@ def _copy_pinned_bundle(bundle, copy, expected):
         _stream_pinned_bundle(bundle, expected, output.write)
 
 
+def _retain_origin_ref(workspace, source):
+    """Seed only an absent exact origin baseline; never move an owned ref."""
+    reference = 'refs/remotes/origin/' + source.branch
+    try:
+        _git(workspace, 'show-ref', '--verify', '--quiet', reference)
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1:
+            raise
+        # Expected-zero CAS preserves a concurrent/previously owned reference.
+        _git(workspace, 'update-ref', reference, source.head, '0' * 40)
+    else:
+        require(_git(workspace, 'rev-parse', reference + '^{commit}').decode().strip() == source.head,
+                'authority_detached_tracking_ref_changed')
+    require(_git(workspace, 'rev-parse', reference + '^{commit}').decode().strip() == source.head,
+            'authority_detached_tracking_ref_changed')
+
+
 def prepare_detached_workspace(root: Path, bundle: Path, bundle_sha256: str, source: SourcePin):
     """Create a new private staging checkout from exclusive, verified local inputs.
 
@@ -91,6 +108,7 @@ def prepare_detached_workspace(root: Path, bundle: Path, bundle_sha256: str, sou
     _git(stage, 'update-ref', head, source.head)
     _git(stage, 'symbolic-ref', 'HEAD', head)
     _git(stage, 'config', '--local', 'remote.origin.url', f'https://github.com/{source.repository}.git')
+    _retain_origin_ref(stage, source)
     config = stage / '.git/config'
     config_sha = hashlib.sha256(config.read_bytes()).hexdigest()
     _git(stage, 'reset', '--hard', source.head)
