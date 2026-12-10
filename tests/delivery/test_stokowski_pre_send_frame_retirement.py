@@ -10,6 +10,7 @@ from uif.stokowski_pre_send_frame_retirement import *
 import test_stokowski_writable_author_runtime as fixture
 import stokowski.publication as pub
 from stokowski.models import RunAttempt
+from stokowski.orchestrator import Orchestrator
 class PreSendFrameTest(IsolatedAsyncioTestCase):
  async def asyncSetUp(self):
   f=fixture.WritableAuthorRuntimeTest();f.addCleanup=self.addCleanup;f.setUp();self.f=f;f.enter();f.remote.acquire.reset_mock()
@@ -41,7 +42,8 @@ class PreSendFrameTest(IsolatedAsyncioTestCase):
   f.remote.transport=NS(request=request);f.remote.observe_release_in_realm=lambda *a:self.release if self.released else None
   self.owner=f.owner;self.attempt=RunAttempt(issue_id=f.issue.id,issue_identifier=f.issue.identifier,state_name='investigate',status='settling')
   self.attempt.settlement_record=dict(self.record);self.owner.running[f.issue.id]=self.attempt;self.owner.claimed.add(f.issue.id)
-  self.owner._tasks={f.issue.id:asyncio.current_task()};self.owner._save_settlement=lambda issue,r:pub.save(self.workspace,Path('.stokowski/settlement.json'),r)
+  self.owner._tasks={f.issue.id:asyncio.current_task()};self.owner._settlement_path=lambda issue:self.workspace
+  self.owner._save_settlement=lambda issue,r:Orchestrator._save_settlement(self.owner,issue,r)
   self.owner._finish_worker_bookkeeping=Mock(side_effect=lambda issue,attempt:self.owner.running.pop(issue.id))
   self.composition=NS(remote=f.remote,ordinary_native_broker=lambda:NS(_owner=lambda _:(self.owner,asyncio.get_running_loop())))
   self.publication=NS(**{n:getattr(pub,n) for n in ('_open_scoped_directory','_read_regular_bytes','read')},scope=lambda _:f.assignment.scope_sha256)
