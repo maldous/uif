@@ -147,6 +147,20 @@ class BoundedInstallerTests(unittest.TestCase):
                 with self.assertRaises(ValueError): M.target(name)
         self.assertEqual(M.target('package/stokowski_native_provider_runner.py'),M.PACKAGE/'stokowski_native_provider_runner.py')
 
+    def test_detached_workspace_preparer_has_one_exact_package_target(self):
+        member='package/stokowski_cloudflare/native_workspace_preparation.py'
+        self.assertEqual(M.target(member),M.PACKAGE/'stokowski_cloudflare/native_workspace_preparation.py')
+        for adjacent in ('package/native_workspace_preparation.py',
+                         'package/stokowski_cloudflare/native_workspace_preparation_extra.py',
+                         'package/stokowski_cloudflare/native_workspace_preparation.py.bak',
+                         'package/other/native_workspace_preparation.py',
+                         'package/stokowski_cloudflare/../native_workspace_preparation.py',
+                         'package/stokowski_cloudflare//native_workspace_preparation.py',
+                         'package/stokowski_cloudflare/native_workspace_observer.py'):
+            with self.subTest(member=adjacent):
+                with self.assertRaisesRegex(ValueError,'unsupported fixed release member'):
+                    M.target(adjacent)
+
     def test_bundle_hashes_buffer_payload_and_rollback_without_effects(self):
         with tempfile.TemporaryDirectory() as temp:
             directory=Path(temp)
