@@ -1,6 +1,6 @@
 # Dynamic model selection: delivery gaps and go-live plan
 
-Canary evidence through **10 December 2026, 16:29 UTC** (11 December AEDT).
+Canary evidence through **10 December 2026, 17:19 UTC** (11 December AEDT).
 Implementation reviewed at `6dfaad514a0a605cb952bc1295325d1f50a86195` on
 `feature/uif-1359-dynamic-stock-models`. This is the continuation plan for that
 feature, alongside its [model-set contract](stock-model-set-v2.md). Linear
@@ -106,9 +106,10 @@ enrolled private interpreter and included account allowance. On withdrawal it
 retains the exact port for existing originals. At 16:29 UTC the reader queried
 the actual enrolled Foo service and found the same five coding models with
 included usage available. The read exercised account, catalogue and quota
-metadata and started zero model turns. The combined release package has been
-rehearsed against the prepared Native role. Foo has yet to select this edition
-for a writable issue.
+metadata and started zero model turns. At 17:19 UTC the release builder rendered the coding-class package from the
+installed Native role and its protected files. The next role change requires
+a fresh render against its selected files. Activation and an actual writable
+issue remain to be verified.
 
 The model-set branch includes the normal delivery changes through bootstrap
 revision `1030d0d`. Its joined delivery suite ran 2,421 tests with 55 environment skips.
@@ -121,6 +122,23 @@ The current private evidence continues in
 do not copy their private contents or create a competing tracker here. The
 [BAU contract](business-as-usual.md#bringing-ordinary-uif-delivery-online)
 already supplies the end-to-end operating objective and status vocabulary.
+
+At 16:53 UTC the ordinary scheduler reclaimed UIF-1382 and dispatched it from
+the same checkout. Core refreshed the issue from Linear before calling the
+coding model. A permission check compared the two Python objects and stopped
+the worker. Both had the same issue identity and authorized scope. The scoped
+permission correction reached the stock sender in an offline Core exercise.
+Foo independently verified the failure and the preserved checkout, then stopped
+Native for the repair at 17:13 UTC. At 17:17 UTC both issues remained Ready in
+Linear, with UIF-1383 blocked by UIF-1382. The two observed attempts stopped
+before making a model call.
+[Foo successor installation](https://windmill.aldous.info/run/01a260df-07a8-4c78-b931-077a246dd4e3?workspace=foo) · [UIF-1382](https://linear.app/maldous/issue/UIF-1382/enforce-three-consecutive-stokowski-launches-per-issue-stage-and)
+
+The existing owners release the stopped lease and authorize a new attempt on
+the retained checkout. In parallel, the delivery owner verifies that Core saves
+the Author candidate before Control grants independent Review. The release
+owner prepares the deployment and issue-completion checks. Review, publication
+and deployment will use the actual candidate produced by the new attempt.
 
 ## Essential remaining work
 
