@@ -82,6 +82,35 @@ def _git(publication,path,*args):
     return publication.git(path,*args)
 
 
+def _retain_checkpoint_baseline(publication, workspace, source, authority):
+    """Seed an absent tracking ref from the independently current admitted source.
+
+    Retained Native workspaces predate the detached preparer's tracking ref.
+    This normal checkpoint boundary owns only an absent ref, never a checkout,
+    working-source selection or previously owned integration reference.
+    """
+    from .stokowski_native_author_receipt import _git_process
+    repo, base, origin = publication.target(authority)
+    require((repo, base, origin) == (source.repository, source.branch,
+        'https://github.com/' + source.repository + '.git')
+        and _git(publication, workspace, 'remote', 'get-url', '--all', 'origin') == origin,
+        'normal_candidate_baseline_origin')
+    canonical = _git(publication, workspace, 'ls-remote', '--exit-code', 'origin',
+        'refs/heads/' + base).split()
+    require(canonical == [source.head, 'refs/heads/' + base]
+        and _git(publication, workspace, 'rev-parse', source.head + '^{tree}') == source.tree,
+        'normal_candidate_baseline_source_changed')
+    _git(publication, workspace, 'merge-base', '--is-ancestor', source.head, 'HEAD')
+    reference = 'refs/remotes/origin/' + base
+    observed = _git_process(workspace, 'show-ref', '--verify', '--quiet', reference)
+    require(observed.returncode in (0, 1), 'normal_candidate_baseline_ref_observation')
+    if observed.returncode == 1:
+        result = _git_process(workspace, 'update-ref', reference, source.head, '0' * 40)
+        require(result.returncode == 0, 'normal_candidate_baseline_ref_cas')
+    require(_git(publication, workspace, 'rev-parse', reference + '^{commit}') == source.head,
+        'normal_candidate_baseline_ref_changed')
+
+
 def install_normal_checkpoint_reuse(publication,composition):
     previous=publication.checkpoint
     installed=getattr(previous,'_uif_normal_checkpoint',None)
@@ -189,6 +218,7 @@ async def prepare_normal_author_candidate(*,composition,publication,port,owner,i
             else:
                 require(claim.attempt_id==grant.attempts[0],'normal_candidate_author_claim_advanced')
                 observe_author_candidate(workspace,writer,expected_tree=grant.source.tree)
+                _retain_checkpoint_baseline(publication,workspace,grant.source,authority)
                 checkpoint=getattr(publication.checkpoint,'_uif_normal_original',publication.checkpoint)
                 binding=checkpoint(workspace,latest,stage.run,authority,comments)
             verify_author_candidate(workspace,stage,port.route,writer,binding)
