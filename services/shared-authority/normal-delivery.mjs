@@ -1,7 +1,7 @@
 import { need, fields, sha, token, canonical, equal, digest, scopeSource } from './protocol.mjs';
 
 // A reclaimed Author may continue only from a separately attested stopped
-// first Author. Check the immutable generation and receipt history, then let
+// immediate predecessor Author. Check immutable generation/receipt history, then let
 // the normal transaction authenticate the current lease and grant as usual.
 async function stoppedPredecessorGrant(a, id, body) {
   const current = body.current?.fence;
@@ -10,7 +10,8 @@ async function stoppedPredecessorGrant(a, id, body) {
     return null;
   }
   const stopped = body.stopped_predecessor;
-  need(current?.generation === 2 && stopped, 'normal_delivery_stopped_predecessor');
+  need(Number.isSafeInteger(current?.generation) && current.generation >= 2 && stopped,
+    'normal_delivery_stopped_predecessor');
   fields(stopped, 'schema', 'disposition', 'fence', 'attempt_id', 'claim_request_id', 'grant_sha256',
     'admission_original_sha256', 'before_author_evidence_sha256', 'workspace_quiescence_sha256');
   need(stopped.schema === 'uif.claimed-author-stopped-completion/1' &&
@@ -22,14 +23,22 @@ async function stoppedPredecessorGrant(a, id, body) {
     const row = a.row('SELECT record FROM claim_generations WHERE issue=? AND generation=?', id, generation);
     return row && JSON.parse(row.record);
   };
-  const first = history(1);
-  const second = history(2);
+  const first = history(current.generation - 1);
+  const second = history(current.generation);
   need(first && second && equal(first.lease.fence, stopped.fence) && equal(second.lease.fence, current) &&
     equal(stopped.fence.scope, current.scope) && equal(stopped.fence.source, current.source) &&
+    stopped.fence.generation === current.generation - 1 && stopped.fence.lease_id !== current.lease_id &&
     stopped.fence.owner_session === current.owner_session && current.owner_session === a.normalDelivery.native_session &&
     first.request_id === stopped.claim_request_id && equal(first.grant.attempt_ids, [stopped.attempt_id]) &&
     stopped.attempt_id !== body.expected_attempt_id && first.grant.reconstruction_sha256 !== second.grant.reconstruction_sha256 &&
     await digest(first.grant) === stopped.grant_sha256, 'normal_delivery_reclaim_history');
+  // A stopped-before-author predecessor cannot already own a normal delivery
+  // candidate. Same-original replay of this current continuation stays valid.
+  const continued=a.row('SELECT body FROM normal_deliveries WHERE issue=?',id);
+  need(!continued || equal(JSON.parse(continued.body),body), 'normal_delivery_predecessor_already_continued');
+  need(!a.row("SELECT 1 FROM review_bindings WHERE json_extract(body,'$.candidate.author_attempt_id')=?",stopped.attempt_id) &&
+    !a.row('SELECT 1 FROM source_attempts WHERE attempt=? AND sealed IS NOT NULL',stopped.attempt_id),
+    'normal_delivery_predecessor_candidate_present');
   const completion = a.row('SELECT completion FROM completions WHERE fence=?', canonical(stopped.fence));
   const receipt = a.row('SELECT result FROM receipts WHERE peer=? AND id=?',
     a.peerKey({ session_id: current.owner_session }), second.request_id);
@@ -38,6 +47,10 @@ async function stoppedPredecessorGrant(a, id, body) {
     fence: stopped.fence, accepted: false, receipt_sha256: await digest(stopped),
   }) && regained?.request_kind === 'uif.shared-lease.reclaim/1' && regained.request_id === second.request_id &&
     equal(regained.lease, second.lease), 'normal_delivery_reclaim_original');
+  const releases=Array.from(a.sql.exec("SELECT result FROM receipts WHERE peer=? AND json_extract(result,'$.request_kind')=? AND json_extract(result,'$.completion.fence.lease_id')=?",
+    a.peerKey({session_id:current.owner_session}),'uif.shared-lease.release/3',stopped.fence.lease_id));
+  need(releases.length===1 && equal(JSON.parse(releases[0].result).completion,JSON.parse(completion.completion)),
+    'normal_delivery_reclaim_release');
   return second.grant;
 }
 
@@ -83,7 +96,7 @@ export async function continueNormalDelivery(a, path, body, peer) {
     need(f && typeof f === 'object', 'normal_delivery_fence');
     const {lease,row} = a.ownerFence(f.owner_session, f);
     need(equal(lease, body.current) && f.owner_session===a.normalDelivery.native_session &&
-      (f.generation === 1 || (f.generation === 2 && equal(reclaimedGrant, old))) && row.attempt === body.expected_attempt_id &&
+      (f.generation === 1 || (f.generation >= 2 && equal(reclaimedGrant, old))) && row.attempt === body.expected_attempt_id &&
       equal(f.scope,g.scope) && equal(f.source,g.source) &&
       equal(old.scope,g.scope) && equal(old.source,g.source) &&
       equal(old.sessions,g.sessions) && old.sessions.length === 1 && old.sessions[0] === f.owner_session &&
@@ -125,8 +138,15 @@ export async function normalDeliveryScope(a,path,body,peer) {
     need(row && body.installation_sha256===a.realm,'normal_delivery_original_unbound');
     return row.issue;
   }
-  let scope=body.current?.fence?.scope || body.fence?.scope || body.grant?.scope || body.scope;
-  let source=body.current?.fence?.source || body.fence?.source || body.grant?.source || body.source;
+  const terminalRoute=['/v1/attest','/v1/completion/read','/v1/release'].includes(path);
+  const terminalCompletion=path==='/v1/attest' ? body.fact?.completion : body.completion;
+  if (path==='/v1/attest') {
+    need(peer.role==='control' && body.fact?.kind==='completion' && terminalCompletion?.accepted===true &&
+      sha(terminalCompletion.receipt_sha256),'normal_delivery_accepted_completion');
+  }
+  const terminalFence=terminalRoute ? (body.current?.fence || terminalCompletion?.fence) : null;
+  let scope=terminalFence?.scope || body.current?.fence?.scope || body.fence?.scope || body.grant?.scope || body.scope;
+  let source=terminalFence?.source || body.current?.fence?.source || body.fence?.source || body.grant?.source || body.source;
   need(scope && source && scopeSource(a.c,scope,source).project==='UIF','normal_delivery_project');
   const id=scope.key.workspace_id+':'+scope.key.issue_id;
   if (path==='/v1/grant') {
@@ -142,8 +162,26 @@ export async function normalDeliveryScope(a,path,body,peer) {
   }
   const selected=a.row('SELECT body FROM normal_deliveries WHERE issue=?',id);
   need(selected,'normal_delivery_lineage_absent');
-  const original=JSON.parse(selected.body), f=body.current?.fence || body.fence;
+  const original=JSON.parse(selected.body), f=terminalFence || body.current?.fence || body.fence;
   need(equal(f,original.current.fence),'normal_delivery_lineage_changed');
+  if (terminalRoute) {
+    need((path==='/v1/attest' ? peer.role==='control' : peer.role==='native'),
+      'peer_role_not_granted',403);
+    const claim=a.row('SELECT * FROM claims WHERE issue=?',id);
+    need(claim && claim.attempt===original.grant.attempt_ids[2] &&
+      equal(JSON.parse(claim.lease).fence,f),'normal_delivery_final_publish_required');
+    const saved=a.row('SELECT completion FROM completions WHERE fence=?',canonical(f));
+    const completion=saved ? JSON.parse(saved.completion) : null;
+    if (path==='/v1/release') need(terminalCompletion?.accepted===true && completion &&
+      equal(completion,terminalCompletion),'normal_delivery_completion_unverified');
+    // Read/release of an already authenticated completion is reconciliation,
+    // not a new provider entitlement. Expiry must not strand a known outcome.
+    if (claim.state==='active') a.ownerFence(f.owner_session,f,path==='/v1/attest');
+    else need(claim.state==='released' && path!=='/v1/attest' && completion?.accepted===true &&
+      (path==='/v1/completion/read' || equal(completion,terminalCompletion)),
+      'normal_delivery_terminal_not_current');
+    return id;
+  }
   a.ownerFence(f.owner_session,f);
   if (path==='/v1/claim/attempt') {
     const attempts=original.grant.attempt_ids;
@@ -231,7 +269,7 @@ export async function readNormalOriginal(a,body,peer) {
 
 export async function reserveNormalDeliveryOriginal(a,issue,path,body,peer) {
   if (!issue || typeof body.request_id!=='string' ||
-      !['/v1/grant','/v1/claim','/v1/claim/attempt','/v1/review/bind','/v1/attempt/attest'].includes(path)) return;
+      !['/v1/grant','/v1/claim','/v1/claim/attempt','/v1/review/bind','/v1/attempt/attest','/v1/attest','/v1/release'].includes(path)) return;
   const fingerprint=await digest({path,body});
   a.store.transactionSync(()=>{
     const recorded=a.row('SELECT fingerprint FROM receipts WHERE peer=? AND id=?',a.peerKey(peer),body.request_id);

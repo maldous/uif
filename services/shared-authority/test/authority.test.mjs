@@ -4683,3 +4683,165 @@ test('standing initial original distinguishes absence, pre-effect reservation, o
     ctx.peers.control.session_id,changed.request_id),undefined);
   assert.equal(ctx.calls.length,0);
 });
+
+async function finalNormalCompletionFixture() {
+  const {ctx,issue,original,body}=await assessOnlyCompletionFixture({permissions:{result_retention:{
+    max_response_bytes:65536,max_retained_results:1,readers:['native-session'],evidence_sha256:hex('a')}}});
+  await selectNormalEdition(ctx);
+  const first=ctx.a.grant(issue,original.lease.fence.source,ctx.peers.native);
+  const stopped={schema:'uif.claimed-author-stopped-completion/1',disposition:'stopped-before-author',
+    fence:original.lease.fence,attempt_id:body.attempt_id,claim_request_id:original.request_id,
+    grant_sha256:await digest(first),admission_original_sha256:hex('2'),
+    before_author_evidence_sha256:hex('3'),workspace_quiescence_sha256:hex('4')};
+  const falseCompletion={fence:stopped.fence,accepted:false,receipt_sha256:await digest(stopped)};
+  await ctx.call('control','attest',{request_id:'final-stopped-attest',fact:{kind:'completion',completion:falseCompletion}});
+  await ctx.call('native','release',{request_id:'final-stopped-release',completion:falseCompletion});
+  const attempts=['final-author','final-review','final-publish'];
+  const renewed={...first,attempt_ids:[attempts[0]],reconstruction_sha256:hex('7')};
+  await ctx.call('control','grant',{request_id:'final-reclaimed-grant',previous_sha256:await digest(first),grant:renewed});
+  const claimed=await ctx.call('native','reclaim',{request_id:'final-reclaimed-claim',previous:original.lease,
+    scope:issue,source:renewed.source,reconstruction_sha256:renewed.reconstruction_sha256,
+    expected_coordinator_epoch:stopped.fence.coordinator_epoch,attempt_id:attempts[0],
+    previous_completion_sha256:falseCompletion.receipt_sha256});
+  const candidate={binding:{issue_id:issue.key.issue_id,repo:renewed.source.repository,base:renewed.source.branch,
+    integration_baseline:renewed.source.base},author_attempt_id:attempts[0],author_terminal_sha256:hex('f'),candidate_tree:git('e')};
+  const candidateSHA=await digest(candidate);
+  const grant={...renewed,attempt_ids:attempts,allow_comments:true,review_of:{[attempts[1]]:attempts[0]},
+    result_retention:{...renewed.result_retention,max_retained_results:3,
+      evidence_sha256:await digest({original_evidence:renewed.result_retention.evidence_sha256,candidate_sha256:candidateSHA})}};
+  await ctx.call('control','ordinary/delivery/continue',{request_id:'final-continue',previous_sha256:await digest(renewed),grant,
+    current:claimed.lease,expected_attempt_id:attempts[0],candidate_sha256:candidateSHA,candidate,
+    approval_sha256:hex('e'),author_terminal_sha256:hex('f'),stopped_predecessor:stopped,
+    stage_attempts:[['investigate',attempts[0]],['independent-review',attempts[1]],['publish',attempts[2]]]});
+  const {normalDeliveryScope,reserveNormalDeliveryOriginal}=await import('../normal-delivery.mjs');
+  async function normal(peer,path,request) {
+    const route='/v1/'+path;
+    const id=await normalDeliveryScope(ctx.a,route,request,ctx.peers[peer]);
+    await reserveNormalDeliveryOriginal(ctx.a,id,route,request,ctx.peers[peer]);
+    return ctx.call(peer,path,request);
+  }
+  await normal('native','claim/attempt',{request_id:'final-review-cas',current:claimed.lease,
+    expected_attempt_id:attempts[0],attempt_id:attempts[1]});
+  return {ctx,issue,claimed,attempts,normal};
+}
+
+test('normal accepted completion requires the exact final Publish original and survives release restart',async()=>{
+  const {ctx,issue,claimed,attempts,normal}=await finalNormalCompletionFixture();
+  // A second normal issue remains independently owned while the first retires.
+  const otherIssue={...issue,key:{...issue.key,issue_id:crypto.randomUUID()}};
+  const selected=JSON.parse(ctx.a.row('SELECT body FROM normal_deliveries WHERE issue=?',
+    issue.key.workspace_id+':'+issue.key.issue_id).body);
+  const otherFirst={...selected.grant,scope:otherIssue,attempt_ids:['waiting-author'],review_of:{},allow_comments:false,
+    reconstruction_sha256:hex('b'),result_retention:{...selected.grant.result_retention,max_retained_results:1,evidence_sha256:hex('a')}};
+  await normal('control','grant',{request_id:'waiting-grant',previous_sha256:null,grant:otherFirst});
+  const waiting=await normal('native','claim',{request_id:'waiting-claim',scope:otherIssue,source:otherFirst.source,
+    attempt_id:'waiting-author',expected_coordinator_epoch:2,reconstruction_sha256:otherFirst.reconstruction_sha256,
+    expected_grant_sha256:await digest(otherFirst)});
+  const otherCandidate={...selected.candidate,binding:{...selected.candidate.binding,issue_id:otherIssue.key.issue_id},author_attempt_id:'waiting-author'};
+  const otherSHA=await digest(otherCandidate),otherAttempts=['waiting-author','waiting-review','waiting-publish'];
+  const otherGrant={...otherFirst,attempt_ids:otherAttempts,allow_comments:true,review_of:{'waiting-review':'waiting-author'},
+    result_retention:{...otherFirst.result_retention,max_retained_results:3,
+      evidence_sha256:await digest({original_evidence:otherFirst.result_retention.evidence_sha256,candidate_sha256:otherSHA})}};
+  await normal('control','ordinary/delivery/continue',{request_id:'waiting-continue',previous_sha256:await digest(otherFirst),grant:otherGrant,
+    current:waiting.lease,expected_attempt_id:'waiting-author',candidate_sha256:otherSHA,candidate:otherCandidate,
+    approval_sha256:hex('e'),author_terminal_sha256:otherCandidate.author_terminal_sha256,
+    stage_attempts:[['investigate',otherAttempts[0]],['independent-review',otherAttempts[1]],['publish',otherAttempts[2]]]});
+  const completion={fence:claimed.lease.fence,accepted:true,receipt_sha256:hex('9')};
+  const attest={request_id:'final-accepted-attest',fact:{kind:'completion',completion}};
+  await assert.rejects(normal('control','attest',attest),/normal_delivery_final_publish_required/);
+  await normal('control','attempt/attest',{request_id:'final-review-terminal',fence:completion.fence,
+    previous:attempts[1],successor:attempts[2],terminal_receipt_sha256:hex('6')});
+  await normal('native','claim/attempt',{request_id:'final-publish-cas',current:claimed.lease,
+    expected_attempt_id:attempts[1],attempt_id:attempts[2]});
+  await assert.rejects(normal('native','release',{request_id:'missing-completion',completion}),/normal_delivery_completion_unverified/);
+  await assert.rejects(normal('control','attest',{...attest,fact:{kind:'completion',completion:{...completion,accepted:false}}}),
+    /normal_delivery_accepted_completion/);
+  await assert.rejects(normal('native','attest',attest),/normal_delivery_accepted_completion|peer_role_not_granted/);
+  const attested=await normal('control','attest',attest);
+  assert.deepEqual(await normal('native','completion/read',{current:claimed.lease}),completion);
+  await assert.rejects(normal('native','release',{request_id:'wrong-completion',completion:{...completion,receipt_sha256:hex('8')}}),
+    /normal_delivery_completion_unverified/);
+  // The completion was authenticated while live; an expired lease must not
+  // prevent exact cleanup or turn it into a new claim.
+  ctx.setTime(claimed.lease.expires_at+1);
+  const release={request_id:'final-native-release',completion};
+  const receipt=await normal('native','release',release);
+  assert.deepEqual(receipt.completion,completion);
+  assert.equal(ctx.a.row('SELECT state FROM claims WHERE issue=?',issue.key.workspace_id+':'+issue.key.issue_id).state,'released');
+  ctx.a=ctx.restart();await ctx.a.realmReady;
+  assert.deepEqual(await normal('native','completion/read',{current:claimed.lease}),completion);
+  assert.deepEqual(await normal('native','release',release),receipt);
+  assert.deepEqual(await normal('control','transition/original',{installation_sha256:ctx.a.realm,
+    session_id:ctx.peers.control.session_id,request_id:attest.request_id}),attested);
+  // Its released, accepted predecessor is available without authorizing any
+  // second issue or a new claim on that issue.
+  const changed={...completion,fence:{...completion.fence,scope:{...completion.fence.scope,
+    key:{...completion.fence.scope.key,issue_id:crypto.randomUUID()}}}};
+  await assert.rejects(normal('native','release',{request_id:'other-issue-release',completion:changed}),/normal_delivery_lineage_absent/);
+  await assert.rejects(normal('native','release',{request_id:'waiting-cannot-borrow-terminal',
+    completion:{...completion,fence:waiting.lease.fence}}),/normal_delivery_final_publish_required/);
+  assert.equal(ctx.a.row('SELECT state FROM claims WHERE issue=?',otherIssue.key.workspace_id+':'+otherIssue.key.issue_id).state,'active');
+  assert.equal(ctx.calls.length,0);
+});
+
+async function thirdStoppedNormalFixture() {
+  const {ctx,issue,original,body}=await assessOnlyCompletionFixture({permissions:{result_retention:{
+    max_response_bytes:65536,max_retained_results:1,readers:['native-session'],evidence_sha256:hex('a')}}});
+  await selectNormalEdition(ctx);
+  let current=original,grant=ctx.a.grant(issue,original.lease.fence.source,ctx.peers.native),attempt=body.attempt_id;
+  const stops=[];
+  for (let generation=1;generation<=2;generation++) {
+    const stopped={schema:'uif.claimed-author-stopped-completion/1',disposition:'stopped-before-author',
+      fence:current.lease.fence,attempt_id:attempt,claim_request_id:current.request_id,
+      grant_sha256:await digest(grant),admission_original_sha256:hex(String(generation)),
+      before_author_evidence_sha256:hex('3'),workspace_quiescence_sha256:hex('4')};
+    const completion={fence:stopped.fence,accepted:false,receipt_sha256:await digest(stopped)};
+    await ctx.call('control','attest',{request_id:'generation-'+generation+'-stopped',fact:{kind:'completion',completion}});
+    await ctx.call('native','release',{request_id:'generation-'+generation+'-released',completion});
+    stops.push(stopped);
+    const nextAttempt='third-chain-author-'+(generation+1);
+    const successor={...grant,attempt_ids:[nextAttempt],reconstruction_sha256:hex(String(generation+5)),valid_until:ctx.clock()+7200};
+    await ctx.call('control','grant',{request_id:'generation-'+(generation+1)+'-grant',previous_sha256:await digest(grant),grant:successor});
+    current=await ctx.call('native','reclaim',{request_id:'generation-'+(generation+1)+'-reclaim',previous:current.lease,
+      scope:issue,source:successor.source,reconstruction_sha256:successor.reconstruction_sha256,
+      expected_coordinator_epoch:current.lease.fence.coordinator_epoch,attempt_id:nextAttempt,
+      previous_completion_sha256:completion.receipt_sha256});
+    grant=successor;attempt=nextAttempt;
+  }
+  const attempts=[attempt,'third-chain-review','third-chain-publish'];
+  const candidate={binding:{issue_id:issue.key.issue_id,repo:grant.source.repository,base:grant.source.branch,
+    integration_baseline:grant.source.base},author_attempt_id:attempt,author_terminal_sha256:hex('f'),candidate_tree:git('e')};
+  const candidateSHA=await digest(candidate);
+  const expanded={...grant,attempt_ids:attempts,allow_comments:true,review_of:{[attempts[1]]:attempts[0]},
+    result_retention:{...grant.result_retention,max_retained_results:3,
+      evidence_sha256:await digest({original_evidence:grant.result_retention.evidence_sha256,candidate_sha256:candidateSHA})}};
+  const request={request_id:'generation-three-continue',previous_sha256:await digest(grant),grant:expanded,
+    current:current.lease,expected_attempt_id:attempt,candidate_sha256:candidateSHA,candidate,
+    approval_sha256:hex('e'),author_terminal_sha256:hex('f'),stopped_predecessor:stops[1],
+    stage_attempts:[['investigate',attempts[0]],['independent-review',attempts[1]],['publish',attempts[2]]]};
+  return {ctx,issue,current,stops,request};
+}
+
+test('normal generation three follows only its independently stopped immediate predecessor',async()=>{
+  const {ctx,current,stops,request}=await thirdStoppedNormalFixture();
+  assert.equal(current.lease.fence.generation,3);
+  await assert.rejects(ctx.call('control','ordinary/delivery/continue',{...request,stopped_predecessor:stops[0]}),/normal_delivery_reclaim_history/);
+  const receipt=await ctx.call('control','ordinary/delivery/continue',request);
+  assert.deepEqual(receipt,{grant_sha256:await digest(request.grant)});
+  ctx.a=ctx.restart();await ctx.a.realmReady;
+  assert.deepEqual(await ctx.call('control','ordinary/delivery/continue',request),receipt);
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM effects').n,0);
+});
+
+test('normal generation three holds missing immediate history, release or prior candidate without extension',async()=>{
+  for (const corrupt of ['history2','history3','release','candidate','normal-predecessor']) {
+    const {ctx,issue,stops,request}=await thirdStoppedNormalFixture();
+    const id=issue.key.workspace_id+':'+issue.key.issue_id;
+    if (corrupt.startsWith('history')) ctx.a.put('DELETE FROM claim_generations WHERE issue=? AND generation=?',id,Number(corrupt.at(-1)));
+    if (corrupt==='release') ctx.a.put("DELETE FROM receipts WHERE json_extract(result,'$.request_kind')='uif.shared-lease.release/3' AND json_extract(result,'$.completion.fence.lease_id')=?",stops[1].fence.lease_id);
+    if (corrupt==='candidate') ctx.a.put('INSERT INTO review_bindings VALUES (?,?)','older-review',canonical({candidate:{author_attempt_id:stops[1].attempt_id}}));
+    if (corrupt==='normal-predecessor') ctx.a.put('INSERT INTO normal_deliveries VALUES (?,?,?,?)',id,ctx.peers.control.session_id,'old-normal',canonical({...request,current:{...request.current,fence:stops[1].fence}}));
+    await assert.rejects(ctx.call('control','ordinary/delivery/continue',request),/normal_delivery_reclaim|normal_delivery_predecessor/);
+    assert.equal(ctx.a.grant(issue,request.grant.source,ctx.peers.native).attempt_ids.length,1);
+  }
+});
