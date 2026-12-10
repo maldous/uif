@@ -41,6 +41,7 @@ class StockNativeAuthorPort:
     max_turn_seconds: int
     private_home: Path | None = None
     thread_tool_policy: StockThreadToolPolicy | None = None
+    helper_search_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -64,7 +65,7 @@ class StockNativeAuthorProof:
 
 def bind_stock_native_author(owner, publication, *, route, stock, owner_pid, credential_epoch,
                              assert_isolated, capture_authority, limit_id, max_turn_seconds, private_home,
-                             thread_tool_policy=None):
+                             thread_tool_policy=None, helper_search_path=None):
     """Bind the protected writer to Core's current prepared-source record."""
     if (
         type(owner) is not OrdinaryRouteOwner or type(route) is not ProviderRoute
@@ -77,6 +78,9 @@ def bind_stock_native_author(owner, publication, *, route, stock, owner_pid, cre
         ))
     ):
         raise ValueError("Expected the enrolled stock writer and prepared source owner")
+
+    if helper_search_path not in (None, "/usr/bin:/bin"):
+        raise ValueError("Expected the qualified owner helper search path")
 
     async def current_capture(call):
         if type(call) is not ModelCall or not callable(call.assert_current):
@@ -121,7 +125,7 @@ def bind_stock_native_author(owner, publication, *, route, stock, owner_pid, cre
         return authority
 
     return StockNativeAuthorPort(route, stock, owner_pid, credential_epoch, assert_isolated,
-                                 current_capture, limit_id, max_turn_seconds, private_home, thread_tool_policy)
+                                 current_capture, limit_id, max_turn_seconds, private_home, thread_tool_policy, helper_search_path)
 
 
 def _socket_identity(connection, owner_pid):
@@ -218,7 +222,14 @@ def _thread_matches(thread, workspace, model):
     )
 
 
-async def _start_writer_thread(rpc, workspace, model, tool_policy):
+async def _start_writer_thread(rpc, workspace, model, tool_policy, *, helper_search_path=None):
+    # Opt-in only from the protected, independently qualified owner.
+    # Keep unrelated Stock installations and retained threads unchanged.
+    if helper_search_path not in (None, "/usr/bin:/bin"):
+        raise ValueError("Expected the qualified owner helper search path")
+    environment = ({"shell_environment_policy.inherit": "none",
+                    "shell_environment_policy.set": {"PATH": helper_search_path}}
+                   if helper_search_path is not None else {})
     thread = await rpc.request("thread/start", {
         "model": model, "modelProvider": "openai", "cwd": workspace,
         "approvalPolicy": "never", "permissions": _WRITER_PROFILE,
@@ -231,6 +242,7 @@ async def _start_writer_thread(rpc, workspace, model, tool_policy):
             # and reload checkout configuration before the thread exists.
             "projects": {workspace: {"trust_level": "untrusted"}},
             **tool_policy.thread_overrides(),
+            **environment,
         },
     })
     if not _thread_matches(thread, workspace, model):
@@ -265,7 +277,8 @@ async def _author_result(port, call, prepared, reservation):
                 if (_socket_identity(connection, port.owner_pid) != pid
                         or port.credential_epoch() != route.credential_epoch_sha256):
                     raise ValueError("Stock Codex owner changed before thread preparation")
-                thread_id = await _start_writer_thread(rpc, workspace, route.model, port.thread_tool_policy)
+                thread_id = await _start_writer_thread(rpc, workspace, route.model, port.thread_tool_policy,
+                                                       helper_search_path=port.helper_search_path)
                 await _account(rpc, port, allowance=True)
                 if await _writer_policy_version(rpc, workspace, port.private_home) != version:
                     raise ValueError("Stock writer permission source changed before send")

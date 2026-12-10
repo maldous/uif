@@ -71,7 +71,7 @@ def _private_socket_identity(path):
 
 def prepare_foo_writer_release(base, *, release, route, stock, owner_pid, credential_epoch,
                                verify_enrolled_policy, limit_id, max_turn_seconds, capture_authority=None,
-                               author_adapter=None, read_author_grant=None, thread_tool_policy=None):
+                               author_adapter=None, read_author_grant=None, thread_tool_policy=None, helper_search_path=None):
     """Return a publication-bound finalizer for the enrolled mixed release.
 
     The finalizer returns the release with its protected writer attached.
@@ -158,6 +158,7 @@ def prepare_foo_writer_release(base, *, release, route, stock, owner_pid, creden
             capture_authority=capture, limit_id=limit_id, max_turn_seconds=max_turn_seconds,
             thread_tool_policy=thread_tool_policy,
             private_home=Path("/var/lib/uif-stokowski") / release / "profile",
+            helper_search_path=helper_search_path,
         )
         return replace(base, stock_author=author)
 
@@ -183,13 +184,14 @@ def install_foo_writer_on_roster(base, orchestrator, publication, *, writer_inpu
 
 def bind_foo_writer_site(base, *, release, route, stock, owner_pid, credential_epoch,
                          verify_enrolled_policy, limit_id, max_turn_seconds, capture_authority=None,
-                         author_adapter=None, read_author_grant=None, thread_tool_policy=None):
+                         author_adapter=None, read_author_grant=None, thread_tool_policy=None, helper_search_path=None):
     """Return the standalone protected site's `install_model_runner` export."""
     finalize = prepare_foo_writer_release(
         base, release=release, route=route, stock=stock, owner_pid=owner_pid, credential_epoch=credential_epoch,
         verify_enrolled_policy=verify_enrolled_policy, capture_authority=capture_authority, limit_id=limit_id,
         max_turn_seconds=max_turn_seconds, author_adapter=author_adapter,
         read_author_grant=read_author_grant, thread_tool_policy=thread_tool_policy,
+        helper_search_path=helper_search_path,
     )
 
     def install_model_runner(orchestrator, publication):

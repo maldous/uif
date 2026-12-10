@@ -187,6 +187,15 @@ workspace profile also failed. The sandbox could not initialize its isolated
 loopback interface. That reproduces a tool-runner fault independently of model
 selection. The exact provider terminal outcome remains unknown.
 
+The enrolled writer later ran the same command successfully in a disposable
+workspace when the command explicitly selected the system helper search path.
+A file write in that workspace succeeded. An attempted sibling write and
+outbound network access were denied. The child had zero effective capabilities
+under the distribution bubblewrap profile. This test used zero model turns.
+The prepared Foo coding-owner revision supplies that search path only to
+new writer threads. Its regression test exercises the normal sender entry.
+Production still runs the previous source while the original is held.
+
 ## Deliver UIF-1382 and pick up UIF-1383
 
 Native and Control are running on Foo. UIF has one open slot, occupied by the

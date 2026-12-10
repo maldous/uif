@@ -67,7 +67,7 @@ def build_stock_sender_owner(*,composition,class_policy_path,class_policy_sha256
                 digest({'class_policy':class_policy_sha256,'route':route.route_id,'observed_at':evidence.observed_at}),True,True,True)
         adapter=Adapter(route,read,project,lambda evidence,request:capabilities if project(evidence,request) is not None else frozenset())
         return FooStockAuthorSender(private.RELEASE,route,stock,owner_pid,lambda:metadata['credential_epoch_sha256'],
-            verify,'codex',3600,adapter,grant,tools)
+            verify,'codex',3600,adapter,grant,tools,helper_search_path='/usr/bin:/bin')
     # Seed is only an authenticated metadata peer until the first fresh class
     # observation qualifies its model. It is not an admission by construction.
     clock_holder={'clock':lambda:0.}
