@@ -214,6 +214,21 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entered,["investigate"])
         self.remote.acquire.assert_not_called()
 
+    async def test_second_issue_initial_admission_never_uses_first_issue_reclaim_source(self):
+        from uif.stokowski_writable_author_runtime import ReclaimedAuthorAdmissionSource
+        second = "3d53f929-d54c-47ec-8266-88b10d26ea81"
+        key = replace(self.assignment.scope.key, issue_id=second)
+        assignment = replace(self.assignment, scope=replace(self.assignment.scope,key=key))
+        admission = replace(self.admission, issue_identifier="UIF-1383", assignment=assignment,
+                            workspace=self.root/"UIF-1383")
+        self.read_admission.return_value = admission
+        forbidden = Mock(side_effect=AssertionError("first issue successor was queried"))
+        inputs = ReclaimedAuthorAdmissionSource(forbidden,forbidden,forbidden)
+        self.callbacks = self.restart(read_reclaimed_admission=inputs)
+        self.assertEqual(self.callbacks.read_dispatch_admission("UIF",second,assignment.scope_sha256),admission)
+        forbidden.assert_not_called()
+        self.remote.acquire.assert_not_called()
+
     async def test_generation_two_reclaims_then_restores_exact_original(self):
         from uif.stokowski_writable_author_runtime import ReclaimedAuthorAdmissionSource
         self.enter()
@@ -254,6 +269,42 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(old_bytes,{p.name:p.read_bytes() for p in self.evidence.iterdir()
                                    if p.name in old_bytes})
         self.assertEqual(len(list(self.evidence.iterdir())),2)
+        self.second_admission,self.second_claim=admission,claim
+
+    async def test_third_generation_keeps_exact_root_marker_ancestry(self):
+        await self.test_generation_two_reclaims_then_restores_exact_original()
+        from uif.stokowski_writable_author_runtime import ReclaimedAuthorAdmissionSource,AuthorAncestorMarker
+        import hashlib
+        second=self.second_admission;prior=self.second_claim
+        third=replace(second,assignment=replace(second.assignment,attempts=('third-author',),
+            reconstruction_sha256='7'*64,previous=prior.lease,previous_completion_sha256='6'*64))
+        claim=replace(prior,attempt_id='third-author',lease=replace(prior.lease,
+            fence=replace(prior.lease.fence,generation=3,lease_id='third-lease')))
+        markers=[]
+        for path in self.evidence.iterdir():
+            raw=path.read_bytes();row=decode(raw)
+            markers.append(AuthorAncestorMarker(row['fence']['generation'],path.name.split('.')[0],
+                hashlib.sha256(raw).hexdigest(),row['baseline_sha256']))
+        ancestors=Mock(return_value=tuple(sorted(markers,key=lambda m:m.generation)))
+        inputs=ReclaimedAuthorAdmissionSource(lambda *a:third,lambda *a:third,lambda *a:second,ancestors)
+        self.callbacks=self.restart(read_reclaimed_admission=inputs)
+        self.remote.original_lease.side_effect=Hold('authority_original_reclaim_unverified')
+        def acquire(*a,**k):self.remote.read_claim.return_value=claim;return claim
+        self.remote.acquire.side_effect=acquire
+        with patch(_MODULE+'._placement'):
+            with self.callbacks.bind_author_dispatch(self.owner,self.issue,third):pass
+        self.remote.acquire.assert_called_once_with(third.assignment,'third-author',project='UIF')
+        self.remote.acquire.reset_mock();self.remote.original_lease.side_effect=None
+        self.remote.original_lease.return_value=claim.lease
+        self.callbacks=self.restart(read_reclaimed_admission=inputs)
+        with patch(_MODULE+'._placement'):
+            with self.callbacks.bind_author_dispatch(self.owner,self.issue,third):pass
+            ancestors.return_value=ancestors.return_value[1:]
+            self.callbacks=self.restart(read_reclaimed_admission=inputs)
+            with self.assertRaises(Hold):
+                with self.callbacks.bind_author_dispatch(self.owner,self.issue,third):pass
+        self.remote.acquire.assert_not_called()
+        self.assertEqual(len(list(self.evidence.iterdir())),3)
 
     async def test_bad_admission_or_prior_claim_inhibits_acquisition(self):
         self.read_admission.return_value = None

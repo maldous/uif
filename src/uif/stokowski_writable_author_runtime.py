@@ -7,6 +7,7 @@ readers. Unknown effects stay on their original lease.
 """
 
 import asyncio
+import hashlib
 import os
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
@@ -37,15 +38,30 @@ class AuthorControlCompletion:
 
 
 @dataclass(frozen=True)
+class AuthorAncestorMarker:
+    generation: int
+    request_id: str
+    sha256: str
+    baseline_sha256: str
+
+    def __post_init__(self):
+        require(type(self.generation) is int and self.generation>0,"writable_author_ancestor_marker")
+        for value in (self.request_id,self.sha256,self.baseline_sha256):pinned_sha(value)
+
+
+@dataclass(frozen=True)
 class ReclaimedAuthorAdmissionSource:
     """Separately commissioned successor decision and predecessor originals."""
     read_admission: object
     read_retained_admission: object
     read_predecessor: object
+    read_ancestors: object | None = None
 
     def __post_init__(self):
         require(all(callable(p) for p in (self.read_admission, self.read_retained_admission,
                                          self.read_predecessor)), "writable_author_successor_readers")
+        require(self.read_ancestors is None or callable(self.read_ancestors),
+                "writable_author_successor_ancestors")
 
     def __call__(self, project, issue_id, scope_sha256):
         return self.read_admission(project, issue_id, scope_sha256)
@@ -249,6 +265,66 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
                 "writable_author_predecessor_original")
         return prior, baseline
 
+    def reclaimed_ancestor_markers(admission):
+        prior, baseline = reclaimed_predecessor(admission)
+        reader = read_reclaimed_admission.read_ancestors
+        if reader is not None:
+            proofs=reader(admission.project,admission.assignment.scope.key.issue_id,admission.assignment.scope_sha256)
+            require(type(proofs) is tuple and proofs,"writable_author_predecessor_chain")
+            markers=set();last=None
+            for index,proof in enumerate(proofs,1):
+                require(type(proof) is AuthorAncestorMarker and proof.generation==index
+                        and proof.baseline_sha256==baseline,"writable_author_predecessor_chain")
+                marker=proof.request_id+'.author-only-admission'
+                raw=_read_original(admission.workspace,admission.workspace_directory,marker)
+                value=decode(raw,limit=256*1024);fence=_fence(value['fence'])
+                require(hashlib.sha256(raw).hexdigest()==proof.sha256 and wire(value)==raw
+                        and set(value)=={'schema','admission_sha256','fence','baseline_sha256'}
+                        and value['schema']=='uif.author-only-admission/1'
+                        and value['baseline_sha256']==baseline and fence.generation==index
+                        and fence.scope==admission.assignment.scope and fence.source==admission.assignment.source,
+                        "writable_author_predecessor_chain")
+                require((fence.owner_session,fence.authority_id,fence.deployment_sha256,fence.policy_sha256)
+                        ==(remote.identity.session_id,remote.identity.authority_id,
+                           remote.identity.deployment_sha256,remote.identity.policy_sha256)
+                        and marker not in markers,"writable_author_predecessor_chain")
+                pinned_sha(value['admission_sha256']);markers.add(marker);last=(proof,value,fence)
+            require(last[0].request_id==key_for(prior)
+                    and last[1]==admission_record(prior,last[2],baseline)
+                    and last[2]==admission.assignment.previous.fence,"writable_author_predecessor_chain")
+            return prior,baseline,markers
+        ancestors = (prior,) if reader is None else reader(admission.project,
+            admission.assignment.scope.key.issue_id, admission.assignment.scope_sha256)
+        require(type(ancestors) is tuple and ancestors and ancestors[-1] == prior,
+                "writable_author_predecessor_chain")
+        markers=set();previous_fence=None
+        for ancestor in ancestors:
+            require(type(ancestor) is WritableNativeAuthorAdmission
+                    and (ancestor.workspace,ancestor.workspace_directory,ancestor.approved_paths)
+                        ==(admission.workspace,admission.workspace_directory,admission.approved_paths),
+                    "writable_author_predecessor_chain")
+            fence, observed_baseline = retained_fence(ancestor,None)
+            require(observed_baseline == baseline and
+                    ((previous_fence is None and ancestor.assignment.previous is None)
+                     or (previous_fence is not None and ancestor.assignment.previous is not None
+                         and ancestor.assignment.previous.fence == previous_fence
+                         and fence.generation == previous_fence.generation+1)),
+                    "writable_author_predecessor_chain")
+            marker=key_for(ancestor)+".author-only-admission"
+            require(marker not in markers,"writable_author_predecessor_chain")
+            markers.add(marker);previous_fence=fence
+        require(previous_fence == admission.assignment.previous.fence,
+                "writable_author_predecessor_chain")
+        return prior,baseline,markers
+
+    def require_ancestor_journals(admission,allowed):
+        for name in ("uif-original-effects", "uif-owner-handoffs"):
+            directory=admission.workspace/".git"/name
+            if not directory.exists():continue
+            with _handoff_directory(directory) as fd, os.scandir(fd) as entries:
+                require(all(name == "uif-original-effects" and item.name in allowed for item in entries),
+                        "writable_author_existing_provider_original")
+
     def live_unentered_original(admission):
         """Read the retained claim; no acquisition or original replay."""
         require(os.geteuid() == native_uid and type(admission) is WritableNativeAuthorAdmission
@@ -265,16 +341,9 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
         if admission.assignment.previous is None:
             _require_unstarted_recipient_journals(admission.workspace, marker)
         else:
-            prior, old_baseline = reclaimed_predecessor(admission)
+            prior, old_baseline, allowed = reclaimed_ancestor_markers(admission)
             require(old_baseline == baseline, "writable_author_predecessor_original")
-            allowed = {marker, key_for(prior) + ".author-only-admission"}
-            for name in ("uif-original-effects", "uif-owner-handoffs"):
-                directory = admission.workspace / ".git" / name
-                if not directory.exists():
-                    continue
-                with _handoff_directory(directory) as fd, os.scandir(fd) as entries:
-                    require(all(name == "uif-original-effects" and item.name in allowed for item in entries),
-                            "writable_author_existing_provider_original")
+            require_ancestor_journals(admission,allowed|{marker})
         require(workspace_recovery_digest(admission.workspace, exclude_native_settlement=True) == baseline,
                 "writable_author_unentered_workspace_changed")
         require(retained_decision(admission) == admission,
@@ -341,9 +410,8 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
         else:
             predecessor = None
             if grant.previous is not None:
-                predecessor, baseline = reclaimed_predecessor(admission)
-                _require_unstarted_recipient_journals(admission.workspace,
-                    key_for(predecessor) + ".author-only-admission")
+                predecessor, baseline, allowed = reclaimed_ancestor_markers(admission)
+                require_ancestor_journals(admission,allowed)
                 require(workspace_recovery_digest(admission.workspace, exclude_native_settlement=True) == baseline,
                         "writable_author_unentered_workspace_changed")
             with retained_lock:

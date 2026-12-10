@@ -1,0 +1,199 @@
+"""Prepare Core's local Git checkpoint before requesting normal Review authority.
+
+Only a completed enrolled Stock Author original may enter. The durable key is
+the retained workspace receipt, so a lost Control reply reuses the same commit
+and BINDING. This module never creates publication.RECORD or accepts a review.
+"""
+import asyncio
+from dataclasses import asdict
+from hashlib import sha256
+from pathlib import Path
+
+from .handoff_store import decode, digest, require, wire
+from .stokowski_author_terminal_proof import _read_original, observe_author_candidate
+from .stokowski_cloudflare.native_composition import _retain_handoff_original
+from .stokowski_cloudflare.shared_admission import NativeClaim
+from .stokowski_native_author_receipt import restore_native_author_receipt, verify_author_candidate
+from .stokowski_native_provider_runner import NativeStage
+from .stokowski_native_stock_author import StockNativeAuthorPort, StockNativeAuthorProof, stock_author_proof_matches
+from .stokowski_trial_original import original_for_stage
+from .stokowski_writable_author_heartbeat import _joined_read
+from .stokowski_writable_native_admission import WritableNativeAuthorAdmission
+
+
+def _member(key, suffix=''):
+    return key+'.normal-candidate'+suffix
+
+
+def _read(workspace, directory, key, suffix=''):
+    return decode(_read_original(workspace, directory, _member(key,suffix)),limit=256*1024)
+
+
+def _retain(workspace,key,value,suffix=''):
+    return _retain_handoff_original(workspace/'.git/uif-original-effects',_member(key,suffix),wire(value),256*1024)
+
+
+def _git(publication,path,*args):
+    return publication.git(path,*args)
+
+
+def install_normal_checkpoint_reuse(publication,composition):
+    previous=publication.checkpoint
+    installed=getattr(previous,'_uif_normal_checkpoint',None)
+    if installed is not None:
+        require(installed is composition,'normal_candidate_checkpoint_owner_changed')
+        return
+    def checkpoint(path,issue,run,authority,comments):
+        proof=composition.normal_delivery_proof(issue.id)
+        if proof is None:return previous(path,issue,run,authority,comments)
+        path=Path(path);binding=asdict(proof.candidate.binding)
+        pair=composition._running.get()
+        require(pair is not None and pair[0]==proof.assignment
+            and pair[1].attempt_id==dict(proof.stage_attempts)['independent-review']
+            and pair[1].lease.fence==proof.claim.lease.fence
+            and path==proof.workspace and run==binding['run']
+            and publication.scope(issue)==binding['scope_sha256']
+            and publication.human_context(comments)==binding['human_context_sha256']
+            and authority.get('role')=='review','normal_candidate_review_owner')
+        saved=_read(path,proof.workspace_directory,proof.candidate.author_terminal_sha256)
+        require(saved['binding']==binding and publication.read(path,publication.BINDING)==binding
+            and _git(publication,path,'rev-parse','HEAD')==binding['candidate']
+            and _git(publication,path,'branch','--show-current')==binding['branch']
+            and _git(publication,path,'rev-parse','HEAD^{tree}')==proof.candidate.candidate_tree,
+            'normal_candidate_review_checkpoint_changed')
+        return binding
+    checkpoint._uif_normal_checkpoint=composition
+    checkpoint._uif_normal_original=previous
+    publication.checkpoint=checkpoint
+
+
+async def prepare_normal_author_candidate(*,composition,publication,port,owner,issue,attempt,admission):
+    """Local controller preparation, with no model, issue or Control mutation."""
+    require(type(port) is StockNativeAuthorPort and type(admission) is WritableNativeAuthorAdmission,
+            'normal_candidate_enrolled_author')
+    task=asyncio.current_task();workspace=admission.workspace
+    def local():
+        require(task is not None and not task.done() and not task.cancelling()
+            and owner.project_name==admission.project=='UIF'
+            and owner.running.get(issue.id) is attempt and owner._tasks.get(issue.id) is task
+            and issue.id in owner.claimed and issue.id not in owner.completed
+            and issue.id not in owner._pending_gates and issue.id in owner._slot_held
+            and owner.pool is not None and not owner.pool.is_paused('UIF')
+            and attempt.state_name=='investigate'
+            and owner._issue_current_state.get(issue.id)=='investigate'
+            and owner._issue_state_runs.get(issue.id)==attempt.settlement_record.get('run')
+            and publication.scope(issue)==admission.assignment.scope_sha256,
+            'normal_candidate_native_owner')
+    local()
+    latest=await owner._publication_current_issue(issue)
+    require(latest.id==issue.id and latest.identifier==issue.identifier
+        and publication.scope(latest)==publication.scope(issue),'normal_candidate_issue_changed')
+    comments=await owner._publication_comments(issue.id)
+    review=owner._states_for(latest)['independent-review']
+    authority=owner._delivery_authority(review.publication)
+    require(authority.get('role')=='review','normal_candidate_review_policy')
+    install_normal_checkpoint_reuse(publication,composition)
+    def prepare():
+        local()
+        stage=NativeStage(issue.id,issue.identifier,'independent-review','review',
+            attempt.settlement_record['run'],0,admission.assignment.scope_sha256,'plan',workspace)
+        original=original_for_stage(publication,stage,port.route,ordinary=True)
+        require(type(original) is dict and original.get('disposition') in {'unresolved','complete'}
+            and original.get('run')==stage.run,'normal_candidate_author_result_missing')
+        provider=attempt.settlement_record.get('provider_receipt')
+        require(type(provider) is dict and all(provider.get(k)==v for k,v in original['intent'].items())
+            and (original['disposition']=='unresolved' or original['receipt']==provider),
+            'normal_candidate_author_result_missing')
+        proof=StockNativeAuthorProof(**provider['stock_author_proof'])
+        require(stock_author_proof_matches(proof,port.route,stage,provider['invocation'],provider['session_id'])
+            and attempt.settlement_record.get('provider_receipt')==provider,
+            'normal_candidate_author_result_changed')
+        raw=provider['author_workspace_receipt'].encode('ascii');key=sha256(raw).hexdigest()
+        writer=restore_native_author_receipt(raw,route=port.route,operation=proof.invocation,session_id=proof.thread_id)
+        require(proof.result_sha256==sha256(attempt.settlement_record['result_text'].encode()).hexdigest()
+            and proof.source_commit==writer.base_commit
+            and proof.attempt==writer.attempt==(attempt.settlement_record.get('attempt') or 0),
+            'normal_candidate_author_result_text_changed')
+        grant=admission.assignment
+        require((writer.issue_id,writer.identifier,writer.scope_sha256,writer.base_commit,
+            writer.workspace_directory,tuple(s.path for s in writer.preimage))==
+            (issue.id,issue.identifier,grant.scope_sha256,grant.source.head,
+             admission.workspace_directory,admission.approved_paths) and writer.changed,
+            'normal_candidate_author_scope')
+        claim=composition.remote.read_claim('UIF',issue.id,False)
+        require(type(claim) is NativeClaim and composition.remote.verify_claim(composition.remote.identity,claim) is True
+            and claim.lease.fence.scope==grant.scope and claim.lease.fence.source==grant.source
+            and claim.lease.expires_at>composition.remote.clock().timestamp(),
+            'normal_candidate_current_claim')
+        identity={k:original[k] for k in ('issue_id','identifier','workspace','scope','run','attempt','intent')}
+        intent={'schema':'uif.native-normal-candidate-intent/1','key':key,'original_sha256':digest(identity),
+            'provider_sha256':digest(provider),
+            'assignment_sha256':digest(asdict(grant)),'fence':asdict(claim.lease.fence),
+            'authority_sha256':digest(authority),'human_context_sha256':publication.human_context(comments)}
+        require(not (workspace/publication.RECORD).exists(),'normal_candidate_prior_acceptance_present')
+        try:saved=_read(workspace,admission.workspace_directory,key)
+        except FileNotFoundError:saved=None
+        if saved is not None:
+            require(saved['intent']==intent,'normal_candidate_original_changed')
+            binding=saved['binding']
+            require(publication.read(workspace,publication.BINDING)==binding,'normal_candidate_binding_changed')
+        else:
+            _retain(workspace,key,intent,'.intent')
+            if (workspace/publication.BINDING).exists():
+                binding=publication.read(workspace,publication.BINDING)
+            else:
+                require(claim.attempt_id==grant.attempts[0],'normal_candidate_author_claim_advanced')
+                observe_author_candidate(workspace,writer,expected_tree=grant.source.tree)
+                checkpoint=getattr(publication.checkpoint,'_uif_normal_original',publication.checkpoint)
+                binding=checkpoint(workspace,latest,stage.run,authority,comments)
+            verify_author_candidate(workspace,stage,port.route,writer,binding)
+            require(binding['human_context_sha256']==intent['human_context_sha256'],
+                    'normal_candidate_human_context_changed')
+            saved={'schema':'uif.native-normal-candidate/1','intent':intent,'binding':binding,'provider':provider}
+            _retain(workspace,key,saved)
+        verify_author_candidate(workspace,stage,port.route,writer,binding)
+        require(original_for_stage(publication,stage,port.route,ordinary=True)==original,
+                'normal_candidate_author_result_changed')
+        current=composition.remote.read_claim('UIF',issue.id,False)
+        require(type(current) is NativeClaim and current.lease.fence==claim.lease.fence
+            and current.lease.expires_at>composition.remote.clock().timestamp(),
+            'normal_candidate_fence_changed')
+        local()
+        return binding
+    result=await _joined_read(prepare)
+    local()
+    return result
+
+
+def read_normal_candidate(*,publication,port,hint,admission):
+    """Expose a genuine local checkpoint to Control without inventing Core acceptance."""
+    from .stokowski_control_normal_delivery import NativeNormalDeliveryCandidate
+    from .stokowski_native_git_publisher import validated_git_publication_binding
+    require(type(port) is StockNativeAuthorPort and type(admission) is WritableNativeAuthorAdmission
+        and admission.assignment.scope.key.issue_id==hint.issue_id
+        and admission.assignment.scope_sha256==hint.scope_sha256,'normal_candidate_read_scope')
+    binding=publication.read(admission.workspace,publication.BINDING)
+    stage=NativeStage(binding['issue_id'],binding['issue'],'independent-review','review',binding['run'],0,
+        binding['scope_sha256'],'plan',admission.workspace)
+    original=original_for_stage(publication,stage,port.route,ordinary=True)
+    require(type(original) is dict and original.get('disposition') in {'unresolved','complete'},
+            'normal_candidate_read_original')
+    from .stokowski_trial_original import read_settlement
+    record=read_settlement(publication,admission.workspace)
+    provider=original.get('receipt') if original['disposition']=='complete' else record.get('provider_receipt')
+    require(type(provider) is dict and all(provider.get(k)==v for k,v in original['intent'].items()),
+            'normal_candidate_read_provider')
+    raw=provider['author_workspace_receipt'].encode('ascii');key=sha256(raw).hexdigest()
+    saved=_read(admission.workspace,admission.workspace_directory,key)
+    identity={k:original[k] for k in ('issue_id','identifier','workspace','scope','run','attempt','intent')}
+    require(saved['binding']==binding and saved['provider']==provider
+        and saved['intent']['original_sha256']==digest(identity)
+        and saved['intent']['provider_sha256']==digest(provider),'normal_candidate_read_changed')
+    proof=StockNativeAuthorProof(**provider['stock_author_proof'])
+    require(stock_author_proof_matches(proof,port.route,stage,provider['invocation'],provider['session_id']),
+            'normal_candidate_read_stock_proof')
+    writer=restore_native_author_receipt(raw,route=port.route,operation=proof.invocation,session_id=proof.thread_id)
+    verify_author_candidate(admission.workspace,stage,port.route,writer,binding)
+    tree=_git(publication,admission.workspace,'rev-parse',binding['candidate']+'^{tree}')
+    return NativeNormalDeliveryCandidate(validated_git_publication_binding(binding),tree,
+        admission.assignment.attempts[0],key,admission.workspace_directory)

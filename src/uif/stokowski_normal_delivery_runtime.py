@@ -13,9 +13,15 @@ class NormalDeliveryRuntimeCallbacks:
     restore: object
 
 def bind_normal_delivery_runtime(*, composition, installation_sha256, control_identity,
-        read_approved_plan, review_owner_ready, publisher_owner_ready, read_control, read_admission, scope_for):
+        read_approved_plan, review_owner_ready, publisher_owner_ready, read_control, read_admission, scope_for,
+        prepare_candidate=None, publication=None):
     require(all(callable(p) for p in (read_approved_plan,review_owner_ready,publisher_owner_ready,
         read_control,read_admission,scope_for)), 'normal_delivery_runtime_binding')
+    require((prepare_candidate is None and publication is None) or
+        (callable(prepare_candidate) and publication is not None),'normal_delivery_candidate_binding')
+    if prepare_candidate is not None:
+        from .stokowski_normal_candidate_checkpoint import install_normal_checkpoint_reuse
+        install_normal_checkpoint_reuse(publication,composition)
     def ready(project,issue_id,scope_sha256):
         try:
             if project != 'UIF': return False
@@ -38,6 +44,8 @@ def bind_normal_delivery_runtime(*, composition, installation_sha256, control_id
             admission=await asyncio.to_thread(read_admission,hint.project,hint.issue_id,hint.scope_sha256)
         require(type(admission) is WritableNativeAuthorAdmission,'normal_delivery_original_admission_absent')
         action='advance' if attempt.state_name=='investigate' else 'read'
+        if action=='advance' and prepare_candidate is not None:
+            await prepare_candidate(owner,issue,attempt,admission)
         proof=await asyncio.to_thread(read_control,hint,action=action)
         await asyncio.to_thread(verify_normal_delivery_continuation,proof,admission=admission,
             remote=composition.remote,control_identity=control_identity,installation_sha256=installation_sha256,
