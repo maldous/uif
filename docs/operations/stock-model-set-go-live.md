@@ -1,7 +1,7 @@
 # Dynamic model selection: delivery gaps and go-live plan
 
-Canary evidence through **10 December 2026, 18:06 UTC** (11 December AEDT).
-Implementation verified at `4ed0fb5` on
+Canary evidence through **10 December 2026, 21:38 UTC** (11 December AEDT).
+The writer correction is published at `dee29e6` on
 `feature/uif-1359-dynamic-stock-models`. This is the continuation plan for that
 feature, alongside its [model-set contract](stock-model-set-v2.md). Linear
 remains the work/ownership authority. This document creates no intake queue,
@@ -194,27 +194,41 @@ outbound network access were denied. The child had zero effective capabilities
 under the distribution bubblewrap profile. This test used zero model turns.
 The prepared Foo coding-owner revision supplies that search path only to
 new writer threads. Its regression test exercises the normal sender entry.
-Production still runs the previous source while the original is held.
+Production subsequently selected the corrected writer and recorded a full qualified Author result for generation five.
 
 ## Deliver UIF-1382 and pick up UIF-1383
 
-Native and Control are running on Foo. UIF has one open slot, occupied by the
-unresolved UIF-1382 original. Native Linear still lists both issues as Ready.
-Its dependency makes UIF-1383 ineligible. On 10 December Matthew explicitly
-chose to keep the fourth UIF-1382 attempt on hold. Preserve its single
-verified launch, checkout, unknown outcome and occupied slot. This decision
-puts a fresh attempt and the second pickup on hold. Tool-runner diagnosis
-and isolated qualification can proceed independently.
+Foo resumed the single UIF slot at 21:29 UTC. Native released generation four
+and kept its unknown outcome, checkout and one actual model launch. At 21:31
+the scheduler admitted generation five. The provider acknowledged the selected
+`gpt-6.2-sol` turn and returned a qualified result. The author ran tests,
+changed the provider readiness runbook and reported the issue blocked. Two
+UIF-1382 Author launches have been verified. The previous 110 and 87 counts
+refer to other issues.
+
+The first writable grant covered selection and invocation and omitted the Stock
+submission code. The author requested the deployed launch policy and revision.
+The checkpoint guard also mistook Core's own `.stokowski/report.json` for an
+extra product edit. The corrected guard authenticates that report against the
+retained settlement frame. At 21:57 UTC Foo selected the protected record of
+the completed, blocked author turn. The amended grant decision names 21
+source, test and documentation paths at the same canonical source. One named
+test can be created. A verified clean checkout is staged for the successor.
+The existing owners still need to release the blocked claim, retain its checkout
+and activate the amended grant. [Foo closure receipt](https://windmill.aldous.info/run/01a261f6-2471-10ed-bf1a-7b2c3996b654?workspace=foo)
+
+Delivery requires an enforced limit, an independent review of the resulting
+implementation, its deployed readback, and an automatic second pickup.
+[Original release](https://windmill.aldous.info/run/01a261dd-a6b3-7888-3229-5184aea2d4f0?workspace=foo) · [Production retry](https://windmill.aldous.info/run/01a261dd-ed26-3275-de75-3a6c390f0e8f?workspace=foo)
 
 | Owner | Work now | Acceptance |
 | --- | --- | --- |
-| Provider owner | Restore command execution inside the enrolled writer’s workspace and check its effective permissions. Persist the original invocation, thread, turn, final answer and authenticated workspace receipt at the stages where the sender receives them. | A deterministic command succeeds under the selected service's real restrictions. An isolated test covers loss of the start reply and the terminal reply, restart, and duplicate dispatch. A real subsequent Author must still produce its own result. |
-| Existing operator, Control and Native | Retain the fourth original under the owner’s hold. The exact thread is unloaded and the retained checkout has no product changes. | The original settlement, slot and launch remain associated with UIF-1382. Any future change of disposition requires the owner to lift this specific hold. |
-| Delivery and release owners | Prepare verification against the eventual candidate while the provider work proceeds. The two accepted runtime modules must be deployed and exercised using the exact protected source after publication. | The source receipt identifies the merged revision. The deployed process reads the same revision, and the bounded verification supplies the issue’s required launch, concurrency, restart, recovery and historical evidence. |
+| Provider and source owners | Supply the worker with the active launch policy, its revision, and the actual submission and persistence boundaries. Bind those paths and associated tests to the revised grant. | The worker can read the protected facts and make the issue-required changes on source that corresponds to the deployed code. |
+| Existing operator, Control and Native | Authenticate the exact Core report file, preserve the completed blocked Author result, and record the legitimate scope change and new attempt through the existing owners. | Both prior launches and the approved document change remain attributable. The new grant carries the revised scope and preserves the per-route limit. |
+| Delivery and release owners | Prepare verification against the eventual candidate while the provider work proceeds. Deploy each changed runtime module from the reviewed, published revision and exercise the recorded submission boundaries. Preserve existing bootstrap-only changes in the effective installation. | The source receipt identifies the merged revision. The deployed process reads the same revision, and the bounded verification supplies the issue’s required launch, concurrency, restart, recovery and historical evidence. |
 | Source producer and Linear owner | Keep the second issue’s standing source reader and terminal observer ready. Verify source, permissions and dependency status at the next poll. | Native observes the accepted first release and Linear Done, prepares UIF-1383 from current source, and records a distinct automatic second claim. |
 
-If the owner later lifts the hold and the original is reconciled, the remaining
-delivery sequence is as follows.
+After the scope correction, the existing owners complete delivery in this order.
 
 1. Let normal polling grant and claim UIF-1382. Revalidate the available coding
    model and its included capacity at the actual send. Capture the output and
