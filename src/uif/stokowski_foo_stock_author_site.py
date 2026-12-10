@@ -33,6 +33,7 @@ class FooStockAuthorSender:
     author_adapter: Adapter
     read_author_grant: Callable
     thread_tool_policy: StockThreadToolPolicy
+    helper_search_path: str | None = None
 
 
 def stock_author_release_ports(sender):
@@ -54,6 +55,7 @@ def stock_author_release_ports(sender):
             verify_enrolled_policy=sender.verify_enrolled_policy, limit_id=sender.limit_id,
             max_turn_seconds=sender.max_turn_seconds, author_adapter=sender.author_adapter,
             read_author_grant=sender.read_author_grant, thread_tool_policy=sender.thread_tool_policy,
+            helper_search_path=sender.helper_search_path,
         )(publication)
 
     def resolve(admission, receipt):
@@ -158,7 +160,8 @@ async def read_private_stock_author_metadata(port, *, clock):
 def build_private_stock_author_sender_ports(*, route, stock, release, owner_pid, credential_epoch,
                                            verify_enrolled_policy, read_author_grant,
                                            read_terminal_route, qualified_capabilities,
-                                           thread_tool_policy, limit_id="codex", max_turn_seconds=60):
+                                           thread_tool_policy, limit_id="codex", max_turn_seconds=60,
+                                           helper_search_path=None):
     """Join an existing qualified sender to actual per-turn Control custody.
 
     `qualified_capabilities` is protected enrollment evidence, never derived
@@ -205,6 +208,7 @@ def build_private_stock_author_sender_ports(*, route, stock, release, owner_pid,
             credential_epoch=credential_epoch, verify_enrolled_policy=verify_enrolled_policy,
             limit_id=limit_id, max_turn_seconds=max_turn_seconds, read_author_grant=read_author_grant,
             author_adapter=adapter, thread_tool_policy=thread_tool_policy,
+            helper_search_path=helper_search_path,
         )(publication)
         port = mounted.stock_author
 
