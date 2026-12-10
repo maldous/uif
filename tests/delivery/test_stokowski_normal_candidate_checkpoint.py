@@ -81,6 +81,38 @@ class CandidateCheckpointTests(IsolatedAsyncioTestCase):
   self.assertEqual(candidate.binding.candidate,head)
   self.assertEqual(self.record[ORDINARY_FIELD]['disposition'],'unresolved')
 
+ async def test_retained_develop_workspace_without_tracking_ref_reaches_real_core_checkpoint(self):
+  self.fx.git('switch','-c','develop')
+  self.fx.git('update-ref','-d','refs/remotes/origin/develop')
+  self.assertFalse((self.root/publication.WORKING_SOURCE).exists())
+  binding=await self.prepare()
+  self.assertEqual(self.fx.git('rev-parse','refs/remotes/origin/develop'),self.fx.base)
+  self.assertEqual(self.fx.git('rev-parse','refs/heads/develop'),self.fx.base)
+  self.assertEqual(self.fx.git('branch','--show-current'),binding['branch'])
+  self.assertTrue(binding['branch'].startswith('stokowski/uif-1/'))
+  self.assertFalse((self.root/publication.WORKING_SOURCE).exists())
+  self.assertEqual(await self.prepare(),binding)
+
+ async def test_retained_workspace_divergent_tracking_ref_is_preserved(self):
+  other=self.fx.git('commit-tree',self.fx.base+'^{tree}','-p',self.fx.base,'-m','Other owned edition')
+  self.fx.git('update-ref','refs/remotes/origin/develop',other)
+  branch=self.fx.git('branch','--show-current')
+  with self.assertRaisesRegex(Hold,'baseline_ref_changed'):await self.prepare()
+  self.assertEqual(self.fx.git('rev-parse','refs/remotes/origin/develop'),other)
+  self.assertEqual(self.fx.git('branch','--show-current'),branch)
+  self.assertFalse((self.root/publication.BINDING).exists())
+
+ async def test_changed_canonical_source_does_not_seed_retained_ref(self):
+  self.fx.git('update-ref','-d','refs/remotes/origin/develop')
+  command=publication.command
+  def changed(path,*args):
+   if args[:2]==('git','ls-remote'):return 'f'*40+'\trefs/heads/develop'
+   return command(path,*args)
+  with patch.object(publication,'command',side_effect=changed):
+   with self.assertRaisesRegex(Hold,'baseline_source_changed'):await self.prepare()
+  self.assertFalse((self.root/'.git/refs/remotes/origin/develop').exists())
+  self.assertFalse((self.root/publication.BINDING).exists())
+
  async def test_actual_review_entry_reuses_control_bound_candidate_without_checkpoint_call(self):
   binding=await self.prepare()
   candidate=read_normal_candidate(publication=publication,port=self.fx.port,
