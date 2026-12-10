@@ -1,7 +1,7 @@
 # Dynamic model selection: delivery gaps and go-live plan
 
 Canary evidence through **10 December 2026, 17:19 UTC** (11 December AEDT).
-Implementation reviewed at `6dfaad514a0a605cb952bc1295325d1f50a86195` on
+Implementation verified at `5b7bbf2` on
 `feature/uif-1359-dynamic-stock-models`. This is the continuation plan for that
 feature, alongside its [model-set contract](stock-model-set-v2.md). Linear
 remains the work/ownership authority. This document creates no intake queue,
@@ -112,7 +112,7 @@ a fresh render against its selected files. Activation and an actual writable
 issue remain to be verified.
 
 The model-set branch includes the normal delivery changes through bootstrap
-revision `1030d0d`. Its joined delivery suite ran 2,421 tests with 55 environment skips.
+revision `56c81a7`. Its joined delivery suite ran 2,442 tests with 55 environment skips.
 These results qualify the source combination. The operating record below
 tracks its deployment separately.
 
