@@ -107,3 +107,33 @@ class CandidateCheckpointTests(IsolatedAsyncioTestCase):
   with self.assertRaises(Hold):await self.prepare()
   self.assertEqual(self.fx.git('rev-parse','HEAD'),self.fx.base)
   self.assertFalse((self.root/publication.BINDING).exists())
+
+ async def test_composed_stock_and_legacy_selectors_share_one_original_writer(self):
+  from uif.stokowski_trial_original import retain_dynamic_ordinary_original
+  from uif.native_model_adapter import Unavailable
+  workspace=self.root;calls=[]
+  class Core:
+   def _settlement_path(self,issue):return workspace
+   def _save_settlement(self,issue,record):
+    calls.append(record)
+    publication.save(workspace,Path('.stokowski/settlement.json'),record)
+  orchestration=NS(Orchestrator=Core)
+  fallback=lambda *args:(self.issue.id,workspace,None,None)
+  exact=lambda *args:(self.issue.id,workspace,publication.scope(self.issue),self.fx.route)
+  retain_dynamic_ordinary_original(orchestration,publication,fallback)
+  writer=Core._save_settlement
+  retain_dynamic_ordinary_original(orchestration,publication,exact)
+  self.assertIs(Core._save_settlement,writer)
+  record={k:v for k,v in self.record.items() if k!=ORDINARY_FIELD}
+  record['provider_intent']={**record['provider_intent'],'selected_route':{**asdict(self.fx.route),'roles':sorted(self.fx.route.roles)}}
+  # Start from the true existing unresolved original, with matching reservation.
+  prior=publication.read(workspace,Path('.stokowski/settlement.json'))
+  prior[ORDINARY_FIELD]['intent']=record['provider_intent']
+  publication.save(workspace,Path('.stokowski/settlement.json'),prior)
+  Core()._save_settlement(self.issue,record)
+  self.assertEqual(len(calls),1)
+  self.assertEqual(record[ORDINARY_FIELD]['disposition'],'unresolved')
+  retain_dynamic_ordinary_original(orchestration,publication,
+   lambda *args:(self.issue.id,workspace,'0'*64,self.fx.route))
+  with self.assertRaises(Unavailable):Core()._save_settlement(self.issue,record)
+  self.assertEqual(len(calls),1)

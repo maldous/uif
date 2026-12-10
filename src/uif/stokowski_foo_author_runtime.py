@@ -275,8 +275,12 @@ def build_enrolled_foo_author_ports(*, composition, installation_sha256, release
 
     def install_permission(orchestration, publication, prepared):
         from .stokowski_scoped_author_permission import install_scoped_author_permission
-        return install_scoped_author_permission(orchestration, publication, composition=composition,
+        installed = install_scoped_author_permission(orchestration, publication, composition=composition,
             stage_policies=prepared.native_stage_policies, managed_projects=prepared.native_managed_projects)
+        if installed is True:
+            from .stokowski_normal_candidate_checkpoint import install_stock_author_original_retention
+            install_stock_author_original_retention(orchestration,publication,composition)
+        return installed
 
     return FooAuthorRuntimePorts(
         runtime.read_dispatch_admission or read_admission, runtime.bind_author_dispatch, runtime.settle_author_dispatch,
