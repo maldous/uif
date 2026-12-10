@@ -1,10 +1,52 @@
 import { need, fields, sha, token, canonical, equal, digest, scopeSource } from './protocol.mjs';
 
+// A reclaimed Author may continue only from a separately attested stopped
+// first Author. Check the immutable generation and receipt history, then let
+// the normal transaction authenticate the current lease and grant as usual.
+async function stoppedPredecessorGrant(a, id, body) {
+  const current = body.current?.fence;
+  if (current?.generation === 1) {
+    need(!Object.hasOwn(body, 'stopped_predecessor'), 'normal_delivery_unexpected_predecessor');
+    return null;
+  }
+  const stopped = body.stopped_predecessor;
+  need(current?.generation === 2 && stopped, 'normal_delivery_stopped_predecessor');
+  fields(stopped, 'schema', 'disposition', 'fence', 'attempt_id', 'claim_request_id', 'grant_sha256',
+    'admission_original_sha256', 'before_author_evidence_sha256', 'workspace_quiescence_sha256');
+  need(stopped.schema === 'uif.claimed-author-stopped-completion/1' &&
+    stopped.disposition === 'stopped-before-author' && token(stopped.attempt_id) &&
+    token(stopped.claim_request_id) &&
+    [stopped.grant_sha256, stopped.admission_original_sha256, stopped.before_author_evidence_sha256,
+      stopped.workspace_quiescence_sha256].every(sha), 'normal_delivery_stopped_predecessor');
+  const history = generation => {
+    const row = a.row('SELECT record FROM claim_generations WHERE issue=? AND generation=?', id, generation);
+    return row && JSON.parse(row.record);
+  };
+  const first = history(1);
+  const second = history(2);
+  need(first && second && equal(first.lease.fence, stopped.fence) && equal(second.lease.fence, current) &&
+    equal(stopped.fence.scope, current.scope) && equal(stopped.fence.source, current.source) &&
+    stopped.fence.owner_session === current.owner_session && current.owner_session === a.normalDelivery.native_session &&
+    first.request_id === stopped.claim_request_id && equal(first.grant.attempt_ids, [stopped.attempt_id]) &&
+    stopped.attempt_id !== body.expected_attempt_id && first.grant.reconstruction_sha256 !== second.grant.reconstruction_sha256 &&
+    await digest(first.grant) === stopped.grant_sha256, 'normal_delivery_reclaim_history');
+  const completion = a.row('SELECT completion FROM completions WHERE fence=?', canonical(stopped.fence));
+  const receipt = a.row('SELECT result FROM receipts WHERE peer=? AND id=?',
+    a.peerKey({ session_id: current.owner_session }), second.request_id);
+  const regained = receipt && JSON.parse(receipt.result);
+  need(completion && equal(JSON.parse(completion.completion), {
+    fence: stopped.fence, accepted: false, receipt_sha256: await digest(stopped),
+  }) && regained?.request_kind === 'uif.shared-lease.reclaim/1' && regained.request_id === second.request_id &&
+    equal(regained.lease, second.lease), 'normal_delivery_reclaim_original');
+  return second.grant;
+}
+
 // This separate Control action preserves ordinary /v1/grant revocation.
 export async function continueNormalDelivery(a, path, body, peer) {
   need(peer.role === 'control' && peer.session_id===a.normalDelivery.control_session, 'peer_role_not_granted', 403);
   fields(body, 'request_id', 'previous_sha256', 'grant', 'current', 'expected_attempt_id',
-    'candidate_sha256', 'candidate', 'approval_sha256', 'author_terminal_sha256', 'stage_attempts');
+    'candidate_sha256', 'candidate', 'approval_sha256', 'author_terminal_sha256', 'stage_attempts',
+    ...(Object.hasOwn(body, 'stopped_predecessor') ? ['stopped_predecessor'] : []));
   const g = body.grant;
   fields(g, 'scope', 'source', 'sessions', 'attempt_ids', 'reconstruction_sha256', 'valid_until',
     'allow_comments', 'allow_uploads', 'allow_provider', 'review_of', 'result_retention');
@@ -20,6 +62,7 @@ export async function continueNormalDelivery(a, path, body, peer) {
     g.allow_comments === true && g.allow_uploads === false && g.allow_provider === true,
     'normal_delivery_scope', 400);
   const id = g.scope.key.workspace_id + ':' + g.scope.key.issue_id;
+  const reclaimedGrant = await stoppedPredecessorGrant(a, id, body);
   need(await digest(body.candidate) === body.candidate_sha256 &&
     body.candidate?.binding?.issue_id === g.scope.key.issue_id &&
     body.candidate?.binding?.repo === g.source.repository &&
@@ -39,7 +82,8 @@ export async function continueNormalDelivery(a, path, body, peer) {
     const f = body.current?.fence;
     need(f && typeof f === 'object', 'normal_delivery_fence');
     const {lease,row} = a.ownerFence(f.owner_session, f);
-    need(equal(lease, body.current) && f.owner_session===a.normalDelivery.native_session && f.generation === 1 && row.attempt === body.expected_attempt_id &&
+    need(equal(lease, body.current) && f.owner_session===a.normalDelivery.native_session &&
+      (f.generation === 1 || (f.generation === 2 && equal(reclaimedGrant, old))) && row.attempt === body.expected_attempt_id &&
       equal(f.scope,g.scope) && equal(f.source,g.source) &&
       equal(old.scope,g.scope) && equal(old.source,g.source) &&
       equal(old.sessions,g.sessions) && old.sessions.length === 1 && old.sessions[0] === f.owner_session &&
