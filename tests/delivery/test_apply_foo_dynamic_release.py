@@ -57,6 +57,12 @@ class BoundedInstallerTests(unittest.TestCase):
                 M.bound_successor_recovery(previous,started,'m','b',replacement,files,stop)
 
     def test_simulated_broken_boot_cold_rollback_restores_partial_install(self):
+        self._simulate_broken_boot(alive=False)
+
+    def test_simulated_alive_broken_ui_rolls_back_only_bound_successor(self):
+        self._simulate_broken_boot(alive=True)
+
+    def _simulate_broken_boot(self, *, alive):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary); stage=root/'stage'; journal=root/'journal';journal.mkdir()
             (stage/'workflow').mkdir(parents=True)
@@ -70,18 +76,26 @@ class BoundedInstallerTests(unittest.TestCase):
             (journal/(operation+'.apply.intent.json')).write_text(json.dumps(previous))
             (journal/(operation+'.apply.stopped.json')).write_text('{}')
             rows=[]
-            for number,current in enumerate((b'new',b'old')):
+            for number,current in enumerate((b'new',b'new') if alive else (b'new',b'old')):
                 path=stage/('member'+str(number)+'.py');path.write_bytes(current)
                 meta=M.metadata(path)
                 effect={'member':path.name,'before_sha256':M.digest(b'old'),'after_sha256':M.digest(b'new'),
                         'before_metadata':meta,'after_metadata':meta}
                 rows.append((effect,path,b'new',b'old'))
-            process={'MainPID':'0','InvocationID':''}; calls=[]
+            process={'MainPID':'321' if alive else '0','InvocationID':'broken-successor' if alive else ''}; calls=[]
+            if alive:
+                (journal/(operation+'.apply.files.json')).write_text(json.dumps({'manifest_sha256':manifest}))
+                (journal/(operation+'.apply.started.json')).write_text(json.dumps({'process':dict(process)}))
             def command(argv,**kwargs):
                 calls.append(argv)
+                if argv==['/usr/bin/systemctl','stop',M.UNIT]:
+                    process.update(MainPID='0',InvocationID='')
                 if argv==['/usr/bin/systemctl','start',M.UNIT]:
                     process.update(MainPID='123',InvocationID='replacement')
                 return SimpleNamespace(returncode=0)
+            def restored_live(*args):
+                self.assertEqual(process['MainPID'],'123','Broken successor UI must not gate rollback')
+                return baseline['holds']
             original_read=M.read; original_fstat=os.fstat
             def test_read(path,**kwargs):
                 kwargs['root']=False
@@ -101,7 +115,7 @@ class BoundedInstallerTests(unittest.TestCase):
                 stack.enter_context(patch.object(M,'process',side_effect=lambda:dict(process)))
                 stack.enter_context(patch.object(M,'unit',return_value={}))
                 stack.enter_context(patch.object(M,'roster_readback',return_value={}))
-                stack.enter_context(patch.object(M,'live',side_effect=lambda *args:baseline['holds']))
+                stack.enter_context(patch.object(M,'live',side_effect=restored_live))
                 stack.enter_context(patch.object(M.os,'geteuid',return_value=0))
                 stack.enter_context(patch.object(M.os,'fstat',side_effect=test_fstat))
                 stack.enter_context(patch.object(M.subprocess,'run',side_effect=command))
@@ -111,7 +125,20 @@ class BoundedInstallerTests(unittest.TestCase):
                 self.assertTrue(all(path.read_bytes()==b'old' for _,path,_,_ in rows))
                 # Receipt-only repeat cannot re-enter start or reapply writes.
                 with contextlib.redirect_stdout(io.StringIO()):M.main()
-                self.assertEqual(len(calls),1)
+                self.assertEqual(len(calls),2 if alive else 1)
+
+    def test_model_rotation_and_typed_provider_hold_are_not_wiring_regression(self):
+        prior={'native_listener':{'role':'native','uid':1000},'runtime_bound':True,
+               'provider_wiring':['codex','cloudflare'],'provider_holds':[],
+               'roster_sha256':'old-membership','configured_roster_count':2}
+        later=dict(prior,roster_sha256='new-membership',configured_roster_count=8,provider_holds=['cloudflare'])
+        self.assertTrue(M.startup_compatible(prior,later)['membership_may_change'])
+        with self.assertRaisesRegex(ValueError,'source wiring disappeared'):
+            M.startup_compatible(prior,dict(later,provider_wiring=['codex']))
+        with self.assertRaisesRegex(ValueError,'listener binding changed'):
+            M.startup_compatible(prior,dict(later,native_listener={'role':'other'}))
+        with self.assertRaisesRegex(ValueError,'runtime did not bind'):
+            M.startup_compatible(prior,dict(later,runtime_bound=False))
 
     def test_manifest_cannot_select_unrelated_privileged_targets(self):
         for name in ('/etc/passwd','package/../../etc/passwd','package/evil.py',

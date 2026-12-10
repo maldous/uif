@@ -179,10 +179,11 @@ def live(baseline=None, expected_roster=None):
         require(result==baseline['holds'],'held baseline changed')
         require(unit()==baseline['unit'],'effective unit changed')
         require(workflows()==baseline['workflows'],'loaded workflow selection changed')
-        require(startup_witness()==baseline['startup'],'process-bound startup roster/owner witness changed')
+        startup_compatible(baseline['startup'],startup_witness())
         current_roster=roster_readback(expected_roster or baseline['roster'])
-        require(set(map(tuple,baseline['roster']['source_roles']))<=set(map(tuple,current_roster['source_roles'])),
-                'existing provider source/role enrollment disappeared')
+        # Current model rows may legitimately withdraw or rotate. Source wiring
+        # is verified by the process-bound startup witness, not frozen rows.
+        require(current_roster['per_attempt_checked'] is False,'roster availability claim unexpected')
     return result
 
 
@@ -230,6 +231,16 @@ def roster_readback(expected=None):
             'per_attempt_checked':False,'snapshot_age_seconds':observed['snapshot_age_seconds']}
 
 
+def startup_compatible(before,after):
+    require(after['native_listener']==before['native_listener'],'essential Native listener binding changed')
+    require(after.get('runtime_bound') is True,'managed provider runtime did not bind')
+    require(set(before['provider_wiring'])<=set(after['provider_wiring']),
+            'previously mounted provider source wiring disappeared')
+    # Configured membership, current rows and transient provider holds are
+    # observations, not immutable release identity or per-attempt entitlement.
+    return {'provider_holds':after.get('provider_holds',[]),'membership_may_change':True}
+
+
 def startup_witness():
     identity=process()
     stamp=subprocess.run(['/usr/bin/systemctl','show',UNIT,'-p','ExecMainStartTimestampMonotonic','--value'],
@@ -264,8 +275,21 @@ def startup_witness():
                                'UIF Workers Free Assess model-set feed mounted',
                                'UIF dedicated Codex assessment bound through included-quota adapter',
                                'UIF provider-neutral roster installed; existing enrolled bindings retained') if tag in joined)
+    provider_tags={
+        'openai-responses-capped':('UIF OpenAI capped assessment feed mounted','UIF capped OpenAI assessment unavailable:'),
+        'cloudflare':('UIF Workers Free Assess model-set feed mounted','UIF Workers Free assessment source unavailable:',
+                      'UIF Workers Free assessment feed unavailable:'),
+        'codex':('UIF dedicated Codex assessment bound through included-quota adapter',
+                 'UIF dedicated Codex assessor not bound:','UIF stock assessment catalogue unavailable:'),
+        'openrouter':('UIF ordinary OpenRouter assessment bound:','UIF OpenRouter assessment lineage unavailable:',
+                      'UIF OpenRouter assessment catalogue unavailable:','UIF OpenRouter assessment authority unavailable:'),
+    }
+    wiring=sorted(provider for provider,tags in provider_tags.items() if any(tag in joined for tag in tags))
+    holds=sorted(provider for provider,tags in provider_tags.items() if any(tag in joined for tag in tags[1:]))
     require(process()==identity,'startup process changed during witness')
-    return {'roster_sha256':digest(canonical(roster)),'configured_roster_count':len(roster),
+    return {'provider_wiring':wiring,'provider_holds':holds,
+            'runtime_bound':'UIF provider-neutral roster installed; existing enrolled bindings retained' in joined,
+            'roster_sha256' :digest(canonical(roster)),'configured_roster_count':len(roster),
             'native_listener':listeners[0],'mounted_feed_messages':feeds}
 
 
@@ -457,6 +481,7 @@ def main():
                     require(started.exists() and files.exists(),'live successor start/files not acknowledged')
                     summary=bound_successor_recovery(previous,json.loads(read(started,root=True)),
                         args.manifest_sha256,args.baseline_sha256,before,True,True)
+                    selected_postimages(rows,'apply')
                 else:
                     summary=acknowledged_recovery(previous,args.manifest_sha256,args.baseline_sha256,'0',True)
                 # The failed successor UI is deliberately not a rollback gate.
