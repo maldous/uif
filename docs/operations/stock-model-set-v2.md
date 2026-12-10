@@ -1,5 +1,8 @@
 # Private stock model-set owner, version 2
 
+The [end-to-end gap and go-live plan](stock-model-set-go-live.md) records the
+source/live boundary, selected stage coverage and remaining operating work.
+
 This follow-up adds a versioned sender recipe without changing the selected
 single-model canary, its issue grants or its account. Source preparation and
 synthetic qualification do not install or qualify additional live senders.
