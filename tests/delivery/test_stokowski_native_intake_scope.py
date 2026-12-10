@@ -41,7 +41,11 @@ def fixture(*,install=True):
             states=await self.reader.fetch_issue_states_by_ids(ALL)
             child=None
             if self.child_queries:
-                child=await asyncio.create_task(self.reader.fetch_candidate_issues('fixture',['In Progress']))
+                async def inherited_child():
+                    return {'candidates':await self.reader.fetch_candidate_issues('fixture',['In Progress']),
+                            'gates':await self.reader.fetch_issues_by_states('fixture',['Blocked']),
+                            'states':await self.reader.fetch_issue_states_by_ids(ALL)}
+                child=await asyncio.create_task(inherited_child())
             return {'candidates':candidates,'gates':gates,'states':states,'child':child}
         async def _startup_cleanup(self):return await self.reader.fetch_issues_by_states('fixture',['Done'])
         def _is_eligible(self,issue,**kwargs):self.advanced.append(('eligible',issue.id));return True
@@ -80,7 +84,9 @@ class IntakeScopeTests(unittest.IsolatedAsyncioTestCase):
         f=fixture();owner=f.Core();owner.child_queries=True
         observed=await owner._tick()
         self.assertEqual([row.id for row in observed['candidates']],[A,B])
-        self.assertEqual([row.id for row in observed['child']],list(ALL))
+        self.assertEqual([row.id for row in observed['child']['candidates']],list(ALL))
+        self.assertEqual([row.id for row in observed['child']['gates']],list(ALL))
+        self.assertEqual(set(observed['child']['states']),set(ALL))
     async def test_outside_poll_dashboard_and_history_reads_remain_complete(self):
         f=fixture();owner=f.Core();before=deepcopy((owner._pending_gates,owner._issue_current_state,owner.history))
         await owner._tick()
@@ -144,13 +150,16 @@ class ActualCoreScopeTests(unittest.IsolatedAsyncioTestCase):
                    for index,key in enumerate(ALL)]
         rows=self.rows
         class Reader(NativeReader):
-            def __init__(self):self.requested=[]
-            async def fetch_candidate_issues(self,*_):return list(rows)
-            async def fetch_issues_by_states(self,*_):return list(rows)
+            def __init__(self):self.requested=[];self.issue_reads=[]
+            async def fetch_candidate_issues(self,*_):return [] if getattr(self,'empty_candidates',False) else list(rows)
+            async def fetch_issues_by_states(self,*args):
+                if getattr(self,'gate_mode',False) and args[1]!=['Gate Approved']:return []
+                return list(rows)
             async def fetch_issue_states_by_ids(self,keys):
                 self.requested.append(tuple(keys));return {key:('Done' if key==OLD else 'In Progress') for key in keys}
             async def fetch_issue_snapshots(self,keys,*_):return {}
-            async def fetch_issue(self,key,*_):return next((row for row in rows if row.id==key),None)
+            async def fetch_issue(self,key,*_):
+                self.issue_reads.append(key);return next((row for row in rows if row.id==key),None)
         class Core(native.Orchestrator):
             def _is_eligible(self,issue,**kwargs):return True
         self.Core=Core;self.Reader=Reader;self.reader=Reader()
@@ -178,6 +187,38 @@ class ActualCoreScopeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([call.args[0].id for call in self.owner._dispatch.call_args_list],[A,B])
         self.assertEqual(set(self.owner._last_issues),{A,B})
         self.assertEqual(self.owner._queued,[])
+    async def test_actual_poll_gate_response_can_reach_terminal_only_for_pair(self):
+        self.reader.gate_mode=True;self.reader.empty_candidates=True
+        gate=SimpleNamespace(type='gate',transitions={'approve':'done'})
+        self.config.all_states=lambda:{'review':gate}
+        self.config.linear_states.gate_approved='Gate Approved';self.config.linear_states.rework='Rework'
+        self.owner._states_for=lambda _:{'review':gate,'done':SimpleNamespace(type='terminal')}
+        self.owner._workflow_name_for=lambda _:'fixture'
+        self.owner._reconcile=AsyncMock();self.owner._transition=AsyncMock()
+        self.owner.ledger=SimpleNamespace(record_gate=Mock())
+        self.protected.post_comment=AsyncMock(return_value=True)
+        self.owner._pending_gates={key:'review' for key in ALL}
+        self.owner._issue_state_runs={key:1 for key in ALL}
+        await self.owner._tick()
+        self.assertEqual([call.args[0].id for call in self.owner._transition.await_args_list],[A,B])
+        self.assertEqual([call.args[0] for call in self.protected.post_comment.await_args_list],[A,B])
+        self.assertEqual([call.kwargs['issue_id'] for call in self.owner.ledger.record_gate.call_args_list],[A,B])
+        self.assertEqual(self.owner._pending_gates,{OLD:'review'})
+        self.assertEqual(self.owner._issue_state_runs[OLD],1)
+
+    async def test_actual_retry_advances_selected_original_and_leaves_other_retry_unchanged(self):
+        self.owner._workflow_name_for=lambda _:'fixture'
+        self.owner._issue_current_state[A]='investigate';self.owner._issue_state_runs[A]=1
+        entry=SimpleNamespace(attempt=2,native_context=('fixture','investigate',1,native.publication_mod.scope(self.rows[0])))
+        old_entry=SimpleNamespace(error='retained unknown retry')
+        self.owner.retry_attempts={A:entry,OLD:old_entry}
+        timer=Mock();self.owner._retry_timers[OLD]=timer
+        await self.owner._handle_retry(OLD,old_entry)
+        self.assertIs(self.owner.retry_attempts[OLD],old_entry);timer.cancel.assert_not_called()
+        await self.owner._handle_retry(A,entry)
+        self.assertEqual(self.reader.issue_reads,[A])
+        self.owner._dispatch.assert_called_once_with(self.rows[0],attempt_num=2)
+
     async def test_actual_poll_preserves_unselected_active_and_pending_gate_custody(self):
         pending=asyncio.create_task(asyncio.Event().wait());self.addAsyncCleanup(self.cancel,pending)
         attempt=SimpleNamespace(status='running',issue_identifier='UIF-old')
