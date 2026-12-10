@@ -11,7 +11,7 @@ from hmac import compare_digest
 
 from .quota_handoff import SHA
 from .stokowski_foo_author_roster_site import (
-    FooAuthorSenderPorts, build_enrolled_foo_author_roster_ports,
+    FooAuthorSenderPorts, build_enrolled_foo_author_roster_ports, compose_foo_author_sender_ports,
 )
 from .stokowski_dynamic_roster import ProviderEnrollment
 from .stokowski_foo_author_runtime import FooPreparedAuthorReservation
@@ -37,6 +37,37 @@ def _pin(value):
 
 def _label(value):
     return type(value) is str and bool(value) and len(value) <= 180 and value == value.strip()
+
+
+def render_foo_author_enrollment(*, installation_sha256, release_sha256, senders):
+    """Render the exact existing sender set for independent owner selection.
+
+    This is a source artifact, not enrollment or approval. The owner must pin
+    these bytes separately before bind_pinned_foo_author_site consumes them.
+    No callback, catalogue or account reader is invoked during rendering.
+    """
+    if not all(_pin(pin) for pin in (installation_sha256, release_sha256)):
+        raise ValueError("Expected the selected installation and release")
+    compose_foo_author_sender_ports(senders)
+    if len(senders) > 32:
+        raise ValueError("Too many protected Author senders")
+    first = senders[0].enrollment
+    scope = {key: getattr(first, key) for key in _SCOPE}
+    if not all(_label(value) for value in scope.values()):
+        raise ValueError("Expected an exact Author scope")
+    rows = []
+    for sender in senders:
+        enrolled = sender.enrollment
+        if any(getattr(enrolled, key) != value for key, value in scope.items()):
+            raise ValueError("Author senders have different protected scopes")
+        row = {key: getattr(enrolled, key) for key in _SENDER}
+        if not all(_label(row[key]) for key in _SENDER[:2]):
+            raise ValueError("Invalid enrolled Author provider or client")
+        rows.append({**row, "role": "author"})
+    return json.dumps({
+        "schema": _SCHEMA, "installation_sha256": installation_sha256,
+        "release_sha256": release_sha256, "scope": scope, "senders": rows,
+    }, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
 def bind_pinned_foo_author_site(*, manifest, manifest_sha256, installation_sha256,

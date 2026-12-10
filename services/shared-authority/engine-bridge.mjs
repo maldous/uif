@@ -3,9 +3,10 @@ import { createInterface } from 'node:readline';
 import { Authority } from './authority.mjs';
 import { Refusal, json } from './protocol.mjs';
 import { readFileSync } from 'node:fs';
+import { bindLocalLinear } from './local-linear-binding.mjs';
 process.umask(0o077);
 const [dbPath, configPath] = process.argv.slice(2);
-const {configuration, trust} = JSON.parse(readFileSync(configPath,'utf8'));
+const {configuration, trust, local_effects} = JSON.parse(readFileSync(configPath,'utf8'));
 const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
 const storage = {
@@ -17,8 +18,7 @@ const storage = {
   },
   async sync(){},
 };
-const authority = new Authority(storage, configuration, {trust,
-  provider: async()=>{throw Error('physical_egress_unbound');}});
+const authority = new Authority(storage, configuration, {trust, ...bindLocalLinear(local_effects)});
 await authority.realmReady;
 console.log(JSON.stringify({ready:true}));
 const read = createInterface({input:process.stdin});

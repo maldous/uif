@@ -14,12 +14,14 @@ import json
 import logging
 import os
 from pathlib import Path
+from types import MappingProxyType
 from typing import Awaitable, Callable
 
 from .native_model_adapter import ModelResult, TurnKey, Unavailable, UnconfirmedTurn, run_selected_turn
 from .provider_discovery import NormalProviderDiscovery
 from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from .provider_pool import PoolRequest, ProviderRoute, RouteAvailability, select_route
+from .quota_handoff import TOKEN
 
 
 logger = logging.getLogger(__name__)
@@ -29,6 +31,61 @@ ROLES = {
     "independent-review": "review",
     "publish": "publish",
 }
+
+
+@dataclass(frozen=True)
+class NativeStagePolicy:
+    """Owner-declared model role and capabilities, independent of provider.
+
+    Legacy delegation is explicit per state. Managed states always require a
+    reservation, including when an observer returns CONFIGURED.
+    """
+
+    role: str
+    required_capabilities: frozenset[str] = frozenset()
+    legacy: bool = False
+
+
+NATIVE_STAGE_POLICIES = MappingProxyType({
+    # Enrolled role contracts establish baseline suitability. These are only
+    # additional workflow requirements, never invented provider qualifications.
+    state: NativeStagePolicy(role)
+    for state, role in ROLES.items()
+})
+
+
+def _stage_policies(policies):
+    if policies is None:
+        return None
+    result = dict(policies)
+    if not result or any(
+        type(state) is not str or not TOKEN.fullmatch(state)
+        or type(policy) is not NativeStagePolicy or policy.role not in set(ROLES.values())
+        or type(policy.legacy) is not bool
+        or type(policy.required_capabilities) is not frozenset
+        or any(type(capability) is not str or not TOKEN.fullmatch(capability)
+               for capability in policy.required_capabilities)
+        for state, policy in result.items()
+    ):
+        raise ValueError("Invalid native model stage policies")
+    return MappingProxyType(result)
+
+
+def validate_native_stage_policies(states, policies=NATIVE_STAGE_POLICIES):
+    """Check parsed Core StateConfig objects before installing a workflow.
+
+    Gates, terminal states and deterministic actions stay with Core. Every
+    agent state must have an explicit declaration; aliases use the same role
+    contract without adding another dispatch branch.
+    """
+    declared = _stage_policies(policies)
+    if declared is None or not hasattr(states, "items"):
+        raise ValueError("Expected parsed native states and declared model policies")
+    agents = {name for name, state in states.items() if getattr(state, "type", None) == "agent"}
+    missing = agents - declared.keys()
+    if missing:
+        raise Unavailable("Native model states lack declared provider policy: " + ", ".join(sorted(missing)))
+    return MappingProxyType({name: declared[name] for name in agents})
 
 
 @dataclass(frozen=True)
@@ -42,6 +99,8 @@ class NativeStage:
     scope_sha256: str
     permission_mode: str
     workspace: Path
+    required_capabilities: frozenset[str] = frozenset()
+    managed: bool = False
 
 
 @dataclass(frozen=True)
@@ -178,6 +237,8 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
             raise Unavailable("Provider observations do not bind the current native stage")
         if snapshot.pending_original is not False:
             raise UnconfirmedTurn("Original provider operation requires reconciliation")
+        if not stage.required_capabilities <= snapshot.required_capabilities:
+            raise Unavailable("Provider observations omit native stage capabilities")
         allocation = None
         if (excluded or assess_roster is not None) and request.intent != "new":
             return None
@@ -319,7 +380,7 @@ def _validate_review_inputs(stage: NativeStage, checkpoint: dict, settlement: di
         or settlement.get("scope_sha256") != stage.scope_sha256
         or settlement.get("kind") != "worker"
         or settlement.get("phase") != "complete"
-        or settlement.get("target") != "independent-review"
+        or settlement.get("target") != stage.stage
         or settlement.get("report_posted") is not True
         or type(routing) is not dict
         or (routing.get("issue"), routing.get("state"), routing.get("run"))
@@ -329,7 +390,7 @@ def _validate_review_inputs(stage: NativeStage, checkpoint: dict, settlement: di
 
 
 async def _capture_native_review(owner, issue, stage, publication, assert_current):
-    if (stage.role, stage.stage) != ("review", "independent-review"):
+    if stage.role != "review":
         raise Unavailable("Native review capture is restricted to independent review")
     current_issue = getattr(owner, "_publication_current_issue", None)
     current_comments = getattr(owner, "_publication_comments", None)
@@ -413,7 +474,7 @@ async def _capture_native_review(owner, issue, stage, publication, assert_curren
 
 def install_provider_roster(orchestrator, publication, discovery, observe, reserve_route,
                             reserve_other_role, *, pooled_lifecycle_roles=(), reserve_prepared_author=None,
-                            reserve_prepared_fallback=None):
+                            reserve_prepared_fallback=None, stage_policies=None, managed_projects=None):
     """Compose the enrolled roster with the existing native service lifecycle.
 
     Discovery runs alongside normal startup. Only the enrolled observer and
@@ -423,8 +484,13 @@ def install_provider_roster(orchestrator, publication, discovery, observe, reser
     if type(discovery) is not NormalProviderDiscovery:
         raise ValueError("Invalid native provider discovery")
     native_start = orchestrator.MultiOrchestrator.start
+    policies = _stage_policies(stage_policies)
+    lifecycle_roles = set(pooled_lifecycle_roles)
+    if policies is not None:
+        lifecycle_roles.update(policy.role for policy in policies.values()
+                               if not policy.legacy and policy.role in {"assess", "publish"})
     reserve = provider_pool_reserver(
-        observe, reserve_route, reserve_other_role, pooled_lifecycle_roles=pooled_lifecycle_roles,
+        observe, reserve_route, reserve_other_role, pooled_lifecycle_roles=lifecycle_roles,
     )
     async def reserve_review(stage, capture):
         return await reserve(stage, capture_review=capture)
@@ -435,7 +501,8 @@ def install_provider_roster(orchestrator, publication, discovery, observe, reser
     install_provider_runner(orchestrator, publication, reserve, reserve_review=reserve_review,
                             reserve_assess_fallback=reserve_assess_fallback,
                             reserve_prepared_author=reserve_prepared_author,
-                            reserve_prepared_fallback=reserve_prepared_fallback)
+                            reserve_prepared_fallback=reserve_prepared_fallback,
+                            stage_policies=policies, managed_projects=managed_projects)
 
     @wraps(native_start)
     async def start(owner):
@@ -446,12 +513,18 @@ def install_provider_roster(orchestrator, publication, discovery, observe, reser
 
 def install_provider_runner(orchestrator, publication, reserve, *, capture_review_reservation=False,
                             reserve_review=None, reserve_prepared_author=None, reserve_prepared_fallback=None,
-                            reserve_assess_fallback=None):
+                            reserve_assess_fallback=None, stage_policies=None, managed_projects=None):
     """Use a registered reservation callback for native workflow roles.
 
     The caller supplies the existing quota and sender reservation. Core retains
     workspace preparation, publication preflight, state transitions and reports.
     """
+    policies = _stage_policies(stage_policies)
+    if managed_projects is not None and (
+        type(managed_projects) is not frozenset or not managed_projects
+        or any(type(project) is not str or not project for project in managed_projects)
+    ):
+        raise ValueError("Expected explicit managed native project names")
     if type(capture_review_reservation) is not bool:
         raise ValueError("Native review capture selection must be explicit")
     if reserve_review is not None and (capture_review_reservation or not callable(reserve_review)):
@@ -478,7 +551,16 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
     async def run(runner_type, claude_cfg, hooks_cfg, prompt, workspace_path, issue,
                   attempt, on_event=None, on_pid=None, env=None):
         invocation_context = active.get()
-        role = ROLES.get(attempt.state_name)
+        if (invocation_context is not None and managed_projects is not None
+                and invocation_context[0].project_name not in managed_projects):
+            return await native_run(runner_type, claude_cfg, hooks_cfg, prompt, workspace_path,
+                                    issue, attempt, on_event, on_pid, env)
+        policy = policies.get(attempt.state_name) if policies is not None else None
+        if policies is not None and policy is None:
+            raise Unavailable("Native model state has no declared provider policy")
+        role = policy.role if policy is not None else ROLES.get(attempt.state_name)
+        if policy is not None and not policy.legacy and invocation_context is None:
+            raise Unavailable("Managed native model state requires current worker custody")
         if invocation_context is None or role is None:
             return await native_run(runner_type, claude_cfg, hooks_cfg, prompt, workspace_path,
                                     issue, attempt, on_event, on_pid, env)
@@ -492,7 +574,9 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
         scope = publication.scope(issue)
         stage = NativeStage(issue.id, issue.identifier, attempt.state_name, role,
                             owner._issue_state_runs.get(issue.id, 1), attempt.attempt or 0, scope,
-                            claude_cfg.permission_mode, workspace_path)
+                            claude_cfg.permission_mode, workspace_path,
+                            policy.required_capabilities if policy is not None else frozenset(),
+                            policy is not None and not policy.legacy)
         retry_record = None
         if (role == "review" and stage.attempt > 0 and owner.project_name == "UIF"
                 and callable(getattr(owner, "_guarded_review_retry_author", None))):
@@ -610,6 +694,8 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
             restore_native_review_retry_pending(attempt, retry_record)
             raise UnconfirmedTurn("Guarded retry awaits its eligible independent reviewer")
         if sender is NativeRunner.CONFIGURED:
+            if policy is not None and not policy.legacy:
+                raise Unavailable("Managed native model state cannot delegate to a configured runner")
             await assert_current()
             return await native_run(runner_type, claude_cfg, hooks_cfg, prompt, workspace_path,
                                     issue, attempt, on_event, on_pid, env)

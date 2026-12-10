@@ -131,9 +131,9 @@ def bind_enrolled_foo_writable_workspace_ports(*, native_uid, control_uid, relea
         return checkout
 
     prepare = mount_workspace_intake(root=journal_root, workspace_roots=roots,
-                  resolve_reviewed_workspace=resolve_reviewed)
+                  resolve_reviewed=resolve_reviewed)
     observe = mount_workspace_observer(root=journal_root, workspace_roots=roots, classify_absence=True,
-                  resolve_reviewed_workspace=resolve_reviewed)
+                  resolve_reviewed=resolve_reviewed)
     return MappingProxyType({
         "workspace": owner_ingress(kind=_ADMISSION, native_uid=control_uid,
             release_sha256=release_sha256, receive=prepare),

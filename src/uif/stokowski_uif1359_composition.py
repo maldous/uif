@@ -109,6 +109,17 @@ class ProtectedPublisherPort:
 
 
 @dataclass(frozen=True)
+class EnrolledAuthorLineage:
+    """A protected owner resolves the exact sealed author, independently of selection.
+
+    This is not catalogue evidence or a writable grant. The normal native
+    workspace receipt and candidate checks below remain required for review.
+    """
+
+    route: ProviderRoute
+
+
+@dataclass(frozen=True)
 class UIF1359CompositionPorts:
     """All route descriptors are injected; this object is not a static roster."""
 
@@ -416,15 +427,14 @@ async def native_review_context(
     call: ModelCall,
     review: NativeReviewReservation,
     review_receipt: RouteAvailability,
-    author_port: OpenRouterAuthorPort | StockNativeAuthorPort,
+    author_port: OpenRouterAuthorPort | StockNativeAuthorPort | EnrolledAuthorLineage,
 ) -> ReviewContext:
     """Derive candidate and writer lineage from protected Core settlement bytes."""
     if type(call) is not ModelCall or type(review) is not NativeReviewReservation:
         raise Unavailable("Native review inputs are unavailable")
     if (
         call.stage != review.stage
-        or (call.stage.stage, call.stage.role, call.stage.permission_mode)
-        != ("independent-review", "review", "plan")
+        or (call.stage.role, call.stage.permission_mode) != ("review", "plan")
         or type(review_receipt) is not RouteAvailability
         or review_receipt.route.client != call.turn.runner
     ):
@@ -437,7 +447,7 @@ async def native_review_context(
     issue, stage = review.issue, review.stage
     expected_checkpoint = {
         "issue": issue.identifier, "issue_id": issue.id,
-        "state": "independent-review", "run": stage.run,
+        "state": stage.stage, "run": stage.run,
         "scope_sha256": stage.scope_sha256, "invocation": checkpoint.get("invocation"),
         "human_context_sha256": publication.human_context(comments),
     }
@@ -457,6 +467,9 @@ async def native_review_context(
     if stock_author:
         if author_route != author_port.route or checkpoint.get("kind") != "git":
             raise Unavailable("Settled stock writer does not bind this Git candidate")
+    elif type(author_port) is EnrolledAuthorLineage:
+        if author_port.route != author_route or author_route.provider == "codex":
+            raise Unavailable("Settled author route is not the enrolled author identity")
     elif type(author_port) is not OpenRouterAuthorPort or not _author_port_identity_matches(author_port, author_route):
         raise Unavailable("Settled author route is not the enrolled author identity")
     if (
@@ -464,10 +477,9 @@ async def native_review_context(
         or settlement.get("identifier") != issue.identifier
         or settlement.get("scope_sha256") != stage.scope_sha256
         or settlement.get("run") != stage.run
-        or settlement.get("state") != "investigate"
         or settlement.get("kind") != "worker"
         or settlement.get("phase") != "complete"
-        or settlement.get("target") != "independent-review"
+        or settlement.get("target") != stage.stage
         or settlement.get("report_posted") is not True
         or type(settlement.get("session_id")) is not str
         or not settlement["session_id"]

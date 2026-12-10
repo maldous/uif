@@ -18,6 +18,7 @@ from .stokowski_cloudflare.ordinary_provisioning import _protected_directory, _r
 from .stokowski_native_author_receipt import AuthorCaptureAuthority, _approved_paths, _directory_identity
 from .stokowski_native_provider_runner import NativeStage
 from .stokowski_stock_author_grant import StockAuthorGrant
+from .quota_handoff import TOKEN
 
 _SCHEMA = "uif.foo-control-author-original/1"
 _SHA = re.compile(r"[a-f0-9]{64}")
@@ -31,6 +32,27 @@ class ControlAuthorOriginalPin:
 
     original_sha256: str
     claim_sha256: str
+
+
+def _stage_record(stage):
+    """Preserve historical stage bytes; bind explicit capability extensions.
+
+    The empty default was absent before NativeStage gained owner-declared
+    capabilities. Do not rehash retained originals just because the Python
+    dataclass acquired that field. A nonempty scope has a canonical sorted
+    JSON list and therefore cannot match an older, unscoped original.
+    """
+    require(type(stage) is NativeStage
+            and type(stage.required_capabilities) is frozenset
+            and all(type(value) is str and TOKEN.fullmatch(value)
+                    for value in stage.required_capabilities),
+            "control_author_original_capabilities")
+    row = asdict(stage)
+    capabilities = row.pop("required_capabilities")
+    row["workspace"] = str(stage.workspace)
+    if capabilities:
+        row["required_capabilities"] = sorted(capabilities)
+    return row
 
 
 def _record_identity(stage, turn, route):
@@ -50,7 +72,7 @@ def _record_identity(stage, turn, route):
     route_row = asdict(route)
     route_row["roles"] = sorted(route.roles)
     return {
-        "stage": asdict(stage) | {"workspace": str(stage.workspace)},
+        "stage": _stage_record(stage),
         "turn": asdict(turn),
         "route": route_row,
     }

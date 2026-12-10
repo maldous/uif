@@ -260,6 +260,15 @@ def service_pid(unit):
     return int(subprocess.check_output(('/usr/bin/systemctl','show','-p','MainPID',
         '--value',unit),text=True,timeout=3).strip())
 
+LOCAL_LINEAR_ROUTES = frozenset({'/v1/linear/comment', '/v1/linear/receipt', '/v1/original'})
+
+def local_linear_bound(envelope):
+    value = envelope.get('local_effects')
+    return (type(value) is dict and set(value) == {'schema', 'linear_credential'}
+            and value['schema'] == 'uif.foo-local-linear-comment-binding/1'
+            and type(value['linear_credential']) is str
+            and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', value['linear_credential']) is not None)
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def setup(self):
         self.request.settimeout(6); super().setup()
@@ -274,10 +283,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path=self.path
         if not re.fullmatch(r'/v1/[a-z/-]+',path) or (self.command=='GET')!=(path=='/v1/status'):
             return self.fail(404,'authority_route')
-        if path not in {'/v1/status','/v1/project/read','/v1/control','/v1/startup/read','/v1/transition/original','/v1/claim/read','/v1/claim/no-write','/v1/native/assignment/read','/v1/renew','/v1/completion/read','/v1/release',ASSESS_ATTEST,ASSESS_REGISTER,AUTHOR_ATTEST,AUTHOR_REGISTER} and path not in ISSUER_ROLES:
+        linear_bound = getattr(self.server, 'linear_bound', False)
+        if path not in {'/v1/status','/v1/project/read','/v1/control','/v1/startup/read','/v1/transition/original','/v1/claim/read','/v1/claim/no-write','/v1/native/assignment/read','/v1/renew','/v1/completion/read','/v1/release',ASSESS_ATTEST,ASSESS_REGISTER,AUTHOR_ATTEST,AUTHOR_REGISTER} and path not in ISSUER_ROLES and not (linear_bound and path in LOCAL_LINEAR_ROUTES):
             return self.fail(503,'candidate_paused')
         # Effects must bind actual sender/verifier ports, not the claim-only receiver.
-        if path.startswith(('/v1/send','/v1/provider/','/v1/linear/')):
+        if path.startswith(('/v1/send','/v1/provider/','/v1/linear/')) and not (linear_bound and path in LOCAL_LINEAR_ROUTES):
             return self.fail(503,'physical_egress_unbound')
         body=None
         settlement=None
@@ -477,6 +487,7 @@ if __name__=='__main__':
             server=UnixReceiver(str(member),Handler)
             st=member.lstat(); os.chown(member,0,r['gid']);os.chmod(member,0o660)
             server.caller_uid=r['uid'];server.role_peer=r['peer']
+            server.linear_bound=local_linear_bound(envelope)
             server.role_session=envelope['configuration']['peers'][r['peer']]['session_id']
             servers.append((server,member,st.st_ino))
             threading.Thread(target=server.serve_forever,daemon=True).start()

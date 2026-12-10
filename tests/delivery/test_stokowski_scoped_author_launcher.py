@@ -34,6 +34,8 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
         self.lifecycle = NativeComposition(remote, '/unused', managed_codex=None)
         self.lifecycle.managed_codex = object()
         self.lifecycle.assess_only_admission = Mock(return_value=None)
+        self.lifecycle.ordinary_admissions = Mock(return_value={})
+        self.lifecycle.selected = Mock(return_value=False)
         self.lifecycle.current = Mock(return_value=None)
 
         @contextmanager
@@ -110,7 +112,7 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
                          Owner._resume_settlement)
         self.owner = Owner()
 
-    def mount(self, *, enable_author=True):
+    def mount(self, *, enable_author=True, assess_only=True, enable_continuation=True):
         protected = patch("uif.stokowski_cloudflare.launcher._protected_json", return_value=self.cfg)
         protected.start()
         self.addCleanup(protected.stop)
@@ -118,11 +120,91 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
         self.addCleanup(scratch.cleanup)
         author_ports = dict(author_admission=self.admit, bind_author_dispatch=self.bind,
                             settle_author_dispatch=self.terminal) if enable_author else {}
+        if enable_author and not assess_only and enable_continuation:
+            author_ports['continue_author_dispatch'] = self.terminal
         with patch("uif.stokowski_cloudflare.launcher.install_native_runner") as runner:
             configure(SimpleNamespace(), self.orchestration, self.publication,
                       policy=Path("/unused"), database=Path(scratch.name)/"fixture.sqlite",
-                      authority_lifecycle=self.lifecycle, assess_only=True, **author_ports)
+                      authority_lifecycle=self.lifecycle, assess_only=assess_only, **author_ports)
         return runner.call_args.kwargs["authorize_turn"]
+
+    async def test_normal_todo_uses_exact_author_binding_with_codex_unavailable(self):
+        self.lifecycle.managed_codex = None
+        self.issue.state = "Todo"
+        native_states = self.owner._states_for
+
+        def provider_neutral_states(issue):
+            states = native_states(issue)
+            states["investigate"].runner = "configured"
+            states["investigate"].permission_mode = "workspace-write"
+            return states
+
+        self.owner._states_for = provider_neutral_states
+        self.authorize = self.mount(assess_only=False)
+        self.assertTrue(self.owner._is_eligible(self.issue))
+        self.assertEqual(self.owner._dispatch(self.issue), "registered")
+        await self.owner._tasks[self.issue.id]
+        self.assertEqual(self.events, ["enrolled-binding", "native-dispatch", "investigate"])
+        self.terminal.assert_awaited_once_with(self.owner, self.issue,
+                                              self.owner.running[self.issue.id], self.author)
+        self.lifecycle.assess_only_admission.assert_not_called()
+        for hook in self.defaults:
+            hook.assert_not_called()
+
+    async def test_normal_author_never_promotes_assessment_or_an_unenrolled_row(self):
+        self.lifecycle.managed_codex = None
+        self.authorize = self.mount(assess_only=False)
+        for state in ("Backlog", "Blocked", "Done"):
+            self.issue.state = state
+            self.assertFalse(self.owner._is_eligible(self.issue))
+            self.assertIsNone(self.owner._dispatch(self.issue))
+        self.issue.state = "Todo"
+        self.owner._issue_current_state[self.issue.id] = "assess"
+        self.assertFalse(self.owner._is_eligible(self.issue))
+        self.assertIsNone(self.owner._dispatch(self.issue))
+        self.owner._issue_current_state.clear()
+        self.admit.return_value = {"approved": True}
+        self.assertFalse(self.owner._is_eligible(self.issue))
+        self.assertIsNone(self.owner._dispatch(self.issue))
+        self.bind.assert_not_called()
+        self.terminal.assert_not_called()
+        self.assertEqual(self.events, [])
+
+    async def test_exact_scoped_release_wakes_existing_refill_but_ack_alone_does_not(self):
+        self.authorize = self.mount(assess_only=False)
+        self.owner._uif_request_refill = Mock()
+        self.terminal.return_value = True
+        self.owner._dispatch(self.issue)
+        await self.owner._tasks[self.issue.id]
+        self.owner._uif_request_refill.assert_not_called()
+        attempt = self.owner.running[self.issue.id]
+
+        async def complete(owner, issue, retained, admission):
+            self.assertIs(retained, attempt)
+            retained.settlement_record.update(phase="complete", scoped_delivery_release_sha256="a" * 64)
+            owner.running.pop(issue.id)
+            return True
+
+        self.terminal.side_effect = complete
+        self.assertTrue(await self.owner._resume_settlement(self.issue, attempt))
+        self.owner._uif_request_refill.assert_called_once_with()
+
+    async def test_normal_issue_holds_without_enrolled_full_delivery_continuation(self):
+        self.lifecycle.managed_codex = None
+        self.mount(assess_only=False, enable_continuation=False)
+        self.assertFalse(self.owner._is_eligible(self.issue))
+        self.assertIsNone(self.owner._dispatch(self.issue))
+        self.admit.assert_not_called()
+        self.bind.assert_not_called()
+        self.terminal.assert_not_called()
+
+    async def test_retained_normal_original_cannot_fall_back_to_author_only_retirement(self):
+        self.mount(assess_only=True)
+        attempt = SimpleNamespace(state_name="investigate", settlement_record={
+            "scoped_author_original": {"attempt_id": "full-delivery-original"},
+            "scoped_author_delivery": True})
+        self.assertFalse(await self.owner._resume_settlement(self.issue, attempt))
+        self.terminal.assert_not_called()
 
     async def test_author_requires_exact_enrolled_binding_and_no_successor(self):
         self.authorize = self.mount()

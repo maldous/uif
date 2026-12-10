@@ -9,6 +9,13 @@ separate from installation and useful operating proof; continue the authorized
 integration, controlled start and qualification without another approval checkpoint
 for that same outcome.
 
+For the standalone UIF service on Foo, select the
+[native service edition](operations/business-as-usual.md#standalone-foo-service).
+The native scheduler retains an unavailable route's original attempt while
+other eligible routes continue. If Foo is offline, reconcile its own retained
+work when the host returns. The cross-host transition procedures below apply
+to separately enrolled cross-host operations.
+
 ## 1. Reconstruct the current unit and destination
 
 Native Linear is the sole live intake. Resolve immutable workspace/project/issue

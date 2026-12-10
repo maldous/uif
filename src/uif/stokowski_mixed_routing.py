@@ -76,6 +76,13 @@ class MixedRoutingRelease:
         [object, NativeStage, tuple[ProviderRoute, ...]], Awaitable[tuple[ProviderRoute, ...]],
     ] | None = None
     ordinary_author_resolver: Callable | None = None
+    # Protected delivery ports are independent of the selected Author backend.
+    delivery_ports: object | None = None
+    native_stage_policies: dict | None = None
+    native_managed_projects: frozenset[str] | None = None
+    # Deterministic Git effects use a dedicated binding, never hosted inference.
+    protected_publisher: tuple[ProviderRoute, Callable] | None = None
+    native_terminal_port: object | None = None
 
 
 def enroll_foo_openrouter_author(base, *, scope, port):
@@ -117,6 +124,18 @@ def bind_mixed_routing(release: MixedRoutingRelease):
     """Build the normal launcher callback from enrolled, exact routes."""
     if type(release) is not MixedRoutingRelease:
         raise ValueError("Expected enrolled mixed routing configuration")
+    if release.delivery_ports is not None:
+        from .stokowski_foo_delivery_site import FooDeliveryPorts, compose_foo_delivery_release
+        if type(release.delivery_ports) is not FooDeliveryPorts:
+            raise ValueError("Expected protected independent delivery ports")
+
+        def install_delivery(orchestrator, publication):
+            prepared = compose_foo_delivery_release(
+                replace(release, delivery_ports=None), publication, release.delivery_ports,
+            )
+            return bind_mixed_routing(prepared)(orchestrator, publication)
+
+        return install_delivery
     discovery = release.discovery
     dynamic_roster = release.model_roster
     if (
@@ -221,6 +240,18 @@ def bind_mixed_routing(release: MixedRoutingRelease):
             for row in discovery.diagnostics
         )
     observed = tuple(adapter.route for adapter in discovery.adapters)
+    publisher = release.protected_publisher
+    if publisher is not None and (
+        type(publisher) is not tuple or len(publisher) != 2
+        or type(publisher[0]) is not ProviderRoute or not callable(publisher[1])
+        or publisher[0] not in observed or publisher[0] in ports
+        or type(release.observe_owner) is not OrdinaryRouteOwner
+        or publisher[0] not in release.observe_owner.routes
+        or (publisher[0].provider, publisher[0].client, publisher[0].roles, publisher[0].repository)
+           != ("github", "github", frozenset({"publish"}), "maldous/uif")
+        or release.composition is not None
+    ):
+        raise ValueError("Git publication requires an independent enrolled protected publisher")
     if len(ports) != len(release.hosted) or any(
         type(route) is not ProviderRoute or route not in observed
         or (route.provider not in {"openrouter", "groq", "cloudflare", "openai-responses"}
@@ -382,6 +413,8 @@ def bind_mixed_routing(release: MixedRoutingRelease):
 
         async def reserve(stage, choice, review=None):
             route = choice.route
+            if publisher is not None and route == publisher[0]:
+                return await publisher[1](stage, choice, review)
             if stage.role == "review":
                 if (stage.permission_mode != "plan" or type(review) is not NativeReviewReservation
                         or review.stage != stage):
@@ -473,6 +506,10 @@ def bind_mixed_routing(release: MixedRoutingRelease):
             install_provider_roster(
                 orchestrator, publication, discovery, observe, reserve, configured,
                 pooled_lifecycle_roles=("assess", "publish"),
+                **({"stage_policies": release.native_stage_policies}
+                   if release.native_stage_policies is not None else {}),
+                **({"managed_projects": release.native_managed_projects}
+                   if release.native_managed_projects is not None else {}),
             )
         else:
             def select_dynamic_sender(stage, route):
@@ -483,6 +520,10 @@ def bind_mixed_routing(release: MixedRoutingRelease):
             dynamic_roster.install(
                 orchestrator, publication, discovery, observe_dynamic, reserve, configured,
                 pooled_lifecycle_roles=("assess", "publish"),
+                **({"stage_policies": release.native_stage_policies}
+                   if release.native_stage_policies is not None else {}),
+                **({"managed_projects": release.native_managed_projects}
+                   if release.native_managed_projects is not None else {}),
                 **({"resolve_dynamic_sender": select_dynamic_sender} if reserve_dynamic_author is not None else {}),
             )
         if guarded is not None:
@@ -502,6 +543,15 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                     and "author" in dynamic_roster.enrolled_roles(**owner_scope)
                     else owner.admits_prepared_source
                 ),
+            )
+        if (release.native_terminal_port is not None
+                or release.native_stage_policies is not None
+                and release.native_managed_projects == frozenset({"UIF"})):
+            from .stokowski_native_terminal_settlement import install_native_terminal_settlement
+            install_native_terminal_settlement(
+                orchestrator.Orchestrator, publication, release.native_terminal_port,
+                resolve_linear_state=getattr(orchestrator, "_resolve_linear_state_name", None),
+                selected_project="UIF", selected_repository="maldous/uif",
             )
 
     return install

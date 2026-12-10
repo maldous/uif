@@ -663,6 +663,37 @@ test('Linear comment has deterministic destination identity, exact result readba
   assert.equal(f.calls.length, 1);
 });
 
+test('Linear comment survives caller crash before ACK without a second destination effect', async () => {
+  const f = fixture(), lease = await admitted(f), attempt_id = 'attempt', body = 'same original report';
+  const operation = {fence:lease.fence, original_id:'comment-crash-before-ack',
+    payload_sha256:await digest({kind:'uif.linear-comment/1',attempt_id,issue_id:scope.key.issue_id,body})};
+  f.respond = async req => {
+    const {variables:{input}} = await req.json();
+    return Response.json({data:{commentCreate:{success:true,
+      comment:{id:input.id,body:input.body,issue:{id:input.issueId}}}}});
+  };
+  const result = await f.call('native','linear/comment',{operation,attempt_id,body});
+  // Reconstruct after dropping the successful reply, preserving SQLite.
+  f.a = f.restart();
+  assert.deepEqual(await f.call('native','linear/receipt',{operation}),result);
+  assert.equal((await f.call('native','original',{operation})).state,'terminal');
+  await assert.rejects(f.call('native','linear/comment',{operation,attempt_id,body}));
+  assert.equal(f.calls.length,1);
+});
+
+test('Linear lost destination response remains unknown across restart and cannot resend', async () => {
+  const f = fixture(), lease = await admitted(f), attempt_id = 'attempt', body = 'uncertain original report';
+  const operation = {fence:lease.fence, original_id:'comment-destination-unknown',
+    payload_sha256:await digest({kind:'uif.linear-comment/1',attempt_id,issue_id:scope.key.issue_id,body})};
+  f.respond = async () => {throw Error('destination response lost');};
+  await assert.rejects(f.call('native','linear/comment',{operation,attempt_id,body}), /external_effect_unknown/);
+  f.a = f.restart();
+  assert.equal((await f.call('native','original',{operation})).state,'unknown');
+  await assert.rejects(f.call('native','linear/receipt',{operation}), /unresolved/);
+  await assert.rejects(f.call('native','linear/comment',{operation,attempt_id,body}));
+  assert.equal(f.calls.length,1);
+});
+
 test('quota submitter cannot replace original telemetry, roll back a same-day upper or bypass missing verifier', async () => {
   const f = fixture(),
     lease = await admitted(f),

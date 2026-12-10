@@ -42,7 +42,8 @@ class CatalogueReadTest(IsolatedAsyncioTestCase):
         connection = AsyncMock()
         stock._connect = Mock(return_value=AsyncMock())
         stock._connect.return_value.__aenter__.return_value = connection
-        return enr, StockNativeAssessmentPort(route, stock, owner, Mock(), lambda: "d" * 64, Mock(), "codex", 60)
+        return enr, StockNativeAssessmentPort(route, stock, owner, Mock(), lambda: "d" * 64,
+                                              Mock(), "codex", 60, binary_matches=Mock(return_value=True))
 
     async def test_complete_pages_exclude_hidden_and_alias(self):
         rpc = AsyncMock()

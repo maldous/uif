@@ -180,11 +180,13 @@ class OrdinaryRouteOwner:
             author_model=author["model"] if author else None,
             openrouter_author_credential_epoch_sha256=epoch,
         )
-        required_capabilities = frozenset()
-        if stage.role == "author" and self.read_author_work_shape is not None:
+        required_capabilities = stage.required_capabilities
+        if stage.role == "author" and (self.read_author_work_shape is not None
+                                       or stage.required_capabilities or stage.managed):
             # Only a protected startup owner may opt in. A one-path grant,
             # an ordinary issue description, or a provider label is not
             # independent approval of the narrower work shape.
-            approved = self.read_author_work_shape(stage, source)
-            required_capabilities = author_requirements(stage, source, approved)
+            approved = (self.read_author_work_shape(stage, source)
+                        if self.read_author_work_shape is not None else None)
+            required_capabilities |= author_requirements(stage, source, approved)
         return OwnerProviderRequest(stage, request, routes, False, False, required_capabilities)

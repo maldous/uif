@@ -88,8 +88,8 @@ class FooWritableOwnerSiteTest(ControlWritableProvisionTest):
                 with patch(_MOD + ".bind_native_workspace_read_ingress") as read:
                     ports = bind_enrolled_foo_writable_workspace_ports(**kwargs)
         self.assertEqual(set(ports), {"workspace", "workspace-read"})
-        resolver = prepare.call_args.kwargs["resolve_reviewed_workspace"]
-        self.assertIs(resolver, observer.call_args.kwargs["resolve_reviewed_workspace"])
+        resolver = prepare.call_args.kwargs["resolve_reviewed"]
+        self.assertIs(resolver, observer.call_args.kwargs["resolve_reviewed"])
         self.assertIs(resolver, read.call_args.kwargs["resolve_reviewed"])
         self.assertEqual(resolver(self.hint), self.checkout)
         ordinary.assert_not_called()
@@ -100,6 +100,19 @@ class FooWritableOwnerSiteTest(ControlWritableProvisionTest):
         self.read_plan.return_value = None
         self.assertEqual(resolver(self.hint), self.checkout)
         ordinary.assert_called_once_with(self.hint)
+
+    def test_native_handlers_bind_the_real_existing_dispatch_interfaces(self):
+        # Do not mock the dispatch factories: an incorrect keyword previously
+        # prevented the mounted Native role from starting at all.
+        ports = bind_enrolled_foo_writable_workspace_ports(
+            native_uid=1000, control_uid=983, release_sha256="4" * 64,
+            journal_root=Path("/var/lib/owner/native"),
+            workspace_roots={"UIF": self.target.parent},
+            read_author_plan=self.read_plan, pin_author_plan=self.read_pin,
+            ordinary_resolve=Mock(),
+        )
+        self.assertEqual(set(ports), {"workspace", "workspace-read"})
+        self.read_plan.assert_not_called()
 
 
 _OWNER = "uif.stokowski_foo_writable_owner_site"

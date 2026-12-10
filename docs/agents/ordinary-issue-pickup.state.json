@@ -2,6 +2,18 @@
   "schema": "uif.ordinary-issue-pickup-state/1",
   "transitions": [
     {
+      "id": "NATIVE-FOO-08",
+      "from_state": "Paused",
+      "to_state": "Paused",
+      "context": "The standalone Foo scheduler has started on local authority and restored its historical records. Each project is paused.",
+      "action": "Read the effective service, top-level project roster, actual pool occupancy, tracked tasks and retained originals. Inspect Assess and Author enrollment separately.",
+      "response": "Report the running service, paused intake and retained work. A provider catalogue entry supplies a candidate for its enrolled role only. A fresh writable issue needs its own grant and prepared checkout.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "10 December 2026 Foo readback: six paused lanes, zero occupied slots, seven settling originals and two held retries. UIF-1390 comment 992d0a90-7a96-42ca-8b0d-921b6c2960c8 records six Assess candidates and zero Author candidates."
+      }
+    },
+    {
       "id": "NATIVE-FOO-07",
       "from_state": "Candidate",
       "to_state": "Claimed",
@@ -1943,7 +1955,7 @@
     "A scoped hold does not create a duplicate claim or suspend disjoint eligible work.",
     "White-room reconciliation reuses existing startup and recovery controls; it is not a new approval or a per-poll gate.",
     "Qualification states describe evidence, not runtime admission or an added production gate.",
-    "Foo-local notifications are not a dependency for hosted Morgan. Native and Morgan use one shared claim store, with at most one current owner of the same immutable issue.",
+    "Standalone Foo uses local Control and Native authority with at most one current owner per immutable issue. The earlier paired edition used shared claim custody. Uncertain originals retain the authority that accepted them.",
     "A protected enrollment receipt, a source merge and an absence packet describe distinct evidence classes; none settles an ordinary issue lifecycle.",
     "A quota response, predicted reset or elapsed time is not authenticated authority recovery and does not authorize replay or a replacement original.",
     "A restored host interpreter/cgroup or a read-only source observation does not replace same-original reviewer preparation or a final authenticated decision.",

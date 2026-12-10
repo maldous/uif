@@ -94,6 +94,17 @@ class WorkShapeTests(IsolatedAsyncioTestCase):
                 self.assertEqual(required.required_capabilities, frozenset({GENERAL_CODING}))
                 self.assertEqual(self.select(required), self.general)
 
+    async def test_managed_author_requires_general_ability_without_independent_narrow_approval(self):
+        self.stage = replace(self.stage, managed=True)
+        required = await self.request(None, use_hook=False)
+        self.assertEqual(required.required_capabilities, frozenset({GENERAL_CODING}))
+        self.assertEqual(self.select(required), self.general)
+        approved = ApprovedAuthorWorkShape(self.stage, self.source, BOUNDED_TEXT_EDIT,
+                                           ("src/main.py",), "src/main.py")
+        narrow = await self.request(approved)
+        self.assertEqual(narrow.required_capabilities, frozenset({BOUNDED_TEXT_EDIT}))
+        self.assertEqual(self.select(narrow), self.narrow)
+
     async def test_opted_in_author_without_enrolled_route_has_no_configured_fallback(self):
         read = Mock()
         owner = replace(self.owner, routes=(), read_author_work_shape=read)

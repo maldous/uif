@@ -5,7 +5,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from uif.stokowski_dynamic_roster import ProviderEnrollment
-from uif.stokowski_foo_author_enrollment import bind_pinned_foo_author_site
+from uif.stokowski_foo_author_enrollment import bind_pinned_foo_author_site, render_foo_author_enrollment
 from uif.stokowski_foo_author_roster_site import FooAuthorSenderPorts
 from uif.stokowski_foo_author_runtime import FooPreparedAuthorReservation
 
@@ -65,6 +65,23 @@ class AuthorEnrollmentTest(TestCase):
         for key in ("manifest_sha256", "installation_sha256", "release_sha256"):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 self.bind(**{key: "f" * 64})
+
+    def test_renderer_uses_only_actual_sender_identity_and_requires_separate_pin(self):
+        raw = render_foo_author_enrollment(
+            installation_sha256="4" * 64, release_sha256="5" * 64, senders=(self.port,))
+        self.assertEqual(json.loads(raw), self.record)
+        self.bind(manifest=raw)
+        with self.assertRaises(ValueError):
+            self.bind(manifest=raw, manifest_sha256="a" * 64)
+        self.port.prepare_release.assert_not_called()
+        self.port.read_terminal_route.assert_not_called()
+
+    def test_renderer_never_combines_other_roles_or_scopes(self):
+        for changed in ({"roles": frozenset({"assess"})}, {"project_id": "other"}):
+            other = replace(self.port, enrollment=replace(self.port.enrollment, **changed))
+            with self.assertRaises(ValueError):
+                render_foo_author_enrollment(installation_sha256="4" * 64,
+                    release_sha256="5" * 64, senders=(self.port, other))
 
     def test_refuses_foreign_port_and_missing_port(self):
         for fields in ({"account_sha256": "f" * 64}, {"credential_epoch_sha256": "e" * 64},

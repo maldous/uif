@@ -12,6 +12,7 @@ from uif.provider_pool import ProviderRoute
 from uif.stokowski_control_author_original import (
     ControlAuthorOriginalPin,
     bind_control_author_original_reader,
+    _stage_record,
 )
 from uif.stokowski_native_provider_runner import NativeStage
 
@@ -33,7 +34,9 @@ class TestControlAuthorOriginal(IsolatedAsyncioTestCase):
         info = self.stage.workspace.stat()
         self.payload = {
             "schema": "uif.foo-control-author-original/1",
-            "stage": asdict(self.stage) | {"workspace": str(self.stage.workspace)},
+            "stage": {key: value for key, value in asdict(self.stage).items()
+                      if key not in {"workspace", "required_capabilities"}}
+                      | {"workspace": str(self.stage.workspace)},
             "turn": asdict(self.turn),
             "route": asdict(self.route) | {"roles": ["author"]},
             "claim_sha256": "a" * 64, "source_base_commit": "b" * 40,
@@ -65,6 +68,19 @@ class TestControlAuthorOriginal(IsolatedAsyncioTestCase):
         self.assertEqual(grant.authority.approved_paths, ("docs/owned.md",))
         self.assertEqual(grant.authority.operation, self.turn.invocation)
         self.assertEqual(self.current.await_count, 2)
+
+    def test_default_wire_stage_matches_retained_schema_exactly(self):
+        self.assertEqual(wire(_stage_record(self.stage)), wire(self.payload["stage"]))
+        self.assertNotIn("required_capabilities", _stage_record(self.stage))
+
+    async def test_custom_capabilities_bind_exact_original_and_refuse_scope_loss(self):
+        self.stage = replace(self.stage, required_capabilities=frozenset({"tool-calls", "structured-report"}))
+        self.payload["stage"] = _stage_record(self.stage)
+        self.assertEqual(self.payload["stage"]["required_capabilities"], ["structured-report", "tool-calls"])
+        await self.read_row()
+        del self.payload["stage"]["required_capabilities"]
+        with self.assertRaises(Unavailable):
+            await self.read_row()
 
     async def test_unchanged_lease_required_before_and_after_observation(self):
         self.current.side_effect = ("a" * 64, "c" * 64)

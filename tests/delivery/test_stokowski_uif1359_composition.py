@@ -24,12 +24,14 @@ from uif.stokowski_native_provider_runner import (
     ProviderSnapshot, provider_pool_reserver,
 )
 from uif.stokowski_uif1359_composition import (
+    EnrolledAuthorLineage,
     LocalReviewerPort,
     OpenRouterAuthorPort,
     ProtectedPublisherPort,
     UIF1359CompositionPorts,
     install_uif1359_provider_composition,
     reserve_uif1359_sender,
+    native_review_context,
 )
 
 _PINNED_CORE = Path("/opt/uif-stokowski/native-core-20261113-a1/python")
@@ -444,6 +446,16 @@ class UIF1359CompositionTests(unittest.IsolatedAsyncioTestCase):
                     await wrong.invoke(review_call)
                 self.assertEqual(received, [])
                 bound = replace(reservation, author_settlement_json=json.dumps(settlement).encode())
+                enrolled = await native_review_context(
+                    publication, review_call, bound, review_choice.observation,
+                    EnrolledAuthorLineage(self.author_route),
+                )
+                self.assertEqual(enrolled.author_route, self.author_route)
+                with self.assertRaisesRegex(Unavailable, 'enrolled author identity'):
+                    await native_review_context(
+                        publication, review_call, bound, review_choice.observation,
+                        EnrolledAuthorLineage(replace(self.author_route, account_sha256='0'*64)),
+                    )
                 reviewer = await self._pooled(review_stage, review_choice, publication, ports, bound)
                 result = await reviewer.invoke(review_call)
             finally:

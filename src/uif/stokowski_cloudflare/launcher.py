@@ -310,7 +310,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
               read_account_recovery=None, read_account_usage=None,
               open_fenced_connection=None, allows_native_dispatch=None, authority_lifecycle=None,
               provider_discovery=None, ordinary_owner_admission=None, assess_only=False,
-              author_admission=None, bind_author_dispatch=None, settle_author_dispatch=None):
+              author_admission=None, bind_author_dispatch=None, settle_author_dispatch=None,
+              continue_author_dispatch=None):
     """Bind existing native ports from the protected launch composition.
 
     The optional asynchronous ordinary-admission port selects the enrolled
@@ -333,25 +334,29 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             not managed_only or not callable(getattr(authority_lifecycle, 'assess_only_admission', None))))):
         raise ValueError('Assess-only mode requires the protected Native admission reader')
     author_ports = (author_admission, bind_author_dispatch, settle_author_dispatch)
-    protect_author_settlement = assess_only and all(
+    protect_author_settlement = all(
         iscoroutinefunction(getattr(orchestration.Orchestrator, name, None))
         for name in ('_announce_state', '_publish_run_report', '_on_worker_exit', '_resume_settlement')
     ) and callable(getattr(orchestration.Orchestrator, '_save_settlement', None))
     if any(port is not None for port in author_ports):
-        if (not assess_only or not all(callable(port) for port in author_ports)
+        if (not managed_only or not all(callable(port) for port in author_ports)
                 or not (iscoroutinefunction(settle_author_dispatch)
                         or iscoroutinefunction(getattr(settle_author_dispatch, '__call__', None)))):
             raise ValueError('Scoped Author dispatch requires the enrolled Native claim and settlement ports')
         from ..stokowski_writable_native_admission import WritableNativeAuthorAdmission
         if not protect_author_settlement:
             raise ValueError('Scoped Author dispatch requires Native durable worker and settlement hooks')
+    if (continue_author_dispatch is not None and (
+            not all(callable(port) for port in author_ports)
+            or not (iscoroutinefunction(continue_author_dispatch)
+                    or iscoroutinefunction(getattr(continue_author_dispatch, '__call__', None))))):
+        raise ValueError('Normal Author delivery requires its enrolled asynchronous continuation')
     owner_admit_batch = getattr(ordinary_owner_admission, 'batch', None)
     if ordinary_owner_admission is not None:
-        from .stock_codex import StockCodexBinding
-        if (not managed_only or type(authority_lifecycle.managed_codex) is not StockCodexBinding
+        if (not managed_only
                 or not (iscoroutinefunction(ordinary_owner_admission)
                         or iscoroutinefunction(getattr(ordinary_owner_admission, '__call__', None)))):
-            raise ValueError('Expected a trusted async ordinary owner admission port for stock Codex')
+            raise ValueError('Expected a trusted async ordinary owner admission port for Native')
         if owner_admit_batch is not None and not iscoroutinefunction(owner_admit_batch):
             raise ValueError('Expected a trusted async ordinary owner batch admission port')
     accounts = config['accounts']
@@ -416,8 +421,10 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         if type(authority_lifecycle) is not NativeComposition or (not managed_only and projects != {'OffMenu'}):
             raise ValueError('Workers AI remote authority requires the protected OffMenu project')
         if managed_only:
-            if authority_lifecycle.remote.routes or authority_lifecycle.managed_codex is None:
-                raise ValueError('Codex-only authority requires the installed managed sender')
+            if (authority_lifecycle.remote.routes
+                    or authority_lifecycle.managed_codex is None
+                    and not all(callable(port) for port in author_ports)):
+                raise ValueError('Native authority requires an installed scoped sender binding')
         elif mode != 'cloudflare' or strict_routes != authority_lifecycle.remote.routes:
             raise ValueError('Remote authority requires the exact protected OffMenu route')
 
@@ -991,8 +998,11 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     def select_admin_author(owner, issue):
         """Before taking a claim, re-read exact enrolled writable source."""
         if (author_admission is None or owner.project_name != 'UIF'
+                or not assess_only and continue_author_dispatch is None
                 or owner.pool is None or owner.pool.is_paused(owner.project_name)
-                or orchestration.state_key(issue.state) != orchestration.state_key(owner.cfg.linear_states.active)
+                or orchestration.state_key(issue.state) not in (
+                    {orchestration.state_key(owner.cfg.linear_states.active)} if assess_only else
+                    {'todo', 'ready', orchestration.state_key(owner.cfg.linear_states.active)})
                 or issue.id in owner.retry_attempts or issue.id in owner._input_hold_repairs
                 or owner._issue_current_state.get(issue.id) not in (None, 'investigate')
                 or not original_eligible(owner, issue)):
@@ -1003,7 +1013,9 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             return None
         stage = owner._states_for(issue).get('investigate')
         if (stage is None or stage.type != 'agent' or stage.permission_mode not in ('plan', 'workspace-write', 'auto')
-                or stage.session != 'fresh' or stage.publication or stage.runner != 'codex'
+                or stage.session != 'fresh' or stage.publication
+                or getattr(stage, 'admission_review', False)
+                or type(stage.runner) is not str or not stage.runner
                 or getattr(stage.hooks, 'on_stage_enter', None) or getattr(owner.cfg.hooks, 'before_run', None)):
             return None
         scope = publication.scope(issue)
@@ -1022,6 +1034,10 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         return None
 
     def eligible(owner, issue, **kwargs):
+        if (not assess_only and kwargs.get('retry_entry') is None
+                and owner.project_name in projects and native_allowed(owner, issue, selecting=True)
+                and select_admin_author(owner, issue) is not None):
+            return True
         if assess_only:
             return (kwargs.get('retry_entry') is None and owner.project_name in projects
                     and native_allowed(owner, issue, selecting=True)
@@ -1153,10 +1169,10 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 or owner.pool.is_paused(owner.project_name) or not native_allowed(owner, issue, selecting=True)):
             owner._release_slot(issue.id)
             return None
+        admission = select_admin_author(owner, issue)
+        if admission is not None:
+            return dispatch_admin_author(owner, issue, attempt_num, admission)
         if assess_only:
-            admission = select_admin_author(owner, issue)
-            if admission is not None:
-                return dispatch_admin_author(owner, issue, attempt_num, admission)
             return dispatch_admin_assessment(owner, issue, attempt_num)
         stages = admissions(owner, issue)
         if not stages:
@@ -1646,6 +1662,26 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             record = getattr(attempt, 'settlement_record', None)
             return type(record) is dict and 'scoped_author_original' in record
 
+        async def settle_scoped_author(owner, issue, attempt, admission):
+            record = getattr(attempt, 'settlement_record', None)
+            delivery = type(record) is dict and record.get('scoped_author_delivery') is True
+            settle = continue_author_dispatch if delivery else settle_author_dispatch
+            if settle is None:
+                return False
+            settled = await settle(owner, issue, attempt, admission)
+            record = getattr(attempt, 'settlement_record', None)
+            release_key = 'scoped_delivery_release_sha256' if delivery else 'scoped_author_release_sha256'
+            request = getattr(owner, '_uif_request_refill', None)
+            if (settled is True and type(record) is dict and record.get('phase') == 'complete'
+                    and type(record.get(release_key)) is str
+                    and re.fullmatch(r'[a-f0-9]{64}', record[release_key])
+                    and owner.running.get(issue.id) is not attempt and callable(request)):
+                # The enrolled callback has retained the exact release and
+                # completed Native bookkeeping. Wake the existing intake;
+                # never derive refill permission from a transport reply.
+                request()
+            return settled
+
         def save_author_settlement(owner, issue, record):
             if selected_author(owner, issue):
                 selection = admin_author.get()[2]
@@ -1658,6 +1694,10 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                         and record.get('scoped_author_original', marker) == marker,
                         'scoped_author_settlement_binding_changed')
                 record['scoped_author_original'] = marker
+                if not assess_only:
+                    require(record.get('scoped_author_delivery', True) is True,
+                            'scoped_author_delivery_changed')
+                    record['scoped_author_delivery'] = True
                 if record.get('provider_outcome') == 'not-invoked' and not record.get('scoped_author_release_sha256'):
                     # Confirmed no-start still owes exact scoped Control settlement.
                     record['phase'] = 'report-unknown'
@@ -1666,9 +1706,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         async def resume_author_settlement(owner, issue, attempt):
             if marked_author(attempt):
                 # Recover only the marked Native/Control original, never the ordinary path.
-                if settle_author_dispatch is None:
-                    return False
-                return await settle_author_dispatch(owner, issue, attempt, None)
+                return await settle_scoped_author(owner, issue, attempt, None)
             return await native_resume(owner, issue, attempt)
 
         async def announce_state(owner, issue, state, run, *args, **kwargs):
@@ -1698,7 +1736,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             # Never let a scoped Author terminal enter normal Review/Publish
             # transitions or the unbounded retry handler. The protected
             # settlement port owns terminal/no-start custody and reconciliation.
-            return await settle_author_dispatch(owner, issue, attempt, admin_author.get()[2])
+            return await settle_scoped_author(owner, issue, attempt, admin_author.get()[2])
 
         owner_type._announce_state = announce_state
         owner_type._publish_run_report = publish_run_report
@@ -1739,6 +1777,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         stopping_owners = set()
         tick_locks = {}
         refill_tasks = {}
+        refill_requested = set()
         admission_capacity = 64
 
         def observe_capacity(owner):
@@ -1787,8 +1826,22 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                                            issue.identifier, type(error).__name__)
                     finally:
                         for key, _, _, finished in batch:
-                            admission_entries.pop(key, None)
+                            entry = admission_entries.pop(key, None)
                             finished.set()
+                            if entry is None:
+                                continue
+                            owner, issue, _, _ = entry
+                            try:
+                                # A transport ACK (or lost ACK) is not admission.
+                                # Only the existing protected assignment reader
+                                # can make this issue eligible for the next tick.
+                                # Re-observe after either outcome so a committed
+                                # owner publication need not await a timer poll.
+                                if owner not in stopping_owners and admissions(owner, issue):
+                                    request_refill(owner)
+                            except (OSError, ValueError, KeyError, RuntimeError) as error:
+                                logger.warning('Ordinary admission readback deferred for %s (%s)',
+                                               issue.identifier, type(error).__name__)
             finally:
                 admission_drain_task = None
 
@@ -1809,6 +1862,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
 
         async def stop(owner):
             stopping_owners.add(owner)
+            refill_requested.discard(owner)
             refill = refill_tasks.pop(owner, None)
             if refill is not None:
                 refill.cancel()
@@ -1870,13 +1924,24 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     flush_tick_admissions(owner, pending)
 
         def request_refill(owner):
-            if (owner in stopping_owners or owner in refill_tasks or owner.pool is None
+            if (owner in stopping_owners or owner.pool is None
                     or owner.pool.is_paused(owner.project_name)):
+                return
+            # A second release/publication can arrive while a tick is reading
+            # Linear. Retain that wake until a scan beginning after it runs;
+            # dropping it here can strand an admitted successor until polling.
+            refill_requested.add(owner)
+            if owner in refill_tasks:
                 return
 
             async def refill():
                 try:
-                    await tick(owner)
+                    while owner in refill_requested:
+                        refill_requested.discard(owner)
+                        if (owner in stopping_owners or owner.pool is None
+                                or owner.pool.is_paused(owner.project_name)):
+                            return
+                        await tick(owner)
                 except (OSError, ValueError, RuntimeError) as error:
                     logger.warning('Ordinary refill deferred for %s (%s)',
                                    owner.project_name, type(error).__name__)

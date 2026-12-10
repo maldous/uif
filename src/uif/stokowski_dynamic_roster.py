@@ -299,7 +299,8 @@ class QualifiedModelRoster:
         return observe
 
     def install(self, orchestrator, publication, discovery, observe_owner, reserve_installed,
-                reserve_other_role, *, pooled_lifecycle_roles=(), resolve_dynamic_sender=None):
+                reserve_other_role, *, pooled_lifecycle_roles=(), resolve_dynamic_sender=None,
+                stage_policies=None, managed_projects=None):
         """Install once on the standard Native runtime, retaining fixed ports.
 
         The caller supplies the same existing fixed-port reserver and owner
@@ -393,6 +394,7 @@ class QualifiedModelRoster:
         return install_provider_roster(
             orchestrator, publication, discovery, observe, reserve,
             reserve_other_role, pooled_lifecycle_roles=pooled_lifecycle_roles,
+            stage_policies=stage_policies, managed_projects=managed_projects,
             **({"reserve_prepared_author": self._prepared_author,
                 "reserve_prepared_fallback": reserve_prepared_fallback}
                if self._prepared_author is not None else {}),

@@ -71,7 +71,7 @@ class HostedReadOnlySender:
             or (self.route.provider == "antigravity"
                 and (self.role, self.route.model) != ("review", "gemini-4-hydrogen-low"))
             or self.route.roles != frozenset({self.role})
-            or (stage.stage, stage.role, stage.permission_mode) != (expected, self.role, "plan")
+            or (stage.role, stage.permission_mode) != (self.role, "plan")
             or (call.turn.runner, call.turn.model) != (self.route.client, self.route.model)
             or not callable(self.invoke) or not callable(call.assert_current)
         ):

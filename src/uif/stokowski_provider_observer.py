@@ -77,12 +77,15 @@ def observe_provider_request(stage, owner, adapters, lookup, clock):
         type(owner.enrolled_routes) is not tuple
         or any(type(route) is not ProviderRoute for route in owner.enrolled_routes)
         or not _capabilities_valid(owner.required_capabilities)
+        or not _capabilities_valid(stage.required_capabilities)
     ):
         raise Unavailable("Provider enrollment or stage capabilities are invalid")
     paused = owner.owner_paused is not False
+    required_capabilities = owner.required_capabilities | stage.required_capabilities
     pending = owner.pending_original is not False
     if paused or pending:
-        return ProviderSnapshot(request, (), (), {}, clock(), paused, pending)
+        return ProviderSnapshot(request, (), (), {}, clock(), paused, pending,
+                                required_capabilities=required_capabilities)
 
     adapters = tuple(
         adapter for adapter in adapters
@@ -123,7 +126,7 @@ def observe_provider_request(stage, owner, adapters, lookup, clock):
         prequote = (
             adapter.route.route_id in prequote_ids
             and request.role == "author" and request.intent == "new"
-            and request.responses is None and bool(owner.required_capabilities)
+            and request.responses is None and bool(required_capabilities)
             and (adapter.route.provider, adapter.route.client) == ("openai-responses", "responses")
             and clients.get("openai-responses") == "responses"
         )
@@ -136,7 +139,7 @@ def observe_provider_request(stage, owner, adapters, lookup, clock):
             if prequote:
                 proven = (adapter.capabilities(evidence, request)
                           if adapter.capabilities is not None else None)
-                if _capabilities_valid(proven) and owner.required_capabilities <= proven:
+                if _capabilities_valid(proven) and required_capabilities <= proven:
                     prequote_capable.add(adapter.route)
             if adapter.route.route_id not in eligible:
                 continue
@@ -144,10 +147,10 @@ def observe_provider_request(stage, owner, adapters, lookup, clock):
             if (type(row) is not RouteAvailability or row.route != adapter.route
                     or row.request != request):
                 continue
-            if owner.required_capabilities and row.classification == "available":
+            if required_capabilities and row.classification == "available":
                 proven = (adapter.capabilities(evidence, request)
                           if adapter.capabilities is not None else None)
-                if not _capabilities_valid(proven) or not owner.required_capabilities <= proven:
+                if not _capabilities_valid(proven) or not required_capabilities <= proven:
                     continue
         except Exception:
             # Only this route's cached evidence is unusable.
@@ -155,5 +158,5 @@ def observe_provider_request(stage, owner, adapters, lookup, clock):
         observations.append(row)
     return ProviderSnapshot(
         request, routes, tuple(observations), clients, clock(), False, False, frozenset(prequote_capable),
-        owner.required_capabilities,
+        required_capabilities,
     )

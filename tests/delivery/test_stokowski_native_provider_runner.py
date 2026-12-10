@@ -1,10 +1,13 @@
 import asyncio
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
 from pathlib import Path
 import tempfile
+import sys
+from types import ModuleType
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, skipUnless
 from unittest.mock import AsyncMock, Mock, patch
@@ -21,7 +24,9 @@ from uif.stokowski_native_author_receipt import (
 )
 from uif.stokowski_native_git_publisher import ProtectedGitPublicationReceipt
 from uif.stokowski_native_provider_runner import (
-    NativeIssueObservation, NativeReviewReservation, NativeRunner, NativeStage,
+    NativeIssueObservation, NativeReviewReservation, NativeRunner, NativeStage, NativeStagePolicy,
+    NATIVE_STAGE_POLICIES,
+    validate_native_stage_policies,
     PreparedAuthorNoStart, ProviderSnapshot, ReservedSender, install_provider_roster, install_provider_runner,
     provider_pool_reserver,
 )
@@ -233,6 +238,98 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.assertNotIn("provider_intent", second[0][-1])
         self.assertEqual(self.stock.await_args.args[1], replace(Config(), model="included",
                                                                 fallback_model=None))
+
+    def install_stage_policies(self, policies):
+        self.module = self.make_core()
+        install_provider_runner(self.module, SimpleNamespace(scope=lambda issue: issue.scope),
+                                self.reserve, stage_policies=policies)
+
+    async def test_declared_custom_model_state_uses_native_reservation_and_capabilities(self):
+        policies = dict(NATIVE_STAGE_POLICIES)
+        policies["document"] = NativeStagePolicy("author", frozenset({"structured-report"}))
+        self.install_stage_policies(policies)
+        seen = []
+
+        async def reserve(stage):
+            seen.append(stage)
+            return self.sender(stage, None, client="claude", model="included-claude")
+
+        self.reserve.side_effect = reserve
+        issue, attempt, runner = self.case(state="document")
+        await runner._run_worker(issue, attempt)
+        self.assertEqual(seen[0].role, "author")
+        self.assertEqual(seen[0].required_capabilities, frozenset({"structured-report"}))
+        self.assertEqual(self.stock.await_args.args[0], "claude")
+        self.assertIsNone(self.stock.await_args.args[1].fallback_model)
+        self.assertEqual(runner.records[-1]["provider_receipt"]["role"], "author")
+
+    def test_validate_parsed_workflow_covers_every_ai_state_and_preserves_core_actions(self):
+        # Same parsed StateConfig contract; native Core remains an external
+        # qualification dependency, not a dependency of offline source CI.
+        def StateConfig(*, name, type="agent"):
+            return SimpleNamespace(name=name, type=type)
+
+        states = {state: StateConfig(name=state) for state in NATIVE_STAGE_POLICIES}
+        states.update({
+            "delivery-exception": StateConfig(name="delivery-exception", type="gate"),
+            "done": StateConfig(name="done", type="terminal"),
+            "seal": StateConfig(name="seal", type="action"),
+        })
+        self.assertEqual(set(validate_native_stage_policies(states)), set(NATIVE_STAGE_POLICIES))
+        states["documentation-rework"] = StateConfig(name="documentation-rework")
+        with self.assertRaisesRegex(Unavailable, "documentation-rework"):
+            validate_native_stage_policies(states)
+        policies = {**NATIVE_STAGE_POLICIES,
+                    "documentation-rework": NativeStagePolicy("author", frozenset({"tool-calls"}))}
+        self.assertEqual(validate_native_stage_policies(states, policies)["documentation-rework"],
+                         policies["documentation-rework"])
+
+    async def test_managed_states_reject_undeclared_state_and_configured_delegation(self):
+        self.install_stage_policies(NATIVE_STAGE_POLICIES)
+        issue, attempt, runner = self.case(state="undocumented-ai-stage")
+        with self.assertRaisesRegex(Unavailable, "no declared provider policy"):
+            await runner._run_worker(issue, attempt)
+        self.reserve.assert_not_awaited()
+        self.reserve.return_value = NativeRunner.CONFIGURED
+        for state in NATIVE_STAGE_POLICIES:
+            issue, attempt, runner = self.case(state=state)
+            with self.assertRaisesRegex(Unavailable, "cannot delegate"):
+                await runner._run_worker(issue, attempt)
+        self.stock.assert_not_awaited()
+
+    async def test_declared_legacy_state_preserves_explicit_native_delegation(self):
+        self.install_stage_policies({"investigate": NativeStagePolicy("author", legacy=True)})
+        self.reserve.return_value = NativeRunner.CONFIGURED
+        issue, attempt, runner = self.case()
+        await runner._run_worker(issue, attempt)
+        self.stock.assert_awaited_once()
+
+    async def test_managed_state_outside_worker_cannot_use_stock_runner(self):
+        self.install_stage_policies(NATIVE_STAGE_POLICIES)
+        issue, attempt, _ = self.case()
+        with self.assertRaisesRegex(Unavailable, "requires current worker custody"):
+            await self.module.run_turn("codex", Config(), self.hooks, "prompt", self.path,
+                                       issue, attempt)
+        self.stock.assert_not_awaited()
+
+    async def test_managed_project_preserves_unselected_project_native_path(self):
+        self.module = self.make_core()
+        install_provider_runner(
+            self.module, SimpleNamespace(scope=lambda issue: issue.scope), self.reserve,
+            stage_policies=NATIVE_STAGE_POLICIES, managed_projects=frozenset({"UIF"}),
+        )
+        self.reserve.return_value = None
+        issue, attempt, managed = self.case()
+        managed.project_name = "UIF"
+        await managed._run_worker(issue, attempt)
+        self.assertEqual(attempt.error, "No current eligible model route")
+        self.stock.assert_not_awaited()
+        issue, attempt, unselected = self.case(state="existing-product-specific-stage")
+        unselected.project_name = "OffMenu"
+        await unselected._run_worker(issue, attempt)
+        self.assertEqual(attempt.session_id, "stock-session")
+        self.stock.assert_awaited_once()
+        self.assertEqual(self.reserve.await_count, 1)
 
     @skipUnless(core_publication is not None, "pinned Foo Core is unavailable")
     async def test_review_reservation_captures_exact_original_before_provider_intent(self):
@@ -753,6 +850,26 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.assertEqual(result.session_id, "stock-session")
         self.assertFalse(discovery.active)
         observe.assert_not_awaited()
+
+    async def test_managed_roster_pools_every_ai_role_without_legacy_reservation(self):
+        self.module = self.make_core()
+        self.module.MultiOrchestrator = SimpleNamespace(start=AsyncMock())
+        discovery = NormalProviderDiscovery((), clock=lambda: 2, interval=2, timeout=1)
+        observe = AsyncMock(return_value=None)
+        legacy = AsyncMock()
+        install_provider_roster(
+            self.module, SimpleNamespace(scope=lambda issue: issue.scope), discovery,
+            observe, AsyncMock(), legacy, stage_policies=NATIVE_STAGE_POLICIES,
+        )
+        for state, policy in NATIVE_STAGE_POLICIES.items():
+            issue, attempt, owner = self.case(state=state)
+            await owner._run_worker(issue, attempt)
+            self.assertEqual(attempt.status, "failed")
+            self.assertEqual(observe.await_args.args[0].required_capabilities,
+                             policy.required_capabilities)
+        self.assertEqual(observe.await_count, 4)
+        legacy.assert_not_awaited()
+        self.stock.assert_not_awaited()
 
     async def test_roster_preserves_unenrolled_native_review_and_holds_enrolled_review(self):
         workspace = "00000000-0000-0000-0000-000000000001"
@@ -1316,7 +1433,15 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.hooks.before_run = "read-only fixture hook"
         self.hooks.timeout_ms = 20
         hook = AsyncMock(return_value=True)
-        with patch("stokowski.workspace.run_hook", hook):
+        # This fixture tests hook ordering, not Core's subprocess hook engine.
+        # Supply only its import contract in minimal offline CI; when Core is
+        # installed, patch the genuine implementation for the same assertions.
+        workspace_fixture = ModuleType("stokowski.workspace")
+        workspace_fixture.run_hook = hook
+        modules = (nullcontext() if core_publication is not None else
+                   patch.dict(sys.modules, {"stokowski": ModuleType("stokowski"),
+                                            "stokowski.workspace": workspace_fixture}))
+        with modules, patch("stokowski.workspace.run_hook", hook):
             if isinstance(first_outcome, Unavailable):
                 result = await owner._run_worker(issue, attempt)
                 self.assertEqual(result.status, "succeeded")

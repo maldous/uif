@@ -4,13 +4,24 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace as NS
 
-import pytest
+from unittest import TestCase
 
 from uif.stokowski_native_assess_recovery import bind_native_assess_original_recovery
 
 
-@pytest.mark.parametrize("outcome", ["completed", "absent", "wrong", "custody-changed", "save-failed"])
-def test_retained_original_only(outcome):
+class RetainedAssessRecoveryTests(TestCase):
+    def test_retained_original_only(self):
+        for outcome in ("completed", "absent", "wrong", "custody-changed", "save-failed"):
+            with self.subTest(outcome=outcome):
+                _check_retained_original(outcome)
+
+    def test_openai_terminal_failure_recovers_only_original_without_success_or_replay(self):
+        for correlated in (True, False):
+            with self.subTest(correlated=correlated):
+                _check_openai_terminal_failure(correlated)
+
+
+def _check_retained_original(outcome):
     signals = []
     issue = NS(id="issue-uuid", identifier="UIF-1")
     grant = NS(scope_sha256="scope")
@@ -79,8 +90,7 @@ def test_retained_original_only(outcome):
         assert record["phase"] == "report-unknown"
 
 
-@pytest.mark.parametrize("correlated", [True, False])
-def test_openai_terminal_failure_recovers_only_original_without_success_or_replay(correlated):
+def _check_openai_terminal_failure(correlated):
     from uif.native_model_adapter import OpenAIAssessTerminalFailure
 
     issue = NS(id="issue-uuid", identifier="UIF-1")

@@ -7,12 +7,30 @@ without the initiating agent, an open chat or manual supervision. Use the
 [White Room recovery contract](../white-room/startup-and-recovery.md) for
 implementation, evidence and the applicable authorization boundaries.
 
-## Current Foo production cutover
+## Standalone Foo service
 
-Foo runs one native Stokowski scheduler. Native Linear supplies intake. UIF
-and OffMenu are enabled, and ANQR, CircularQuay, CIX and Cloud are paused. The enabled
-projects share a cap of 64 worker slots. Codex uses the included ChatGPT
-account. The production scheduler and current operating state are native to
+Native Stokowski owns ordinary UIF intake from Linear. Its local Control and
+Native roles use the Foo Unix authority. Provider selection is per model-using
+stage. A qualified inference provider can come and go independently of the
+scheduler. Morgan and Cloudflare control-plane services are outside this
+runtime. A protected publisher performs Git operations after independent
+review. The ordinary workflow verifies the Linear outcome and releases the
+original reservation before admitting a waiting issue.
+
+On 10 December 2026 at 09:35 UTC the service was running with all six project
+lanes paused, zero occupied slots and zero queued issues. Seven settling
+originals and two held retries survived. Assess had six provider candidates.
+Author had zero enrolled candidates. Inspect the effective unit, selected
+launcher, provider roles and application snapshot again when operating on Foo.
+The staged Author tools need an independently enrolled sender and an exact
+writable grant for the fresh issue. [Provider readback](https://linear.app/maldous/issue/UIF-1390#comment-992d0a90-7a96-42ca-8b0d-921b6c2960c8)
+
+## 3 December 2026 cutover
+
+Foo ran one native Stokowski scheduler. Native Linear supplied intake. UIF
+and OffMenu were enabled, and ANQR, CircularQuay, CIX and Cloud were paused. The enabled
+projects shared a cap of 64 worker slots. Codex used the included ChatGPT
+account. The production scheduler and operating state were native to
 Stokowski. Retain earlier orchestration and claim records as historical custody.
 Stokowski routes independent review, settles outcomes and refills capacity
 from eligible work. Keep the existing credential isolation in place and omit
@@ -49,7 +67,8 @@ their own operation receipts. [Terminal activation receipt](https://windmill.ald
   terminal settlement in Linear. An open PR is an intermediate milestone.
 
 The remaining sections describe the broader service contract and earlier
-rollout designs. Use this section for the current Foo production topology.
+rollout designs. Use the [standalone service edition](#standalone-foo-service)
+for UIF on Foo.
 
 ### Deterministic supervision surface
 

@@ -521,18 +521,15 @@ class NativeComposition:
                 'authority_installation_changed')
         if 'assignments' not in record:
             return record
-        from .stock_codex import StockCodexBinding
         from .native_provisioned_assignments import AssignmentView, owner_record_ids
         from .ordinary_provisioning import PROVISIONING_ROOT
-        stock = type(getattr(self, 'managed_codex', None)) is StockCodexBinding
-        # The protected receiver can provision a bounded no-write Assess with
-        # any enrolled assessor. Other ordinary stages keep their stock profile.
+        # The owner reader independently verifies native identity, live epoch,
+        # installation, source/project scope and the no-write plan. Assignment
+        # visibility does not establish provider readiness: the exact selected
+        # sender still verifies its own capability and allowance at invocation.
         def lookup(issue, prefilter=None):
-            def admitted(value):
-                return ((stock or self._is_assess_only_record(value))
-                        and (prefilter is None or prefilter(value)))
             return self._provisioned_record(issue, record['coordinator_epoch'],
-                                            record['workspace_id'], prefilter=admitted)
+                                            record['workspace_id'], prefilter=prefilter)
         record['assignments'] = AssignmentView(record['assignments'], lookup,
                                                 lambda: owner_record_ids(PROVISIONING_ROOT))
         return record
@@ -563,15 +560,12 @@ class NativeComposition:
         return selected
 
     def ordinary_admissions(self, project, issue_id, scope_sha):
-        from .stock_codex import StockCodexBinding
         record = self.installation()
         if 'assignments' not in record or issue_id in record['assignments']:
             return {}  # The already commissioned static original wins.
         selected = self._provisioned_record(issue_id, record['coordinator_epoch'], record['workspace_id'])
         if (selected is None or selected['project'] != project
-                or selected['assignment']['scope_sha256'] != scope_sha
-                or (type(getattr(self, 'managed_codex', None)) is not StockCodexBinding
-                    and not self._is_assess_only_record(selected))):
+                or selected['assignment']['scope_sha256'] != scope_sha):
             return {}
         return selected['admissions']
 
@@ -725,7 +719,7 @@ class NativeComposition:
             return None
         if project != 'OffMenu':
             from .stock_codex import StockCodexBinding
-            if ((type(self.managed_codex) is not StockCodexBinding and not self._is_assess_only_record(selected))
+            if ((not dynamic and type(self.managed_codex) is not StockCodexBinding)
                     or self.remote.routes
                     or any(key in data for key in ('fresh_assessment', 'recipient_original',
                                                    'source_overlays', 'publisher', 'publisher_target'))
@@ -2591,11 +2585,21 @@ class NativeComposition:
         task = asyncio.current_task()
         stage = owner._states_for(issue).get(state)
         from .stock_codex import StockCodexBinding
+        # A dynamic no-write owner grant is provider-neutral. Re-read that
+        # exact protected leaf before allowing its prologue; never infer one
+        # from the workflow runner, roster availability or a tracker state.
+        admitted = await asyncio.to_thread(self.ordinary_admissions,
+            owner.project_name, issue.id, grant.scope_sha256)
+        dynamic = admitted == {state: {
+            'project': owner.project_name, 'scope_sha256': grant.scope_sha256,
+            'attempt': claim.attempt_id, 'read_paths': [], 'write_roots': []}}
 
         def same_owner():
-            return (type(self.managed_codex) is StockCodexBinding
+            return ((dynamic or type(self.managed_codex) is StockCodexBinding)
                     and claim.project == owner.project_name and grant.scope.key.issue_id == issue.id
-                    and stage is not None and stage.type == 'agent' and stage.runner == 'codex'
+                    and stage is not None and stage.type == 'agent'
+                    and (type(stage.runner) is str and bool(stage.runner) if dynamic else stage.runner == 'codex')
+                    and stage.session == 'fresh' and owner._states_for(issue).get(state) == stage
                     and stage.permission_mode == 'plan' and not stage.publication and not stage.admission_review
                     and not getattr(getattr(stage, 'hooks', None), 'on_stage_enter', None)
                     and attempt is not None and attempt.state_name == state
@@ -3787,9 +3791,12 @@ def _mounted_startup_arguments(config, identity, clock, observe):
 
 
 def load_guarded_startup(path, unit, stage, *, managed_codex=None, managed_codex_factory=None,
-                         expected_local_socket=None):
+                         expected_local_socket=None, allow_local_dynamic_routing=False):
     """Select routed, commissioned no-route or explicitly stopped startup."""
     data = protected_record(path)
+    require(type(allow_local_dynamic_routing) is bool
+            and (not allow_local_dynamic_routing or expected_local_socket is not None),
+            'authority_local_dynamic_start_pin')
     if expected_local_socket is not None:
         socket = data.get('local_socket')
         require(data.get('schema') == _LOCAL_AUTHORITY_SCHEMA
@@ -3817,8 +3824,9 @@ def load_guarded_startup(path, unit, stage, *, managed_codex=None, managed_codex
                 and type(data.get('coordinator_epoch')) is int and data['coordinator_epoch'] > 0
                 and data.get('reviewer_route') is None and 'hold_reason' not in data,
                 'authority_no_route_installation')
-        if managed_codex is not None:
-            composition = load_composition(path, managed_codex=managed_codex, **local_readback)
+        if managed_codex is not None or allow_local_dynamic_routing:
+            dynamic = ({'allow_local_dynamic_routing': True} if allow_local_dynamic_routing else {})
+            composition = load_composition(path, managed_codex=managed_codex, **local_readback, **dynamic)
             return composition, composition.startup_arguments()
         identity = AuthorityIdentity(**data['native_identity'])
         transport = _authority_transport(data)
@@ -3867,14 +3875,19 @@ def load_guarded_startup(path, unit, stage, *, managed_codex=None, managed_codex
                       idle_reason=data['hold_reason'])
 
 
-def load_composition(path, *, managed_codex=None, _expected_record=None):
+def load_composition(path, *, managed_codex=None, _expected_record=None, allow_local_dynamic_routing=False):
     data = protected_record(path)
+    require(type(allow_local_dynamic_routing) is bool
+            and (not allow_local_dynamic_routing or _expected_record is not None
+                 and data == _expected_record and data.get('schema') == _LOCAL_AUTHORITY_SCHEMA),
+            'authority_local_dynamic_start_pin')
     if _expected_record is not None:
         require(data == _expected_record and data.get('schema') == _LOCAL_AUTHORITY_SCHEMA,
                 'authority_local_start_pin')
     identity = AuthorityIdentity(**data['native_identity'])
     route = data['route']
-    require(route is not None or managed_codex is not None, 'authority_no_native_sender')
+    require(route is not None or managed_codex is not None or allow_local_dynamic_routing,
+            'authority_no_native_sender')
     issuer_data = data['quota_issuer'] if route is not None else data.get('quota_issuer')
     issuer = AuthorityIdentity(**issuer_data) if issuer_data is not None else None
     remote = RemoteAuthority(_authority_transport(data),

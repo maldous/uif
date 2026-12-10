@@ -107,7 +107,8 @@ class WritableAdmissionLeaves:
 
 
 def bind_foo_writable_admission_leaves(*, root, installation_sha256, workspace_root, native_uid,
-                                       policy, read_control_original, observe_native_placement):
+                                       policy, read_control_original=None, observe_native_placement=None,
+                                       read_only=False):
     """The authorized root writer publishes; Native only reads the immutable leaf.
 
     read_control_original must independently authenticate the post-grant
@@ -118,9 +119,10 @@ def bind_foo_writable_admission_leaves(*, root, installation_sha256, workspace_r
     """
     require(isinstance(root, Path) and isinstance(workspace_root, Path)
             and type(native_uid) is int and native_uid > 0
-            and type(policy) is WritablePolicyLookup
-            and all(callable(port) for port in (policy.read_plan, policy.read_pin,
-                                               read_control_original, observe_native_placement)),
+            and type(policy) is WritablePolicyLookup and type(read_only) is bool
+            and all(callable(port) for port in (policy.read_plan, policy.read_pin))
+            and (read_only or all(callable(port) for port in (
+                read_control_original, observe_native_placement))),
             "foo_writable_leaf_bind")
     _absolute(str(root))
     _absolute(str(workspace_root))
@@ -188,4 +190,17 @@ def bind_foo_writable_admission_leaves(*, root, installation_sha256, workspace_r
         except (OSError, ValueError, TypeError, KeyError):
             return None
 
-    return WritableAdmissionLeaves(read, publish)
+    return read if read_only else WritableAdmissionLeaves(read, publish)
+
+
+def bind_foo_writable_admission_reader(*, root, installation_sha256, workspace_root, native_uid, policy):
+    """Expose only Native's read of the root-published immutable admission.
+
+    Unlike the installer binder this needs no privileged publishing callbacks
+    and returns no writer. Live assignment and exact placement still require
+    independent revalidation by bind_native_author_admission at dispatch.
+    """
+    return bind_foo_writable_admission_leaves(
+        root=root, installation_sha256=installation_sha256, workspace_root=workspace_root,
+        native_uid=native_uid, policy=policy, read_only=True,
+    )
