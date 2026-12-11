@@ -121,6 +121,48 @@ class DynamicReleaseTests(unittest.TestCase):
                 M.preserve_selected_site(site,M.digest(site),{'stokowski_mixed_routing.py':(wrong,after)})
         with self.assertRaises(ValueError):M.preserve_selected_site(site+b'\n',M.digest(site),{})
 
+    def test_shared_openrouter_reference_reuses_lineage_and_keeps_worker_pin(self):
+        installed, _ = self.optional_inputs()
+        before_site = installed['forward/assess/ordinary_assessment_site.optional-v9.py']
+        before_site += (
+            b'    authority=OrdinaryAssessmentAuthority.from_protected_inputs(\n'
+            b'        review_config=json.loads(Path("/etc/uif-stokowski/ordinary-openrouter-review.json").read_bytes()),\n'
+            + b'        review_config_sha256="' + b'2' * 64 + b'",\n'
+            + b'        worker_runtime_sha256="' + b'3' * 64 + b'",\n'
+            + b'    )\n'
+        )
+        initial_site = installed['forward/assess/ordinary_assessment_site.optional-v9.py']
+        launch = installed['forward/launch.py'].replace(M.digest(initial_site).encode(), M.digest(before_site).encode())
+        launch = launch.replace(b'def launch():\n', b'def launch():\n    if True:\n'
+                                b'        _enrolled = _site["install_assessment"](\n'
+                                b'            **_assessment_options)\n')
+        selection = json.loads(installed['forward/selection.json'])
+        selection['launcher_sha256'] = M.digest(launch)
+        selection = json.dumps(selection).encode()
+        output = M.render(launch, selection, before_site, before_site,
+                          site_name='ordinary_assessment_site.shared-owner.py',
+                          preconfigured=True, shared_openrouter_review_owner=True)
+        after = output['forward/assess/ordinary_assessment_site.shared-owner.py']
+        self.assertIn(b'_read_shared_review_owner(review_owner[0])', after)
+        self.assertIn(b'review_config_sha256=review_owner[1]', after)
+        self.assertIn(b'worker_runtime_sha256="' + b'3' * 64 + b'"', after)
+        self.assertNotIn(b'2' * 64, after)
+        self.assertIn(b'_lineage["REVIEW_CONFIG"], _lineage["REVIEW_CONFIG_DIGEST"]',
+                      output['forward/launch.py'])
+        self.assertIn(M.digest(after).encode(), output['forward/launch.py'])
+        self.assertEqual(json.loads(output['forward/selection.json'])['launcher_sha256'],
+                         M.digest(output['forward/launch.py']))
+        self.assertEqual(output['rollback/selected-assess-predecessor.py'], before_site)
+        self.assertEqual(output['rollback/launch.py'], launch)
+        manifest = json.loads(output['manifest.json'])
+        self.assertTrue(manifest['shared_openrouter_review_owner'])
+        self.assertFalse(manifest['installed'])
+        self.assertFalse(manifest['state_effects'])
+        with self.assertRaisesRegex(ValueError, 'descriptor reference'):
+            M.render(launch, selection, before_site, before_site.replace(b'/etc/uif-stokowski', b'/other'),
+                     site_name='ordinary_assessment_site.shared-owner.py',
+                     preconfigured=True, shared_openrouter_review_owner=True)
+
     def test_project_identity_survives_missing_stock_callback_scope(self):
         launch,select,site,_=self.inputs()
         projection={'workspace_id':'workspace','project_id':'project','repository':'maldous/uif'}

@@ -158,7 +158,8 @@ def metadata(path):
 
 def render(launcher, selection, predecessor_site, successor_site, *, site_name,
            modules=None, stock_scope=None, policies=None, metadata_by_target=None, normal_with_assess=False,
-           delivery_owner_source=None, delivery_owner_sha256=None, project_scope=None, preconfigured=False):
+           delivery_owner_source=None, delivery_owner_sha256=None, project_scope=None, preconfigured=False,
+           shared_openrouter_review_owner=False):
     """Return immutable forward/rollback members plus per-effect hashes.
 
     modules maps package-relative filenames to (installed bytes or None, successor).
@@ -185,8 +186,19 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
                           + repr(digest(successor_site)) + ")", text)
     if count != 1:
         raise ValueError('Unknown selected Assess expression')
-    if type(preconfigured) is not bool:
+    if (type(preconfigured) is not bool or type(shared_openrouter_review_owner) is not bool
+            or shared_openrouter_review_owner and not preconfigured):
         raise ValueError('Explicit selected-site mode required')
+    if shared_openrouter_review_owner:
+        from uif.stokowski_assessment_site_release import bind_shared_openrouter_review_owner
+        previous_site_pin = digest(successor_site)
+        successor_site = bind_shared_openrouter_review_owner(successor_site)
+        text = once(text, repr(previous_site_pin), repr(digest(successor_site)))
+        # Reuse the already authenticated lineage module, rather than another
+        # pinned descriptor literal or a digest derived from the read bytes.
+        before = '        _enrolled = _site["install_assessment"](\n'
+        text = once(text, before, '        _assessment_options["review_owner"] = (\n'
+                    '            _lineage["REVIEW_CONFIG"], _lineage["REVIEW_CONFIG_DIGEST"])\n' + before)
     identity=project_scope if project_scope is not None else stock_scope
     if preconfigured:
         selected_identity=selected_scopes(text)
@@ -298,6 +310,7 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
                 'selected_site_predecessor': {'name': prior_name, 'sha256': prior_pin},
                 'stock_scope': ('preserved-selected-scope' if preconfigured else 'existing-pinned-scope' if stock_scope is not None else 'route-held-missing-independent-scope'),
                 'preconfigured_selected_site':preconfigured,
+                'shared_openrouter_review_owner':shared_openrouter_review_owner,
                 'normal_with_assess':normal_with_assess,
                 'release_kind':'normal-target' if normal_with_assess else 'paused-assess-incremental',
                 'full_delivery_ready':False,
@@ -352,7 +365,8 @@ def main():
     out = render(inputs['launcher'], inputs['selection'], inputs['assess_predecessor'], successor_site,
                  site_name=cfg.get('site_name', 'ordinary_assessment_site.normal-v10.py' if preconfigured else 'ordinary_assessment_site.optional-v9.py'), modules=modules, stock_scope=scope,
                  policies=policies,metadata_by_target=metadata_by_target,normal_with_assess=cfg.get('normal_with_assess',False),
-                 delivery_owner_source=delivery_source,delivery_owner_sha256=digest(delivery_source) if delivery_source is not None else None,project_scope=project_scope,preconfigured=preconfigured)
+                 delivery_owner_source=delivery_source,delivery_owner_sha256=digest(delivery_source) if delivery_source is not None else None,project_scope=project_scope,preconfigured=preconfigured,
+                 shared_openrouter_review_owner=cfg.get('shared_openrouter_review_owner',False))
     # Create-only private stage, never writes the source/target paths.
     args.output.mkdir(mode=0o700)
     for relative, raw in out.items():

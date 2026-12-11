@@ -118,6 +118,25 @@ retained for rollback. Explicit package checks in the selected site can change
 only when their exact installed module preimage and reviewed successor are both
 supplied. Unknown, mismatched or ambiguous scope/protection anchors are refused.
 
+For a selected site with a duplicate OpenRouter Assess descriptor literal, set
+`shared_openrouter_review_owner:true` in the preserve-selected renderer input
+and choose an unused successor basename. Independently verify the actual
+selected lineage member, its enrolled owner descriptor digest and the existing
+Assess worker archive before rendering. The rendered Assess constructor reads
+the protected descriptor from the same path and expected digest used by the
+already pinned lineage member; it does not use the digest of whichever bytes
+happen to be on disk as approval. The worker-archive and credential-epoch
+checks remain unchanged. This requires no changes to the reviewer, Author or
+the configured free-cost policy.
+
+After a separately authorized selection, read the actual Native invocation,
+selected member hashes, and the existing authenticated Assess owner readback.
+Check that ordinary OpenRouter Assess no longer reports an owner-descriptor
+hold and that fresh exact free offers, if present, appear as Assess candidates.
+Use no inference to qualify the mounting itself. An empty catalogue or a held
+account is not a usable route, and a fresh roster entry does not prove an
+individual dispatch.
+
 Set `normal_with_assess:true` only in the target source/preconfiguration artifact.
 The resulting source selection preserves genuine Assess admission, while fresh
 Author and terminal authority remain runtime prerequisites. A rendered target is

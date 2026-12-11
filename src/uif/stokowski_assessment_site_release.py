@@ -27,6 +27,42 @@ def _guard(source, start, end, *, prefix, failure):
     ) + "    except Exception as _optional_failure:\n" + failure + source[last:]
 
 
+def bind_shared_openrouter_review_owner(payload):
+    """Use the independently pinned lineage member for both Assess inputs.
+
+    Applied only to an already authenticated selected site. The selected
+    launcher supplies the descriptor path and expected canonical digest from
+    its pinned lineage member. The descriptor cannot bless its own bytes.
+    """
+    source = payload.decode("utf-8")
+    source = _replace(
+        source, "native_stage_policies=None, project_scope=None):\n",
+        "native_stage_policies=None, project_scope=None, review_owner):\n",
+    )
+    argument_pair = re.compile(
+        r'(?m)^(?P<indent> +)review_config=json\.loads\(Path\("'
+        r'/etc/uif-stokowski/ordinary-openrouter-review\.json"\)\.read_bytes\(\)\),\n'
+        r'(?P=indent)review_config_sha256="[0-9a-f]{64}",\n'
+    )
+    matches = list(argument_pair.finditer(source))
+    if len(matches) != 1:
+        raise ValueError("Expected one protected OpenRouter Assess descriptor reference")
+    match = matches[0]
+    indent = match.group("indent")
+    authority = indent[:-4] + "authority=OrdinaryAssessmentAuthority.from_protected_inputs(\n"
+    if not source[:match.start()].endswith(authority):
+        raise ValueError("Shared OpenRouter descriptor must bind the exact Assess authority")
+    source = source[:match.start()] + (
+        indent + "review_config=_read_shared_review_owner(review_owner[0]),\n"
+        + indent + "review_config_sha256=review_owner[1],\n"
+    ) + source[match.end():]
+    source = _replace(source, authority, indent[:-4] +
+        "from uif.stokowski_cloudflare.remote_authority import protected_record as _read_shared_review_owner\n"
+        + authority)
+    compile(source, "<shared OpenRouter Assess owner>", "exec")
+    return source.encode()
+
+
 _PACKAGE_PINS = {
     "provider_pool.py": "94d8694b7733ab2e52b71d95fd4370f02d4ecf7c009cc0119886709cb26375e3",
     "stokowski_mixed_routing.py": "a8bd3c0a9c707cd0bd4aef9d13d1e0156e20845a8000dab2685fd6915c8edcbc",
