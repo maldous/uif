@@ -208,4 +208,5 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
     return MappingProxyType({
         "control": control, "native": native, "installer": installer,
         "publisher": installer, "continuation": continuation,
+        "read_issue_hint": policy.read_hint,
     })

@@ -31,6 +31,7 @@ _REPOSITORY = "1447590493"
 class WritablePolicyLookup:
     read_plan: object
     read_pin: object
+    read_hint: object = None
 
 
 @dataclass(frozen=True)
@@ -86,36 +87,58 @@ def select_foo_writable_policy(*, policy_path, policy_sha256, installation_sha25
     _absolute(str(workspace_root))
     installation = pinned_sha(installation_sha256)
 
-    def get(hint, operation):
-        require(type(hint) is OrdinaryAdmissionCandidate, "foo_writable_policy_hint")
-        if hint.project != "UIF":
+    def read_head(fd, issue_id):
+        # Validate before forming a filename. Its scope is supplied by enrolled
+        # Control below, never by a caller-controlled path.
+        OrdinaryAdmissionCandidate("UIF", issue_id, "0" * 64)
+        raw = _read_record_at(fd, issue_id + ".json", 0)
+        if raw is None:
             return None
-        name = hint.issue_id + ".json"
+        head = decode(raw)
+        require(type(head) is dict and set(head) == {
+            "schema", "issue_id", "scope_sha256", "policy_path", "policy_sha256"
+        } and head["schema"] == "uif.canary-writable-policy-head/1"
+                and head["issue_id"] == issue_id, "foo_writable_issue_policy_head")
+        hint = OrdinaryAdmissionCandidate("UIF", issue_id, pinned_sha(head["scope_sha256"]))
+        pin = pinned_sha(head["policy_sha256"])
+        path = issue_policies.policies / ("policy-" + pin + ".json")
+        require(head["policy_path"] == str(path), "foo_writable_issue_policy_location")
+        policy = bind_foo_writable_policy_reader(
+            policy_path=path, policy_sha256=pin, installation_sha256=installation,
+            workspace_root=workspace_root, observe_source=observe_source,
+        )
+        return raw, hint, policy
+
+    def get(project, issue_id, operation, expected_hint=None):
+        if project != "UIF":
+            return None
         with _protected_directory(issue_policies.heads, 0) as fd:
-            raw = _read_record_at(fd, name, 0)
-            if raw is None:
+            entry = read_head(fd, issue_id)
+            if entry is None:
                 return None
-            head = decode(raw)
-            require(type(head) is dict and set(head) == {
-                "schema", "issue_id", "scope_sha256", "policy_path", "policy_sha256"
-            } and head["schema"] == "uif.canary-writable-policy-head/1"
-                    and head["issue_id"] == hint.issue_id
-                    and head["scope_sha256"] == hint.scope_sha256,
+            raw, hint, policy = entry
+            require(expected_hint is None or hint == expected_hint,
                     "foo_writable_issue_policy_head")
-            pin = pinned_sha(head["policy_sha256"])
-            path = issue_policies.policies / ("policy-" + pin + ".json")
-            require(head["policy_path"] == str(path), "foo_writable_issue_policy_location")
-            policy = bind_foo_writable_policy_reader(
-                policy_path=path, policy_sha256=pin, installation_sha256=installation,
-                workspace_root=workspace_root, observe_source=observe_source,
-            )
             value = operation(policy, hint)
-            require(_read_record_at(fd, name, 0) == raw, "foo_writable_issue_policy_changed")
+            require(_read_record_at(fd, issue_id + ".json", 0) == raw,
+                    "foo_writable_issue_policy_changed")
             return value
 
+    def for_hint(hint, operation):
+        require(type(hint) is OrdinaryAdmissionCandidate, "foo_writable_policy_hint")
+        return get(hint.project, hint.issue_id, operation, expected_hint=hint)
+
+    def discover(project, issue_id):
+        # Returns a lookup hint only after checking the complete approved plan
+        # and current source. Native still supplies a fresh tracker observation;
+        # neither this read nor absence of a head authorizes any side effect.
+        return get(project, issue_id, lambda policy, hint:
+                   hint if policy.read_plan(hint) is not None else None)
+
     return WritablePolicyLookup(
-        lambda hint: get(hint, lambda policy, key: policy.read_plan(key)),
-        lambda hint: get(hint, lambda policy, key: policy.read_pin(key)),
+        lambda hint: for_hint(hint, lambda policy, key: policy.read_plan(key)),
+        lambda hint: for_hint(hint, lambda policy, key: policy.read_pin(key)),
+        discover,
     )
 
 

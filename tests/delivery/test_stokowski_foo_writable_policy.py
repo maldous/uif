@@ -244,3 +244,18 @@ class FooWritablePolicyTest(unittest.TestCase):
              patch(_MOD + ".protected_record", return_value=self.envelope | {"entries": []}):
             with self.assertRaisesRegex(Hold, "policy_pin"):
                 lookup.read_plan(self.hint)
+
+
+    def test_discover_reads_protected_current_plan_not_tracker_strings(self):
+        head, lookup = self.issue_head()
+        with patch(_MOD + "._protected_directory", return_value=nullcontext(10)) as root, \
+             patch(_MOD + "._read_record_at", return_value=wire(head)) as read, \
+             patch(_MOD + ".protected_record", return_value=self.envelope):
+            self.assertIsNone(lookup.read_hint("OffMenu", self.hint.issue_id))
+            root.assert_not_called()
+            with self.assertRaises(Hold):
+                lookup.read_hint("UIF", "../policy")
+            read.assert_not_called()
+            self.assertEqual(lookup.read_hint("UIF", self.hint.issue_id), self.hint)
+            with self.assertRaisesRegex(Hold, "policy_head"):
+                lookup.read_hint("UIF", "00000000-0000-4000-8000-000000000098")
