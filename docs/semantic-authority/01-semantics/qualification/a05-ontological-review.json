@@ -1,0 +1,781 @@
+{
+  "scope": "OntoClean-inspired conceptual identity, dependence and taxonomy review of all 96 record families. Record kinds are representation categories, not necessarily rigid domain kinds. No actual OWL or OntoClean model checker run and no claim of formal taxonomy consistency.",
+  "sourceBlob": "96ecd338fdded75a057d2b345e5c8dded4775700",
+  "stats": {
+    "families": 96,
+    "profiled": 96,
+    "unique": 96,
+    "missing": [],
+    "unknown": [],
+    "blank": [],
+    "blockingFindings": 8,
+    "reviewFindings": 4,
+    "principalKindValues": [
+      "human",
+      "service",
+      "agent",
+      "organisation",
+      "group"
+    ]
+  },
+  "records": [
+    {
+      "family": "Namespace",
+      "category": "definition",
+      "identity": "declaring namespace identity; name is not universal identity",
+      "dependence": "declaring scope and package interpretation",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Term",
+      "category": "definition",
+      "identity": "canonical term identity within namespace, exact revision",
+      "dependence": "namespace and declaring package",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Package",
+      "category": "definition",
+      "identity": "package identity plus exact immutable edition",
+      "dependence": "namespace and pinned imports",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Import",
+      "category": "association",
+      "identity": "owner package, imported exact package and declared binding identity",
+      "dependence": "both packages",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Schema",
+      "category": "definition",
+      "identity": "schema identity and exact revision",
+      "dependence": "declaring package, root type",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "TypeDefinition",
+      "category": "definition",
+      "identity": "declared type identity, separate from instance identity",
+      "dependence": "declaring term and package; inherited types",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "AttributeDefinition",
+      "category": "dependent definition",
+      "identity": "owner type and canonical attribute identity",
+      "dependence": "owner and value domain",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "ValueDomain",
+      "category": "definition",
+      "identity": "domain identity and exact interpretation",
+      "dependence": "sort, admissible values and conditional component domains",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Unit",
+      "category": "definition",
+      "identity": "unit identity and measurement dimension",
+      "dependence": "dimension; symbol not identity",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "RelationType",
+      "category": "dependent definition",
+      "identity": "relation contract identity",
+      "dependence": "declared relation TypeDefinition",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "RoleDefinition",
+      "category": "dependent definition",
+      "identity": "owner relation type and named role identity",
+      "dependence": "owner, participant type and reference contract",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "CardinalityConstraint",
+      "category": "dependent definition",
+      "identity": "declared constraint identity; anchor and grouping are semantic context",
+      "dependence": "relation type, scope and phase",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "ExtensionProfile",
+      "category": "dependent definition",
+      "identity": "declaring package and exact extension profile identity",
+      "dependence": "package, imports, permitted extension points",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Revision",
+      "category": "descriptor",
+      "identity": "logical subject identity and immutable edition",
+      "dependence": "subject payload; not recursive self-envelope",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Baseline",
+      "category": "selection",
+      "identity": "selection identity and immutable exact membership",
+      "dependence": "pinned packages and member revisions",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "BaselineMember",
+      "category": "association",
+      "identity": "baseline, partition and selected logical subject identity",
+      "dependence": "baseline, partition and revision",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Scope",
+      "category": "context",
+      "identity": "stable scope identity, not membership list or grant",
+      "dependence": "owner; optional containment parent",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "ScopeAssociation",
+      "category": "association",
+      "identity": "normalized scope endpoints, relation kind and effective context; binding identity",
+      "dependence": "both scopes; authority to declare, not access",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Context",
+      "category": "context",
+      "identity": "interpretation-boundary identity",
+      "dependence": "scope and declared purpose",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Instance",
+      "category": "subject",
+      "identity": "stable domain subject identity under declared type identity criterion",
+      "dependence": "declared type; feature values may vary",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Relation",
+      "category": "association",
+      "identity": "stable association identity and correlated role bindings",
+      "dependence": "relation type, applicable context and participants",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "RoleBinding",
+      "category": "dependent association",
+      "identity": "relation identity and binding identity within named role",
+      "dependence": "relation, role definition and participant",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Predicate",
+      "category": "definition",
+      "identity": "predicate signature identity and exact typed arguments",
+      "dependence": "term and argument domains",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Proposition",
+      "category": "proposition",
+      "identity": "exact predicate and ordered arguments plus qualifiers",
+      "dependence": "predicate interpretation; truth support separate",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Assertion",
+      "category": "contextual claim",
+      "identity": "assertion identity; proposition, context, support and source are content",
+      "dependence": "proposition, context, responsible principal and provenance",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Completeness",
+      "category": "attestation",
+      "identity": "attestation identity and closed dataset/predicate/scope/baseline/time coverage",
+      "dependence": "dataset, evidence and attestor",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "StateMachine",
+      "category": "definition",
+      "identity": "machine identity and subject-type contract",
+      "dependence": "subject type; declared dimensions",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "StateDimension",
+      "category": "dependent definition",
+      "identity": "machine and dimension identity",
+      "dependence": "machine; initial state and optional template",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "State",
+      "category": "dependent definition",
+      "identity": "dimension and member identity",
+      "dependence": "owning dimension; template member where bound",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "StateSnapshot",
+      "category": "contextual claim",
+      "identity": "snapshot identity and subject/machine/context/view/baseline/valid segment",
+      "dependence": "subject, state machine and selected states",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Transition",
+      "category": "dependent definition",
+      "identity": "transition identity within one dimension",
+      "dependence": "source and target states of dimension",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Constraint",
+      "category": "definition",
+      "identity": "constraint identity and exact predicate interpretation",
+      "dependence": "input types and scope",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Rule",
+      "category": "definition",
+      "identity": "rule identity and exact declarative interpretation",
+      "dependence": "head/body, language, scope and completeness",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Transformation",
+      "category": "definition",
+      "identity": "change contract identity",
+      "dependence": "subject type, conditions, action, policy and effects",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Principal",
+      "category": "subject",
+      "identity": "stable actor identity; capabilities, memberships and roles may vary",
+      "dependence": "declared identity binding where applicable",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "ExternalReference",
+      "category": "designation",
+      "identity": "issuer namespace and external subject identity",
+      "dependence": "external identity authority, not locator",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "IdentityBinding",
+      "category": "association",
+      "identity": "binding identity for principal/external identity and validity",
+      "dependence": "principal and external reference",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Membership",
+      "category": "association",
+      "identity": "membership identity; member, group and validity",
+      "dependence": "both principals and authority",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Action",
+      "category": "definition",
+      "identity": "canonical permitted action identity",
+      "dependence": "term and interpretation",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Capability",
+      "category": "definition",
+      "identity": "ability contract identity, not grant or actual performance",
+      "dependence": "term and optional input/output contracts",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Authority",
+      "category": "grant",
+      "identity": "grant identity, exact principal/action/scope/issuer/validity",
+      "dependence": "issuer, subject, actions and scope",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Delegation",
+      "category": "association",
+      "identity": "delegation identity and exact parent/child grant binding",
+      "dependence": "both grants and principals",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Revocation",
+      "category": "occurrence",
+      "identity": "withdrawal occurrence identity and effective instant",
+      "dependence": "target grant and revoking principal",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Policy",
+      "category": "definition",
+      "identity": "policy identity and exact decision contract",
+      "dependence": "scope, owner and rule set",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "TrustRoot",
+      "category": "designation",
+      "identity": "independently selected trust-anchor identity and validity",
+      "dependence": "anchor and custodian; candidate cannot choose it",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Requirement",
+      "category": "definition",
+      "identity": "normative claim identity and revision, independent of satisfaction",
+      "dependence": "origin and applicable outcome",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Control",
+      "category": "definition",
+      "identity": "normative safeguard identity",
+      "dependence": "term; applicable assurance mapping",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Observation",
+      "category": "occurrence",
+      "identity": "measurement occurrence identity; subject/property/time/context separate from value",
+      "dependence": "observer, domain, subject, baseline and provenance",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "ModelGap",
+      "category": "contextual claim",
+      "identity": "gap identity within subject/expected condition/context; classification may change",
+      "dependence": "subject, expected predicate and relevant observations",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Obligation",
+      "category": "dependent claim",
+      "identity": "obligation identity and scope-qualified stable key",
+      "dependence": "subject, baseline, typed origin and required outcome",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "OriginBinding",
+      "category": "dependent association",
+      "identity": "obligation and exact originating subject binding",
+      "dependence": "obligation and typed origin",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Criterion",
+      "category": "dependent definition",
+      "identity": "criterion identity within obligation; exact specification where instantiated",
+      "dependence": "obligation, predicate, procedure and fidelity",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "CriterionSpecification",
+      "category": "dependent definition",
+      "identity": "reusable criterion identity under one declaring owner",
+      "dependence": "owner, predicate and applicable methods",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Procedure",
+      "category": "definition",
+      "identity": "exact procedure method identity",
+      "dependence": "input/output schemas, steps, capability and safety scope",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Evidence",
+      "category": "contextual record",
+      "identity": "evidential occurrence identity, not solely artifact digest",
+      "dependence": "subject, procedure, baseline, executor, environment, provenance",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Assessment",
+      "category": "contextual determination",
+      "identity": "assessment identity; effective key criterion/baseline/context/valid segment",
+      "dependence": "criterion, assessor, authority and evidence as applicable",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Satisfaction",
+      "category": "contextual determination",
+      "identity": "effective determination identity for obligation/baseline/context/valid segment",
+      "dependence": "obligation and applicable assessment/exclusion set",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Closure",
+      "category": "contextual determination",
+      "identity": "closure disposition identity for obligation",
+      "dependence": "obligation and authority; satisfaction or exception as applicable",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Exception",
+      "category": "grant",
+      "identity": "exception identity for subject/scope and interval, not criterion pass",
+      "dependence": "subject and competent authority",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Activity",
+      "category": "occurrence",
+      "identity": "activity occurrence identity, start/end independent of recording",
+      "dependence": "actors and optional logical operation",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Provenance",
+      "category": "contextual record",
+      "identity": "derivation record identity",
+      "dependence": "activity, source artifacts/revisions and responsible principals",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Artifact",
+      "category": "subject",
+      "identity": "immutable content identity plus representation metadata; provenance occurrence separate",
+      "dependence": "digest, media type and provenance",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Integrity",
+      "category": "attestation",
+      "identity": "integrity assertion identity for exact subject and digest",
+      "dependence": "subject revision and signatures",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Signature",
+      "category": "attestation",
+      "identity": "signature occurrence identity over exact digest and key",
+      "dependence": "signer and external key",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Verification",
+      "category": "dependent attestation",
+      "identity": "verification occurrence identity",
+      "dependence": "integrity assertion, trust root and verifier",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Operation",
+      "category": "subject",
+      "identity": "logical operation identity and scoped idempotency key/input digest",
+      "dependence": "actor, scope, action and policy",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Attempt",
+      "category": "dependent occurrence",
+      "identity": "operation and unique positive attempt ordinal",
+      "dependence": "operation",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Mutation",
+      "category": "proposal",
+      "identity": "proposed change-set identity; expected baseline and exact attempt",
+      "dependence": "operation, transformation, grant and write intents",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Receipt",
+      "category": "dependent determination",
+      "identity": "settled attempt receipt identity",
+      "dependence": "attempt; commit/effect dispositions and applicable exact revisions",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Event",
+      "category": "occurrence",
+      "identity": "event identity distinct from message transport and payload location",
+      "dependence": "source, subject, occurrence time and payload",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Resource",
+      "category": "contextual representation",
+      "identity": "allocatable wrapper identity, distinct from underlying subject",
+      "dependence": "instance, allocation domain and capabilities",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Environment",
+      "category": "contextual representation",
+      "identity": "execution environment identity, not lifecycle label",
+      "dependence": "scope, selected baseline and profiles",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Lease",
+      "category": "grant",
+      "identity": "allocation grant identity and fencing token in allocation domain",
+      "dependence": "resource, holder, scope, validity and authority",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Projection",
+      "category": "association",
+      "identity": "source logical identity, target system and scoped stable key; revision pinned separately",
+      "dependence": "source and target system; target object optional initially",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Migration",
+      "category": "definition",
+      "identity": "migration contract identity and exact source/destination revisions",
+      "dependence": "schemas, mapping artifact and qualified loss/compatibility",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Envelope",
+      "category": "descriptor",
+      "identity": "metadata structure of exact logical identity/revision; not independent subject",
+      "dependence": "described payload and declared schema/scope/package",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "EvidenceApplicability",
+      "category": "contextual determination",
+      "identity": "evidence/criterion/baseline/context/valid segment determination",
+      "dependence": "evidence, assessor, authority and rationale",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "ScopeAccess",
+      "category": "grant association",
+      "identity": "action-specific cross-scope binding identity",
+      "dependence": "source/target scope, actions, grant and validity",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "EnumerationDefinition",
+      "category": "definition",
+      "identity": "declared vocabulary identity and exact finite members",
+      "dependence": "term and member meanings",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "PolicyRule",
+      "category": "dependent definition",
+      "identity": "rule identity within owning policy",
+      "dependence": "policy, condition, priority and decision",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "FidelityProfile",
+      "category": "definition",
+      "identity": "representativeness contract identity, not ordinal level alone",
+      "dependence": "subject type, preserved conditions and deviations",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "DeploymentProfile",
+      "category": "definition",
+      "identity": "environment configuration/isolation/teardown contract identity",
+      "dependence": "term and qualification criteria",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "RealisationBinding",
+      "category": "association",
+      "identity": "semantic subject/selected baseline and implementation mapping identity",
+      "dependence": "subject, exact artifacts and optional environment",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "DependencyBinding",
+      "category": "dependent association",
+      "identity": "owning artifact, dependency artifact and purpose binding identity",
+      "dependence": "both exact artifacts",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "BootstrapManifest",
+      "category": "definition",
+      "identity": "reconstruction manifest identity with pinned input population",
+      "dependence": "baseline, entrypoint, inputs, profile and trust root",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "Acceptance",
+      "category": "contextual determination",
+      "identity": "admission decision occurrence for exact candidate/profile/context/time",
+      "dependence": "trust root, authority, candidate and required coverage",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "RecoveryPlan",
+      "category": "definition",
+      "identity": "recovery contract identity for known accepted baseline",
+      "dependence": "manifest, procedures, criteria and authority",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "ReferenceContract",
+      "category": "definition",
+      "identity": "association policy identity, not one particular reference edge",
+      "dependence": "target type, ownership, resolution and applicability",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "AdmissionProfile",
+      "category": "definition",
+      "identity": "trusted immutable profile identity and population selector",
+      "dependence": "scope, authority source and exclusion policy",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "AdmissionClaim",
+      "category": "dependent claim",
+      "identity": "profile and exact required claim binding identity",
+      "dependence": "profile, requirement and fixed criterion specifications",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "AssuranceWarrant",
+      "category": "attestation",
+      "identity": "warrant identity for exact claim/candidate/context/method/validity",
+      "dependence": "claim, proof material, verifier and acyclic dependencies",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "ExclusionDecision",
+      "category": "contextual determination",
+      "identity": "exact non-applicability decision identity for subject/candidate/context/validity",
+      "dependence": "subject, authority and supporting evidence",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "CoverageAttestation",
+      "category": "attestation",
+      "identity": "candidate/profile/context/effective-time determination identity",
+      "dependence": "closed independent population and attestor",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "ClaimCoverage",
+      "category": "dependent determination",
+      "identity": "attestation and exact expected claim identity",
+      "dependence": "attestation, claim and applicable warrant/exclusion",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "CriterionCoverage",
+      "category": "dependent determination",
+      "identity": "claim coverage and exact expected specification identity",
+      "dependence": "claim coverage, specification and effective assessment set",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    },
+    {
+      "family": "LifecycleDimensionTemplate",
+      "category": "definition",
+      "identity": "named template identity and exact member-set edition",
+      "dependence": "enumeration, permitted subject kinds and applicability",
+      "qualification": "Proposed identity/dependence interpretation of record kind; not an assertion that domain classification is rigid or that a full OntoClean axiom model has passed."
+    }
+  ],
+  "findings": [
+    {
+      "id": "O01",
+      "severity": "BLOCKING",
+      "title": "Type specialisation vs recursive value structure",
+      "problem": "C01 permits finite recursive type declarations. C05 preserves inherited minima; neither uniquely specifies subtype cycles, equivalence, substitutability, inherited disjointness or incompatible identity criteria.",
+      "required": "Separate recursive feature types from subtype graph. Subtype edges form a partial order on equivalence classes; reject cycles except explicitly qualified equivalence; require compatible identity and inherited invariant conjunction. Axiomatize and check before A05 closes."
+    },
+    {
+      "id": "O02",
+      "severity": "BLOCKING",
+      "title": "Principal classification mixes roles and kinds",
+      "problem": "PrincipalKind has agent/service/organisation/group/human-style distinctions; agent may be a contingent role of a stable principal, not a rigid essential kind. A single category can be convenient but cannot establish essential disjointness.",
+      "required": "Treat Principal.kind as declared representation classification, not essential taxonomy. Use typed role associations for contingent capabilities/roles; no permission or identity inferred from the label. Qualify domain type rigidity/disjointness separately."
+    },
+    {
+      "id": "O03",
+      "severity": "BLOCKING",
+      "title": "Concrete type admission",
+      "problem": "TypeKind distinguishes entity, relation, value and interface but exact admissible Instance.type, RelationType.type, ValueDomain.recordType and subtype-kind combinations require explicit restrictions.",
+      "required": "Interfaces have no direct instances; RelationType.type is relation-kind; Instance.type concrete entity-kind under declared profile; values are non-identity-bearing typed structures. Define allowed kind conversions and specialization explicitly, not implicit."
+    },
+    {
+      "id": "O04",
+      "severity": "REVIEW",
+      "title": "Artifact identity vs evidence/provenance",
+      "problem": "Identical bytes can be used as different contextual evidence; artifact locator and provenance must not replace content identity.",
+      "required": "Separate content digest/media interpretation and evidential occurrence identity; preserve exact provenance and applicability."
+    },
+    {
+      "id": "O05",
+      "severity": "BLOCKING",
+      "title": "Criterion instantiation and parent responsibility",
+      "problem": "Criterion.specification is optional in general; admission coverage must not use unrelated obligations or criteria that happen to have similar predicates.",
+      "required": "For admission require exactly one candidate/context instantiation per expected spec per claim; criterion.specification exact; OriginBinding to appropriate requirement or qualified decomposition; obligation baseline matches candidate. Reject mismatched ownership and orphan specs."
+    },
+    {
+      "id": "O06",
+      "severity": "BLOCKING",
+      "title": "Lifecycle subject template semantic mismatch",
+      "problem": "ResourceStatus applies to allocation partition while template subjects names RecordKind; compliance must be scoped to evaluated control and subject/context, not a property of abstract Control alone.",
+      "required": "Bind a contextual allocation-domain subject and contextual compliance determination explicitly using declared domain types or a qualified typed association. Do not invent a new kernel family until expressibility is evaluated. Resolve initial/state precedence for those subject keys."
+    },
+    {
+      "id": "O07",
+      "severity": "BLOCKING",
+      "title": "Control coverage without requirement binding",
+      "problem": "Control.requirement is optional; trusted admission profile selects normative Requirement claims. An applicable standalone Control could escape mandatory coverage if no mapping exists.",
+      "required": "At admission resolve applicable control population independently; require each to bind a requirement/claim or qualified non-applicability decision under trusted profile. No silent omission. Keep control identity distinct from requirement."
+    },
+    {
+      "id": "O08",
+      "severity": "BLOCKING",
+      "title": "Supersession and evidence selection",
+      "problem": "C18 specifies explicit valid supersession but does not fully define ordering, cycles, and the effective replacement boundary. J28–J34 use a stricter same-key, strictly later, acyclic rule.",
+      "required": "Require supersession edges preserve exact effective key, have strictly later determination time or declared monotonic sequence, be authorised and acyclic. Supersession valid-time semantics must specify whether a retired/expired replacement can reactivate old decisions; conservative default no silent resurrection. Until specified, block affected admission."
+    },
+    {
+      "id": "O09",
+      "severity": "REVIEW",
+      "title": "Scope association symmetry and access",
+      "problem": "Overlaps/disjoint assertions may conflict in same context; left/right endpoint order should not invent distinct semantic relationships where symmetric.",
+      "required": "Declare symmetric canonical endpoint ordering for overlap/disjoint; incompatible claims produce conflict. Access remains directed ScopeAccess, separate permission."
+    },
+    {
+      "id": "O10",
+      "severity": "REVIEW",
+      "title": "Dynamic role/capability vs type identity",
+      "problem": "Resource represents allocatable instance; service capability is a contract, not a permanent type identity or permission.",
+      "required": "Ensure domain packages declare identity inheritance, anti-rigid roles, relational dependence and unity; no type change merely because a lease expires."
+    },
+    {
+      "id": "O11",
+      "severity": "BLOCKING",
+      "title": "Warrant formal artifact linkage",
+      "problem": "AssuranceWarrant stores method, disposition, artifacts and dependencies; current review oracles use entailment flags. Exact formal assumptions, conclusion, model digest, solver/version and evidence must be qualified rather than inferred from artifact existence.",
+      "required": "Require warrant artifact to identify exact formal theory, premises, conclusion, proof/check result and declared scope; independent replay later; no circular warrant or arbitrary asserted pass."
+    },
+    {
+      "id": "O12",
+      "severity": "REVIEW",
+      "title": "Proposition structural identity and observational occurrence",
+      "problem": "Two distinct observation events may assert same proposition; merging them destroys provenance. Proposition identity should be structural signature+ordered arguments+qualifiers.",
+      "required": "Keep proposition, assertion and observed event identities separate; validate canonical argument order and contextual support."
+    }
+  ]
+}
