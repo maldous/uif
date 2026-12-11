@@ -1,0 +1,26 @@
+{
+  "sourceBlob": "1ccf435c172fa8fad6e9f47795d5e851d8a40b31",
+  "originalSourceBlob": "1ccf435c172fa8fad6e9f47795d5e851d8a40b31",
+  "originalReportBlob": "f0c75673f5987cdff7cb8a4268ddd33f543f8843",
+  "checks": [
+    {
+      "id": "V02-R",
+      "pass": true,
+      "assignments": 1938,
+      "accepted": 114
+    },
+    {
+      "id": "V03-R",
+      "pass": true,
+      "assignments": 304,
+      "accepted": 19
+    },
+    {
+      "id": "V06-R",
+      "pass": true,
+      "assignments": 12,
+      "accepted": 3
+    }
+  ],
+  "disposition": "Stale oracle mapping corrected. Original 58-check run retained; targeted checks rerun against pinned current catalogue. Full suite not rerun. Bag and code-only enum payload mapping now consistent; exact nested tag guard remains a normative refinement."
+}
