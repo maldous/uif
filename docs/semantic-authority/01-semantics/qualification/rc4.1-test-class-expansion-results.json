@@ -1,0 +1,180 @@
+{
+  "candidateBlob": "96cf63f8cf488f2014f8699e4748f4c480988cea",
+  "sourceCommit": "bfdc8a6b464e06858ac43bb9561ac2307d17e428",
+  "execution": "Isolated JavaScript; exact engine version unavailable",
+  "result": {
+    "scope": "Exhaustive finite algebraic and synthetic semantic qualification; no actual penetration testing, operational disclosure testing, third-party target, standards conformance or full theory. Q09/Q10 test a proposed observer projection, not current RC4.1 semantics. Q11 is a definition-level invariant with no independent evaluator correspondence. Q07 checks decision closure/order, not every C38 clause. New normative findings are proposed for revision, not silently incorporated.",
+    "stats": {
+      "checks": 11,
+      "passed": 11,
+      "failed": [],
+      "countedCases": 812
+    },
+    "results": [
+      {
+        "id": "Q01",
+        "category": "undefined/negative/ambiguity",
+        "actual": [],
+        "expected": [],
+        "cases": 216,
+        "pass": true
+      },
+      {
+        "id": "Q02",
+        "category": "algebraic/metamorphic",
+        "actual": [],
+        "expected": [],
+        "cases": 64,
+        "pass": true
+      },
+      {
+        "id": "Q03",
+        "category": "property/exhaustive",
+        "actual": [],
+        "expected": [],
+        "cases": 81,
+        "pass": true
+      },
+      {
+        "id": "Q04",
+        "category": "positive/negative/conflict",
+        "actual": [
+          false,
+          true,
+          false,
+          false
+        ],
+        "expected": [
+          false,
+          true,
+          false,
+          false
+        ],
+        "cases": 4,
+        "pass": true
+      },
+      {
+        "id": "Q05",
+        "category": "nonvacuity",
+        "actual": [
+          2,
+          1,
+          2,
+          false
+        ],
+        "expected": [
+          2,
+          1,
+          2,
+          false
+        ],
+        "cases": 4,
+        "pass": true
+      },
+      {
+        "id": "Q06",
+        "category": "malformed/tag/undefined",
+        "actual": [],
+        "expected": [],
+        "cases": 35,
+        "pass": true
+      },
+      {
+        "id": "Q07",
+        "category": "ambiguity/order/metamorphic",
+        "actual": [],
+        "expected": [],
+        "cases": 324,
+        "pass": true
+      },
+      {
+        "id": "Q08",
+        "category": "priority known ties and unresolved ties",
+        "actual": [
+          "deny",
+          "indeterminate",
+          "notApplicable"
+        ],
+        "expected": [
+          "deny",
+          "indeterminate",
+          "notApplicable"
+        ],
+        "cases": 3,
+        "pass": true
+      },
+      {
+        "id": "Q09",
+        "category": "proposed two-run observational noninterference",
+        "actual": [],
+        "expected": [],
+        "cases": 30,
+        "pass": true
+      },
+      {
+        "id": "Q10",
+        "category": "proposed authorised disclosure/withholding",
+        "actual": [
+          {
+            "status": "withheld"
+          },
+          {
+            "status": "withheld"
+          },
+          {
+            "status": "known",
+            "value": 1
+          }
+        ],
+        "expected": [
+          {
+            "status": "withheld"
+          },
+          {
+            "status": "withheld"
+          },
+          {
+            "status": "known",
+            "value": 1
+          }
+        ],
+        "cases": 3,
+        "pass": true
+      },
+      {
+        "id": "Q11",
+        "category": "abstract authority safety invariant",
+        "actual": [],
+        "expected": [],
+        "cases": 48,
+        "pass": true
+      }
+    ],
+    "findings": [
+      {
+        "id": "R501",
+        "classification": "normative wording inconsistency",
+        "location": "CombiningPolicy.explicitPriority / C38",
+        "observed": "unique highest applicable policy, tie indeterminate",
+        "required": "Known highest-priority ties use deny > indeterminate > permit; unresolved applicability at a tie or higher is indeterminate. Retain C38 precedence; align enumeration summary.",
+        "status": "PROPOSED CORRECTION; not incorporated into RC4.1"
+      },
+      {
+        "id": "R502",
+        "classification": "semantic ambiguity",
+        "location": "supports signature / LogicalSupport / ValueStatus",
+        "observed": "Within exact frame visibility and valid time, obtain independent positive and negative established support; missing both unknown.",
+        "required": "A completely evaluated query with no established positive or negative support returns known LogicalSupport(0,0), distinct from unknown ValueStatus when query evaluation cannot be completed; conflict remains known (1,1).",
+        "status": "PROPOSED CORRECTION; not incorporated into RC4.1"
+      },
+      {
+        "id": "R503",
+        "classification": "missing formal disclosure property",
+        "location": "C04/C30/C31, Sensitivity, ScopeAccess, Projection",
+        "observed": "Sensitivity and withheld status are declared, but no explicit observer equivalence, existence/metadata visibility, or authorized disclosure relation is defined across semantic outputs.",
+        "required": "Define observer-scoped projection, release of existence versus values, and noninterference modulo independently authorised release; cover metadata, derived values, evidence, query status and projection. Preserve internal truth and do not misrepresent hidden data as known absent.",
+        "status": "PROPOSED CORRECTION; bounded candidate property checked, full theory open"
+      }
+    ]
+  }
+}
