@@ -1,0 +1,709 @@
+{
+  "scope": "Finite conceptual assurance fragment only; assumptions such as integrity and warrant validity are flags, not real evidence; new supersession ordering rule is proposed; full 96-family C01–C20 interpretation and general theorem proofs remain open.",
+  "checks": 41,
+  "passed": 41,
+  "failed": [],
+  "temporalGraphs": 256,
+  "projectionCases": 48,
+  "results": [
+    {
+      "id": "J01",
+      "description": "Joint nonempty assurance/ownership/capacity/input witness",
+      "actual": true,
+      "expected": true,
+      "pass": true,
+      "scope": "bounded conceptual oracle"
+    },
+    {
+      "id": "J02",
+      "description": "Omitted mandatory claim rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "closed claim population"
+      ]
+    },
+    {
+      "id": "J03",
+      "description": "Omitted criterion spec rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "nonempty exact spec population R1"
+      ]
+    },
+    {
+      "id": "J04",
+      "description": "Duplicate criterion instance rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "exact criterion instantiation S1"
+      ]
+    },
+    {
+      "id": "J05",
+      "description": "Criterion attributed to wrong parent claim rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "exact criterion instantiation S1"
+      ]
+    },
+    {
+      "id": "J06",
+      "description": "Missing assessment rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "closed assessment population",
+        "effective nonconflicting pass S3"
+      ]
+    },
+    {
+      "id": "J07",
+      "description": "Expired assessment rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "effective nonconflicting pass S1"
+      ]
+    },
+    {
+      "id": "J08",
+      "description": "Future-dated assessment rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "effective nonconflicting pass S1"
+      ]
+    },
+    {
+      "id": "J09",
+      "description": "Wrong assessment context rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "effective nonconflicting pass S1"
+      ]
+    },
+    {
+      "id": "J10",
+      "description": "Wrong assessment baseline rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "effective nonconflicting pass S1"
+      ]
+    },
+    {
+      "id": "J11",
+      "description": "Expired evidence rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "evidence exact/current/sufficient A1"
+      ]
+    },
+    {
+      "id": "J12",
+      "description": "Evidence collected after assessment rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "evidence exact/current/sufficient A1"
+      ]
+    },
+    {
+      "id": "J13",
+      "description": "Evidence for another criterion rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "evidence exact/current/sufficient A1"
+      ]
+    },
+    {
+      "id": "J14",
+      "description": "Insufficient evidence rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "evidence exact/current/sufficient A1"
+      ]
+    },
+    {
+      "id": "J15",
+      "description": "Grant scope changed rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "bounded seed grant"
+      ]
+    },
+    {
+      "id": "J16",
+      "description": "Seed grant delegated rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "bounded seed grant"
+      ]
+    },
+    {
+      "id": "J17",
+      "description": "Grant scope expanded temporally rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "bounded seed grant"
+      ]
+    },
+    {
+      "id": "J18",
+      "description": "Candidate selects different profile rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "exact admission pins"
+      ]
+    },
+    {
+      "id": "J19",
+      "description": "Unwarranted implication rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "valid warrant R1"
+      ]
+    },
+    {
+      "id": "J20",
+      "description": "Contradictory warrant premises rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "valid warrant R1"
+      ]
+    },
+    {
+      "id": "J21",
+      "description": "Circular warrants rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "warrant DAG"
+      ]
+    },
+    {
+      "id": "J22",
+      "description": "Multiple owners in future segment rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "temporal exclusive ownership"
+      ]
+    },
+    {
+      "id": "J23",
+      "description": "Ownership cycle rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "temporal exclusive ownership"
+      ]
+    },
+    {
+      "id": "J24",
+      "description": "Future capacity oversubscription rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "capacity on all segments"
+      ]
+    },
+    {
+      "id": "J25",
+      "description": "Missing mandatory bootstrap input rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "closed input set"
+      ]
+    },
+    {
+      "id": "J26",
+      "description": "Unknown assessment disposition rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "effective nonconflicting pass S1"
+      ]
+    },
+    {
+      "id": "J27",
+      "description": "Missing evidence reference rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "evidence exact/current/sufficient A1"
+      ]
+    },
+    {
+      "id": "J28",
+      "description": "Cross-criterion supersession rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "valid same-key strictly later supersession",
+        "effective nonconflicting pass S2"
+      ]
+    },
+    {
+      "id": "J29",
+      "description": "Self-supersession rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "valid same-key strictly later supersession",
+        "acyclic supersession",
+        "effective nonconflicting pass S1"
+      ]
+    },
+    {
+      "id": "J30",
+      "description": "Duplicate evidence identity rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle",
+      "reasons": [
+        "unique identity"
+      ]
+    },
+    {
+      "id": "J31",
+      "description": "Complete population includes conflicting unsuperseded result",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle"
+    },
+    {
+      "id": "J32",
+      "description": "Explicit later same-key valid supersession resolves historical failure",
+      "actual": true,
+      "expected": true,
+      "pass": true,
+      "scope": "bounded conceptual oracle"
+    },
+    {
+      "id": "J33",
+      "description": "Same data without supersession remains conflict",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle"
+    },
+    {
+      "id": "J34",
+      "description": "Submitted assessment list cannot hide conflict known to trusted overlay",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle"
+    },
+    {
+      "id": "J35",
+      "description": "Adjacent half-open ownership transfers permitted",
+      "actual": true,
+      "expected": true,
+      "pass": true,
+      "scope": "bounded conceptual oracle"
+    },
+    {
+      "id": "J36",
+      "description": "Overlapping ownership transfer rejected",
+      "actual": false,
+      "expected": false,
+      "pass": true,
+      "scope": "bounded conceptual oracle"
+    },
+    {
+      "id": "J37",
+      "description": "Temporal segment check agrees with discrete instant oracle on 256 graphs",
+      "actual": 0,
+      "expected": 0,
+      "pass": true,
+      "scope": "bounded conceptual oracle"
+    },
+    {
+      "id": "P01",
+      "description": "N-ary identity-preserving graph projection round-trips 48 cases including explicit value statuses",
+      "actual": 0,
+      "expected": 0,
+      "pass": true,
+      "scope": "bounded conceptual oracle"
+    },
+    {
+      "id": "P02",
+      "description": "Pairwise projection demonstrably loses ternary correlation",
+      "actual": true,
+      "expected": true,
+      "pass": true,
+      "scope": "bounded conceptual oracle"
+    },
+    {
+      "id": "P03",
+      "description": "Duplicate role-binding identity rejected",
+      "actual": true,
+      "expected": true,
+      "pass": true,
+      "scope": "bounded conceptual oracle"
+    },
+    {
+      "id": "P04",
+      "description": "Wrong relation ownership rejected",
+      "actual": true,
+      "expected": true,
+      "pass": true,
+      "scope": "bounded conceptual oracle"
+    }
+  ],
+  "witness": {
+    "trusted": {
+      "candidate": "B1",
+      "profile": "P1",
+      "context": "X1",
+      "at": 5,
+      "claims": {
+        "R1": [
+          "S1",
+          "S2"
+        ],
+        "R2": [
+          "S3"
+        ]
+      },
+      "assessmentIDs": [
+        "A1",
+        "A2",
+        "A3"
+      ],
+      "author": "U1",
+      "grant": "G1",
+      "valid": [
+        0,
+        10
+      ],
+      "actions": [
+        "assess",
+        "warrant",
+        "attest",
+        "admit"
+      ],
+      "seed": true,
+      "prior": null
+    },
+    "model": {
+      "candidate": "B1",
+      "profile": "P1",
+      "context": "X1",
+      "at": 5,
+      "mode": "bootstrap",
+      "actor": "U1",
+      "grant": {
+        "id": "G1",
+        "actor": "U1",
+        "scope": "P1",
+        "valid": [
+          0,
+          10
+        ],
+        "actions": [
+          "assess",
+          "warrant",
+          "attest",
+          "admit"
+        ],
+        "delegable": false
+      },
+      "claims": [
+        {
+          "id": "R1",
+          "specs": [
+            "S1",
+            "S2"
+          ]
+        },
+        {
+          "id": "R2",
+          "specs": [
+            "S3"
+          ]
+        }
+      ],
+      "criteria": [
+        {
+          "id": "C1",
+          "spec": "S1",
+          "claim": "R1"
+        },
+        {
+          "id": "C2",
+          "spec": "S2",
+          "claim": "R1"
+        },
+        {
+          "id": "C3",
+          "spec": "S3",
+          "claim": "R2"
+        }
+      ],
+      "assessments": [
+        {
+          "id": "A1",
+          "criterion": "C1",
+          "spec": "S1",
+          "candidate": "B1",
+          "context": "X1",
+          "at": 3,
+          "valid": [
+            3,
+            8
+          ],
+          "result": "pass",
+          "grant": "G1",
+          "actor": "U1",
+          "evidence": [
+            "E1"
+          ],
+          "supersedes": []
+        },
+        {
+          "id": "A2",
+          "criterion": "C2",
+          "spec": "S2",
+          "candidate": "B1",
+          "context": "X1",
+          "at": 3,
+          "valid": [
+            3,
+            8
+          ],
+          "result": "pass",
+          "grant": "G1",
+          "actor": "U1",
+          "evidence": [
+            "E2"
+          ],
+          "supersedes": []
+        },
+        {
+          "id": "A3",
+          "criterion": "C3",
+          "spec": "S3",
+          "candidate": "B1",
+          "context": "X1",
+          "at": 3,
+          "valid": [
+            3,
+            8
+          ],
+          "result": "pass",
+          "grant": "G1",
+          "actor": "U1",
+          "evidence": [
+            "E3"
+          ],
+          "supersedes": []
+        }
+      ],
+      "evidence": [
+        {
+          "id": "E1",
+          "criterion": "C1",
+          "candidate": "B1",
+          "context": "X1",
+          "collectedAt": 2,
+          "valid": [
+            2,
+            8
+          ],
+          "integrity": true,
+          "applicable": true,
+          "sufficient": true
+        },
+        {
+          "id": "E2",
+          "criterion": "C2",
+          "candidate": "B1",
+          "context": "X1",
+          "collectedAt": 2,
+          "valid": [
+            2,
+            8
+          ],
+          "integrity": true,
+          "applicable": true,
+          "sufficient": true
+        },
+        {
+          "id": "E3",
+          "criterion": "C3",
+          "candidate": "B1",
+          "context": "X1",
+          "collectedAt": 2,
+          "valid": [
+            2,
+            8
+          ],
+          "integrity": true,
+          "applicable": true,
+          "sufficient": true
+        }
+      ],
+      "warrants": [
+        {
+          "claim": "R1",
+          "assumptions": true,
+          "premiseSAT": true,
+          "entails": true,
+          "depends": []
+        },
+        {
+          "claim": "R2",
+          "assumptions": true,
+          "premiseSAT": true,
+          "entails": true,
+          "depends": []
+        }
+      ],
+      "ownership": [
+        {
+          "parent": "P1",
+          "child": "R1",
+          "valid": [
+            0,
+            10
+          ]
+        },
+        {
+          "parent": "P1",
+          "child": "R2",
+          "valid": [
+            0,
+            10
+          ]
+        },
+        {
+          "parent": "R1",
+          "child": "S1",
+          "valid": [
+            0,
+            10
+          ]
+        },
+        {
+          "parent": "R1",
+          "child": "S2",
+          "valid": [
+            0,
+            10
+          ]
+        },
+        {
+          "parent": "R2",
+          "child": "S3",
+          "valid": [
+            0,
+            10
+          ]
+        }
+      ],
+      "capacity": 5,
+      "allocations": [
+        {
+          "q": 2,
+          "valid": [
+            0,
+            6
+          ]
+        },
+        {
+          "q": 3,
+          "valid": [
+            1,
+            7
+          ]
+        }
+      ],
+      "requiredInputs": [
+        "source",
+        "tool",
+        "config"
+      ],
+      "inputs": [
+        "source",
+        "tool",
+        "config"
+      ]
+    }
+  }
+}
