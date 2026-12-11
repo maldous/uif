@@ -1,0 +1,129 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "engine": "Z3 native C API",
+  "version": "4.13.3.0",
+  "python": "3.13.5",
+  "environment": "Debian libz3-4 4.13.3-1; ctypes binding; pip installation blocked by DNS/network restriction",
+  "sourceBlobs": {
+    "shared.smt2": "995ee17921fd23fdd66283778065b57b464b77e5",
+    "qualify.py": "6f3676766cea8126488dc8af50a625bf233d83e1",
+    "z3_native.py": "07e7e17e01205fffd387b660f191358efb7a9b9b"
+  },
+  "localRawResults": {
+    "gitBlob": "d02d4e4e1e514427d6cd03250bb6435d6ec1d65e",
+    "sha256": "bdf91c7d1243f65807c259aa3a66270e381c8034caf29610983ac714c156b872",
+    "note": "Raw model strings retained in downloadable execution bundle, not committed in this summary. Reproduce with qualify.py."
+  },
+  "base": "sat",
+  "obligations": [
+    {
+      "id": "Q01",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q02",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q03",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q04",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q05",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q06",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q07",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q08",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q09",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q10",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q11",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q12",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q13",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q14",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q15",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q16",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q17",
+      "premise": "sat",
+      "counterexample": "unsat"
+    },
+    {
+      "id": "Q18",
+      "premise": "sat",
+      "counterexample": "unsat"
+    }
+  ],
+  "challenges": [
+    {
+      "id": "X01",
+      "premise": "sat",
+      "counterexample": "sat"
+    },
+    {
+      "id": "X02",
+      "premise": "sat",
+      "counterexample": "sat"
+    },
+    {
+      "id": "X03",
+      "premise": "sat",
+      "counterexample": "sat"
+    }
+  ],
+  "scope": "Two exact revisions, two partitions and policies, one evidence/criterion/claim key and two facets, symbolic unbounded integer time; fixed validity and replacement metadata; evidence authority/verification/completeness are assumed independent facts; not complete C01–C51 translation; no proof certificates checked.",
+  "disposition": "HOLD"
+}
