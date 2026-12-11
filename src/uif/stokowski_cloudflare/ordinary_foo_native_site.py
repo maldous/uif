@@ -186,11 +186,16 @@ def get_inputs(*, assembly, stop, composition=None):
     """Load only fixed, root-pinned Native host material for this assembly."""
     del stop
     require(composition is not None, 'ordinary_foo_native_site_composition')
-    from .ordinary_foo_native_host_binding import _config, load_native_host_binding
+    from .ordinary_foo_native_host_binding import (
+        _config, load_native_host_binding, normal_workspace_reference,
+    )
 
     config = _config()
+    normal_workspace = normal_workspace_reference(config)
     material, sources = load_native_host_binding(assembly=assembly, config=config)
     inputs = build_native_inputs(material=material, sources=sources, composition=composition)
+    if normal_workspace is not None:
+        inputs['normal_workspace'] = (*normal_workspace, sources.observe_source)
     if assembly.schema in ('uif.ordinary-role-assembly/5',
                            'uif.ordinary-role-assembly/6'):
         from .ordinary_foo_native_pool import bind_foo_native_pool

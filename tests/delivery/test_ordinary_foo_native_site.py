@@ -44,6 +44,39 @@ class FooNativeSiteTest(unittest.TestCase):
         self.assertEqual(broker.install_raw_candidate_batch.call_args.kwargs, {
             'installation_sha256': material.installation_sha256, 'coordinator_epoch': 7})
 
+    def test_selected_site_supplies_record_and_only_the_enrolled_source_observer(self):
+        pin = 'a' * 64
+        reference = {'path': '/private/shared-normal.json', 'sha256': pin}
+        assembly, composition = Mock(schema='uif.ordinary-role-assembly/3'), Mock()
+        sources = site.FooNativeSources(Mock(), Mock(), Mock())
+        material, evidence_ingress = Mock(), Mock()
+        for config in ({}, {'normal_workspace': reference}):
+            with (self.subTest(config=config),
+                  patch.object(native_host, '_config', return_value=config),
+                  patch.object(native_host, 'load_native_host_binding',
+                               return_value=(material, sources)) as load,
+                  patch.object(site, 'build_native_inputs',
+                               return_value={'evidence_ingress': evidence_ingress})):
+                result = site.get_inputs(assembly=assembly, stop=Mock(), composition=composition)
+                load.assert_called_once_with(assembly=assembly, config=config)
+                self.assertIs(result['evidence_ingress'], evidence_ingress)
+                if config:
+                    self.assertEqual(result['normal_workspace'],
+                                     (Path(reference['path']), pin, sources.observe_source))
+                else:
+                    self.assertNotIn('normal_workspace', result)
+
+    def test_selected_site_rejects_malformed_reference_before_assembling_broker(self):
+        for record in (None, {'path': 'relative.json', 'sha256': 'a' * 64},
+                       {'path': '/private/shared.json', 'sha256': 'a' * 64, 'source': 'injected'},
+                       {'path': '/private/shared.json', 'sha256': 'wrong'}):
+            with (self.subTest(record=record),
+                  patch.object(native_host, '_config', return_value={'normal_workspace': record}),
+                  patch.object(native_host, 'load_native_host_binding') as load):
+                with self.assertRaises((Hold, ValueError)):
+                    site.get_inputs(assembly=Mock(), stop=Mock(), composition=Mock())
+                load.assert_not_called()
+
     def test_rejects_other_historical_packet_before_exposing_any_signal(self):
         root = reviewer_host._HISTORICAL_ROOT
         config = {'historical_review_bootstrap': {

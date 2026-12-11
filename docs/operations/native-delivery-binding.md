@@ -163,6 +163,8 @@ roots, not issue IDs. Control and Native compare it with their enrolled role
 assemblies before binding. This record supplies no plan, workspace grant or
 provider enrollment; those remain owner inputs. The pinned Native site passes
 the record reference and enrolled source observer to the Native role launcher.
+The Native host record may declare `normal_workspace: {path, sha256}`;
+the observer comes from the enrolled host binding, never from JSON.
 Only the workspace prepare and read handlers change; ordinary fallback,
 Control and Review evidence, and existing settlement listeners are preserved.
 Without that reference the existing Native mounts remain selected.
