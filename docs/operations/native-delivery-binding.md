@@ -229,7 +229,10 @@ not input to the existing Assess-only installer.
 The normal terminal request is a separate Native-only schema on Control's
 completion listener. It names the issue and expected receipt digest, not
 permission to publish. The selected site supplies its independently
-verified retired-result reader. Native checks the active Control process
+verified retired-result reader on Native's existing workspace-read
+listener. That callback reads the retired evidence without calling back
+into Control. Control checks the complete result against its exact
+continuation and refuses changed or unapplied receipts. Native checks the active Control process
 before and after the read, and Control reconciles only the original
 terminal attestation on retry. No Publisher peer can call this route.
 

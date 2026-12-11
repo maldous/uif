@@ -82,3 +82,78 @@ def bind_foo_native_normal_terminal_client(*, endpoint, native_uid, release_sha2
         return record['result']
 
     return attest
+
+
+READ_SCHEMA = 'uif.foo-native-normal-terminal-read/1'
+
+
+def _read_request(release, hint, fingerprint):
+    require(type(hint) is OrdinaryAdmissionCandidate and hint.project == 'UIF',
+            'foo_normal_terminal_locator')
+    return wire({'schema': READ_SCHEMA, 'release_sha256': release, 'hint': asdict(hint),
+                 'continuation_sha256': pinned_sha(fingerprint)})
+
+
+def _retired_reply(raw, document, fingerprint):
+    from .stokowski_normal_terminal_completion import parse_normal_terminal_completion
+
+    value = parse_normal_terminal_completion(document)
+    require(value['continuation_sha256'] == fingerprint, 'foo_normal_terminal_read_original')
+    response = wire({'schema': READ_SCHEMA, 'request_sha256': sha256(raw).hexdigest(), 'terminal': value})
+    require(len(response) <= _LIMIT, 'foo_normal_terminal_read_size')
+    return response
+
+
+def bind_foo_native_retired_terminal_ingress(*, native_uid, control_uid, release_sha256, observe, prior):
+    """Expose one independently captured original, without calling back into Control."""
+    release = pinned_sha(release_sha256)
+    require(type(native_uid) is int and type(control_uid) is int and min(native_uid, control_uid) > 0
+            and native_uid != control_uid and callable(observe) and callable(prior),
+            'foo_normal_terminal_read_ingress')
+
+    def receive(peer, raw, record):
+        if type(record) is not dict or record.get('schema') != READ_SCHEMA:
+            return prior(peer, raw, record)
+        require(os.geteuid() == native_uid and peer.family == socket.AF_UNIX
+                and peer.type == socket.SOCK_STREAM, 'foo_normal_terminal_read_native_role')
+        _peer_equals(peer, control_uid)
+        require(set(record) == {'schema', 'release_sha256', 'hint', 'continuation_sha256'}
+                and type(record['hint']) is dict
+                and set(record['hint']) == {'project', 'issue_id', 'scope_sha256'},
+                'foo_normal_terminal_read_request')
+        hint = OrdinaryAdmissionCandidate(**record['hint'])
+        fingerprint = record['continuation_sha256']
+        require(raw == _read_request(release, hint, fingerprint), 'foo_normal_terminal_read_request')
+        peer.sendall(_retired_reply(raw, observe(hint), fingerprint))
+        return True
+
+    return receive
+
+
+def bind_foo_control_retired_terminal_reader(*, endpoint, control_uid, release_sha256, timeout=60):
+    """Control reads Native evidence independently before its own attestation."""
+    from .stokowski_normal_terminal_completion import continuation_fingerprint, validate_normal_terminal_completion
+
+    release = pinned_sha(release_sha256)
+    require(type(endpoint) is OwnerEndpoint and type(control_uid) is int
+            and min(endpoint.uid, control_uid) > 0 and endpoint.uid != control_uid
+            and type(timeout) is int and 1 <= timeout <= 600, 'foo_normal_terminal_read_control_binding')
+
+    def read(hint, proof):
+        require(os.geteuid() == control_uid, 'foo_normal_terminal_read_control_role')
+        fingerprint = continuation_fingerprint(proof)
+        raw = _read_request(release, hint, fingerprint)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+            peer.settimeout(timeout)
+            peer.connect(str(endpoint.path))
+            _peer_equals(peer, endpoint.uid)
+            peer.sendall(raw)
+            peer.shutdown(socket.SHUT_WR)
+            response = _read_deadline(peer, timeout, limit=_LIMIT)
+        record = decode(response, limit=_LIMIT)
+        require(type(record) is dict and 'terminal' in record
+                and response == _retired_reply(raw, record['terminal'], fingerprint),
+                'foo_normal_terminal_read_reply')
+        return validate_normal_terminal_completion(record['terminal'], proof)
+
+    return read

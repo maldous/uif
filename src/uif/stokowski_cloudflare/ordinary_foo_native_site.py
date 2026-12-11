@@ -182,7 +182,8 @@ def bind_foo_historical_review(*, historical, installation_sha256, profile_sha25
         prepare=prepare, profile_sha256=profile_sha256)
 
 
-def get_inputs(*, assembly, stop, composition=None, observe_delivery_candidate=None):
+def get_inputs(*, assembly, stop, composition=None, observe_delivery_candidate=None,
+               observe_retired_terminal=None):
     """Load only fixed, root-pinned Native host material for this assembly."""
     del stop
     require(composition is not None, 'ordinary_foo_native_site_composition')
@@ -201,6 +202,12 @@ def get_inputs(*, assembly, stop, composition=None, observe_delivery_candidate=N
         inputs['evidence_ingress'] = bind_foo_native_normal_candidate_ingress(
             native_uid=material.native_uid, control_uid=material.control_uid,
             release_sha256=material.release_binding_sha256, observe=observe_delivery_candidate,
+            prior=inputs['evidence_ingress'])
+    if observe_retired_terminal is not None:
+        from ..stokowski_foo_normal_terminal_transport import bind_foo_native_retired_terminal_ingress
+        inputs['evidence_ingress'] = bind_foo_native_retired_terminal_ingress(
+            native_uid=material.native_uid, control_uid=material.control_uid,
+            release_sha256=material.release_binding_sha256, observe=observe_retired_terminal,
             prior=inputs['evidence_ingress'])
     if assembly.schema in ('uif.ordinary-role-assembly/5',
                            'uif.ordinary-role-assembly/6'):

@@ -345,6 +345,11 @@ def get_inputs(*, assembly, stop, normal_owner=None):
             ports['observe_candidate'] = bind_foo_control_normal_candidate_reader(
                 endpoint=material.native_workspace_endpoint, control_uid=material.control_uid,
                 release_sha256=material.release_binding_sha256)
+        if 'read_terminal' not in ports:
+            from ..stokowski_foo_normal_terminal_transport import bind_foo_control_retired_terminal_reader
+            ports['read_terminal'] = bind_foo_control_retired_terminal_reader(
+                endpoint=material.native_workspace_endpoint, control_uid=material.control_uid,
+                release_sha256=material.release_binding_sha256)
         binding = build_foo_configured_normal_control(
             config=config, assembly=assembly, material=material, binding=binding,
             observe_source=sources.observe_source,

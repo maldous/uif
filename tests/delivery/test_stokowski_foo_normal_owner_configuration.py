@@ -82,7 +82,7 @@ class FooNormalOwnerConfigurationTest(TestCase):
 
         owner = {'path': self.path, 'sha256': digest(self.record), **{
             key: Mock() for key in ('observe_issue', 'resolve_delivery_policy_pin', 'observe_candidate',
-                                    'clock', 'read_retained_plan', 'pin_retained_plan', 'observe_retained_source')}}
+                                    'clock', 'read_retained_plan', 'pin_retained_plan', 'observe_retained_source', 'read_terminal')}}
         assembly = Mock(schema='uif.ordinary-role-assembly/5')
         material, sources = Mock(), Mock()
         with (patch.object(host, 'load_control_host_binding', return_value=(material, sources)),

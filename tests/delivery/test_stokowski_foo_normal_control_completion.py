@@ -154,3 +154,42 @@ class FooNormalControlCompletionTest(TestCase):
             incarnation.side_effect = [selected, ControlProcessIdentity(113, 'e'*32)]
             with self.assertRaisesRegex(Hold, 'control_changed'):
                 read(hint, expected)
+
+    def test_retired_terminal_round_trip_matches_exact_continuation(self):
+        from pathlib import Path
+        from uif import stokowski_foo_normal_terminal_transport as terminal
+        from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+        from uif.stokowski_normal_terminal_completion import continuation_fingerprint
+        import test_stokowski_normal_terminal_completion as fixtures
+
+        f = fixtures.Fixture()
+        f.setup(self)
+        hint, proof = f.f.p.hint, f.proof
+        fingerprint = continuation_fingerprint(proof)
+        release = self.material.release_binding_sha256
+        raw = terminal._read_request(release, hint, fingerprint)
+        prior, capture = Mock(return_value=True), Mock(return_value=f.capture)
+        receive = terminal.bind_foo_native_retired_terminal_ingress(
+            native_uid=1000, control_uid=983, release_sha256=release, observe=capture, prior=prior)
+        peer = Mock(family=socket.AF_UNIX, type=socket.SOCK_STREAM)
+        with patch.object(terminal.os, 'geteuid', return_value=1000), patch.object(terminal, '_peer_equals'):
+            self.assertTrue(receive(peer, raw, decode(raw)))
+            returned = peer.sendall.call_args.args[0]
+            self.assertTrue(receive(peer, b'previous', {'schema':'previous'}))
+            capture.assert_called_once_with(hint)
+            different = terminal._read_request(release, hint, '7'*64)
+            with self.assertRaisesRegex(Hold, 'read_original'):
+                receive(peer, different, decode(different))
+            self.assertEqual(peer.sendall.call_count, 1)
+        read = terminal.bind_foo_control_retired_terminal_reader(
+            endpoint=OwnerEndpoint(Path('/run/native/workspace-read.sock'), 1000),
+            control_uid=983, release_sha256=release)
+        with (patch.object(terminal.os, 'geteuid', return_value=983),
+              patch.object(terminal.socket, 'socket'), patch.object(terminal, '_peer_equals'),
+              patch.object(terminal, '_read_deadline', return_value=returned) as reply):
+            self.assertEqual(read(hint, proof), f.capture)
+            wrong = decode(returned)
+            wrong['terminal']['terminal_receipt']['outcome'] = 'refused'
+            reply.return_value = wire(wrong)
+            with self.assertRaisesRegex(Hold, 'terminal_original_changed'):
+                read(hint, proof)
