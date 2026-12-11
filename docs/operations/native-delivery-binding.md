@@ -115,6 +115,14 @@ separate protected inputs. The selected Native runtime supplies the retained
 admission reader for restart and later-stage re-entry; it must not derive
 that admission from the current fresh head.
 
+The normal Control and admission-leaf publisher packages use
+`bind_foo_normal_control_package` and `bind_foo_normal_admission_publisher`
+against the same protected configuration in their respective owner processes.
+They accept the current candidate locators in scheduler order, preserve holds
+per issue, and send retained continuations to the original reader. The root
+publisher must be bound to the authenticated Control original and Native
+placement callbacks, not a local mock or an unverified stored response.
+
 The Git publisher remains a distinct enrolled role. It must use the
 accepted Review and the exact continuation/effect original, not a copied
 issue list. After changing the selected Control site, reverify the
