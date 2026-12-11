@@ -240,7 +240,13 @@ adapter issues only the fixed viewer, scoped issue-history and exact marker
 queries, and rejects changed pagination or a changed policy. The pinned
 terminal site uses the existing enrolled Linear client and reads the owner
 journal in place without creating it. It wraps the candidate listener
-rather than replacing unrelated Native evidence handlers. Control checks the complete result against its exact
+rather than replacing unrelated Native evidence handlers. Normal
+terminal policies are protected, content-addressed records scoped to the
+installation, repository, Linear project and team. For new work the pinned
+site supplies the selected policy digest. Retired readback uses the policy
+digest retained in the exact operation's journal, even after the current
+policy changes. Legacy canary policy records remain on the historical
+reader; this does not rewrite them. Control checks the complete result against its exact
 continuation and refuses changed or unapplied receipts. Native checks the active Control process
 before and after the read, and Control reconciles only the original
 terminal attestation on retry. No Publisher peer can call this route.

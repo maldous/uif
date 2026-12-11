@@ -49,3 +49,24 @@ class TerminalOwnerSiteTest(TestCase):
             real.endpoint = 'https://example.invalid/graphql'
             with self.assertRaisesRegex(Hold, 'site_enrollment'):
                 M.bind_foo_terminal_owner_site(evidence=evidence, publication=Mock(), candidate_site=candidate)
+
+    def test_typed_policy_selection_rejects_different_installation_before_mount(self):
+        class EnrolledLinear:
+            endpoint = 'https://api.linear.app/graphql'
+            _graphql = Mock()
+
+        policy = M.FooTerminalPolicySelection(Path('/protected/policy'), 'a'*64, 'b'*64)
+        evidence = M.FooTerminalOwnerEvidence(Path('/private/journal'), 'project', 'team',
+                                              EnrolledLinear(), policy, Mock())
+        candidate = Mock()
+        retained = Mock()
+        with (patch('stokowski.linear.LinearClient', EnrolledLinear),
+              patch('uif.stokowski_foo_linear_terminal_policy.bind_foo_linear_terminal_policy',
+                    return_value=(Mock(), retained)) as select,
+              patch.object(M, 'bind_foo_retired_owner_inputs') as owner):
+            mount = M.bind_foo_terminal_owner_site(evidence=evidence, publication=Mock(), candidate_site=candidate)
+            self.assertIs(owner.call_args.kwargs['resolve_policy'], retained)
+            self.assertIs(select.call_args.kwargs['read_journal'], owner.call_args.kwargs['read_journal'])
+            with self.assertRaisesRegex(Hold, 'site_installation'):
+                mount(assembly=NS(installation_sha256='c'*64), stop=Mock(), composition=Mock())
+            candidate.assert_not_called()

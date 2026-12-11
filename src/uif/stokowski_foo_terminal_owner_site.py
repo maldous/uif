@@ -23,6 +23,14 @@ class FooTerminalOwnerEvidence:
     read_deployed_acceptance: object
 
 
+@dataclass(frozen=True)
+class FooTerminalPolicySelection:
+    directory: Path
+    selected_sha256: str
+    installation_sha256: str
+
+
+
 def bind_foo_terminal_original_journal(directory):
     require(isinstance(directory, Path) and directory.is_absolute() and '..' not in directory.parts,
             'foo_terminal_owner_journal')
@@ -49,14 +57,25 @@ def bind_foo_terminal_owner_site(*, evidence, publication, candidate_site):
             and type(evidence.linear_reader) is LinearClient
             and evidence.linear_reader.endpoint == _LINEAR
             and callable(candidate_site), 'foo_terminal_owner_site_enrollment')
+    read_journal = bind_foo_terminal_original_journal(evidence.journal)
+    resolve_policy = evidence.resolve_policy
+    policy_selection = None
+    if type(resolve_policy) is FooTerminalPolicySelection:
+        from .stokowski_foo_linear_terminal_policy import bind_foo_linear_terminal_policy
+
+        policy_selection = resolve_policy
+        _, resolve_policy = bind_foo_linear_terminal_policy(directory=policy_selection.directory,
+            selected_sha256=policy_selection.selected_sha256, installation_sha256=policy_selection.installation_sha256,
+            project_id=evidence.project_id, team_id=evidence.team_id, read_journal=read_journal)
     read = bind_foo_retired_owner_inputs(publication=publication, query_owner=evidence.linear_reader._graphql,
-        project_id=evidence.project_id, team_id=evidence.team_id, resolve_policy=evidence.resolve_policy,
-        read_journal=bind_foo_terminal_original_journal(evidence.journal),
-        read_deployed_acceptance=evidence.read_deployed_acceptance)
+        project_id=evidence.project_id, team_id=evidence.team_id, resolve_policy=resolve_policy,
+        read_journal=read_journal, read_deployed_acceptance=evidence.read_deployed_acceptance)
 
     def selected(*, assembly, stop, composition):
         from .stokowski_foo_normal_terminal_transport import bind_foo_native_retired_terminal_ingress
 
+        require(policy_selection is None or policy_selection.installation_sha256 == assembly.installation_sha256,
+                'foo_terminal_owner_site_installation')
         inputs = candidate_site(assembly=assembly, stop=stop, composition=composition)
 
         def native(hint):
