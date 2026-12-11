@@ -1,0 +1,1272 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "sourceCommit": "ca3a1f446caef27355e38af376f4f97ec77e6a4e",
+  "execution": "Isolated JavaScript exhaustive finite-domain interpretation; engine version unavailable",
+  "result": {
+    "candidateRevision": "v1.0-rc4.2-proposed",
+    "signature": {
+      "Namespace": [
+        "N"
+      ],
+      "Partition": [
+        "P",
+        "Q"
+      ],
+      "RecordKind": [
+        "Instance",
+        "Assessment"
+      ],
+      "LogicalId": [
+        "person"
+      ],
+      "RevisionId": [
+        "r1",
+        "r2"
+      ],
+      "Type": [
+        "Person"
+      ],
+      "Feature": [
+        "score"
+      ],
+      "Value": [
+        0,
+        1
+      ],
+      "Instant": [
+        1,
+        2,
+        3
+      ],
+      "Sequence": [
+        1,
+        2
+      ],
+      "Principal": [
+        "observer",
+        "assessor",
+        "prior"
+      ],
+      "Action": [
+        "read",
+        "admit"
+      ],
+      "PolicyEffect": [
+        "permit",
+        "deny"
+      ],
+      "Applicability": [
+        "true",
+        "false",
+        "unknown"
+      ],
+      "Support": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "Facet": [
+        "existence",
+        "payload"
+      ],
+      "Claim": [
+        "quality"
+      ],
+      "Criterion": [
+        "scoreIsOne"
+      ],
+      "Decision": [
+        "pass",
+        "fail",
+        "unknown",
+        "conflict"
+      ],
+      "Mode": [
+        "seed",
+        "evolution"
+      ]
+    },
+    "domains": {
+      "firstValue": [
+        0,
+        1
+      ],
+      "secondValue": [
+        0,
+        1
+      ],
+      "watermark": [
+        1,
+        2
+      ],
+      "knownAt": [
+        1,
+        2
+      ],
+      "validAt": [
+        1,
+        2,
+        3
+      ],
+      "partition": [
+        "P",
+        "Q"
+      ],
+      "grantRead": [
+        false,
+        true
+      ],
+      "grantAdmit": [
+        false,
+        true
+      ],
+      "policyEffect": [
+        "permit",
+        "deny"
+      ],
+      "policyApplicability": [
+        "true",
+        "false",
+        "unknown"
+      ],
+      "policyComplete": [
+        false,
+        true
+      ],
+      "evidenceIndependent": [
+        false,
+        true
+      ],
+      "evidenceVerified": [
+        false,
+        true
+      ],
+      "coverageSubmitted": [
+        "exact",
+        "missing"
+      ],
+      "mode": [
+        "seed",
+        "evolution"
+      ],
+      "priorTrusted": [
+        false,
+        true
+      ],
+      "seedTrusted": [
+        false,
+        true
+      ],
+      "releaseExistence": [
+        false,
+        true
+      ],
+      "releasePayload": [
+        false,
+        true
+      ]
+    },
+    "formalSemantics": [
+      "Visible(r,w) iff r.seq<=w.watermark and r.recordedAt<=w.knownAt.",
+      "Suppressed(r,w) iff some visible replacement names r and effective boundary<=validAt.",
+      "Active(r,w) iff visible, in exact partition, valid at time and not suppressed.",
+      "Assessment derives status and exact criterion subject from active revision and independently fixed evidence facts; coverage requires nonempty exact required population and passing determination.",
+      "Admission iff active, complete passing coverage, competent admit grant, exact qualified policy, and independently fixed seed XOR prior evolution authority.",
+      "Internal projection preserves frame and exact visible records; observer projection is separately authorized and may deliberately lose information.",
+      "Observer equivalence partitions worlds by fixed public frame and independently released input observations. Compare each member to representative; by equality transitivity this covers every pair in class."
+    ],
+    "scope": "Single finite many-sorted history/selection/value/support/assurance/authority/projection/disclosure theory. One logical subject, two immutable revisions, two partitions, one concrete Person type and score feature, one policy, one criterion, one claim, one public observation slot, two facets. Journal metadata, replacement authorization and trust facts assumed in finite profile; no full record population, arbitrary nested values, signature verification, grant delegation, quantified inference or complete normative translation. Evidence booleans denote independently fixed facts, not verified operational evidence. All claims conditional on definitions and finite bounds. Not independent assessment.",
+    "stats": {
+      "worlds": 1179648,
+      "accepted": 320,
+      "obligations": 16,
+      "entailed": 16,
+      "observerClasses": 2314,
+      "observerComparisons": 1177334,
+      "observerMismatches": 0,
+      "projectionClasses": 72,
+      "projectionComparisons": 1179576,
+      "projectionMismatches": 0,
+      "challenges": 4,
+      "refuted": 4
+    },
+    "firstAccepted": {
+      "world": {
+        "firstValue": 0,
+        "secondValue": 1,
+        "watermark": 2,
+        "knownAt": 1,
+        "validAt": 2,
+        "partition": "P",
+        "grantRead": false,
+        "grantAdmit": true,
+        "policyEffect": "permit",
+        "policyApplicability": "true",
+        "policyComplete": true,
+        "evidenceIndependent": true,
+        "evidenceVerified": true,
+        "coverageSubmitted": "exact",
+        "mode": "seed",
+        "priorTrusted": false,
+        "seedTrusted": true,
+        "releaseExistence": false,
+        "releasePayload": false
+      },
+      "active": [
+        "N",
+        "Instance",
+        "person",
+        "r2"
+      ],
+      "assessment": "pass",
+      "coverage": true,
+      "accepted": true,
+      "observation": {
+        "existence": {
+          "status": "withheld"
+        },
+        "payload": {
+          "status": "withheld"
+        }
+      }
+    },
+    "obligations": [
+      {
+        "id": "F01",
+        "contracts": [
+          "C01",
+          "C26",
+          "C34"
+        ],
+        "claim": "distinct revision identity",
+        "premise": "true",
+        "premiseCount": 1179648,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": false,
+            "evidenceIndependent": false,
+            "evidenceVerified": false,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r1"
+          ],
+          "assessment": "unknown",
+          "coverage": false,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F02",
+        "contracts": [
+          "C15",
+          "C44"
+        ],
+        "claim": "equal-time later revision invisible under watermark one",
+        "premise": "watermark=1",
+        "premiseCount": 589824,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": false,
+            "evidenceIndependent": false,
+            "evidenceVerified": false,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r1"
+          ],
+          "assessment": "unknown",
+          "coverage": false,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F03",
+        "contracts": [
+          "C24",
+          "C50"
+        ],
+        "claim": "no predecessor resurrection after visible replacement expires",
+        "premise": "watermark=2 and validAt=3",
+        "premiseCount": 196608,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 2,
+            "knownAt": 1,
+            "validAt": 3,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": false,
+            "evidenceIndependent": false,
+            "evidenceVerified": false,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": null,
+          "assessment": "unknown",
+          "coverage": false,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F04",
+        "contracts": [
+          "C34",
+          "C04"
+        ],
+        "claim": "partition cannot resolve other partition",
+        "premise": "partition=Q",
+        "premiseCount": 589824,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "Q",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": false,
+            "evidenceIndependent": false,
+            "evidenceVerified": false,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": null,
+          "assessment": "unknown",
+          "coverage": false,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F05",
+        "contracts": [
+          "C18",
+          "C31"
+        ],
+        "claim": "absence of selected fact is known zero support, not false",
+        "premise": "no active selection",
+        "premiseCount": 688128,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "Q",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": false,
+            "evidenceIndependent": false,
+            "evidenceVerified": false,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": null,
+          "assessment": "unknown",
+          "coverage": false,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F06",
+        "contracts": [
+          "C09",
+          "C17",
+          "C45"
+        ],
+        "claim": "passing coverage entails nonempty exact selected criterion and current verified independent evidence",
+        "premise": "coverage pass",
+        "premiseCount": 30720,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 1,
+            "watermark": 2,
+            "knownAt": 1,
+            "validAt": 2,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": false,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r2"
+          ],
+          "assessment": "pass",
+          "coverage": true,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F07",
+        "contracts": [
+          "C09",
+          "C45"
+        ],
+        "claim": "missing exact criterion cannot pass",
+        "premise": "submitted missing",
+        "premiseCount": 589824,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": false,
+            "evidenceIndependent": false,
+            "evidenceVerified": false,
+            "coverageSubmitted": "missing",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r1"
+          ],
+          "assessment": "unknown",
+          "coverage": false,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F08",
+        "contracts": [
+          "C13",
+          "C17",
+          "C37"
+        ],
+        "claim": "evolution acceptance requires prior trust and forbids seed bypass",
+        "premise": "accepted evolution",
+        "premiseCount": 160,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 1,
+            "watermark": 2,
+            "knownAt": 1,
+            "validAt": 2,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "evolution",
+            "priorTrusted": true,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r2"
+          ],
+          "assessment": "pass",
+          "coverage": true,
+          "accepted": true,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F09",
+        "contracts": [
+          "C13",
+          "C17"
+        ],
+        "claim": "initial acceptance requires seed trust and no prior authority",
+        "premise": "accepted seed",
+        "premiseCount": 160,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 1,
+            "watermark": 2,
+            "knownAt": 1,
+            "validAt": 2,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": true,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r2"
+          ],
+          "assessment": "pass",
+          "coverage": true,
+          "accepted": true,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F10",
+        "contracts": [
+          "C38",
+          "C47"
+        ],
+        "claim": "unknown applicability cannot authorize admission",
+        "premise": "unknown policy applicability",
+        "premiseCount": 393216,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "permit",
+            "policyApplicability": "unknown",
+            "policyComplete": false,
+            "evidenceIndependent": false,
+            "evidenceVerified": false,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r1"
+          ],
+          "assessment": "unknown",
+          "coverage": false,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F11",
+        "contracts": [
+          "C38",
+          "C47"
+        ],
+        "claim": "denial cannot authorize admission",
+        "premise": "known applicable deny",
+        "premiseCount": 196608,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "deny",
+            "policyApplicability": "true",
+            "policyComplete": false,
+            "evidenceIndependent": false,
+            "evidenceVerified": false,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r1"
+          ],
+          "assessment": "unknown",
+          "coverage": false,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F12",
+        "contracts": [
+          "C17",
+          "C45"
+        ],
+        "claim": "admission implies selected current qualifying value, exact coverage and competent grant",
+        "premise": "accepted",
+        "premiseCount": 320,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 1,
+            "watermark": 2,
+            "knownAt": 1,
+            "validAt": 2,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": true,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r2"
+          ],
+          "assessment": "pass",
+          "coverage": true,
+          "accepted": true,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F13",
+        "contracts": [
+          "C51"
+        ],
+        "claim": "unreleased existence and payload produce invariant withheld result",
+        "premise": "no release of existence",
+        "premiseCount": 1155072,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": false,
+            "evidenceIndependent": false,
+            "evidenceVerified": false,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r1"
+          ],
+          "assessment": "unknown",
+          "coverage": false,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F14",
+        "contracts": [
+          "C51"
+        ],
+        "claim": "unreleased payload never observable",
+        "premise": "no release payload",
+        "premiseCount": 589824,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": false,
+            "evidenceIndependent": false,
+            "evidenceVerified": false,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r1"
+          ],
+          "assessment": "unknown",
+          "coverage": false,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F15",
+        "contracts": [
+          "C27"
+        ],
+        "claim": "inverse preserves exact historical selection, frame and typed values",
+        "premise": "all worlds",
+        "premiseCount": 1179648,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": false,
+            "evidenceIndependent": false,
+            "evidenceVerified": false,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r1"
+          ],
+          "assessment": "unknown",
+          "coverage": false,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "F16",
+        "contracts": [
+          "C51",
+          "C38"
+        ],
+        "claim": "semantic admission does not confer read release",
+        "premise": "accepted but read grant false",
+        "premiseCount": 160,
+        "counterexampleCount": 0,
+        "premiseWitness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 1,
+            "watermark": 2,
+            "knownAt": 1,
+            "validAt": 2,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": true,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r2"
+          ],
+          "assessment": "pass",
+          "coverage": true,
+          "accepted": true,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        },
+        "countermodel": null,
+        "entailed": true
+      }
+    ],
+    "adversarialConjectures": [
+      {
+        "id": "X01",
+        "claim": "valid prior assessment always implies present acceptance",
+        "premiseCount": 589824,
+        "counterexampleCount": 589536,
+        "firstCountermodel": {
+          "world": {
+            "firstValue": 1,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": false,
+            "evidenceIndependent": false,
+            "evidenceVerified": false,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r1"
+          ],
+          "assessment": "unknown",
+          "coverage": false,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        }
+      },
+      {
+        "id": "X02",
+        "claim": "internal acceptance implies observer disclosure",
+        "premiseCount": 320,
+        "counterexampleCount": 280,
+        "firstCountermodel": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 1,
+            "watermark": 2,
+            "knownAt": 1,
+            "validAt": 2,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": true,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r2"
+          ],
+          "assessment": "pass",
+          "coverage": true,
+          "accepted": true,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        }
+      },
+      {
+        "id": "X03",
+        "claim": "visible historical revision always remains active",
+        "premiseCount": 1179648,
+        "counterexampleCount": 786432,
+        "firstCountermodel": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "Q",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": false,
+            "evidenceIndependent": false,
+            "evidenceVerified": false,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": null,
+          "assessment": "unknown",
+          "coverage": false,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        }
+      },
+      {
+        "id": "X04",
+        "claim": "projection that retains only value preserves revision identity",
+        "premiseCount": 491520,
+        "counterexampleCount": 98304,
+        "firstCountermodel": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 2,
+            "knownAt": 1,
+            "validAt": 2,
+            "partition": "P",
+            "grantRead": false,
+            "grantAdmit": false,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": false,
+            "evidenceIndependent": false,
+            "evidenceVerified": false,
+            "coverageSubmitted": "exact",
+            "mode": "seed",
+            "priorTrusted": false,
+            "seedTrusted": false,
+            "releaseExistence": false,
+            "releasePayload": false
+          },
+          "active": [
+            "N",
+            "Instance",
+            "person",
+            "r2"
+          ],
+          "assessment": "unknown",
+          "coverage": false,
+          "accepted": false,
+          "observation": {
+            "existence": {
+              "status": "withheld"
+            },
+            "payload": {
+              "status": "withheld"
+            }
+          }
+        }
+      }
+    ],
+    "lossyProjectionCounterexample": {
+      "sameValue": true,
+      "differentRevision": true,
+      "left": [
+        "N",
+        "Instance",
+        "person",
+        "r1"
+      ],
+      "right": [
+        "N",
+        "Instance",
+        "person",
+        "r2"
+      ]
+    },
+    "conditionalDerivations": [
+      "For each admitted world, coverage definition yields exact nonempty matching population and passing assessment, while assessment definition yields active value one and established evidence facts; conjunction with grant and selected trust follows acceptance definition.",
+      "For fixed observer frame and allowed release facts, existence and payload output each depend only on released source components, or are constant withheld. Equality on those components implies equal outputs by congruence. This does not establish full C51 facets or channels.",
+      "For finite histories of declared product shape, inverse reconstructs each identity component, field and ordered revision list; selected active identity resolves uniquely within that list by construction. Both inverse laws follow for the image domain. Whole catalogue correspondence remains open."
+    ]
+  }
+}
