@@ -1,0 +1,2879 @@
+{
+  "candidateBlob": "96cf63f8cf488f2014f8699e4748f4c480988cea",
+  "warrantsBlob": "ddd4d70b3347b00471e359a6dbc081065c78e13d",
+  "sourceCommit": "c945d584866bbff9b243108ad380e98de9875018",
+  "execution": "Isolated JavaScript execution; engine version unavailable",
+  "result": {
+    "scope": "Bounded replacement oracle for E19/E20 gaps and additional C38 priority tie issue. Typed key identities are synthetic structural Values with canonical equality; full Value semantics and all nested structures not established. The MapEntry key/value field path convention is a qualification interpretation of existing declarations, not a change to normative candidate. Journal and trust fixtures are independent assumptions, not proof of operational trust. All 52 parent warrants remain open.",
+    "stats": {
+      "checks": 18,
+      "passed": 18,
+      "failed": [],
+      "countedCases": 1677,
+      "carrierRequirements": 52,
+      "carrierChecks": 265,
+      "parentWarrantsQualified": 0
+    },
+    "tests": [
+      {
+        "id": "C45.1",
+        "description": "Known applicable passes and independently excluded instance",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "C45.2",
+        "description": "Exhaustive instance/application/proof/partition substitutions",
+        "actual": [],
+        "expected": [],
+        "cases": 72,
+        "pass": true
+      },
+      {
+        "id": "C45.3",
+        "description": "Duplicate and omitted instance rejected",
+        "actual": [
+          false,
+          false
+        ],
+        "expected": [
+          false,
+          false
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "C46.1",
+        "description": "Existing vocabulary supports MapEntry.key and MapEntry.value branch selectors",
+        "actual": [
+          [
+            [
+              "key",
+              "Value"
+            ],
+            [
+              "value",
+              "Value"
+            ]
+          ],
+          true,
+          true,
+          "Value"
+        ],
+        "expected": [
+          [
+            [
+              "key",
+              "Value"
+            ],
+            [
+              "value",
+              "Value"
+            ]
+          ],
+          true,
+          true,
+          "Value"
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "C46.2",
+        "description": "Every reference in map keys, values, bags, sets and lists preserved",
+        "actual": [
+          8,
+          8,
+          false
+        ],
+        "expected": [
+          8,
+          8,
+          false
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "C46.3",
+        "description": "Unordered collection permutations retain identical typed occurrence sets",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "C46.4",
+        "description": "Same reference in key and value has two distinguishable paths",
+        "actual": [
+          2,
+          false
+        ],
+        "expected": [
+          2,
+          false
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "C46.5",
+        "description": "Typed selectors have appropriate components",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "C47.1",
+        "description": "Policy revision payload replacement and omission blocked",
+        "actual": [
+          false,
+          false
+        ],
+        "expected": [
+          false,
+          false
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "C47.2",
+        "description": "Complete policy selection denies irrespective of order",
+        "actual": [
+          {
+            "admitted": false,
+            "decision": "deny"
+          },
+          {
+            "admitted": false,
+            "decision": "deny"
+          }
+        ],
+        "expected": [
+          {
+            "admitted": false,
+            "decision": "deny"
+          },
+          {
+            "admitted": false,
+            "decision": "deny"
+          }
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "C47.3",
+        "description": "Unknown applicability ties or outranks even known deny",
+        "actual": [],
+        "expected": [],
+        "cases": 36,
+        "pass": true
+      },
+      {
+        "id": "C50.1",
+        "description": "Incomplete and mutated populations rejected",
+        "actual": [
+          false,
+          false
+        ],
+        "expected": [
+          false,
+          false
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "C50.2",
+        "description": "Historical correction, old view and no resurrection",
+        "actual": [
+          "fail",
+          "pass",
+          "unknown"
+        ],
+        "expected": [
+          "fail",
+          "pass",
+          "unknown"
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "C50.3",
+        "description": "Conflict and unauthorised replacement preserved",
+        "actual": [
+          "conflict",
+          false
+        ],
+        "expected": [
+          "conflict",
+          false
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "C50.4",
+        "description": "Complete view/population/valid-time Cartesian grid",
+        "actual": [],
+        "expected": [],
+        "cases": 1188,
+        "pass": true
+      },
+      {
+        "id": "A08.1",
+        "description": "Exact requirement population",
+        "actual": true,
+        "expected": true,
+        "cases": 52,
+        "pass": true
+      },
+      {
+        "id": "A08.2",
+        "description": "Reconciled carrier checks",
+        "actual": [],
+        "expected": [],
+        "cases": 265,
+        "pass": true
+      },
+      {
+        "id": "A08.3",
+        "description": "All cited contract IDs exist",
+        "actual": true,
+        "expected": true,
+        "cases": 52,
+        "pass": true
+      }
+    ],
+    "witness": {
+      "fixed": [
+        {
+          "key": [
+            "Control@1",
+            "a",
+            "P",
+            "B",
+            "X",
+            [
+              0,
+              10
+            ]
+          ],
+          "spec": "s1",
+          "criterion": "a1",
+          "applicable": true,
+          "assessment": "a-pass"
+        },
+        {
+          "key": [
+            "Control@1",
+            "b",
+            "P",
+            "B",
+            "X",
+            [
+              0,
+              10
+            ]
+          ],
+          "spec": "s1",
+          "criterion": "b1",
+          "applicable": false,
+          "exclusion": "b-exclusion"
+        }
+      ],
+      "good": [
+        {
+          "key": [
+            "Control@1",
+            "a",
+            "P",
+            "B",
+            "X",
+            [
+              0,
+              10
+            ]
+          ],
+          "spec": "s1",
+          "criterion": "a1",
+          "kind": "pass",
+          "proof": "a-pass"
+        },
+        {
+          "key": [
+            "Control@1",
+            "b",
+            "P",
+            "B",
+            "X",
+            [
+              0,
+              10
+            ]
+          ],
+          "spec": "s1",
+          "criterion": "b1",
+          "kind": "excluded",
+          "proof": "b-exclusion"
+        }
+      ],
+      "tree": {
+        "tag": "record",
+        "fields": {
+          "map": {
+            "tag": "map",
+            "entries": [
+              [
+                {
+                  "tag": "ref",
+                  "target": "r1"
+                },
+                {
+                  "tag": "bag",
+                  "items": [
+                    {
+                      "tag": "ref",
+                      "target": "r2"
+                    },
+                    {
+                      "tag": "ref",
+                      "target": "r2"
+                    }
+                  ]
+                }
+              ],
+              [
+                {
+                  "tag": "ref",
+                  "target": "r2"
+                },
+                {
+                  "tag": "set",
+                  "items": [
+                    {
+                      "tag": "ref",
+                      "target": "r1"
+                    },
+                    {
+                      "tag": "ref",
+                      "target": "r3"
+                    }
+                  ]
+                }
+              ]
+            ]
+          },
+          "list": {
+            "tag": "list",
+            "items": [
+              {
+                "tag": "ref",
+                "target": "r1"
+              },
+              {
+                "tag": "ref",
+                "target": "r1"
+              }
+            ]
+          },
+          "metadata": {
+            "tag": "metadata",
+            "target": "ignored"
+          }
+        }
+      },
+      "occ": [
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "list"
+            },
+            {
+              "kind": "listIndex",
+              "index": 0
+            }
+          ],
+          "target": "r1"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "list"
+            },
+            {
+              "kind": "listIndex",
+              "index": 1
+            }
+          ],
+          "target": "r1"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "map"
+            },
+            {
+              "kind": "mapKey",
+              "key": {
+                "tag": "ref",
+                "target": "r1"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "key"
+            }
+          ],
+          "target": "r1"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "map"
+            },
+            {
+              "kind": "mapKey",
+              "key": {
+                "tag": "ref",
+                "target": "r1"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "value"
+            },
+            {
+              "kind": "bagOccurrence",
+              "key": {
+                "tag": "ref",
+                "target": "r2"
+              },
+              "index": 0
+            }
+          ],
+          "target": "r2"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "map"
+            },
+            {
+              "kind": "mapKey",
+              "key": {
+                "tag": "ref",
+                "target": "r1"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "value"
+            },
+            {
+              "kind": "bagOccurrence",
+              "key": {
+                "tag": "ref",
+                "target": "r2"
+              },
+              "index": 1
+            }
+          ],
+          "target": "r2"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "map"
+            },
+            {
+              "kind": "mapKey",
+              "key": {
+                "tag": "ref",
+                "target": "r2"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "key"
+            }
+          ],
+          "target": "r2"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "map"
+            },
+            {
+              "kind": "mapKey",
+              "key": {
+                "tag": "ref",
+                "target": "r2"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "value"
+            },
+            {
+              "kind": "setElement",
+              "key": {
+                "tag": "ref",
+                "target": "r1"
+              }
+            }
+          ],
+          "target": "r1"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "map"
+            },
+            {
+              "kind": "mapKey",
+              "key": {
+                "tag": "ref",
+                "target": "r2"
+              }
+            },
+            {
+              "kind": "field",
+              "name": "value"
+            },
+            {
+              "kind": "setElement",
+              "key": {
+                "tag": "ref",
+                "target": "r3"
+              }
+            }
+          ],
+          "target": "r3"
+        }
+      ],
+      "trusted": [
+        {
+          "revision": "p1@1",
+          "combiner": "explicitPriority",
+          "rules": [
+            {
+              "id": "r1",
+              "applicable": true,
+              "decision": "permit",
+              "priority": 1
+            }
+          ]
+        },
+        {
+          "revision": "p2@1",
+          "combiner": "denyOverrides",
+          "rules": [
+            {
+              "id": "r2",
+              "applicable": true,
+              "decision": "deny",
+              "priority": 0
+            }
+          ]
+        }
+      ],
+      "j": [
+        {
+          "id": "d1",
+          "key": [
+            "subject",
+            "evidence",
+            "criterion",
+            "X",
+            "B",
+            "procedure",
+            "trust"
+          ],
+          "seq": 1,
+          "recorded": 1,
+          "assessed": 1,
+          "valid": [
+            1,
+            10
+          ],
+          "result": "pass",
+          "supersedes": [],
+          "authorised": true
+        },
+        {
+          "id": "d2",
+          "key": [
+            "subject",
+            "evidence",
+            "criterion",
+            "X",
+            "B",
+            "procedure",
+            "trust"
+          ],
+          "seq": 2,
+          "recorded": 6,
+          "assessed": 2,
+          "valid": [
+            2,
+            7
+          ],
+          "result": "fail",
+          "supersedes": [
+            "d1"
+          ],
+          "boundary": 2,
+          "authorised": true
+        }
+      ]
+    },
+    "corrected": [
+      {
+        "id": "SEM-001",
+        "checks": [
+          {
+            "key": "Envelope.logicalId",
+            "priorExpected": "Identifier",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "Envelope.revisionId",
+            "priorExpected": "Identifier",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "Envelope.namespace",
+            "priorExpected": "Namespace",
+            "expected": "Namespace",
+            "actual": "Namespace",
+            "pass": true
+          },
+          {
+            "key": "Revision.subjectId",
+            "priorExpected": "Identifier",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "Revision.edition",
+            "priorExpected": "Identifier",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "SEM-002",
+        "checks": [
+          {
+            "key": "AttributeDefinition.domain",
+            "priorExpected": "ValueDomain",
+            "expected": "ValueDomain",
+            "actual": "ValueDomain",
+            "pass": true
+          },
+          {
+            "key": "AttributeDefinition.min",
+            "priorExpected": "Integer",
+            "expected": "Integer",
+            "actual": "Integer",
+            "pass": true
+          },
+          {
+            "key": "AttributeDefinition.max",
+            "priorExpected": "Bound",
+            "expected": "Bound",
+            "actual": "Bound",
+            "pass": true
+          },
+          {
+            "key": "AttributeDefinition.applicability",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "ReferenceContract.target",
+            "priorExpected": "TypeDefinition",
+            "expected": "TypeDefinition",
+            "actual": "TypeDefinition",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "SEM-003",
+        "checks": [
+          {
+            "key": "Relation.type",
+            "priorExpected": "RelationType",
+            "expected": "RelationType",
+            "actual": "RelationType",
+            "pass": true
+          },
+          {
+            "key": "RoleDefinition.owner",
+            "priorExpected": "RelationType",
+            "expected": "RelationType",
+            "actual": "RelationType",
+            "pass": true
+          },
+          {
+            "key": "RoleBinding.owner",
+            "priorExpected": "Relation",
+            "expected": "Relation",
+            "actual": "Relation",
+            "pass": true
+          },
+          {
+            "key": "RoleBinding.role",
+            "priorExpected": "RoleDefinition",
+            "expected": "RoleDefinition",
+            "actual": "RoleDefinition",
+            "pass": true
+          },
+          {
+            "key": "RoleBinding.participant",
+            "priorExpected": "TypedReference",
+            "expected": "TypedReference",
+            "actual": "TypedReference",
+            "pass": true
+          },
+          {
+            "key": "RoleBinding.position",
+            "priorExpected": "Integer",
+            "expected": "Integer",
+            "actual": "Integer",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "SEM-004",
+        "checks": [
+          {
+            "key": "Schema.rootType",
+            "priorExpected": "TypeDefinition",
+            "expected": "TypeDefinition",
+            "actual": "TypeDefinition",
+            "pass": true
+          },
+          {
+            "key": "Assertion.proposition",
+            "priorExpected": "Proposition",
+            "expected": "Proposition",
+            "actual": "Proposition",
+            "pass": true
+          },
+          {
+            "key": "Assertion.polarity",
+            "priorExpected": "Polarity",
+            "expected": "Polarity",
+            "actual": "Polarity",
+            "pass": true
+          },
+          {
+            "key": "Assertion.context",
+            "priorExpected": "Context",
+            "expected": "Context",
+            "actual": "Context",
+            "pass": true
+          },
+          {
+            "key": "Observation.subject",
+            "priorExpected": "TypedReference",
+            "expected": "TypedReference",
+            "actual": "TypedReference",
+            "pass": true
+          },
+          {
+            "key": "Observation.baseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "SEM-005",
+        "checks": [
+          {
+            "key": "ValueDomain.sort",
+            "priorExpected": "ValueSort",
+            "expected": "ValueSort",
+            "actual": "ValueSort",
+            "pass": true
+          },
+          {
+            "key": "Assertion.polarity",
+            "priorExpected": "Polarity",
+            "expected": "Polarity",
+            "actual": "Polarity",
+            "pass": true
+          },
+          {
+            "key": "Criterion.applicability",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Assessment.disposition",
+            "priorExpected": "AssessmentDisposition",
+            "expected": "AssessmentDisposition",
+            "actual": "AssessmentDisposition",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "SEM-006",
+        "checks": [
+          {
+            "key": "Import.target",
+            "priorExpected": "Package",
+            "expected": "Package",
+            "actual": "Package",
+            "pass": true
+          },
+          {
+            "key": "Package.version",
+            "priorExpected": "Text",
+            "expected": "Text",
+            "actual": "Text",
+            "pass": true
+          },
+          {
+            "key": "ExtensionProfile.imports",
+            "priorExpected": "Import",
+            "expected": "Import",
+            "actual": "Import",
+            "pass": true
+          },
+          {
+            "key": "Migration.from",
+            "priorExpected": "Schema",
+            "expected": "Schema",
+            "actual": "Schema",
+            "pass": true
+          },
+          {
+            "key": "Migration.to",
+            "priorExpected": "Schema",
+            "expected": "Schema",
+            "actual": "Schema",
+            "pass": true
+          },
+          {
+            "key": "Migration.compatibility",
+            "priorExpected": "CompatibilityDisposition",
+            "expected": "CompatibilityDisposition",
+            "actual": "CompatibilityDisposition",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "SEM-007",
+        "checks": [
+          {
+            "key": "Package.version",
+            "priorExpected": "Text",
+            "expected": "Text",
+            "actual": "Text",
+            "pass": true
+          },
+          {
+            "key": "Schema.package",
+            "priorExpected": "Package",
+            "expected": "Package",
+            "actual": "Package",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.inputs",
+            "priorExpected": "Artifact",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "Artifact.digest",
+            "priorExpected": "Digest",
+            "expected": "Digest",
+            "actual": "Digest",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "SEM-008",
+        "checks": [
+          {
+            "key": "Rule.head",
+            "priorExpected": "PropositionPattern",
+            "expected": "PropositionPattern",
+            "actual": "PropositionPattern",
+            "pass": true
+          },
+          {
+            "key": "Rule.body",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Rule.stratum",
+            "priorExpected": "Integer",
+            "expected": "Integer",
+            "actual": "Integer",
+            "pass": true
+          },
+          {
+            "key": "Rule.completeness",
+            "priorExpected": "Completeness",
+            "expected": "Completeness",
+            "actual": "Completeness",
+            "pass": true
+          },
+          {
+            "key": "Rule.evaluationBudget",
+            "priorExpected": "Integer",
+            "expected": "Integer",
+            "actual": "Integer",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "SEM-009",
+        "checks": [
+          {
+            "key": "Completeness.dataset",
+            "priorExpected": "TypedReference",
+            "expected": "TypedReference",
+            "actual": "TypedReference",
+            "pass": true
+          },
+          {
+            "key": "Completeness.predicates",
+            "priorExpected": "Predicate",
+            "expected": "Predicate",
+            "actual": "Predicate",
+            "pass": true
+          },
+          {
+            "key": "Completeness.baseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Completeness.scope",
+            "priorExpected": "Scope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "Completeness.valid",
+            "priorExpected": "Interval",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          },
+          {
+            "key": "Completeness.evidence",
+            "priorExpected": "Evidence",
+            "expected": "Evidence",
+            "actual": "Evidence",
+            "pass": true
+          },
+          {
+            "key": "Completeness.coverage",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "SEM-010",
+        "checks": [
+          {
+            "key": "BaselineMember.baseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "BaselineMember.revision",
+            "priorExpected": "Revision",
+            "expected": "Revision",
+            "actual": "Revision",
+            "pass": true
+          },
+          {
+            "key": "BaselineMember.partition",
+            "priorExpected": "Scope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "Revision.supersedes",
+            "priorExpected": "Revision",
+            "expected": "Revision",
+            "actual": "Revision",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "MUT-001",
+        "checks": [
+          {
+            "key": "Transformation.subjectType",
+            "priorExpected": "TypeDefinition",
+            "expected": "TypeDefinition",
+            "actual": "TypeDefinition",
+            "pass": true
+          },
+          {
+            "key": "Transformation.sourcePredicate",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Transformation.targetPredicate",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Transformation.action",
+            "priorExpected": "Action",
+            "expected": "Action",
+            "actual": "Action",
+            "pass": true
+          },
+          {
+            "key": "Transformation.effect",
+            "priorExpected": "EffectSpecification",
+            "expected": "EffectSpecification",
+            "actual": "EffectSpecification",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "MUT-002",
+        "checks": [
+          {
+            "key": "Transformation.preconditions",
+            "priorExpected": "Constraint",
+            "expected": "Constraint",
+            "actual": "Constraint",
+            "pass": true
+          },
+          {
+            "key": "Transformation.invariants",
+            "priorExpected": "Constraint",
+            "expected": "Constraint",
+            "actual": "Constraint",
+            "pass": true
+          },
+          {
+            "key": "Transformation.effect",
+            "priorExpected": "EffectSpecification",
+            "expected": "EffectSpecification",
+            "actual": "EffectSpecification",
+            "pass": true
+          },
+          {
+            "key": "Transition.guard",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Transition.source",
+            "priorExpected": "State",
+            "expected": "State",
+            "actual": "State",
+            "pass": true
+          },
+          {
+            "key": "Transition.target",
+            "priorExpected": "State",
+            "expected": "State",
+            "actual": "State",
+            "pass": true
+          },
+          {
+            "key": "Transition.dimension",
+            "priorExpected": "StateDimension",
+            "expected": "StateDimension",
+            "actual": "StateDimension",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "MUT-003",
+        "checks": [
+          {
+            "key": "Acceptance.prior",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.authority",
+            "priorExpected": "Authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.trustRoot",
+            "priorExpected": "TrustRoot",
+            "expected": "TrustRoot",
+            "actual": "TrustRoot",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.assessor",
+            "priorExpected": "Principal",
+            "expected": "Principal",
+            "actual": "Principal",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.profile",
+            "priorExpected": "AdmissionProfile",
+            "expected": "AdmissionProfile",
+            "actual": "AdmissionProfile",
+            "pass": true
+          },
+          {
+            "key": "Authority.valid",
+            "priorExpected": "Interval",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "MUT-004",
+        "checks": [
+          {
+            "key": "Mutation.expectedBaseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Mutation.readSet",
+            "priorExpected": "Revision",
+            "expected": "Revision",
+            "actual": "Revision",
+            "pass": true
+          },
+          {
+            "key": "Mutation.readPredicates",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Mutation.writeSet",
+            "priorExpected": "WriteIntent",
+            "expected": "WriteIntent",
+            "actual": "WriteIntent",
+            "pass": true
+          },
+          {
+            "key": "Mutation.authority",
+            "priorExpected": "Authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Mutation.fencingToken",
+            "priorExpected": "Integer",
+            "expected": "Integer",
+            "actual": "Integer",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "MUT-005",
+        "checks": [
+          {
+            "key": "Receipt.attempt",
+            "priorExpected": "Attempt",
+            "expected": "Attempt",
+            "actual": "Attempt",
+            "pass": true
+          },
+          {
+            "key": "Receipt.commitDisposition",
+            "priorExpected": "CommitDisposition",
+            "expected": "CommitDisposition",
+            "actual": "CommitDisposition",
+            "pass": true
+          },
+          {
+            "key": "Receipt.previousBaseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Receipt.resultingBaseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Receipt.resultingRevisions",
+            "priorExpected": "Revision",
+            "expected": "Revision",
+            "actual": "Revision",
+            "pass": true
+          },
+          {
+            "key": "Integrity.subject",
+            "priorExpected": "TypedReference",
+            "expected": "TypedReference",
+            "actual": "TypedReference",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "MUT-006",
+        "checks": [
+          {
+            "key": "Operation.action",
+            "priorExpected": "Action",
+            "expected": "Action",
+            "actual": "Action",
+            "pass": true
+          },
+          {
+            "key": "Receipt.commitDisposition",
+            "priorExpected": "CommitDisposition",
+            "expected": "CommitDisposition",
+            "actual": "CommitDisposition",
+            "pass": true
+          },
+          {
+            "key": "Receipt.effectDisposition",
+            "priorExpected": "EffectDisposition",
+            "expected": "EffectDisposition",
+            "actual": "EffectDisposition",
+            "pass": true
+          },
+          {
+            "key": "Event.correlation",
+            "priorExpected": "Operation",
+            "expected": "Operation",
+            "actual": "Operation",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "MUT-007",
+        "checks": [
+          {
+            "key": "Operation.retryPolicy",
+            "priorExpected": "Policy",
+            "expected": "Policy",
+            "actual": "Policy",
+            "pass": true
+          },
+          {
+            "key": "Operation.compensates",
+            "priorExpected": "Operation",
+            "expected": "Operation",
+            "actual": "Operation",
+            "pass": true
+          },
+          {
+            "key": "Attempt.state",
+            "priorExpected": "AttemptState",
+            "expected": "AttemptState",
+            "actual": "AttemptState",
+            "pass": true
+          },
+          {
+            "key": "RecoveryPlan.baseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "RecoveryPlan.procedures",
+            "priorExpected": "Procedure",
+            "expected": "Procedure",
+            "actual": "Procedure",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "MUT-008",
+        "checks": [
+          {
+            "key": "Acceptance.profile",
+            "priorExpected": "AdmissionProfile",
+            "expected": "AdmissionProfile",
+            "actual": "AdmissionProfile",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.prior",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.bootstrapSeed",
+            "priorExpected": "BootstrapSeed",
+            "expected": "BootstrapSeed",
+            "actual": "BootstrapSeed",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.coverage",
+            "priorExpected": "CoverageAttestation",
+            "expected": "CoverageAttestation",
+            "actual": "CoverageAttestation",
+            "pass": true
+          },
+          {
+            "key": "AdmissionProfile.prior",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "WR-001",
+        "checks": [
+          {
+            "key": "BootstrapManifest.baseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.entrypoint",
+            "priorExpected": "Artifact",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.inputs",
+            "priorExpected": "Artifact",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.profile",
+            "priorExpected": "DeploymentProfile",
+            "expected": "DeploymentProfile",
+            "actual": "DeploymentProfile",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.completeness",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "WR-002",
+        "checks": [
+          {
+            "key": "DependencyBinding.owner",
+            "priorExpected": "Artifact",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "DependencyBinding.dependency",
+            "priorExpected": "Artifact",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "DependencyBinding.required",
+            "priorExpected": "Boolean",
+            "expected": "Boolean",
+            "actual": "Boolean",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.inputs",
+            "priorExpected": "Artifact",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.completeness",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "WR-003",
+        "checks": [
+          {
+            "key": "Artifact.digest",
+            "priorExpected": "Digest",
+            "expected": "Digest",
+            "actual": "Digest",
+            "pass": true
+          },
+          {
+            "key": "Artifact.locator",
+            "priorExpected": "URI",
+            "expected": "URI",
+            "actual": "URI",
+            "pass": true
+          },
+          {
+            "key": "DependencyBinding.dependency",
+            "priorExpected": "Artifact",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "BaselineMember.revision",
+            "priorExpected": "Revision",
+            "expected": "Revision",
+            "actual": "Revision",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "WR-004",
+        "checks": [
+          {
+            "key": "Environment.scope",
+            "priorExpected": "Scope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "DeploymentProfile.isolation",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "ScopeAccess.source",
+            "priorExpected": "Scope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "ScopeAccess.target",
+            "priorExpected": "Scope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "ScopeAccess.authority",
+            "priorExpected": "Authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "WR-005",
+        "checks": [
+          {
+            "key": "DeploymentProfile.dataPolicy",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "DeploymentProfile.configuration",
+            "priorExpected": "Artifact",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "ExternalReference.subject",
+            "priorExpected": "Identifier",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "Authority.actions",
+            "priorExpected": "Action",
+            "expected": "Action",
+            "actual": "Action",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "WR-006",
+        "checks": [
+          {
+            "key": "Capability.input",
+            "priorExpected": "Schema",
+            "expected": "Schema",
+            "actual": "Schema",
+            "pass": true
+          },
+          {
+            "key": "Capability.output",
+            "priorExpected": "Schema",
+            "expected": "Schema",
+            "actual": "Schema",
+            "pass": true
+          },
+          {
+            "key": "Capability.conditions",
+            "priorExpected": "Constraint",
+            "expected": "Constraint",
+            "actual": "Constraint",
+            "pass": true
+          },
+          {
+            "key": "RealisationBinding.mapping",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Transformation.requiredCapability",
+            "priorExpected": "Capability",
+            "expected": "Capability",
+            "actual": "Capability",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "WR-007",
+        "checks": [
+          {
+            "key": "FidelityProfile.preserved",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "FidelityProfile.deviations",
+            "priorExpected": "Text",
+            "expected": "Text",
+            "actual": "Text",
+            "pass": true
+          },
+          {
+            "key": "Criterion.fidelity",
+            "priorExpected": "FidelityProfile",
+            "expected": "FidelityProfile",
+            "actual": "FidelityProfile",
+            "pass": true
+          },
+          {
+            "key": "Evidence.environment",
+            "priorExpected": "Environment",
+            "expected": "Environment",
+            "actual": "Environment",
+            "pass": true
+          },
+          {
+            "key": "EvidenceApplicability.criterion",
+            "priorExpected": "Criterion",
+            "expected": "Criterion",
+            "actual": "Criterion",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "WR-008",
+        "checks": [
+          {
+            "key": "Resource.capacity",
+            "priorExpected": "Quantity",
+            "expected": "Quantity",
+            "actual": "Quantity",
+            "pass": true
+          },
+          {
+            "key": "Lease.valid",
+            "priorExpected": "Interval",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          },
+          {
+            "key": "Lease.quantity",
+            "priorExpected": "Quantity",
+            "expected": "Quantity",
+            "actual": "Quantity",
+            "pass": true
+          },
+          {
+            "key": "Lease.status",
+            "priorExpected": "LeaseStatus",
+            "expected": "LeaseStatus",
+            "actual": "LeaseStatus",
+            "pass": true
+          },
+          {
+            "key": "DeploymentProfile.teardown",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "WR-009",
+        "checks": [
+          {
+            "key": "DeploymentProfile.teardown",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Evidence.artifacts",
+            "priorExpected": "Artifact",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "Evidence.digest",
+            "priorExpected": "Digest",
+            "expected": "Digest",
+            "actual": "Digest",
+            "pass": true
+          },
+          {
+            "key": "ReferenceContract.deletion",
+            "priorExpected": "DeletionPolicy",
+            "expected": "DeletionPolicy",
+            "actual": "DeletionPolicy",
+            "pass": true
+          },
+          {
+            "key": "Artifact.availability",
+            "priorExpected": "ArtifactAvailability",
+            "expected": "ArtifactAvailability",
+            "actual": "ArtifactAvailability",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "WR-010",
+        "checks": [
+          {
+            "key": "BootstrapManifest.baseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.trustRoot",
+            "priorExpected": "TrustRoot",
+            "expected": "TrustRoot",
+            "actual": "TrustRoot",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.bootstrapSeed",
+            "priorExpected": "BootstrapSeed",
+            "expected": "BootstrapSeed",
+            "actual": "BootstrapSeed",
+            "pass": true
+          },
+          {
+            "key": "RecoveryPlan.manifest",
+            "priorExpected": "BootstrapManifest",
+            "expected": "BootstrapManifest",
+            "actual": "BootstrapManifest",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "DEL-001",
+        "checks": [
+          {
+            "key": "Obligation.subject",
+            "priorExpected": "TypedReference",
+            "expected": "TypedReference",
+            "actual": "TypedReference",
+            "pass": true
+          },
+          {
+            "key": "Obligation.baseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Obligation.stableKey",
+            "priorExpected": "Identifier",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "OriginBinding.obligation",
+            "priorExpected": "Obligation",
+            "expected": "Obligation",
+            "actual": "Obligation",
+            "pass": true
+          },
+          {
+            "key": "OriginBinding.origin",
+            "priorExpected": "Requirement/Control/Observation/ModelGap",
+            "expected": "Requirement/Control/Observation/ModelGap",
+            "actual": "Requirement/Control/Observation/ModelGap",
+            "pass": true
+          },
+          {
+            "key": "Rule.head",
+            "priorExpected": "PropositionPattern",
+            "expected": "PropositionPattern",
+            "actual": "PropositionPattern",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "DEL-002",
+        "checks": [
+          {
+            "key": "Criterion.obligation",
+            "priorExpected": "Obligation",
+            "expected": "Obligation",
+            "actual": "Obligation",
+            "pass": true
+          },
+          {
+            "key": "Criterion.predicate",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Criterion.procedures",
+            "priorExpected": "Procedure",
+            "expected": "Procedure",
+            "actual": "Procedure",
+            "pass": true
+          },
+          {
+            "key": "Criterion.specification",
+            "priorExpected": "CriterionSpecification",
+            "expected": "CriterionSpecification",
+            "actual": "CriterionSpecification",
+            "pass": true
+          },
+          {
+            "key": "Criterion.mandatory",
+            "priorExpected": "Boolean",
+            "expected": "Boolean",
+            "actual": "Boolean",
+            "pass": true
+          },
+          {
+            "key": "Criterion.applicability",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "DEL-003",
+        "checks": [
+          {
+            "key": "Projection.source",
+            "priorExpected": "TypedReference",
+            "expected": "TypedReference",
+            "actual": "TypedReference",
+            "pass": true
+          },
+          {
+            "key": "Projection.stableKey",
+            "priorExpected": "Identifier",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "Projection.targetSystem",
+            "priorExpected": "ExternalReference",
+            "expected": "ExternalReference",
+            "actual": "ExternalReference",
+            "pass": true
+          },
+          {
+            "key": "Projection.sourceRevision",
+            "priorExpected": "Revision",
+            "expected": "Revision",
+            "actual": "Revision",
+            "pass": true
+          },
+          {
+            "key": "Projection.target",
+            "priorExpected": "ExternalReference",
+            "expected": "ExternalReference",
+            "actual": "ExternalReference",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "DEL-004",
+        "checks": [
+          {
+            "key": "Operation.idempotencyKey",
+            "priorExpected": "Identifier",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "Operation.inputDigest",
+            "priorExpected": "Digest",
+            "expected": "Digest",
+            "actual": "Digest",
+            "pass": true
+          },
+          {
+            "key": "Operation.scope",
+            "priorExpected": "Scope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "Projection.stableKey",
+            "priorExpected": "Identifier",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "Projection.targetSystem",
+            "priorExpected": "ExternalReference",
+            "expected": "ExternalReference",
+            "actual": "ExternalReference",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "DEL-005",
+        "checks": [
+          {
+            "key": "EvidenceApplicability.evidence",
+            "priorExpected": "Evidence",
+            "expected": "Evidence",
+            "actual": "Evidence",
+            "pass": true
+          },
+          {
+            "key": "EvidenceApplicability.baseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "EvidenceApplicability.context",
+            "priorExpected": "Context",
+            "expected": "Context",
+            "actual": "Context",
+            "pass": true
+          },
+          {
+            "key": "EvidenceApplicability.valid",
+            "priorExpected": "Interval",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          },
+          {
+            "key": "Assessment.evidence",
+            "priorExpected": "Evidence",
+            "expected": "Evidence",
+            "actual": "Evidence",
+            "pass": true
+          },
+          {
+            "key": "Assessment.supersedes",
+            "priorExpected": "Assessment",
+            "expected": "Assessment",
+            "actual": "Assessment",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "DEL-006",
+        "checks": [
+          {
+            "key": "BaselineMember.revision",
+            "priorExpected": "Revision",
+            "expected": "Revision",
+            "actual": "Revision",
+            "pass": true
+          },
+          {
+            "key": "Revision.digest",
+            "priorExpected": "Digest",
+            "expected": "Digest",
+            "actual": "Digest",
+            "pass": true
+          },
+          {
+            "key": "Artifact.digest",
+            "priorExpected": "Digest",
+            "expected": "Digest",
+            "actual": "Digest",
+            "pass": true
+          },
+          {
+            "key": "RealisationBinding.baseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "DEL-007",
+        "checks": [
+          {
+            "key": "Acceptance.candidate",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.prior",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.authority",
+            "priorExpected": "Authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.coverage",
+            "priorExpected": "CoverageAttestation",
+            "expected": "CoverageAttestation",
+            "actual": "CoverageAttestation",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "DEL-008",
+        "checks": [
+          {
+            "key": "Capability.input",
+            "priorExpected": "Schema",
+            "expected": "Schema",
+            "actual": "Schema",
+            "pass": true
+          },
+          {
+            "key": "Transformation.requiredCapability",
+            "priorExpected": "Capability",
+            "expected": "Capability",
+            "actual": "Capability",
+            "pass": true
+          },
+          {
+            "key": "Operation.action",
+            "priorExpected": "Action",
+            "expected": "Action",
+            "actual": "Action",
+            "pass": true
+          },
+          {
+            "key": "Attempt.operation",
+            "priorExpected": "Operation",
+            "expected": "Operation",
+            "actual": "Operation",
+            "pass": true
+          },
+          {
+            "key": "Receipt.attempt",
+            "priorExpected": "Attempt",
+            "expected": "Attempt",
+            "actual": "Attempt",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "GOV-001",
+        "checks": [
+          {
+            "key": "Control.requirement",
+            "priorExpected": "Requirement",
+            "expected": "Requirement",
+            "actual": "Requirement",
+            "pass": true
+          },
+          {
+            "key": "CriterionSpecification.owner",
+            "priorExpected": "Requirement/Control/Transformation/Package/FidelityProfile/DeploymentProfile/RecoveryPlan/BootstrapManifest",
+            "expected": "Requirement/Control/Transformation/Package/FidelityProfile/DeploymentProfile/RecoveryPlan/BootstrapManifest",
+            "actual": "Requirement/Control/Transformation/Package/FidelityProfile/DeploymentProfile/RecoveryPlan/BootstrapManifest",
+            "pass": true
+          },
+          {
+            "key": "AdmissionClaim.requirement",
+            "priorExpected": "Requirement",
+            "expected": "Requirement",
+            "actual": "Requirement",
+            "pass": true
+          },
+          {
+            "key": "AdmissionClaim.criteria",
+            "priorExpected": "CriterionSpecification",
+            "expected": "CriterionSpecification",
+            "actual": "CriterionSpecification",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "GOV-002",
+        "checks": [
+          {
+            "key": "OriginBinding.origin",
+            "priorExpected": "Requirement/Control/Observation/ModelGap",
+            "expected": "Requirement/Control/Observation/ModelGap",
+            "actual": "Requirement/Control/Observation/ModelGap",
+            "pass": true
+          },
+          {
+            "key": "OriginBinding.obligation",
+            "priorExpected": "Obligation",
+            "expected": "Obligation",
+            "actual": "Obligation",
+            "pass": true
+          },
+          {
+            "key": "Criterion.obligation",
+            "priorExpected": "Obligation",
+            "expected": "Obligation",
+            "actual": "Obligation",
+            "pass": true
+          },
+          {
+            "key": "Criterion.specification",
+            "priorExpected": "CriterionSpecification",
+            "expected": "CriterionSpecification",
+            "actual": "CriterionSpecification",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "GOV-003",
+        "checks": [
+          {
+            "key": "Evidence.provenance",
+            "priorExpected": "Provenance",
+            "expected": "Provenance",
+            "actual": "Provenance",
+            "pass": true
+          },
+          {
+            "key": "Evidence.executor",
+            "priorExpected": "Principal",
+            "expected": "Principal",
+            "actual": "Principal",
+            "pass": true
+          },
+          {
+            "key": "Evidence.baseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Evidence.digest",
+            "priorExpected": "Digest",
+            "expected": "Digest",
+            "actual": "Digest",
+            "pass": true
+          },
+          {
+            "key": "Verification.integrity",
+            "priorExpected": "Integrity",
+            "expected": "Integrity",
+            "actual": "Integrity",
+            "pass": true
+          },
+          {
+            "key": "Verification.trustRoot",
+            "priorExpected": "TrustRoot",
+            "expected": "TrustRoot",
+            "actual": "TrustRoot",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "GOV-004",
+        "checks": [
+          {
+            "key": "AdmissionClaim.criteria",
+            "priorExpected": "CriterionSpecification",
+            "expected": "CriterionSpecification",
+            "actual": "CriterionSpecification",
+            "pass": true
+          },
+          {
+            "key": "CoverageAttestation.assessmentPopulation",
+            "priorExpected": "Completeness",
+            "expected": "Completeness",
+            "actual": "Completeness",
+            "pass": true
+          },
+          {
+            "key": "CriterionCoverage.assessments",
+            "priorExpected": "Assessment",
+            "expected": "Assessment",
+            "actual": "Assessment",
+            "pass": true
+          },
+          {
+            "key": "ClaimCoverage.warrant",
+            "priorExpected": "AssuranceWarrant",
+            "expected": "AssuranceWarrant",
+            "actual": "AssuranceWarrant",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.coverage",
+            "priorExpected": "CoverageAttestation",
+            "expected": "CoverageAttestation",
+            "actual": "CoverageAttestation",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "GOV-005",
+        "checks": [
+          {
+            "key": "Migration.requalification",
+            "priorExpected": "Criterion",
+            "expected": "Criterion",
+            "actual": "Criterion",
+            "pass": true
+          },
+          {
+            "key": "EvidenceApplicability.baseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "EvidenceApplicability.disposition",
+            "priorExpected": "ApplicabilityDisposition",
+            "expected": "ApplicabilityDisposition",
+            "actual": "ApplicabilityDisposition",
+            "pass": true
+          },
+          {
+            "key": "Assessment.valid",
+            "priorExpected": "Interval",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "GOV-006",
+        "checks": [
+          {
+            "key": "DeploymentProfile.isolation",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Authority.scope",
+            "priorExpected": "Scope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "FidelityProfile.preserved",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "FidelityProfile.deviations",
+            "priorExpected": "Text",
+            "expected": "Text",
+            "actual": "Text",
+            "pass": true
+          },
+          {
+            "key": "Environment.profile",
+            "priorExpected": "DeploymentProfile",
+            "expected": "DeploymentProfile",
+            "actual": "DeploymentProfile",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "GOV-007",
+        "checks": [
+          {
+            "key": "Exception.subject",
+            "priorExpected": "Requirement/Control/Criterion",
+            "expected": "Requirement/Control/Criterion",
+            "actual": "Requirement/Control/Criterion",
+            "pass": true
+          },
+          {
+            "key": "Exception.valid",
+            "priorExpected": "Interval",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          },
+          {
+            "key": "ExclusionDecision.subject",
+            "priorExpected": "AdmissionClaim/CriterionSpecification/Criterion",
+            "expected": "AdmissionClaim/CriterionSpecification/Criterion/Control",
+            "actual": "AdmissionClaim/CriterionSpecification/Criterion/Control",
+            "pass": true
+          },
+          {
+            "key": "ExclusionDecision.evidence",
+            "priorExpected": "Evidence",
+            "expected": "Evidence",
+            "actual": "Evidence",
+            "pass": true
+          },
+          {
+            "key": "ExclusionDecision.authority",
+            "priorExpected": "Authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Satisfaction.exception",
+            "priorExpected": "Exception",
+            "expected": "Exception",
+            "actual": "Exception",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "GOV-008",
+        "checks": [
+          {
+            "key": "RealisationBinding.subject",
+            "priorExpected": "TypedReference",
+            "expected": "TypedReference",
+            "actual": "TypedReference",
+            "pass": true
+          },
+          {
+            "key": "RealisationBinding.baseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.candidate",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.coverage",
+            "priorExpected": "CoverageAttestation",
+            "expected": "CoverageAttestation",
+            "actual": "CoverageAttestation",
+            "pass": true
+          },
+          {
+            "key": "AdmissionClaim.requirement",
+            "priorExpected": "Requirement",
+            "expected": "Requirement",
+            "actual": "Requirement",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "OPS-001",
+        "checks": [
+          {
+            "key": "Observation.observer",
+            "priorExpected": "Principal",
+            "expected": "Principal",
+            "actual": "Principal",
+            "pass": true
+          },
+          {
+            "key": "Observation.observedAt",
+            "priorExpected": "Instant",
+            "expected": "Instant",
+            "actual": "Instant",
+            "pass": true
+          },
+          {
+            "key": "Observation.measurement",
+            "priorExpected": "Term",
+            "expected": "Term",
+            "actual": "Term",
+            "pass": true
+          },
+          {
+            "key": "Observation.domain",
+            "priorExpected": "ValueDomain",
+            "expected": "ValueDomain",
+            "actual": "ValueDomain",
+            "pass": true
+          },
+          {
+            "key": "Criterion.independence",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "OPS-002",
+        "checks": [
+          {
+            "key": "ModelGap.classification",
+            "priorExpected": "GapKind",
+            "expected": "GapKind",
+            "actual": "GapKind",
+            "pass": true
+          },
+          {
+            "key": "ModelGap.expected",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "ModelGap.observations",
+            "priorExpected": "Observation",
+            "expected": "Observation",
+            "actual": "Observation",
+            "pass": true
+          },
+          {
+            "key": "StateSnapshot.view",
+            "priorExpected": "SnapshotView",
+            "expected": "SnapshotView",
+            "actual": "SnapshotView",
+            "pass": true
+          },
+          {
+            "key": "Capability.conditions",
+            "priorExpected": "Constraint",
+            "expected": "Constraint",
+            "actual": "Constraint",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "OPS-003",
+        "checks": [
+          {
+            "key": "Obligation.ownerScope",
+            "priorExpected": "Scope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "Transformation.policy",
+            "priorExpected": "Policy",
+            "expected": "Policy",
+            "actual": "Policy",
+            "pass": true
+          },
+          {
+            "key": "Authority.scope",
+            "priorExpected": "Scope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "Mutation.authority",
+            "priorExpected": "Authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Mutation.valid",
+            "priorExpected": "Interval",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "OPS-004",
+        "checks": [
+          {
+            "key": "Exception.subject",
+            "priorExpected": "Requirement/Control/Criterion",
+            "expected": "Requirement/Control/Criterion",
+            "actual": "Requirement/Control/Criterion",
+            "pass": true
+          },
+          {
+            "key": "Exception.authority",
+            "priorExpected": "Authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Exception.valid",
+            "priorExpected": "Interval",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          },
+          {
+            "key": "Exception.rationale",
+            "priorExpected": "Text",
+            "expected": "Text",
+            "actual": "Text",
+            "pass": true
+          },
+          {
+            "key": "Closure.exception",
+            "priorExpected": "Exception",
+            "expected": "Exception",
+            "actual": "Exception",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "OPS-005",
+        "checks": [
+          {
+            "key": "TrustRoot.anchor",
+            "priorExpected": "Artifact/ExternalReference",
+            "expected": "Artifact/ExternalReference",
+            "actual": "Artifact/ExternalReference",
+            "pass": true
+          },
+          {
+            "key": "TrustRoot.custodian",
+            "priorExpected": "Principal",
+            "expected": "Principal",
+            "actual": "Principal",
+            "pass": true
+          },
+          {
+            "key": "RecoveryPlan.baseline",
+            "priorExpected": "Baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "RecoveryPlan.manifest",
+            "priorExpected": "BootstrapManifest",
+            "expected": "BootstrapManifest",
+            "actual": "BootstrapManifest",
+            "pass": true
+          },
+          {
+            "key": "RecoveryPlan.criteria",
+            "priorExpected": "CriterionSpecification",
+            "expected": "CriterionSpecification",
+            "actual": "CriterionSpecification",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "OPS-006",
+        "checks": [
+          {
+            "key": "Capability.input",
+            "priorExpected": "Schema",
+            "expected": "Schema",
+            "actual": "Schema",
+            "pass": true
+          },
+          {
+            "key": "Capability.output",
+            "priorExpected": "Schema",
+            "expected": "Schema",
+            "actual": "Schema",
+            "pass": true
+          },
+          {
+            "key": "Capability.conditions",
+            "priorExpected": "Constraint",
+            "expected": "Constraint",
+            "actual": "Constraint",
+            "pass": true
+          },
+          {
+            "key": "RealisationBinding.mapping",
+            "priorExpected": "Expression",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "RealisationBinding.implementation",
+            "priorExpected": "Artifact",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "OPS-007",
+        "checks": [
+          {
+            "key": "Delegation.parentGrant",
+            "priorExpected": "Authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Delegation.childGrant",
+            "priorExpected": "Authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Delegation.valid",
+            "priorExpected": "Interval",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          },
+          {
+            "key": "Authority.delegable",
+            "priorExpected": "Boolean",
+            "expected": "Boolean",
+            "actual": "Boolean",
+            "pass": true
+          },
+          {
+            "key": "Revocation.target",
+            "priorExpected": "Authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Revocation.effectiveAt",
+            "priorExpected": "Instant",
+            "expected": "Instant",
+            "actual": "Instant",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      },
+      {
+        "id": "OPS-008",
+        "checks": [
+          {
+            "key": "Resource.capacity",
+            "priorExpected": "Quantity",
+            "expected": "Quantity",
+            "actual": "Quantity",
+            "pass": true
+          },
+          {
+            "key": "Lease.quantity",
+            "priorExpected": "Quantity",
+            "expected": "Quantity",
+            "actual": "Quantity",
+            "pass": true
+          },
+          {
+            "key": "Lease.valid",
+            "priorExpected": "Interval",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          },
+          {
+            "key": "Lease.renewalPolicy",
+            "priorExpected": "Policy",
+            "expected": "Policy",
+            "actual": "Policy",
+            "pass": true
+          },
+          {
+            "key": "ValueDomain.sort",
+            "priorExpected": "ValueSort",
+            "expected": "ValueSort",
+            "actual": "ValueSort",
+            "pass": true
+          },
+          {
+            "key": "Unit.dimension",
+            "priorExpected": "Identifier",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          }
+        ],
+        "contracts": true,
+        "parentWarrant": "OPEN"
+      }
+    ],
+    "decisions": [
+      {
+        "id": "GOV-007",
+        "decision": "Historical expected target omitted Control; C45 explicitly supports exact claim/control instance exclusion. Reconcile mapping, not normative catalogue."
+      },
+      {
+        "id": "C46",
+        "decision": "mapKey selector identifies MapEntry; declared field key/value selects branch. No new PathSegmentKind required for this finite profile; complete normative canonical typed equality remains open."
+      }
+    ]
+  }
+}
