@@ -188,6 +188,11 @@ must supply its enrolled Author candidate observer. The request carries
 only the issue and scope locator, and Control checks the returned candidate
 against the exact Author attempt and workspace in its approved plan.
 Other schemas continue through the prior listener.
+The provider-neutral observer reads the retained admission first and asks
+the enrolled Author owner for its original provider receipt and route.
+It authenticates the saved checkpoint against that original, verifies
+the candidate commit contains the approved postimages, and rereads the
+checkpoint before returning. It does not prepare the checkpoint or rerun Author.
 Control attaches the shared-plan handlers after constructing the existing
 binding, retaining its settled-result and recovery behavior. The admission
 publisher entry point reads the same pin and takes exactly one inherited
