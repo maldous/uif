@@ -1,0 +1,3755 @@
+{
+  "candidateBlob": "96cf63f8cf488f2014f8699e4748f4c480988cea",
+  "sourceCommit": "03dc29564a2f9981d292c5d6d20c3bda605ad975",
+  "execution": "Isolated JavaScript execution of persisted qualify function; engine version unavailable",
+  "kind": "B/T/P conditional author derivations",
+  "result": {
+    "scope": "Finite C41/C44/C48 regression and linked semantic fragment; integer features, explicit type ancestry, independently supplied complete journal with contiguous sequences (stronger profile), integer timestamps, finite propositional support expressions. No cryptographic digest, actual journal attestation, arbitrary typed-value equality, quantified inference, full C50 supersession or complete C01–C50 theory. Absence completeness externally assumed. Fixed scenario inputs are independent fixtures, not evidence of external operational truth. Conditional author derivations only.",
+    "stats": {
+      "checks": 37,
+      "passed": 37,
+      "failed": [],
+      "countedCases": 1351,
+      "jointAssignments": 512,
+      "consistentAssignments": 7,
+      "admittedAssignments": 1
+    },
+    "tests": [
+      {
+        "id": "F01",
+        "desc": "C41 stable list access after narrowing",
+        "actual": {
+          "ok": true,
+          "values": {
+            "f0": {
+              "status": "known",
+              "kind": "list",
+              "items": [
+                2
+              ]
+            }
+          }
+        },
+        "expected": {
+          "ok": true,
+          "values": {
+            "f0": {
+              "status": "known",
+              "kind": "list",
+              "items": [
+                2
+              ]
+            }
+          }
+        },
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "F02",
+        "desc": "Representation/bounds/count grid",
+        "actual": [],
+        "expected": [],
+        "cases": 56,
+        "pass": true
+      },
+      {
+        "id": "F3",
+        "desc": "changed representation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "F4",
+        "desc": "duplicate binding",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "F5",
+        "desc": "empty required domain intersection",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "F6",
+        "desc": "wrong origin",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "F7",
+        "desc": "unknown applicability",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "F8",
+        "desc": "unknown population",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "F9",
+        "desc": "wrong value domain",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "F10",
+        "desc": "cyclic inheritance",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "V01",
+        "desc": "C44 equal timestamp watermark",
+        "actual": {
+          "ok": true,
+          "visible": [
+            "f0"
+          ]
+        },
+        "expected": {
+          "ok": true,
+          "visible": [
+            "f0"
+          ]
+        },
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "V02",
+        "desc": "All cutoff and candidate manifest combinations",
+        "actual": [],
+        "expected": [],
+        "cases": 160,
+        "pass": true
+      },
+      {
+        "id": "V3",
+        "desc": "duplicate sequence",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "V4",
+        "desc": "foreign journal",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "V5",
+        "desc": "duplicate revision",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "V6",
+        "desc": "uncommitted watermark",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "V7",
+        "desc": "omission",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "V8",
+        "desc": "invisible addition",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "V9",
+        "desc": "duplicate member",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "I01",
+        "desc": "C48 same-stratum nonmonotone rejection",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "I02",
+        "desc": "qualifies nonmonotone",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "I03",
+        "desc": "positive/explicit negative monotone",
+        "actual": [
+          true,
+          true
+        ],
+        "expected": [
+          true,
+          true
+        ],
+        "cases": 18,
+        "pass": true
+      },
+      {
+        "id": "I04",
+        "desc": "absence nonmonotone",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "I05",
+        "desc": "Stratified witness",
+        "actual": {
+          "ok": true,
+          "s": {
+            "p": 1,
+            "q": 1,
+            "r": 1
+          },
+          "added": 2
+        },
+        "expected": {
+          "ok": true,
+          "s": {
+            "p": 1,
+            "q": 1,
+            "r": 1
+          },
+          "added": 2
+        },
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "I06",
+        "desc": "All stratum/kind/completeness combinations",
+        "actual": [],
+        "expected": [],
+        "cases": 54,
+        "pass": true
+      },
+      {
+        "id": "I7",
+        "desc": "false monotone",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "I8",
+        "desc": "missing read",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "I9",
+        "desc": "negative flag mismatch",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "I10",
+        "desc": "budget incomplete",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "I11",
+        "desc": "nonmonotone cycle",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "I12",
+        "desc": "absence incomplete",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "J01",
+        "desc": "Pinned joint witness",
+        "actual": {
+          "ok": true,
+          "visible": [
+            "f0",
+            "f1"
+          ],
+          "value": {
+            "status": "known",
+            "kind": "list",
+            "items": [
+              2
+            ]
+          },
+          "support": {
+            "p": 1,
+            "q": 1,
+            "r": 1
+          }
+        },
+        "expected": {
+          "ok": true,
+          "visible": [
+            "f0",
+            "f1"
+          ],
+          "value": {
+            "status": "known",
+            "kind": "list",
+            "items": [
+              2
+            ]
+          },
+          "support": {
+            "p": 1,
+            "q": 1,
+            "r": 1
+          }
+        },
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "J02",
+        "desc": "All single mutations rejected on consistency",
+        "actual": [],
+        "expected": [],
+        "cases": 9,
+        "pass": true
+      },
+      {
+        "id": "J03",
+        "desc": "All combined masks evaluated; alternate valid histories retained",
+        "actual": [
+          0,
+          11,
+          15,
+          59,
+          63,
+          315,
+          319
+        ],
+        "expected": [
+          0,
+          11,
+          15,
+          59,
+          63,
+          315,
+          319
+        ],
+        "cases": 512,
+        "pass": true
+      },
+      {
+        "id": "J04",
+        "desc": "Only original scenario admitted under independent target",
+        "actual": [
+          0
+        ],
+        "expected": [
+          0
+        ],
+        "cases": 512,
+        "pass": true
+      },
+      {
+        "id": "J05",
+        "desc": "Historical view admissible for its own independent target",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "J06",
+        "desc": "Payload change under same revision identity rejected",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      }
+    ],
+    "witness": {
+      "journal": {
+        "id": "J",
+        "entries": [
+          {
+            "journal": "J",
+            "sequence": 1,
+            "recordedAt": 5,
+            "revision": "f0"
+          },
+          {
+            "journal": "J",
+            "sequence": 2,
+            "recordedAt": 5,
+            "revision": "f1"
+          },
+          {
+            "journal": "J",
+            "sequence": 3,
+            "recordedAt": 7,
+            "revision": "f2"
+          }
+        ]
+      },
+      "immutableFeaturePayloads": {
+        "f0": {
+          "id": "f0",
+          "owner": "Base",
+          "origin": null,
+          "refines": [],
+          "rep": "list",
+          "ordered": true,
+          "distinct": false,
+          "min": 0,
+          "max": 3,
+          "domain": [
+            1,
+            2
+          ],
+          "occurrenceDomain": "list:integer",
+          "applicable": true
+        },
+        "f1": {
+          "id": "f1",
+          "owner": "Child",
+          "origin": "f0",
+          "refines": [
+            "f0"
+          ],
+          "rep": "list",
+          "ordered": true,
+          "distinct": false,
+          "min": 0,
+          "max": 1,
+          "domain": [
+            2
+          ],
+          "occurrenceDomain": "list:integer",
+          "applicable": true
+        }
+      },
+      "target": {
+        "journal": "J",
+        "watermark": 2,
+        "knownAt": 5,
+        "validAt": 5,
+        "subject": "Child",
+        "expectedRoot": "f0",
+        "expectedItems": [
+          2
+        ]
+      },
+      "model": {
+        "feature": {
+          "types": [
+            {
+              "id": "Base",
+              "parents": []
+            },
+            {
+              "id": "Child",
+              "parents": [
+                "Base"
+              ]
+            }
+          ],
+          "decls": [
+            {
+              "id": "f0",
+              "owner": "Base",
+              "origin": null,
+              "refines": [],
+              "rep": "list",
+              "ordered": true,
+              "distinct": false,
+              "min": 0,
+              "max": 3,
+              "domain": [
+                1,
+                2
+              ],
+              "occurrenceDomain": "list:integer",
+              "applicable": true
+            },
+            {
+              "id": "f1",
+              "owner": "Child",
+              "origin": "f0",
+              "refines": [
+                "f0"
+              ],
+              "rep": "list",
+              "ordered": true,
+              "distinct": false,
+              "min": 0,
+              "max": 1,
+              "domain": [
+                2
+              ],
+              "occurrenceDomain": "list:integer",
+              "applicable": true
+            }
+          ],
+          "subject": "Child",
+          "bindings": [
+            {
+              "root": "f0",
+              "population": "known",
+              "items": [
+                2
+              ]
+            }
+          ]
+        },
+        "view": {
+          "journal": "J",
+          "watermark": 2,
+          "knownAt": 5,
+          "validAt": 5,
+          "members": [
+            "f0",
+            "f1"
+          ]
+        },
+        "inference": {
+          "strata": {
+            "p": 0,
+            "q": 1,
+            "r": 1
+          },
+          "initial": {
+            "p": 1,
+            "q": 0,
+            "r": 0
+          },
+          "complete": [
+            "p"
+          ],
+          "budget": 6,
+          "rules": [
+            {
+              "head": "q",
+              "bit": 1,
+              "expr": {
+                "op": "qualifies",
+                "arg": {
+                  "op": "read",
+                  "p": "p"
+                }
+              },
+              "dependencies": [
+                {
+                  "p": "p",
+                  "kind": "nonMonotone",
+                  "negative": false
+                }
+              ]
+            },
+            {
+              "head": "r",
+              "bit": 1,
+              "expr": {
+                "op": "positive",
+                "arg": {
+                  "op": "read",
+                  "p": "q"
+                }
+              },
+              "dependencies": [
+                {
+                  "p": "q",
+                  "kind": "monotone",
+                  "negative": false
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "result": {
+        "ok": true,
+        "visible": [
+          "f0",
+          "f1"
+        ],
+        "value": {
+          "status": "known",
+          "kind": "list",
+          "items": [
+            2
+          ]
+        },
+        "support": {
+          "p": 1,
+          "q": 1,
+          "r": 1
+        }
+      }
+    },
+    "outcomes": [
+      {
+        "mask": 0,
+        "consistent": true,
+        "admitted": true,
+        "reason": null
+      },
+      {
+        "mask": 1,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 2,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 3,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 4,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 5,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 6,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 7,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 8,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 9,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 10,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 11,
+        "consistent": true,
+        "admitted": false,
+        "reason": "target view mismatch"
+      },
+      {
+        "mask": 12,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 13,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 14,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 15,
+        "consistent": true,
+        "admitted": false,
+        "reason": "target view mismatch"
+      },
+      {
+        "mask": 16,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 17,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 18,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 19,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 20,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 21,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 22,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 23,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 24,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 25,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 26,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 27,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 28,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 29,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 30,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 31,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 32,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 33,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 34,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 35,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 36,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 37,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 38,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 39,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 40,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 41,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 42,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 43,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 44,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 45,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 46,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 47,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 48,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 49,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 50,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 51,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 52,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 53,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 54,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 55,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 56,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 57,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 58,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 59,
+        "consistent": true,
+        "admitted": false,
+        "reason": "target view mismatch"
+      },
+      {
+        "mask": 60,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 61,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 62,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 63,
+        "consistent": true,
+        "admitted": false,
+        "reason": "target view mismatch"
+      },
+      {
+        "mask": 64,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:stratification"
+      },
+      {
+        "mask": 65,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 66,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 67,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 68,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 69,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 70,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 71,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 72,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 73,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 74,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 75,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:stratification"
+      },
+      {
+        "mask": 76,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 77,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 78,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 79,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:stratification"
+      },
+      {
+        "mask": 80,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 81,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 82,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 83,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 84,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 85,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 86,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 87,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 88,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 89,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 90,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 91,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 92,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 93,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 94,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 95,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 96,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 97,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 98,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 99,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 100,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 101,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 102,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 103,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 104,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 105,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 106,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 107,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 108,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 109,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 110,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 111,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 112,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 113,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 114,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 115,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 116,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 117,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 118,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 119,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 120,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 121,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 122,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 123,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:stratification"
+      },
+      {
+        "mask": 124,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 125,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 126,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 127,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:stratification"
+      },
+      {
+        "mask": 128,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 129,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 130,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 131,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 132,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 133,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 134,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 135,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 136,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 137,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 138,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 139,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 140,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 141,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 142,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 143,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 144,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 145,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 146,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 147,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 148,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 149,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 150,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 151,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 152,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 153,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 154,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 155,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 156,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 157,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 158,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 159,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 160,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 161,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 162,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 163,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 164,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 165,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 166,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 167,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 168,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 169,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 170,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 171,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 172,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 173,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 174,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 175,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 176,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 177,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 178,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 179,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 180,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 181,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 182,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 183,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 184,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 185,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 186,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 187,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 188,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 189,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 190,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 191,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 192,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 193,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 194,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 195,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 196,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 197,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 198,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 199,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 200,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 201,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 202,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 203,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 204,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 205,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 206,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 207,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 208,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 209,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 210,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 211,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 212,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 213,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 214,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 215,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 216,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 217,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 218,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 219,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 220,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 221,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 222,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 223,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 224,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 225,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 226,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 227,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 228,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 229,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 230,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 231,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 232,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 233,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 234,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 235,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 236,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 237,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 238,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 239,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 240,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 241,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 242,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 243,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 244,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 245,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 246,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 247,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 248,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 249,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 250,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 251,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 252,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 253,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 254,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 255,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 256,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:budget incomplete"
+      },
+      {
+        "mask": 257,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 258,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 259,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 260,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 261,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 262,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 263,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 264,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 265,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 266,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 267,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:budget incomplete"
+      },
+      {
+        "mask": 268,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 269,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 270,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 271,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:budget incomplete"
+      },
+      {
+        "mask": 272,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 273,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 274,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 275,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 276,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 277,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 278,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 279,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 280,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 281,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 282,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 283,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 284,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 285,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 286,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 287,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 288,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 289,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 290,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 291,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 292,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 293,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 294,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 295,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 296,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 297,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 298,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 299,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 300,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 301,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 302,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 303,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 304,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 305,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 306,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 307,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 308,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 309,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 310,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 311,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 312,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 313,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 314,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 315,
+        "consistent": true,
+        "admitted": false,
+        "reason": "target view mismatch"
+      },
+      {
+        "mask": 316,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 317,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 318,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 319,
+        "consistent": true,
+        "admitted": false,
+        "reason": "target view mismatch"
+      },
+      {
+        "mask": 320,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:stratification"
+      },
+      {
+        "mask": 321,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 322,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 323,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 324,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 325,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 326,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 327,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 328,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 329,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 330,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 331,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:stratification"
+      },
+      {
+        "mask": 332,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 333,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 334,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 335,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:stratification"
+      },
+      {
+        "mask": 336,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 337,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 338,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 339,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 340,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 341,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 342,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 343,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 344,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 345,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 346,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 347,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 348,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 349,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 350,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 351,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 352,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 353,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 354,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 355,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 356,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 357,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 358,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 359,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 360,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 361,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 362,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 363,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 364,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 365,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 366,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 367,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 368,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 369,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 370,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 371,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 372,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 373,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 374,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 375,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 376,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 377,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 378,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 379,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:stratification"
+      },
+      {
+        "mask": 380,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 381,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 382,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 383,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:stratification"
+      },
+      {
+        "mask": 384,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 385,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 386,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 387,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 388,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 389,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 390,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 391,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 392,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 393,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 394,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 395,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 396,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 397,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 398,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 399,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 400,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 401,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 402,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 403,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 404,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 405,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 406,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 407,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 408,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 409,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 410,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 411,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 412,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 413,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 414,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 415,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 416,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 417,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 418,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 419,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 420,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 421,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 422,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 423,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 424,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 425,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 426,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 427,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 428,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 429,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 430,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 431,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 432,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 433,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 434,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 435,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 436,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 437,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 438,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 439,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 440,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 441,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 442,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 443,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 444,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 445,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 446,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 447,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 448,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 449,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 450,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 451,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 452,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 453,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 454,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 455,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 456,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 457,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 458,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 459,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 460,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 461,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 462,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 463,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 464,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 465,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 466,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 467,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 468,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 469,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 470,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 471,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 472,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 473,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 474,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 475,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 476,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 477,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 478,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 479,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 480,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 481,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 482,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 483,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 484,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 485,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 486,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 487,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 488,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 489,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 490,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 491,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 492,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 493,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 494,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 495,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference input"
+      },
+      {
+        "mask": 496,
+        "consistent": false,
+        "admitted": false,
+        "reason": "feature:occurrences"
+      },
+      {
+        "mask": 497,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 498,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 499,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 500,
+        "consistent": false,
+        "admitted": false,
+        "reason": "immutable revision payload"
+      },
+      {
+        "mask": 501,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 502,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 503,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 504,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 505,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 506,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 507,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      },
+      {
+        "mask": 508,
+        "consistent": false,
+        "admitted": false,
+        "reason": "declaration population"
+      },
+      {
+        "mask": 509,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 510,
+        "consistent": false,
+        "admitted": false,
+        "reason": "view:manifest mismatch"
+      },
+      {
+        "mask": 511,
+        "consistent": false,
+        "admitted": false,
+        "reason": "inference:monotonicity"
+      }
+    ],
+    "monotonicityCounterexamples": {
+      "qualifies": {
+        "ok": false,
+        "before": {
+          "p": 1
+        },
+        "after": {
+          "p": 3
+        },
+        "outputs": [
+          1,
+          0
+        ],
+        "count": 6
+      },
+      "absence": {
+        "ok": false,
+        "before": {
+          "p": 0
+        },
+        "after": {
+          "p": 1
+        },
+        "outputs": [
+          1,
+          0
+        ],
+        "count": 2
+      }
+    },
+    "derivations": [
+      "C41: root representation determines access; checked refinements preserve root representation independent of effective cardinality.",
+      "C44: visible iff both cutoff inequalities hold, so equal timestamps cannot circumvent watermark. Exact membership equality forbids additions and omissions relative to trusted complete finite input.",
+      "C48: coordinatewise monotonicity yields product monotonicity; support union is inflationary; at most 2n strict additions on n four-valued predicates; fair iteration from fixed initial support reaches least fixed point per stratum. Conditional argument, not mechanised theorem.",
+      "Consistent alternate historical models are not necessarily admissible for a specific independently pinned qualification target."
+    ]
+  }
+}
