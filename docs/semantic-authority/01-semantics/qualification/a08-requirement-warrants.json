@@ -1,0 +1,2682 @@
+{
+  "scope": "A08 requirement-specific proposed decomposition and falsifier register; not completed assurance warrants. Tests check exact expected field target and referenced contract identities, not truth of every contract. Negative examples without executed evidence remain explicit proof obligations.",
+  "sourceBlob": "96ecd338fdded75a057d2b345e5c8dded4775700",
+  "stats": {
+    "requirements": 52,
+    "unique": 52,
+    "matchedExpectedFields": 265,
+    "expectedFieldChecks": 265,
+    "passedRequirements": 52,
+    "withNewBoundedEvidence": 26,
+    "failures": []
+  },
+  "requirements": [
+    {
+      "id": "SEM-001",
+      "claim": "Every record revision has stable logical identity, exact edition and declaring namespace; locators never substitute for identity.",
+      "carriers": [
+        {
+          "key": "Envelope.logicalId",
+          "expected": "Identifier",
+          "actual": "Identifier",
+          "pass": true
+        },
+        {
+          "key": "Envelope.revisionId",
+          "expected": "Identifier",
+          "actual": "Identifier",
+          "pass": true
+        },
+        {
+          "key": "Envelope.namespace",
+          "expected": "Namespace",
+          "actual": "Namespace",
+          "pass": true
+        },
+        {
+          "key": "Revision.subjectId",
+          "expected": "Identifier",
+          "actual": "Identifier",
+          "pass": true
+        },
+        {
+          "key": "Revision.edition",
+          "expected": "Identifier",
+          "actual": "Identifier",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C01",
+        "C02"
+      ],
+      "negative": "Two distinct revisions of the same logical subject must not collapse; one logical identity cannot be independently assigned two meanings.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "P01",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "SEM-002",
+      "claim": "Feature domains, applicability and both bounds are expressible; reference values identify their exact permitted type.",
+      "carriers": [
+        {
+          "key": "AttributeDefinition.domain",
+          "expected": "ValueDomain",
+          "actual": "ValueDomain",
+          "pass": true
+        },
+        {
+          "key": "AttributeDefinition.min",
+          "expected": "Integer",
+          "actual": "Integer",
+          "pass": true
+        },
+        {
+          "key": "AttributeDefinition.max",
+          "expected": "Bound",
+          "actual": "Bound",
+          "pass": true
+        },
+        {
+          "key": "AttributeDefinition.applicability",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "ReferenceContract.target",
+          "expected": "TypeDefinition",
+          "actual": "TypeDefinition",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C03",
+        "C04",
+        "C05"
+      ],
+      "negative": "An absent mandatory attribute or out-of-domain value is rejected, not coerced.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "SEM-003",
+      "claim": "Relation identity, role identity, participant type and order are preserved jointly.",
+      "carriers": [
+        {
+          "key": "Relation.type",
+          "expected": "RelationType",
+          "actual": "RelationType",
+          "pass": true
+        },
+        {
+          "key": "RoleDefinition.owner",
+          "expected": "RelationType",
+          "actual": "RelationType",
+          "pass": true
+        },
+        {
+          "key": "RoleBinding.owner",
+          "expected": "Relation",
+          "actual": "Relation",
+          "pass": true
+        },
+        {
+          "key": "RoleBinding.role",
+          "expected": "RoleDefinition",
+          "actual": "RoleDefinition",
+          "pass": true
+        },
+        {
+          "key": "RoleBinding.participant",
+          "expected": "TypedReference",
+          "actual": "TypedReference",
+          "pass": true
+        },
+        {
+          "key": "RoleBinding.position",
+          "expected": "Integer",
+          "actual": "Integer",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C05",
+        "C06",
+        "C20"
+      ],
+      "negative": "Distinct ternary tuples with identical pairwise projections must remain distinct.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "P01",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "P02",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "P03",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "P04",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "SEM-004",
+      "claim": "Definition, assertion and observation are separately typed; provenance and contextual pinning prevent conflation.",
+      "carriers": [
+        {
+          "key": "Schema.rootType",
+          "expected": "TypeDefinition",
+          "actual": "TypeDefinition",
+          "pass": true
+        },
+        {
+          "key": "Assertion.proposition",
+          "expected": "Proposition",
+          "actual": "Proposition",
+          "pass": true
+        },
+        {
+          "key": "Assertion.polarity",
+          "expected": "Polarity",
+          "actual": "Polarity",
+          "pass": true
+        },
+        {
+          "key": "Assertion.context",
+          "expected": "Context",
+          "actual": "Context",
+          "pass": true
+        },
+        {
+          "key": "Observation.subject",
+          "expected": "TypedReference",
+          "actual": "TypedReference",
+          "pass": true
+        },
+        {
+          "key": "Observation.baseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C01",
+        "C06",
+        "C15"
+      ],
+      "negative": "A claim about a subject cannot by itself redefine the subject or constitute a measured observation.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "SEM-005",
+      "claim": "Absence, unknown, contradiction, invalid and inapplicability are separate; only supported uncontradicted truth can qualify.",
+      "carriers": [
+        {
+          "key": "ValueDomain.sort",
+          "expected": "ValueSort",
+          "actual": "ValueSort",
+          "pass": true
+        },
+        {
+          "key": "Assertion.polarity",
+          "expected": "Polarity",
+          "actual": "Polarity",
+          "pass": true
+        },
+        {
+          "key": "Criterion.applicability",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "Assessment.disposition",
+          "expected": "AssessmentDisposition",
+          "actual": "AssessmentDisposition",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C03",
+        "C18"
+      ],
+      "negative": "No evidence does not become false; conflicting support does not qualify.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J26",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "SEM-006",
+      "claim": "Package imports pin exact editions and compatibility/extension boundaries are explicit.",
+      "carriers": [
+        {
+          "key": "Import.target",
+          "expected": "Package",
+          "actual": "Package",
+          "pass": true
+        },
+        {
+          "key": "Package.version",
+          "expected": "Text",
+          "actual": "Text",
+          "pass": true
+        },
+        {
+          "key": "ExtensionProfile.imports",
+          "expected": "Import",
+          "actual": "Import",
+          "pass": true
+        },
+        {
+          "key": "Migration.from",
+          "expected": "Schema",
+          "actual": "Schema",
+          "pass": true
+        },
+        {
+          "key": "Migration.to",
+          "expected": "Schema",
+          "actual": "Schema",
+          "pass": true
+        },
+        {
+          "key": "Migration.compatibility",
+          "expected": "CompatibilityDisposition",
+          "actual": "CompatibilityDisposition",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C01",
+        "C14",
+        "C16"
+      ],
+      "negative": "An extension may not change a prior term's meaning without qualified migration.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "SEM-007",
+      "claim": "Inputs, interpretation and package editions can be pinned; deterministic compilation requires same canonical output for equivalent inputs.",
+      "carriers": [
+        {
+          "key": "Package.version",
+          "expected": "Text",
+          "actual": "Text",
+          "pass": true
+        },
+        {
+          "key": "Schema.package",
+          "expected": "Package",
+          "actual": "Package",
+          "pass": true
+        },
+        {
+          "key": "BootstrapManifest.inputs",
+          "expected": "Artifact",
+          "actual": "Artifact",
+          "pass": true
+        },
+        {
+          "key": "Artifact.digest",
+          "expected": "Digest",
+          "actual": "Digest",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C01",
+        "C02",
+        "C12"
+      ],
+      "negative": "Equivalent input permutations must not change canonical identity; differing pinned inputs must be distinguished.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "SEM-008",
+      "claim": "Rules have typed interpretation, finite input/completeness scope, stratum and budget; inference is not mutation.",
+      "carriers": [
+        {
+          "key": "Rule.head",
+          "expected": "PropositionPattern",
+          "actual": "PropositionPattern",
+          "pass": true
+        },
+        {
+          "key": "Rule.body",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "Rule.stratum",
+          "expected": "Integer",
+          "actual": "Integer",
+          "pass": true
+        },
+        {
+          "key": "Rule.completeness",
+          "expected": "Completeness",
+          "actual": "Completeness",
+          "pass": true
+        },
+        {
+          "key": "Rule.evaluationBudget",
+          "expected": "Integer",
+          "actual": "Integer",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C08",
+        "C18"
+      ],
+      "negative": "An incomplete dataset cannot justify negation by absence; cyclic unsupported conclusions must not qualify.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "SEM-009",
+      "claim": "Completeness is a scoped, time-bound attestation with explicit coverage and evidence.",
+      "carriers": [
+        {
+          "key": "Completeness.dataset",
+          "expected": "TypedReference",
+          "actual": "TypedReference",
+          "pass": true
+        },
+        {
+          "key": "Completeness.predicates",
+          "expected": "Predicate",
+          "actual": "Predicate",
+          "pass": true
+        },
+        {
+          "key": "Completeness.baseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "Completeness.scope",
+          "expected": "Scope",
+          "actual": "Scope",
+          "pass": true
+        },
+        {
+          "key": "Completeness.valid",
+          "expected": "Interval",
+          "actual": "Interval",
+          "pass": true
+        },
+        {
+          "key": "Completeness.evidence",
+          "expected": "Evidence",
+          "actual": "Evidence",
+          "pass": true
+        },
+        {
+          "key": "Completeness.coverage",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C08",
+        "C17"
+      ],
+      "negative": "Omitting a known conflicting assessment cannot turn a closed population into a pass.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J06",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J31",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J34",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "SEM-010",
+      "claim": "Exact revision membership and context survive later changes or retirement.",
+      "carriers": [
+        {
+          "key": "BaselineMember.baseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "BaselineMember.revision",
+          "expected": "Revision",
+          "actual": "Revision",
+          "pass": true
+        },
+        {
+          "key": "BaselineMember.partition",
+          "expected": "Scope",
+          "actual": "Scope",
+          "pass": true
+        },
+        {
+          "key": "Revision.supersedes",
+          "expected": "Revision",
+          "actual": "Revision",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C02",
+        "C15",
+        "C20"
+      ],
+      "negative": "A historical reference cannot resolve silently to the latest revision.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "P01",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "MUT-001",
+      "claim": "A transformation declares subject type, source, target, action and intended effect independently of a particular execution.",
+      "carriers": [
+        {
+          "key": "Transformation.subjectType",
+          "expected": "TypeDefinition",
+          "actual": "TypeDefinition",
+          "pass": true
+        },
+        {
+          "key": "Transformation.sourcePredicate",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "Transformation.targetPredicate",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "Transformation.action",
+          "expected": "Action",
+          "actual": "Action",
+          "pass": true
+        },
+        {
+          "key": "Transformation.effect",
+          "expected": "EffectSpecification",
+          "actual": "EffectSpecification",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C08",
+        "C10"
+      ],
+      "negative": "An undefined transformation cannot authorise a write.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "MUT-002",
+      "claim": "Preconditions, invariants and outcomes are explicit; state dimension membership constrains transitions.",
+      "carriers": [
+        {
+          "key": "Transformation.preconditions",
+          "expected": "Constraint",
+          "actual": "Constraint",
+          "pass": true
+        },
+        {
+          "key": "Transformation.invariants",
+          "expected": "Constraint",
+          "actual": "Constraint",
+          "pass": true
+        },
+        {
+          "key": "Transformation.effect",
+          "expected": "EffectSpecification",
+          "actual": "EffectSpecification",
+          "pass": true
+        },
+        {
+          "key": "Transition.guard",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "Transition.source",
+          "expected": "State",
+          "actual": "State",
+          "pass": true
+        },
+        {
+          "key": "Transition.target",
+          "expected": "State",
+          "actual": "State",
+          "pass": true
+        },
+        {
+          "key": "Transition.dimension",
+          "expected": "StateDimension",
+          "actual": "StateDimension",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C07",
+        "C10",
+        "C19"
+      ],
+      "negative": "A transition to a state in another dimension or a change violating an invariant cannot commit.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "MUT-003",
+      "claim": "After bootstrap an admission must bind prior authority, exact profile, independent assessor and trust root; seed scope is bounded.",
+      "carriers": [
+        {
+          "key": "Acceptance.prior",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "Acceptance.authority",
+          "expected": "Authority",
+          "actual": "Authority",
+          "pass": true
+        },
+        {
+          "key": "Acceptance.trustRoot",
+          "expected": "TrustRoot",
+          "actual": "TrustRoot",
+          "pass": true
+        },
+        {
+          "key": "Acceptance.assessor",
+          "expected": "Principal",
+          "actual": "Principal",
+          "pass": true
+        },
+        {
+          "key": "Acceptance.profile",
+          "expected": "AdmissionProfile",
+          "actual": "AdmissionProfile",
+          "pass": true
+        },
+        {
+          "key": "Authority.valid",
+          "expected": "Interval",
+          "actual": "Interval",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C08",
+        "C13",
+        "C17"
+      ],
+      "negative": "A candidate grant or broadening of a seed grant cannot confer admission authority.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J15",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J16",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J17",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J18",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "MUT-004",
+      "claim": "Mutation has expected baseline, protected read sets/predicates, write intent, fencing and exact authority.",
+      "carriers": [
+        {
+          "key": "Mutation.expectedBaseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "Mutation.readSet",
+          "expected": "Revision",
+          "actual": "Revision",
+          "pass": true
+        },
+        {
+          "key": "Mutation.readPredicates",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "Mutation.writeSet",
+          "expected": "WriteIntent",
+          "actual": "WriteIntent",
+          "pass": true
+        },
+        {
+          "key": "Mutation.authority",
+          "expected": "Authority",
+          "actual": "Authority",
+          "pass": true
+        },
+        {
+          "key": "Mutation.fencingToken",
+          "expected": "Integer",
+          "actual": "Integer",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C10",
+        "C11"
+      ],
+      "negative": "Concurrent stale or unauthorised write sets cannot both be admitted where they conflict.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "MUT-005",
+      "claim": "Receipt identifies attempt, commit disposition, before/after baseline, admitted revisions and detached integrity.",
+      "carriers": [
+        {
+          "key": "Receipt.attempt",
+          "expected": "Attempt",
+          "actual": "Attempt",
+          "pass": true
+        },
+        {
+          "key": "Receipt.commitDisposition",
+          "expected": "CommitDisposition",
+          "actual": "CommitDisposition",
+          "pass": true
+        },
+        {
+          "key": "Receipt.previousBaseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "Receipt.resultingBaseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "Receipt.resultingRevisions",
+          "expected": "Revision",
+          "actual": "Revision",
+          "pass": true
+        },
+        {
+          "key": "Integrity.subject",
+          "expected": "TypedReference",
+          "actual": "TypedReference",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C02",
+        "C10"
+      ],
+      "negative": "A rejected or unsettled operation cannot manufacture a successful commit receipt.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "MUT-006",
+      "claim": "Semantic commitment and external effect outcome are distinct and independently recorded.",
+      "carriers": [
+        {
+          "key": "Operation.action",
+          "expected": "Action",
+          "actual": "Action",
+          "pass": true
+        },
+        {
+          "key": "Receipt.commitDisposition",
+          "expected": "CommitDisposition",
+          "actual": "CommitDisposition",
+          "pass": true
+        },
+        {
+          "key": "Receipt.effectDisposition",
+          "expected": "EffectDisposition",
+          "actual": "EffectDisposition",
+          "pass": true
+        },
+        {
+          "key": "Event.correlation",
+          "expected": "Operation",
+          "actual": "Operation",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C10"
+      ],
+      "negative": "An unknown external effect cannot be equated with a successful semantic commit.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "MUT-007",
+      "claim": "Recovery retains original operation/attempt, bounded retry policy, compensation link and known accepted baseline.",
+      "carriers": [
+        {
+          "key": "Operation.retryPolicy",
+          "expected": "Policy",
+          "actual": "Policy",
+          "pass": true
+        },
+        {
+          "key": "Operation.compensates",
+          "expected": "Operation",
+          "actual": "Operation",
+          "pass": true
+        },
+        {
+          "key": "Attempt.state",
+          "expected": "AttemptState",
+          "actual": "AttemptState",
+          "pass": true
+        },
+        {
+          "key": "RecoveryPlan.baseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "RecoveryPlan.procedures",
+          "expected": "Procedure",
+          "actual": "Procedure",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C10",
+        "C13"
+      ],
+      "negative": "Uncertain effect cannot be retried as if absent; compensation does not erase original outcome.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "MUT-008",
+      "claim": "No candidate chooses its own profile, trust root or authority; bootstrap exception is fixed outside the candidate.",
+      "carriers": [
+        {
+          "key": "Acceptance.profile",
+          "expected": "AdmissionProfile",
+          "actual": "AdmissionProfile",
+          "pass": true
+        },
+        {
+          "key": "Acceptance.prior",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "Acceptance.bootstrapSeed",
+          "expected": "BootstrapSeed",
+          "actual": "BootstrapSeed",
+          "pass": true
+        },
+        {
+          "key": "Acceptance.coverage",
+          "expected": "CoverageAttestation",
+          "actual": "CoverageAttestation",
+          "pass": true
+        },
+        {
+          "key": "AdmissionProfile.prior",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C13",
+        "C17"
+      ],
+      "negative": "Candidate-selected profile or delegated bootstrap authority is rejected.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J15",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J16",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J18",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "WR-001",
+      "claim": "A reconstruction pins baseline, environment profile, entrypoint and complete input set.",
+      "carriers": [
+        {
+          "key": "BootstrapManifest.baseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "BootstrapManifest.entrypoint",
+          "expected": "Artifact",
+          "actual": "Artifact",
+          "pass": true
+        },
+        {
+          "key": "BootstrapManifest.inputs",
+          "expected": "Artifact",
+          "actual": "Artifact",
+          "pass": true
+        },
+        {
+          "key": "BootstrapManifest.profile",
+          "expected": "DeploymentProfile",
+          "actual": "DeploymentProfile",
+          "pass": true
+        },
+        {
+          "key": "BootstrapManifest.completeness",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C12",
+        "C13"
+      ],
+      "negative": "A required tool or configuration absent from the closed input set blocks acceptance.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J25",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "WR-002",
+      "claim": "Transitive mandatory artifact dependencies must be covered without undeclared deployed state.",
+      "carriers": [
+        {
+          "key": "DependencyBinding.owner",
+          "expected": "Artifact",
+          "actual": "Artifact",
+          "pass": true
+        },
+        {
+          "key": "DependencyBinding.dependency",
+          "expected": "Artifact",
+          "actual": "Artifact",
+          "pass": true
+        },
+        {
+          "key": "DependencyBinding.required",
+          "expected": "Boolean",
+          "actual": "Boolean",
+          "pass": true
+        },
+        {
+          "key": "BootstrapManifest.inputs",
+          "expected": "Artifact",
+          "actual": "Artifact",
+          "pass": true
+        },
+        {
+          "key": "BootstrapManifest.completeness",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C12"
+      ],
+      "negative": "A hidden pre-existing deployment dependency cannot count as a complete bootstrap.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J25",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "WR-003",
+      "claim": "Artifacts have immutable digest and exact dependency references; locators are not authority.",
+      "carriers": [
+        {
+          "key": "Artifact.digest",
+          "expected": "Digest",
+          "actual": "Digest",
+          "pass": true
+        },
+        {
+          "key": "Artifact.locator",
+          "expected": "URI",
+          "actual": "URI",
+          "pass": true
+        },
+        {
+          "key": "DependencyBinding.dependency",
+          "expected": "Artifact",
+          "actual": "Artifact",
+          "pass": true
+        },
+        {
+          "key": "BaselineMember.revision",
+          "expected": "Revision",
+          "actual": "Revision",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C02",
+        "C12",
+        "C20"
+      ],
+      "negative": "Changed content at same locator is not the same pinned artifact.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "WR-004",
+      "claim": "Environment and scope have explicit isolation and applicable cross-scope access contracts.",
+      "carriers": [
+        {
+          "key": "Environment.scope",
+          "expected": "Scope",
+          "actual": "Scope",
+          "pass": true
+        },
+        {
+          "key": "DeploymentProfile.isolation",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "ScopeAccess.source",
+          "expected": "Scope",
+          "actual": "Scope",
+          "pass": true
+        },
+        {
+          "key": "ScopeAccess.target",
+          "expected": "Scope",
+          "actual": "Scope",
+          "pass": true
+        },
+        {
+          "key": "ScopeAccess.authority",
+          "expected": "Authority",
+          "actual": "Authority",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C04",
+        "C12",
+        "C20"
+      ],
+      "negative": "Scope overlap or containment alone does not permit access.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "WR-005",
+      "claim": "Data policies and authority express approved data use without storing raw secret values.",
+      "carriers": [
+        {
+          "key": "DeploymentProfile.dataPolicy",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "DeploymentProfile.configuration",
+          "expected": "Artifact",
+          "actual": "Artifact",
+          "pass": true
+        },
+        {
+          "key": "ExternalReference.subject",
+          "expected": "Identifier",
+          "actual": "Identifier",
+          "pass": true
+        },
+        {
+          "key": "Authority.actions",
+          "expected": "Action",
+          "actual": "Action",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C08",
+        "C12"
+      ],
+      "negative": "A synthetic environment cannot be qualified with disallowed production data or secret contents.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "WR-006",
+      "claim": "Adapter capabilities and implementation mappings are explicit and provider-neutral.",
+      "carriers": [
+        {
+          "key": "Capability.input",
+          "expected": "Schema",
+          "actual": "Schema",
+          "pass": true
+        },
+        {
+          "key": "Capability.output",
+          "expected": "Schema",
+          "actual": "Schema",
+          "pass": true
+        },
+        {
+          "key": "Capability.conditions",
+          "expected": "Constraint",
+          "actual": "Constraint",
+          "pass": true
+        },
+        {
+          "key": "RealisationBinding.mapping",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "Transformation.requiredCapability",
+          "expected": "Capability",
+          "actual": "Capability",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C12",
+        "C16"
+      ],
+      "negative": "A second conforming implementation must not require redefining the kernel.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "WR-007",
+      "claim": "Fidelity requires exact profile, preserved properties, deviations and applicable evidence.",
+      "carriers": [
+        {
+          "key": "FidelityProfile.preserved",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "FidelityProfile.deviations",
+          "expected": "Text",
+          "actual": "Text",
+          "pass": true
+        },
+        {
+          "key": "Criterion.fidelity",
+          "expected": "FidelityProfile",
+          "actual": "FidelityProfile",
+          "pass": true
+        },
+        {
+          "key": "Evidence.environment",
+          "expected": "Environment",
+          "actual": "Environment",
+          "pass": true
+        },
+        {
+          "key": "EvidenceApplicability.criterion",
+          "expected": "Criterion",
+          "actual": "Criterion",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C09",
+        "C12",
+        "C17"
+      ],
+      "negative": "A label or integrity alone cannot qualify fidelity.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J13",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J14",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "WR-008",
+      "claim": "Lease and capacity contract allows finite allocation and teardown without assuming a permanent worker.",
+      "carriers": [
+        {
+          "key": "Resource.capacity",
+          "expected": "Quantity",
+          "actual": "Quantity",
+          "pass": true
+        },
+        {
+          "key": "Lease.valid",
+          "expected": "Interval",
+          "actual": "Interval",
+          "pass": true
+        },
+        {
+          "key": "Lease.quantity",
+          "expected": "Quantity",
+          "actual": "Quantity",
+          "pass": true
+        },
+        {
+          "key": "Lease.status",
+          "expected": "LeaseStatus",
+          "actual": "LeaseStatus",
+          "pass": true
+        },
+        {
+          "key": "DeploymentProfile.teardown",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C11",
+        "C12"
+      ],
+      "negative": "Overlapping allocations beyond capacity or unbounded resource retention do not qualify.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J24",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "WR-009",
+      "claim": "Teardown and historical retention are independently represented; evidence remains exact and verifiable.",
+      "carriers": [
+        {
+          "key": "DeploymentProfile.teardown",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "Evidence.artifacts",
+          "expected": "Artifact",
+          "actual": "Artifact",
+          "pass": true
+        },
+        {
+          "key": "Evidence.digest",
+          "expected": "Digest",
+          "actual": "Digest",
+          "pass": true
+        },
+        {
+          "key": "ReferenceContract.deletion",
+          "expected": "DeletionPolicy",
+          "actual": "DeletionPolicy",
+          "pass": true
+        },
+        {
+          "key": "Artifact.availability",
+          "expected": "ArtifactAvailability",
+          "actual": "ArtifactAvailability",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C09",
+        "C12",
+        "C20"
+      ],
+      "negative": "Deleting an artifact must not silently leave a retained reference unresolved.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "WR-010",
+      "claim": "UIF's own baseline can be the subject of reconstruction, acceptance and recovery without prior deployment.",
+      "carriers": [
+        {
+          "key": "BootstrapManifest.baseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "BootstrapManifest.trustRoot",
+          "expected": "TrustRoot",
+          "actual": "TrustRoot",
+          "pass": true
+        },
+        {
+          "key": "Acceptance.bootstrapSeed",
+          "expected": "BootstrapSeed",
+          "actual": "BootstrapSeed",
+          "pass": true
+        },
+        {
+          "key": "RecoveryPlan.manifest",
+          "expected": "BootstrapManifest",
+          "actual": "BootstrapManifest",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C02",
+        "C12",
+        "C13"
+      ],
+      "negative": "A candidate cannot rely on its own unadmitted execution authority to bootstrap itself.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J01",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J16",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J25",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "DEL-001",
+      "claim": "A derived obligation retains typed origin, target, baseline and stable key.",
+      "carriers": [
+        {
+          "key": "Obligation.subject",
+          "expected": "TypedReference",
+          "actual": "TypedReference",
+          "pass": true
+        },
+        {
+          "key": "Obligation.baseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "Obligation.stableKey",
+          "expected": "Identifier",
+          "actual": "Identifier",
+          "pass": true
+        },
+        {
+          "key": "OriginBinding.obligation",
+          "expected": "Obligation",
+          "actual": "Obligation",
+          "pass": true
+        },
+        {
+          "key": "OriginBinding.origin",
+          "expected": "Requirement/Control/Observation/ModelGap",
+          "actual": "Requirement/Control/Observation/ModelGap",
+          "pass": true
+        },
+        {
+          "key": "Rule.head",
+          "expected": "PropositionPattern",
+          "actual": "PropositionPattern",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C08",
+        "C09",
+        "C14"
+      ],
+      "negative": "Duplicate or untraceable work cannot satisfy distinct normative obligations.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "DEL-002",
+      "claim": "Criteria are typed predicates, owned by obligation and optionally exact reusable specification; procedure and applicability pinned.",
+      "carriers": [
+        {
+          "key": "Criterion.obligation",
+          "expected": "Obligation",
+          "actual": "Obligation",
+          "pass": true
+        },
+        {
+          "key": "Criterion.predicate",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "Criterion.procedures",
+          "expected": "Procedure",
+          "actual": "Procedure",
+          "pass": true
+        },
+        {
+          "key": "Criterion.specification",
+          "expected": "CriterionSpecification",
+          "actual": "CriterionSpecification",
+          "pass": true
+        },
+        {
+          "key": "Criterion.mandatory",
+          "expected": "Boolean",
+          "actual": "Boolean",
+          "pass": true
+        },
+        {
+          "key": "Criterion.applicability",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C09",
+        "C17"
+      ],
+      "negative": "A missing or incorrectly instantiated mandatory criterion prevents qualification.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J03",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J04",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J05",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "DEL-003",
+      "claim": "Stable external projection key is scoped by exact target system and source revision; external ID may be initially absent.",
+      "carriers": [
+        {
+          "key": "Projection.source",
+          "expected": "TypedReference",
+          "actual": "TypedReference",
+          "pass": true
+        },
+        {
+          "key": "Projection.stableKey",
+          "expected": "Identifier",
+          "actual": "Identifier",
+          "pass": true
+        },
+        {
+          "key": "Projection.targetSystem",
+          "expected": "ExternalReference",
+          "actual": "ExternalReference",
+          "pass": true
+        },
+        {
+          "key": "Projection.sourceRevision",
+          "expected": "Revision",
+          "actual": "Revision",
+          "pass": true
+        },
+        {
+          "key": "Projection.target",
+          "expected": "ExternalReference",
+          "actual": "ExternalReference",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C14"
+      ],
+      "negative": "Two unrelated sources cannot resolve to one external work identity by collision.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "DEL-004",
+      "claim": "Logical operation idempotency and projection uniqueness retain input identity.",
+      "carriers": [
+        {
+          "key": "Operation.idempotencyKey",
+          "expected": "Identifier",
+          "actual": "Identifier",
+          "pass": true
+        },
+        {
+          "key": "Operation.inputDigest",
+          "expected": "Digest",
+          "actual": "Digest",
+          "pass": true
+        },
+        {
+          "key": "Operation.scope",
+          "expected": "Scope",
+          "actual": "Scope",
+          "pass": true
+        },
+        {
+          "key": "Projection.stableKey",
+          "expected": "Identifier",
+          "actual": "Identifier",
+          "pass": true
+        },
+        {
+          "key": "Projection.targetSystem",
+          "expected": "ExternalReference",
+          "actual": "ExternalReference",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C10",
+        "C14"
+      ],
+      "negative": "Same operation key with changed input is a conflict, not replay success.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "DEL-005",
+      "claim": "Evidence reuse requires exact applicable context, baseline, criterion, time, integrity and qualified determination.",
+      "carriers": [
+        {
+          "key": "EvidenceApplicability.evidence",
+          "expected": "Evidence",
+          "actual": "Evidence",
+          "pass": true
+        },
+        {
+          "key": "EvidenceApplicability.baseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "EvidenceApplicability.context",
+          "expected": "Context",
+          "actual": "Context",
+          "pass": true
+        },
+        {
+          "key": "EvidenceApplicability.valid",
+          "expected": "Interval",
+          "actual": "Interval",
+          "pass": true
+        },
+        {
+          "key": "Assessment.evidence",
+          "expected": "Evidence",
+          "actual": "Evidence",
+          "pass": true
+        },
+        {
+          "key": "Assessment.supersedes",
+          "expected": "Assessment",
+          "actual": "Assessment",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C09",
+        "C17",
+        "C18"
+      ],
+      "negative": "A stale or conflicting result cannot be credited merely because its work item is closed.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J07",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J11",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J13",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J31",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J32",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J33",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "DEL-006",
+      "claim": "Delivery baseline selects exact source editions and artifacts independently of mutable branch names.",
+      "carriers": [
+        {
+          "key": "BaselineMember.revision",
+          "expected": "Revision",
+          "actual": "Revision",
+          "pass": true
+        },
+        {
+          "key": "Revision.digest",
+          "expected": "Digest",
+          "actual": "Digest",
+          "pass": true
+        },
+        {
+          "key": "Artifact.digest",
+          "expected": "Digest",
+          "actual": "Digest",
+          "pass": true
+        },
+        {
+          "key": "RealisationBinding.baseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C02",
+        "C12",
+        "C14"
+      ],
+      "negative": "Branch head movement cannot change the subject of previous qualification.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "DEL-007",
+      "claim": "Promotion is a new exact candidate admission under trusted prior authority, except the initial seed case.",
+      "carriers": [
+        {
+          "key": "Acceptance.candidate",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "Acceptance.prior",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "Acceptance.authority",
+          "expected": "Authority",
+          "actual": "Authority",
+          "pass": true
+        },
+        {
+          "key": "Acceptance.coverage",
+          "expected": "CoverageAttestation",
+          "actual": "CoverageAttestation",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C13",
+        "C17"
+      ],
+      "negative": "Successful work without valid admission cannot promote candidate authority.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J15",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J18",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "DEL-008",
+      "claim": "Execution harness has declared capability, transformation, logical operation and observation contracts; no provider grants inherent authority.",
+      "carriers": [
+        {
+          "key": "Capability.input",
+          "expected": "Schema",
+          "actual": "Schema",
+          "pass": true
+        },
+        {
+          "key": "Transformation.requiredCapability",
+          "expected": "Capability",
+          "actual": "Capability",
+          "pass": true
+        },
+        {
+          "key": "Operation.action",
+          "expected": "Action",
+          "actual": "Action",
+          "pass": true
+        },
+        {
+          "key": "Attempt.operation",
+          "expected": "Operation",
+          "actual": "Operation",
+          "pass": true
+        },
+        {
+          "key": "Receipt.attempt",
+          "expected": "Attempt",
+          "actual": "Attempt",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C10",
+        "C12",
+        "C16"
+      ],
+      "negative": "A harness capability does not grant permission to mutate or publish.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "GOV-001",
+      "claim": "Assurance controls, requirements, specifications and admission claims are first-class typed subjects.",
+      "carriers": [
+        {
+          "key": "Control.requirement",
+          "expected": "Requirement",
+          "actual": "Requirement",
+          "pass": true
+        },
+        {
+          "key": "CriterionSpecification.owner",
+          "expected": "Requirement/Control/Transformation/Package/FidelityProfile/DeploymentProfile/RecoveryPlan/BootstrapManifest",
+          "actual": "Requirement/Control/Transformation/Package/FidelityProfile/DeploymentProfile/RecoveryPlan/BootstrapManifest",
+          "pass": true
+        },
+        {
+          "key": "AdmissionClaim.requirement",
+          "expected": "Requirement",
+          "actual": "Requirement",
+          "pass": true
+        },
+        {
+          "key": "AdmissionClaim.criteria",
+          "expected": "CriterionSpecification",
+          "actual": "CriterionSpecification",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C09",
+        "C16",
+        "C17"
+      ],
+      "negative": "An applicable control cannot be omitted because no evidence was submitted.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J02",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J03",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "GOV-002",
+      "claim": "Control-origin relationship preserves traceable obligations and qualification specifications.",
+      "carriers": [
+        {
+          "key": "OriginBinding.origin",
+          "expected": "Requirement/Control/Observation/ModelGap",
+          "actual": "Requirement/Control/Observation/ModelGap",
+          "pass": true
+        },
+        {
+          "key": "OriginBinding.obligation",
+          "expected": "Obligation",
+          "actual": "Obligation",
+          "pass": true
+        },
+        {
+          "key": "Criterion.obligation",
+          "expected": "Obligation",
+          "actual": "Obligation",
+          "pass": true
+        },
+        {
+          "key": "Criterion.specification",
+          "expected": "CriterionSpecification",
+          "actual": "CriterionSpecification",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C09",
+        "C17"
+      ],
+      "negative": "An unrelated criterion cannot substitute for a control's required condition.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J05",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J13",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "GOV-003",
+      "claim": "Evidence has provenance, executor, exact baseline, digest, validity and independent verification.",
+      "carriers": [
+        {
+          "key": "Evidence.provenance",
+          "expected": "Provenance",
+          "actual": "Provenance",
+          "pass": true
+        },
+        {
+          "key": "Evidence.executor",
+          "expected": "Principal",
+          "actual": "Principal",
+          "pass": true
+        },
+        {
+          "key": "Evidence.baseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "Evidence.digest",
+          "expected": "Digest",
+          "actual": "Digest",
+          "pass": true
+        },
+        {
+          "key": "Verification.integrity",
+          "expected": "Integrity",
+          "actual": "Integrity",
+          "pass": true
+        },
+        {
+          "key": "Verification.trustRoot",
+          "expected": "TrustRoot",
+          "actual": "TrustRoot",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C02",
+        "C09",
+        "C15"
+      ],
+      "negative": "An artifact signature alone does not prove the evidence fits the required claim.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J13",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J14",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "GOV-004",
+      "claim": "Admission requires independently fixed claims, nonempty applicable criteria, effective assessments, justified warrant and complete coverage.",
+      "carriers": [
+        {
+          "key": "AdmissionClaim.criteria",
+          "expected": "CriterionSpecification",
+          "actual": "CriterionSpecification",
+          "pass": true
+        },
+        {
+          "key": "CoverageAttestation.assessmentPopulation",
+          "expected": "Completeness",
+          "actual": "Completeness",
+          "pass": true
+        },
+        {
+          "key": "CriterionCoverage.assessments",
+          "expected": "Assessment",
+          "actual": "Assessment",
+          "pass": true
+        },
+        {
+          "key": "ClaimCoverage.warrant",
+          "expected": "AssuranceWarrant",
+          "actual": "AssuranceWarrant",
+          "pass": true
+        },
+        {
+          "key": "Acceptance.coverage",
+          "expected": "CoverageAttestation",
+          "actual": "CoverageAttestation",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C09",
+        "C13",
+        "C17",
+        "C18"
+      ],
+      "negative": "Missing, expired, conflicting or circular support cannot qualify.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J02",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J03",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J06",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J07",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J19",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J20",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J21",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J31",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J34",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "GOV-005",
+      "claim": "Migration or changed baseline requires applicability review and requalification of affected criteria; old evidence retained.",
+      "carriers": [
+        {
+          "key": "Migration.requalification",
+          "expected": "Criterion",
+          "actual": "Criterion",
+          "pass": true
+        },
+        {
+          "key": "EvidenceApplicability.baseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "EvidenceApplicability.disposition",
+          "expected": "ApplicabilityDisposition",
+          "actual": "ApplicabilityDisposition",
+          "pass": true
+        },
+        {
+          "key": "Assessment.valid",
+          "expected": "Interval",
+          "actual": "Interval",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C09",
+        "C14",
+        "C15",
+        "C18"
+      ],
+      "negative": "A new baseline cannot silently inherit evidence qualified only for an old baseline.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J10",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        },
+        {
+          "id": "J11",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "GOV-006",
+      "claim": "Isolated qualification replica has explicit isolation, scoped authority and fidelity preservation/deviation conditions.",
+      "carriers": [
+        {
+          "key": "DeploymentProfile.isolation",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "Authority.scope",
+          "expected": "Scope",
+          "actual": "Scope",
+          "pass": true
+        },
+        {
+          "key": "FidelityProfile.preserved",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "FidelityProfile.deviations",
+          "expected": "Text",
+          "actual": "Text",
+          "pass": true
+        },
+        {
+          "key": "Environment.profile",
+          "expected": "DeploymentProfile",
+          "actual": "DeploymentProfile",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C08",
+        "C12"
+      ],
+      "negative": "An isolated replica with inadequate representation or absent authority cannot qualify.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J15",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "GOV-007",
+      "claim": "Non-applicability and exception are distinct; exclusion needs evidence and authority, residual failure remains recorded.",
+      "carriers": [
+        {
+          "key": "Exception.subject",
+          "expected": "Requirement/Control/Criterion",
+          "actual": "Requirement/Control/Criterion",
+          "pass": true
+        },
+        {
+          "key": "Exception.valid",
+          "expected": "Interval",
+          "actual": "Interval",
+          "pass": true
+        },
+        {
+          "key": "ExclusionDecision.subject",
+          "expected": "AdmissionClaim/CriterionSpecification/Criterion",
+          "actual": "AdmissionClaim/CriterionSpecification/Criterion",
+          "pass": true
+        },
+        {
+          "key": "ExclusionDecision.evidence",
+          "expected": "Evidence",
+          "actual": "Evidence",
+          "pass": true
+        },
+        {
+          "key": "ExclusionDecision.authority",
+          "expected": "Authority",
+          "actual": "Authority",
+          "pass": true
+        },
+        {
+          "key": "Satisfaction.exception",
+          "expected": "Exception",
+          "actual": "Exception",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C09",
+        "C17",
+        "C18"
+      ],
+      "negative": "Applicable failure cannot be relabelled non-applicable to make an admission pass.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "GOV-008",
+      "claim": "Governance artifacts are subject to the same baseline and acceptance mechanism as other realisations.",
+      "carriers": [
+        {
+          "key": "RealisationBinding.subject",
+          "expected": "TypedReference",
+          "actual": "TypedReference",
+          "pass": true
+        },
+        {
+          "key": "RealisationBinding.baseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "Acceptance.candidate",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "Acceptance.coverage",
+          "expected": "CoverageAttestation",
+          "actual": "CoverageAttestation",
+          "pass": true
+        },
+        {
+          "key": "AdmissionClaim.requirement",
+          "expected": "Requirement",
+          "actual": "Requirement",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C13",
+        "C16",
+        "C17"
+      ],
+      "negative": "A governance package cannot approve itself merely because it defines an admission policy.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J18",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "OPS-001",
+      "claim": "Observations pin measured property, subject, observer, context, time and baseline; independence can be required.",
+      "carriers": [
+        {
+          "key": "Observation.observer",
+          "expected": "Principal",
+          "actual": "Principal",
+          "pass": true
+        },
+        {
+          "key": "Observation.observedAt",
+          "expected": "Instant",
+          "actual": "Instant",
+          "pass": true
+        },
+        {
+          "key": "Observation.measurement",
+          "expected": "Term",
+          "actual": "Term",
+          "pass": true
+        },
+        {
+          "key": "Observation.domain",
+          "expected": "ValueDomain",
+          "actual": "ValueDomain",
+          "pass": true
+        },
+        {
+          "key": "Criterion.independence",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C09",
+        "C15"
+      ],
+      "negative": "A desired state or inferred claim cannot replace an independently required observation.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "OPS-002",
+      "claim": "A gap distinguishes missing information, drift and missing capability and ties them to expected predicates and observations.",
+      "carriers": [
+        {
+          "key": "ModelGap.classification",
+          "expected": "GapKind",
+          "actual": "GapKind",
+          "pass": true
+        },
+        {
+          "key": "ModelGap.expected",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "ModelGap.observations",
+          "expected": "Observation",
+          "actual": "Observation",
+          "pass": true
+        },
+        {
+          "key": "StateSnapshot.view",
+          "expected": "SnapshotView",
+          "actual": "SnapshotView",
+          "pass": true
+        },
+        {
+          "key": "Capability.conditions",
+          "expected": "Constraint",
+          "actual": "Constraint",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C07",
+        "C12",
+        "C15",
+        "C16"
+      ],
+      "negative": "Unknown observed state cannot be classified as established drift or missing capability.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "OPS-003",
+      "claim": "Remediation is an authorised transformation responding to a scoped obligation and bounded by conditions.",
+      "carriers": [
+        {
+          "key": "Obligation.ownerScope",
+          "expected": "Scope",
+          "actual": "Scope",
+          "pass": true
+        },
+        {
+          "key": "Transformation.policy",
+          "expected": "Policy",
+          "actual": "Policy",
+          "pass": true
+        },
+        {
+          "key": "Authority.scope",
+          "expected": "Scope",
+          "actual": "Scope",
+          "pass": true
+        },
+        {
+          "key": "Mutation.authority",
+          "expected": "Authority",
+          "actual": "Authority",
+          "pass": true
+        },
+        {
+          "key": "Mutation.valid",
+          "expected": "Interval",
+          "actual": "Interval",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C08",
+        "C10",
+        "C20"
+      ],
+      "negative": "An out-of-scope change cannot be admitted even when the outcome is desirable.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J15",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "OPS-004",
+      "claim": "Exceptions have explicit subject, authority, rationale and validity; closure does not erase noncompliance.",
+      "carriers": [
+        {
+          "key": "Exception.subject",
+          "expected": "Requirement/Control/Criterion",
+          "actual": "Requirement/Control/Criterion",
+          "pass": true
+        },
+        {
+          "key": "Exception.authority",
+          "expected": "Authority",
+          "actual": "Authority",
+          "pass": true
+        },
+        {
+          "key": "Exception.valid",
+          "expected": "Interval",
+          "actual": "Interval",
+          "pass": true
+        },
+        {
+          "key": "Exception.rationale",
+          "expected": "Text",
+          "actual": "Text",
+          "pass": true
+        },
+        {
+          "key": "Closure.exception",
+          "expected": "Exception",
+          "actual": "Exception",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C09",
+        "C15",
+        "C17"
+      ],
+      "negative": "Expired or out-of-scope exception cannot stand in for a valid pass.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "OPS-005",
+      "claim": "Trust anchor is independently selected and recovery pins accepted baseline, manifest and qualification criteria.",
+      "carriers": [
+        {
+          "key": "TrustRoot.anchor",
+          "expected": "Artifact/ExternalReference",
+          "actual": "Artifact/ExternalReference",
+          "pass": true
+        },
+        {
+          "key": "TrustRoot.custodian",
+          "expected": "Principal",
+          "actual": "Principal",
+          "pass": true
+        },
+        {
+          "key": "RecoveryPlan.baseline",
+          "expected": "Baseline",
+          "actual": "Baseline",
+          "pass": true
+        },
+        {
+          "key": "RecoveryPlan.manifest",
+          "expected": "BootstrapManifest",
+          "actual": "BootstrapManifest",
+          "pass": true
+        },
+        {
+          "key": "RecoveryPlan.criteria",
+          "expected": "CriterionSpecification",
+          "actual": "CriterionSpecification",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C02",
+        "C13"
+      ],
+      "negative": "Restoration from corrupted or unqualified inputs must not establish trusted authority.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J25",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "OPS-006",
+      "claim": "Provider/adapter capability explicitly declares input/output and conditions, with implementation binding and mapped properties.",
+      "carriers": [
+        {
+          "key": "Capability.input",
+          "expected": "Schema",
+          "actual": "Schema",
+          "pass": true
+        },
+        {
+          "key": "Capability.output",
+          "expected": "Schema",
+          "actual": "Schema",
+          "pass": true
+        },
+        {
+          "key": "Capability.conditions",
+          "expected": "Constraint",
+          "actual": "Constraint",
+          "pass": true
+        },
+        {
+          "key": "RealisationBinding.mapping",
+          "expected": "Expression",
+          "actual": "Expression",
+          "pass": true
+        },
+        {
+          "key": "RealisationBinding.implementation",
+          "expected": "Artifact",
+          "actual": "Artifact",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C12",
+        "C16"
+      ],
+      "negative": "A provider that cannot preserve required properties cannot be considered interchangeable.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "OPS-007",
+      "claim": "Delegation pins parent and child grant, actor, validity, subset restrictions and revocation.",
+      "carriers": [
+        {
+          "key": "Delegation.parentGrant",
+          "expected": "Authority",
+          "actual": "Authority",
+          "pass": true
+        },
+        {
+          "key": "Delegation.childGrant",
+          "expected": "Authority",
+          "actual": "Authority",
+          "pass": true
+        },
+        {
+          "key": "Delegation.valid",
+          "expected": "Interval",
+          "actual": "Interval",
+          "pass": true
+        },
+        {
+          "key": "Authority.delegable",
+          "expected": "Boolean",
+          "actual": "Boolean",
+          "pass": true
+        },
+        {
+          "key": "Revocation.target",
+          "expected": "Authority",
+          "actual": "Authority",
+          "pass": true
+        },
+        {
+          "key": "Revocation.effectiveAt",
+          "expected": "Instant",
+          "actual": "Instant",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C08",
+        "C13",
+        "C20"
+      ],
+      "negative": "A nondelegable or revoked grant cannot authorise a derived grant.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J16",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    },
+    {
+      "id": "OPS-008",
+      "claim": "Resource policies can express capacity and lifetime, with explicit units and scoped lease quantities; economic budgets require explicit value domain and contract.",
+      "carriers": [
+        {
+          "key": "Resource.capacity",
+          "expected": "Quantity",
+          "actual": "Quantity",
+          "pass": true
+        },
+        {
+          "key": "Lease.quantity",
+          "expected": "Quantity",
+          "actual": "Quantity",
+          "pass": true
+        },
+        {
+          "key": "Lease.valid",
+          "expected": "Interval",
+          "actual": "Interval",
+          "pass": true
+        },
+        {
+          "key": "Lease.renewalPolicy",
+          "expected": "Policy",
+          "actual": "Policy",
+          "pass": true
+        },
+        {
+          "key": "ValueDomain.sort",
+          "expected": "ValueSort",
+          "actual": "ValueSort",
+          "pass": true
+        },
+        {
+          "key": "Unit.dimension",
+          "expected": "Identifier",
+          "actual": "Identifier",
+          "pass": true
+        }
+      ],
+      "contracts": [
+        "C03",
+        "C11",
+        "C12"
+      ],
+      "negative": "Overcapacity or expired lifetime must fail; cost budget needs a qualified measurement and constraint, not a provider label.",
+      "phaseOneCarrierCheck": true,
+      "boundedEvidence": [
+        {
+          "id": "J24",
+          "pass": true,
+          "limitation": "Bounded projection evidence, not complete requirement entailment"
+        }
+      ],
+      "warrantStatus": "OPEN — semantic carrier obligations checked; full requirement-specific logical sufficiency or justified empirical warrant not established."
+    }
+  ]
+}
