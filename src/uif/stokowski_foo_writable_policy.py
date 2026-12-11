@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 from .effect_authority import SourcePin, pinned_sha
-from .handoff_store import decode, digest, require, wire
+from .handoff_store import Hold, decode, digest, require, wire
 from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from .stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinarySource
 from .stokowski_cloudflare.ordinary_control_inputs import _absolute, _plan
@@ -140,6 +140,39 @@ def select_foo_writable_policy(*, policy_path, policy_sha256, installation_sha25
         lambda hint: for_hint(hint, lambda policy, key: policy.read_pin(key)),
         discover,
     )
+
+
+@dataclass(frozen=True)
+class FooWritableIssueSelection:
+    """A projection of the caller's candidates; never an admission queue."""
+    ready: tuple[OrdinaryAdmissionCandidate, ...]
+    held: tuple[OrdinaryAdmissionCandidate, ...]
+
+
+def select_foo_writable_candidates(policy, hints):
+    """Keep a stale or absent per-issue plan from stopping a valid peer.
+
+    Callers supply the current Native candidates in scheduler order. This
+    performs no source refresh, grant, workspace preparation, or dispatch.
+    Retained attempts use their recorded original and never enter this path.
+    """
+    from .stokowski_cloudflare.ordinary_owner_transport import ADMISSION_BATCH_LIMIT
+
+    require(type(policy) is WritablePolicyLookup and type(hints) is tuple
+            and len(hints) <= ADMISSION_BATCH_LIMIT
+            and all(type(hint) is OrdinaryAdmissionCandidate for hint in hints)
+            and len({(hint.project, hint.issue_id) for hint in hints}) == len(hints),
+            "foo_writable_candidate_batch")
+    ready, held = [], []
+    for hint in hints:
+        if hint.project != "UIF":
+            continue
+        try:
+            present = policy.read_pin(hint) is not None
+        except (Hold, OSError):
+            present = False
+        (ready if present else held).append(hint)
+    return FooWritableIssueSelection(tuple(ready), tuple(held))
 
 
 def bind_retained_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_sha256,

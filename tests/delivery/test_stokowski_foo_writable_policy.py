@@ -18,7 +18,8 @@ from uif.stokowski_control_writable_provision import ReviewedWritableControlPlan
 from uif.stokowski_foo_writable_policy import (
     bind_foo_writable_policy_reader, bind_foo_writable_admission_leaves,
     bind_retained_foo_writable_policy_reader, bind_retained_foo_writable_admission_reader,
-    bind_foo_writable_admission_reader, select_foo_writable_policy, WritableIssuePolicyDirectories,
+    bind_foo_writable_admission_reader, select_foo_writable_candidates,
+    select_foo_writable_policy, WritableIssuePolicyDirectories,
 )
 from uif.stokowski_writable_native_admission import WritableNativeAuthorAdmission
 
@@ -259,3 +260,55 @@ class FooWritablePolicyTest(unittest.TestCase):
             self.assertEqual(lookup.read_hint("UIF", self.hint.issue_id), self.hint)
             with self.assertRaisesRegex(Hold, "policy_head"):
                 lookup.read_hint("UIF", "00000000-0000-4000-8000-000000000098")
+
+    def test_fresh_metadata_refill_without_issue_pair_or_stale_source_reuse(self):
+        first_head, lookup = self.issue_head()
+        first = self.approved.checkout.plan.attempt
+        second_key = replace(first.scope.key, issue_id="00000000-0000-4000-8000-000000001750")
+        second_scope = replace(first.scope, key=second_key)
+        updated_source = replace(first.source, base="8" * 40, head="8" * 40, tree="9" * 40)
+        second = replace(first, scope=second_scope, source=updated_source, scope_sha256="6" * 64,
+                         attempts=("unrelated-attempt",))
+        second_plan = replace(self.approved.checkout.plan, attempt=second, issue_identifier="UIF-1750")
+        second_checkout = replace(self.approved.checkout, plan=second_plan, bundle_sha256="7" * 64)
+        second_checkout = replace(second_checkout, approved_workspace_sha256=digest(second_checkout.preimage()))
+        second_grant = replace(self.approved.grant, scope=second.scope, source=second.source,
+                               attempt_id=second.attempts[0])
+        approved = ReviewedWritableControlPlan(second_checkout, second_grant, ("docs/other.md",))
+        record = ApprovedOrdinaryAdmission(second_plan, second_grant, self.root,
+                                          second_checkout.approved_workspace_sha256, self.installation)
+        second_envelope = self.envelope | {"entries": [
+            {"ordinary": asdict(record) | {"workspace_root": str(self.root)},
+             "approved_paths": list(approved.approved_paths), "decision_sha256": digest(approved.proof())},
+        ]}
+        pin = digest(second_envelope)
+        second_head = first_head | {"issue_id": second_key.issue_id, "scope_sha256": second.scope_sha256,
+                                    "policy_sha256": pin, "policy_path": "/var/lib/ui/policies/policy-" + pin + ".json"}
+        second_hint = OrdinaryAdmissionCandidate("UIF", second_key.issue_id, second.scope_sha256)
+        heads = {self.hint.issue_id + ".json": wire(first_head)}
+        records = {Path(first_head["policy_path"]): self.envelope}
+        current = [first.source.base]
+
+        def observed(source):
+            if source == first.source:
+                return CurrentOrdinarySource(source, current[0], self.approved.checkout.bundle,
+                                             self.approved.checkout.bundle_sha256)
+            return CurrentOrdinarySource(source, current[0], second_checkout.bundle, second_checkout.bundle_sha256)
+
+        self.source.side_effect = observed
+        ordered = (self.hint, second_hint)
+        with patch(_MOD + "._protected_directory", return_value=nullcontext(10)), \
+             patch(_MOD + "._read_record_at", side_effect=lambda fd, name, uid: heads.get(name)), \
+             patch(_MOD + ".protected_record", side_effect=records.__getitem__):
+            result = select_foo_writable_candidates(lookup, ordered)
+            self.assertEqual((result.ready, result.held), ((self.hint,), (second_hint,)))
+
+            # Simulate the enrolled owner publishing independently approved
+            # metadata after the branch moves, not a code or restart event.
+            current[0] = updated_source.base
+            heads[second_hint.issue_id + ".json"] = wire(second_head)
+            records[Path(second_head["policy_path"])] = second_envelope
+            result = select_foo_writable_candidates(lookup, ordered)
+            self.assertEqual((result.ready, result.held), ((second_hint,), (self.hint,)))
+            self.assertEqual(lookup.read_plan(second_hint), approved)
+            self.assertEqual(lookup.read_hint("UIF", second_hint.issue_id), second_hint)

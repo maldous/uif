@@ -23,7 +23,7 @@ from .stokowski_control_writable_provision import (
 )
 from .stokowski_foo_writable_policy import (
     bind_foo_writable_admission_leaves, bind_foo_writable_admission_reader,
-    select_foo_writable_policy,
+    select_foo_writable_candidates, select_foo_writable_policy,
 )
 
 _PROJECT = "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
@@ -209,4 +209,5 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
         "control": control, "native": native, "installer": installer,
         "publisher": installer, "continuation": continuation,
         "read_issue_hint": policy.read_hint,
+        "select_fresh_candidates": lambda hints: select_foo_writable_candidates(policy, hints),
     })
