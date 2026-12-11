@@ -76,6 +76,15 @@ Keep historical reads on the original retained pins rather than the fresh
 head. This selection does not create approved plans, publish a head, or mount
 a protected owner service.
 
+Publish the authoritative approved policy and head under the protected
+Control-side owner before admission. Do not point Control at a head produced
+only by the downstream admission-leaf writer: that writer already needs
+Control's authenticated original, so such a mount cannot admit a fresh
+issue. The source/leaf publisher may observe or mirror an approved record;
+it is not the owner that authorizes the plan, and is not the Git publisher.
+Drive source refresh for the next eligible issue from the enrolled current
+source and workflow state, not from the position of an issue in a static pair.
+
 The shared site binds Control and Native workspace ports, the admission-leaf
 publisher and the existing continuation policy reader. The latter still
 checks the selected stage permissions and the exact admission and Author
