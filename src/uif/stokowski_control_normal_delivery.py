@@ -70,6 +70,44 @@ def bind_normal_delivery_plan_reader(*, policy_path, policy_sha256, installation
     return read, approved_pin
 
 
+def bind_per_issue_normal_delivery_plan_reader(*, policy_root, resolve_policy_pin, installation_sha256,
+                                               read_writable_plan, read_admission):
+    """Read separate stage permissions selected by an enrolled owner.
+
+    A fresh resolver can select independently approved metadata at issue
+    discovery. For recovery, bind a separate instance to the retained
+    original's pin, plan, and admission. No caller path selects the file.
+    """
+    from .stokowski_cloudflare.ordinary_control_inputs import _absolute
+
+    require(isinstance(policy_root, Path) and callable(resolve_policy_pin),
+            "normal_delivery_policy_binding")
+    _absolute(str(policy_root))
+    installation = pinned_sha(installation_sha256)
+
+    def read(hint):
+        require(type(hint) is OrdinaryAdmissionCandidate and hint.project == "UIF",
+                "normal_delivery_policy_hint")
+        pin = resolve_policy_pin(hint)
+        if pin is None:
+            return None
+        pin = pinned_sha(pin)
+        read_plan, _ = bind_normal_delivery_plan_reader(
+            policy_path=policy_root / ("policy-" + pin + ".json"), policy_sha256=pin,
+            installation_sha256=installation, read_writable_plan=read_writable_plan,
+            read_admission=read_admission,
+        )
+        plan = read_plan(hint)
+        require(resolve_policy_pin(hint) == pin, "normal_delivery_policy_selection_changed")
+        return plan
+
+    def read_pin(hint):
+        plan = read(hint)
+        return None if plan is None else digest(plan.proof())
+
+    return read, read_pin
+
+
 @dataclass(frozen=True)
 class NormalDeliveryGrant:
     first: FirstOrdinaryGrant
@@ -372,7 +410,10 @@ def bind_enrolled_foo_normal_delivery_control(*, material, read_approved_plan, p
     alternate issue tracker is introduced by this source.
     """
     from .stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial, _transport
-    require(type(material) is FooControlMaterial,'normal_delivery_foo_control_material')
+    require(type(material) is FooControlMaterial
+            and ((read_retained_plan is None and pin_retained_plan is None)
+                 or (callable(read_retained_plan) and callable(pin_retained_plan))),
+            'normal_delivery_foo_control_material')
     transport=_transport(material)
     def bind(hint, *, create):
         require(os.geteuid()==material.control_uid and type(hint) is OrdinaryAdmissionCandidate
@@ -381,11 +422,25 @@ def bind_enrolled_foo_normal_delivery_control(*, material, read_approved_plan, p
         # with the existing original rather than acquiring a new journal.
         from uuid import UUID
         require(str(UUID(hint.issue_id))==hint.issue_id,'normal_delivery_foo_issue')
-        approved=read_approved_plan(hint)
-        require(type(approved) is ApprovedNormalDeliveryPlan
-                and digest(approved.proof())==pinned_sha(pin_approved_plan(hint)),
-                'normal_delivery_foo_approval')
         name='normal-delivery-'+hint.issue_id
+        directory = material.decision_root / name
+        retained = not create
+        if create and read_retained_plan is not None:
+            # A previous submission must not depend on a mutable fresh
+            # policy head just to read its own existing journal.
+            try:
+                with _handoff_directory(directory) as fd:
+                    _retained_handoff_bytes(fd, _NAME, _LIMIT)
+            except FileNotFoundError:
+                pass
+            else:
+                retained = True
+        plan_reader = read_retained_plan if retained and read_retained_plan is not None else read_approved_plan
+        pin_reader = pin_retained_plan if retained and pin_retained_plan is not None else pin_approved_plan
+        approved=plan_reader(hint)
+        require(type(approved) is ApprovedNormalDeliveryPlan
+                and digest(approved.proof())==pinned_sha(pin_reader(hint)),
+                'normal_delivery_foo_approval')
         with _handoff_directory(material.decision_root) as fd:
             if create:
                 try: os.mkdir(name,mode=0o700,dir_fd=fd)
@@ -408,7 +463,7 @@ def bind_enrolled_foo_normal_delivery_control(*, material, read_approved_plan, p
         return bind_control_normal_delivery(control_uid=material.control_uid,
             control_identity=material.control_identity,native_identity=material.identity,
             installation_sha256=material.installation_sha256,transport=transport,
-            original_directory=material.decision_root/name,read_approved_plan=read_approved_plan,
+            original_directory=directory,read_approved_plan=read_approved_plan,
             pin_approved_plan=pin_approved_plan,observe_candidate=observe_candidate,
             observe_source=observe_source,read_native_claim=read_native_claim or authority_current,
             verify_native_claim=verify_native_claim or authority_verified,clock=clock,

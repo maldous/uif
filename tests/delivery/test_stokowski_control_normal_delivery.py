@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import test_stokowski_foo_writable_policy as fixture
 from uif.effect_authority import AuthorityIdentity, ClaimFence, Lease
 from uif.handoff_store import Hold, digest
@@ -13,6 +13,7 @@ from uif.stokowski_cloudflare.remote_authority import AccessTransport, Authority
 from uif.stokowski_cloudflare.shared_admission import NativeClaim
 from uif.stokowski_control_normal_delivery import (ApprovedNormalDeliveryPlan,
     NativeNormalDeliveryCandidate, NormalDeliveryGrant, bind_control_normal_delivery,
+    bind_enrolled_foo_normal_delivery_control, bind_per_issue_normal_delivery_plan_reader,
     verify_normal_delivery_continuation)
 from uif.stokowski_native_git_publisher import GitPublicationBinding
 
@@ -120,3 +121,57 @@ class NormalDeliveryControlTest(TestCase):
         with self.assertRaises(Hold):
             self.action(self.p.hint)
         self.assertNotIn("/v1/ordinary/delivery/continue",self.calls)
+
+    def test_per_issue_stage_permissions_require_exact_pinned_selection(self):
+        row = {"issue_id": self.p.hint.issue_id, "scope_sha256": self.p.hint.scope_sha256,
+               "author_grant_sha256": self.p.admission.assignment.expected_grant_sha256,
+               "request_id": self.grant.request_id, "stage_attempts": list(self.grant.stage_attempts),
+               "allow_comments": self.grant.allow_comments, "allow_uploads": self.grant.allow_uploads}
+        doc = {"schema": "uif.normal-delivery-policy/1", "installation_sha256": self.p.installation,
+               "entries": [row]}
+        select = Mock(return_value=digest(doc))
+        approval, admission = Mock(return_value=self.p.approved), Mock(return_value=self.p.admission)
+        read, pin = bind_per_issue_normal_delivery_plan_reader(
+            policy_root=Path("/etc/uif/control/stages"), resolve_policy_pin=select,
+            installation_sha256=self.p.installation, read_writable_plan=approval, read_admission=admission)
+        with patch("uif.stokowski_cloudflare.remote_authority.protected_record", return_value=doc) as protected:
+            self.assertEqual(read(self.p.hint), self.plan)
+            self.assertEqual(pin(self.p.hint), digest(self.plan.proof()))
+            protected.assert_called_with(Path("/etc/uif/control/stages") / ("policy-" + digest(doc) + ".json"))
+            select.side_effect = [digest(doc), "9" * 64]
+            with self.assertRaisesRegex(Hold, "selection_changed"):
+                read(self.p.hint)
+            select.side_effect = None
+            select.return_value = None
+            protected.reset_mock()
+            self.assertIsNone(read(self.p.hint))
+            protected.assert_not_called()
+
+    def test_enrolled_resume_never_needs_fresh_plan_for_existing_original(self):
+        from uif.stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial
+
+        proof = self.action(self.p.hint)
+        journal = self.directory / ("normal-delivery-" + self.p.hint.issue_id)
+        journal.mkdir(mode=0o700)
+        (self.directory / "ordinary-grant.original").rename(journal / "ordinary-grant.original")
+        material = object.__new__(FooControlMaterial)
+        for key, value in {"control_uid": os.geteuid(), "control_identity": self.control,
+                           "identity": self.native, "installation_sha256": self.p.installation,
+                           "decision_root": self.directory}.items():
+            object.__setattr__(material, key, value)
+        fresh = Mock(side_effect=Hold("fresh_head_replaced"))
+        retained = Mock(return_value=self.plan)
+        retained_pin = Mock(return_value=digest(self.plan.proof()))
+        with patch("uif.stokowski_cloudflare.ordinary_foo_control_site._transport",
+                   return_value=self.transport):
+            port = bind_enrolled_foo_normal_delivery_control(
+                material=material, read_approved_plan=fresh, pin_approved_plan=fresh,
+                observe_candidate=lambda _: self.candidate, observe_source=fresh,
+                read_native_claim=lambda *_: self.claim, verify_native_claim=lambda *_: True,
+                read_retained_plan=retained, pin_retained_plan=retained_pin,
+                observe_retained_source=self.p.source, clock=lambda: 1000,
+            )
+        self.assertEqual(port.read_original(self.p.hint), proof)
+        self.assertEqual(port(self.p.hint), proof)
+        fresh.assert_not_called()
+        self.assertEqual(self.calls.count("/v1/ordinary/delivery/continue"), 1)

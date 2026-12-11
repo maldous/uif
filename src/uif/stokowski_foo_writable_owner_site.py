@@ -194,14 +194,25 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
             observe_native_placement=observe_native_placement,
         )
 
-    def continuation(*, delivery_policy_path, delivery_policy_sha256, admission_root, native_uid):
-        from .stokowski_control_normal_delivery import bind_normal_delivery_plan_reader
+    def continuation(*, delivery_policy_path=None, delivery_policy_sha256=None, admission_root, native_uid,
+                     delivery_policy_root=None, resolve_delivery_policy_pin=None):
+        from .stokowski_control_normal_delivery import (
+            bind_normal_delivery_plan_reader, bind_per_issue_normal_delivery_plan_reader,
+        )
 
         validate_foo_writable_output_root(issue_policies, admission_root)
         read_admission = bind_foo_writable_admission_reader(
             root=admission_root, installation_sha256=installation,
             workspace_root=workspace_root, native_uid=native_uid, policy=policy,
         )
+        if delivery_policy_root is not None or resolve_delivery_policy_pin is not None:
+            require(delivery_policy_path is None and delivery_policy_sha256 is None,
+                    "writable_foo_site_delivery_policy_scope")
+            return bind_per_issue_normal_delivery_plan_reader(
+                policy_root=delivery_policy_root, resolve_policy_pin=resolve_delivery_policy_pin,
+                installation_sha256=installation, read_writable_plan=policy.read_plan,
+                read_admission=read_admission,
+            )
         return bind_normal_delivery_plan_reader(
             policy_path=delivery_policy_path, policy_sha256=delivery_policy_sha256,
             installation_sha256=installation, read_writable_plan=policy.read_plan,

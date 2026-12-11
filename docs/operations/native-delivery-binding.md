@@ -99,7 +99,16 @@ source and workflow state, not from the position of an issue in a static pair.
 The shared site binds Control and Native workspace ports, the admission-leaf
 publisher and the existing continuation policy reader. The latter still
 checks the selected stage permissions and the exact admission and Author
-grant. The Git publisher remains a distinct enrolled role. It must use the
+grant. Its per-issue stage-policy resolver supplies an independently approved
+digest; the reader derives the path from the enrolled root, checks the selected
+policy against the same admission, and rereads the selection before returning.
+Bind a separate reader to the retained original's exact approval, admission
+and stage-policy pins for reconciliation. An already journaled continuation
+must not depend on the current writable head. The first continuation still
+requires the existing current-source and live Author fence checks; if develop
+advances before the first reservation, validate that case against an
+authenticated Author-start receipt before adjusting that contract.
+The Git publisher remains a distinct enrolled role. It must use the
 accepted Review and the exact continuation/effect original, not a copied
 issue list. After changing the selected Control site, reverify the
 publisher's Control socket using its own service identity, the independent
