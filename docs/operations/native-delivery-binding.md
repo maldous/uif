@@ -169,6 +169,14 @@ Only the workspace prepare and read handlers change; ordinary fallback,
 Control and Review evidence, and existing settlement listeners are preserved.
 Without that reference the existing Native mounts remain selected.
 
+The pinned Control site passes the same reference and its enrolled issue,
+stage-policy, and retained-original readers to Control's ordinary entry point.
+Control attaches the shared-plan handlers after constructing the existing
+binding, retaining its settled-result and recovery behavior. The admission
+publisher entry point reads the same pin and takes exactly one inherited
+systemd listener. Its enrolled source observer must be supplied by its
+protected startup source; the publisher must not execute checkout Git as root.
+
 The Git publisher remains a distinct enrolled role. It must use the
 accepted Review and the exact continuation/effect original, not a copied
 issue list. After changing the selected Control site, reverify the

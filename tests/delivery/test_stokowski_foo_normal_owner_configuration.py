@@ -1,7 +1,7 @@
 from dataclasses import replace
 from pathlib import Path
-from unittest import TestCase
-from unittest.mock import Mock, patch
+from unittest import IsolatedAsyncioTestCase, TestCase
+from unittest.mock import AsyncMock, Mock, patch
 
 from uif.handoff_store import Hold, digest
 from uif.stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial
@@ -9,6 +9,7 @@ from uif.stokowski_cloudflare.ordinary_role_assembly import EnrolledAssembly
 from uif.stokowski_foo_normal_owner_configuration import (
     build_foo_configured_admission_publisher, build_foo_configured_native_workspace,
     build_foo_configured_normal_control, read_foo_normal_owner_configuration,
+    run_foo_configured_admission_publisher,
 )
 
 MODULE = "uif.stokowski_foo_normal_owner_configuration"
@@ -74,3 +75,55 @@ class FooNormalOwnerConfigurationTest(TestCase):
             self.assertEqual(publisher.call_args.kwargs["admission_root"], c.admission_leaves)
             self.assertEqual(notify.call_args.kwargs["publisher_endpoint"], c.publisher_endpoint)
             self.assertIs(intake.call_args.kwargs["binding"], complete.return_value)
+
+    def test_control_site_mounts_normal_after_existing_role_binding(self):
+        from uif.stokowski_cloudflare import ordinary_foo_control_host_binding as host
+        from uif.stokowski_cloudflare import ordinary_foo_control_site as site
+
+        owner = {'path': self.path, 'sha256': digest(self.record), **{
+            key: Mock() for key in ('observe_issue', 'resolve_delivery_policy_pin', 'observe_candidate',
+                                    'clock', 'read_retained_plan', 'pin_retained_plan', 'observe_retained_source')}}
+        assembly = Mock(schema='uif.ordinary-role-assembly/5')
+        material, sources = Mock(), Mock()
+        with (patch.object(host, 'load_control_host_binding', return_value=(material, sources)),
+              patch.object(site, 'build_control_binding') as legacy,
+              patch(MODULE + '.read_foo_normal_owner_configuration', return_value=self.config) as config,
+              patch(MODULE + '.build_foo_configured_normal_control') as mount):
+            self.assertEqual(site.get_inputs(assembly=assembly, stop=Mock()), {'binding': legacy.return_value})
+            mount.assert_not_called()
+            actual = site.get_inputs(assembly=assembly, stop=Mock(), normal_owner=owner)
+            self.assertEqual(actual, {'binding': mount.return_value})
+            config.assert_called_once_with(self.path, digest(self.record))
+            self.assertIs(mount.call_args.kwargs['observe_source'], sources.observe_source)
+            self.assertIs(mount.call_args.kwargs['binding'], legacy.return_value)
+            with self.assertRaisesRegex(Hold, 'ordinary_foo_control_normal_owner'):
+                site.get_inputs(assembly=assembly, stop=Mock(), normal_owner=owner | {'observe_issue': 'callback'})
+            self.assertEqual(mount.call_count, 1)
+
+
+
+
+class FooNormalPublisherActivationTest(IsolatedAsyncioTestCase):
+    async def test_uses_only_inherited_listener_and_verified_config(self):
+        import os
+        source, listener, loop = Mock(), Mock(), Mock()
+        with (patch.dict(os.environ, {'LISTEN_PID': str(os.getpid()), 'LISTEN_FDS': '1'}),
+              patch(MODULE + '.os.getresuid', return_value=(0, 0, 0)),
+              patch(MODULE + '.read_foo_normal_owner_configuration') as read,
+              patch(MODULE + '.build_foo_configured_admission_publisher') as build,
+              patch(MODULE + '.socket.socket') as inherit,
+              patch(MODULE + '.asyncio.get_running_loop', return_value=loop),
+              patch(MODULE + '.serve_foo_admission_publisher', new_callable=AsyncMock) as serve):
+            inherit.return_value.__enter__.return_value = listener
+            await run_foo_configured_admission_publisher(configuration_path=Path('/protected/config.json'),
+                                                         configuration_sha256='f'*64, observe_source=source)
+            read.assert_called_once_with(Path('/protected/config.json'), 'f'*64)
+            build.assert_called_once_with(config=read.return_value, observe_source=source)
+            inherit.assert_called_once_with(fileno=3)
+            self.assertEqual(serve.await_args.args[:2], (build.return_value, listener))
+            self.assertEqual(loop.remove_signal_handler.call_count, 2)
+            with patch.dict(os.environ, {'LISTEN_FDS': '2'}):
+                with self.assertRaisesRegex(Hold, 'publisher_activation'):
+                    await run_foo_configured_admission_publisher(configuration_path=Path('/protected/config.json'),
+                                                                 configuration_sha256='f'*64, observe_source=source)
+            self.assertEqual(inherit.call_count, 1)

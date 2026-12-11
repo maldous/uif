@@ -296,7 +296,7 @@ def verify_control_startup(material):
             'approved_entries': len(envelope['entries'])}
 
 
-def get_inputs(*, assembly, stop):
+def get_inputs(*, assembly, stop, normal_owner=None):
     """Return Control launch inputs from the fixed enrolled Foo host adapter.
 
     The adapter is fixed in the installed package rather than selected by a
@@ -317,4 +317,20 @@ def get_inputs(*, assembly, stop):
         from .author_terminal_lifecycle import build_foo_author_settlement_lane
         binding = replace(binding, author_settlement_ingress=build_foo_author_settlement_lane(
             material=material, transport=binding.transport))
+    if normal_owner is not None:
+        from ..stokowski_foo_normal_owner_configuration import (
+            build_foo_configured_normal_control, read_foo_normal_owner_configuration,
+        )
+        # Provided by the pinned site wrapper, never by host JSON or RPC.
+        require(type(normal_owner) is dict and set(normal_owner) == {
+            'path', 'sha256', 'observe_issue', 'resolve_delivery_policy_pin', 'observe_candidate',
+            'clock', 'read_retained_plan', 'pin_retained_plan', 'observe_retained_source',
+        } and all(callable(normal_owner[key]) for key in normal_owner.keys() - {'path', 'sha256'}),
+            'ordinary_foo_control_normal_owner')
+        config = read_foo_normal_owner_configuration(normal_owner['path'], normal_owner['sha256'])
+        binding = build_foo_configured_normal_control(
+            config=config, assembly=assembly, material=material, binding=binding,
+            observe_source=sources.observe_source,
+            **{key: value for key, value in normal_owner.items() if key not in {'path', 'sha256'}},
+        )
     return {'binding': binding}

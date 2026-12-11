@@ -1,4 +1,8 @@
 """Select a single protected normal-site configuration for Foo's owner roles."""
+import asyncio
+import os
+import signal
+import socket
 from dataclasses import dataclass, fields
 from pathlib import Path
 
@@ -9,7 +13,9 @@ from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 from .stokowski_cloudflare.ordinary_role_assembly import EnrolledAssembly
 from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_foo_admission_publisher_inbox import bind_foo_publisher_notify
-from .stokowski_foo_admission_publisher_service import bind_foo_admission_publisher_service
+from .stokowski_foo_admission_publisher_service import (
+    bind_foo_admission_publisher_service, serve_foo_admission_publisher,
+)
 from .stokowski_foo_normal_control_admission import mount_foo_normal_control_admission
 from .stokowski_foo_normal_control_completion import mount_foo_normal_control_completion
 from .stokowski_foo_normal_owner_package import bind_foo_normal_control_package
@@ -125,3 +131,29 @@ def build_foo_configured_admission_publisher(*, config, observe_source):
         control_unit=config.control_unit, native_workspace_endpoint=config.native_workspace_endpoint,
         release_sha256=config.release_sha256, journal_root=config.publisher_journal,
         admission_root=config.admission_leaves)
+
+async def run_foo_configured_admission_publisher(*, configuration_path, configuration_sha256,
+                                                  observe_source):
+    """Entry point for a protected, socket-activated admission Publisher.
+
+    The owner startup source supplies the enrolled observer. Neither an
+    incoming request nor the shared JSON can select a callback.
+    """
+    require(os.getresuid() == (0, 0, 0)
+            and os.environ.get("LISTEN_PID") == str(os.getpid())
+            and os.environ.get("LISTEN_FDS") == "1"
+            and callable(observe_source), "foo_normal_publisher_activation")
+    config = read_foo_normal_owner_configuration(configuration_path, configuration_sha256)
+    service = build_foo_configured_admission_publisher(config=config, observe_source=observe_source)
+    with socket.socket(fileno=3) as listener:
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        registered = []
+        try:
+            for signum in (signal.SIGTERM, signal.SIGINT):
+                loop.add_signal_handler(signum, stop.set)
+                registered.append(signum)
+            await serve_foo_admission_publisher(service, listener, stop)
+        finally:
+            for signum in registered:
+                loop.remove_signal_handler(signum)
