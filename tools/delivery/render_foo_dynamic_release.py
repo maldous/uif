@@ -49,6 +49,70 @@ def selected_site(launcher):
     return found[0]
 
 
+def replace_selected_canary_filter(text, *, project, ready_aliases, selection_module_sha256):
+    """Replace only the known outer tracker filter in the pinned predecessor."""
+    from uuid import UUID
+    if (not re.fullmatch(r'[a-f0-9]{64}', selection_module_sha256)
+            or project != 'UIF' or type(ready_aliases) is not tuple
+            or any(type(alias) is not str or not alias or alias != alias.strip() for alias in ready_aliases)):
+        raise ValueError("Expected commissioned normal intake selection")
+    tree = ast.parse(text)
+    def known(nodes):
+        if len(nodes) != 5:
+            return False
+        a, b, c, d, _ = map(ast.unparse, nodes)
+        return (a == "import stokowski.linear as _CanaryLinear"
+            and re.fullmatch(r"_scope_path = Path\('/[a-zA-Z0-9_./-]+/stokowski_native_intake_scope[.]py'\)", b)
+            and re.fullmatch(r"if _CHash[.]sha256\(_CRaw\(_scope_path, 131072\)\)[.]hexdigest\(\) != '[a-f0-9]{64}':\n    raise ValueError\('Canary Native stage-scope module differs'\)", c)
+            and d == "from uif.stokowski_native_intake_scope import install_native_intake_scope as _CanaryScope"
+            and isinstance(nodes[-1], ast.Expr) and isinstance(nodes[-1].value, ast.Call)
+            and isinstance(nodes[-1].value.func, ast.Name) and nodes[-1].value.func.id == "_CanaryScope")
+    blocks = [node.body[i:i+5] for node in ast.walk(tree) if isinstance(node, ast.With)
+              for i in range(len(node.body)) if known(node.body[i:i+5])]
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+             and isinstance(node.func, ast.Name) and node.func.id == "_CanaryScope"]
+    if len(blocks) != 1 or len(calls) != 1:
+        raise ValueError("Expected exactly one known selected canary intake block")
+    call = calls[0]
+    details = {kw.arg: ast.literal_eval(kw.value) for kw in call.keywords}
+    if ([ast.unparse(arg) for arg in call.args] != ["orchestrator", "_CanaryLinear"]
+            or len(call.keywords) != 2 or set(details) != {"project", "issues"}
+            or details["project"] != project or type(details["issues"]) is not tuple
+            or not details["issues"] or any(type(k) is not str or str(UUID(k)) != k for k in details["issues"])):
+        raise ValueError("Unexpected selected canary intake arguments")
+    first, last = blocks[0][0], blocks[0][-1]
+    lines = text.splitlines(keepends=True)
+    indent = " " * first.col_offset
+    lines[first.lineno - 1:last.end_lineno] = [
+        indent + "from uif.stokowski_foo_issue_selection import preserve_foo_startup_custody\n",
+        indent + f"preserve_foo_startup_custody(orchestrator, {project!r})\n",
+    ]
+    text = "".join(lines)
+    config = [node for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Call)
+              and isinstance(node.func, ast.Name) and node.func.id == "configure"
+              and any(kw.arg == "ordinary_owner_admission" for kw in node.keywords)]
+    if len(config) != 1 or any(kw.arg == "fresh_issue_selection" for kw in config[0].keywords):
+        raise ValueError("Unknown selected Native admission configure call")
+    node = config[0]
+    before = ast.get_source_segment(text, node)
+    source_path = ast.literal_eval(blocks[0][1].value.args[0])
+    source_path = str(Path(source_path).with_name("stokowski_foo_issue_selection.py"))
+    pad = " " * node.col_offset
+    preface = (
+        f"_fresh_intake_source = Path({source_path!r})\n{pad}"
+        f"if _CHash.sha256(_CRaw(_fresh_intake_source, 131072)).hexdigest() != {selection_module_sha256!r}:\n"
+        f"{pad}    raise ValueError('Selected Native intake module differs')\n{pad}"
+        "from uif.stokowski_foo_issue_selection import FooFreshIssueSelection\n"
+        f"{pad}"
+    )
+    after = before[:-1].rstrip().rstrip(',') + (
+        f", fresh_issue_selection=FooFreshIssueSelection({project!r}, {ready_aliases!r}))"
+    )
+    result = once(text, before, preface + after)
+    compile(result, '<normal native intake selection>', 'exec')
+    return result
+
+
 def _rebind_adapter(text, relative, prior, successor):
     """Update only recognized explicit adapter assertions, never arbitrary literals."""
     name = Path(relative).stem
@@ -159,7 +223,7 @@ def metadata(path):
 def render(launcher, selection, predecessor_site, successor_site, *, site_name,
            modules=None, stock_scope=None, policies=None, metadata_by_target=None, normal_with_assess=False,
            delivery_owner_source=None, delivery_owner_sha256=None, project_scope=None, preconfigured=False,
-           shared_openrouter_review_owner=False):
+           shared_openrouter_review_owner=False, normal_intake=None):
     """Return immutable forward/rollback members plus per-effect hashes.
 
     modules maps package-relative filenames to (installed bytes or None, successor).
@@ -249,6 +313,15 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
                           for name,p in sorted(declarations.items()))
         text=once(text,before,'        from uif.stokowski_native_provider_runner import NativeStagePolicy as _StagePolicy\n'
                   +'        _assessment_options["native_stage_policies"] = {'+mapping+'}\n'+before)
+    if normal_intake is not None:
+        if (not preconfigured or not normal_with_assess or delivery_owner_source is None
+                or type(normal_intake) is not dict or set(normal_intake) != {"project", "ready_aliases"}
+                or type(normal_intake["ready_aliases"]) is not list
+                or not {"stokowski_cloudflare/launcher.py", "stokowski_foo_issue_selection.py"} <= modules.keys()):
+            raise ValueError("Normal intake requires reviewed delivery owner and paired Native source")
+        text = replace_selected_canary_filter(text, project=normal_intake["project"],
+                                              ready_aliases=tuple(normal_intake["ready_aliases"]),
+                                              selection_module_sha256=digest(modules["stokowski_foo_issue_selection.py"][1]))
     output = {}
     effects = []
     stage = record['stage']
@@ -321,6 +394,7 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
                 'normal_with_assess':normal_with_assess,
                 'release_kind':'normal-target' if normal_with_assess else 'paused-assess-incremental',
                 'full_delivery_ready':False,
+                 'normal_intake_configured': normal_intake is not None,
                 'missing_legitimate_owners':((['writable-author-owner-site'] if '_author_site_pin = None' in text else [])
                     + (['independent-delivery-owner-package'] if delivery_owner_source is None else [])) if normal_with_assess else [],
                 'delivery_owner_sha256':delivery_owner_sha256,
@@ -373,7 +447,8 @@ def main():
                  site_name=cfg.get('site_name', 'ordinary_assessment_site.normal-v10.py' if preconfigured else 'ordinary_assessment_site.optional-v9.py'), modules=modules, stock_scope=scope,
                  policies=policies,metadata_by_target=metadata_by_target,normal_with_assess=cfg.get('normal_with_assess',False),
                  delivery_owner_source=delivery_source,delivery_owner_sha256=digest(delivery_source) if delivery_source is not None else None,project_scope=project_scope,preconfigured=preconfigured,
-                 shared_openrouter_review_owner=cfg.get('shared_openrouter_review_owner',False))
+                 shared_openrouter_review_owner=cfg.get('shared_openrouter_review_owner',False),
+                 normal_intake=cfg.get('normal_intake'))
     # Create-only private stage, never writes the source/target paths.
     args.output.mkdir(mode=0o700)
     for relative, raw in out.items():

@@ -1,3 +1,4 @@
+import unittest
 """Selected Core still owns candidate eligibility and historical claims."""
 from dataclasses import replace
 from types import SimpleNamespace
@@ -64,3 +65,35 @@ class FooIssueSelectionTest(TestCase):
         for project, statuses in ((' UIF', ()), ('UIF', ['Ready']), ('UIF', ('',))):
             with self.assertRaises(Hold):
                 FooFreshIssueSelection(project, statuses)
+
+
+class FooStartupCustodyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_foo_startup_checks_existing_workspace_custody(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from uif.stokowski_foo_issue_selection import preserve_foo_startup_custody
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        (root / "recorded" / ".stokowski").mkdir(parents=True)
+        (root / "recorded" / ".stokowski" / "settlement.json").touch()
+        (root / "journal" / ".git" / "uif-original-effects").mkdir(parents=True)
+        (root / "uncertain").symlink_to(root / "missing")
+        (root / "disposable").mkdir()
+
+        class Owner:
+            def __init__(self, project):
+                self.project_name = project
+
+            def _retains_recipient_entry(self, _, identifier):
+                return identifier == "existing-core-marker"
+
+            async def _startup_cleanup(self):
+                return {name for name in ("recorded", "journal", "uncertain", "disposable", "existing-core-marker")
+                        if self._retains_recipient_entry(root, name)}
+
+        preserve_foo_startup_custody(SimpleNamespace(Orchestrator=Owner, sanitize_key=lambda value: value), "UIF")
+        self.assertEqual(await Owner("UIF")._startup_cleanup(),
+                         {"recorded", "journal", "uncertain", "existing-core-marker"})
+        self.assertEqual(await Owner("OffMenu")._startup_cleanup(), {"existing-core-marker"})
+        self.assertFalse(Owner("UIF")._retains_recipient_entry(root, "recorded"))

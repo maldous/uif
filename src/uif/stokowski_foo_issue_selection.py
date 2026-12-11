@@ -45,3 +45,45 @@ class FooFreshIssueSelection:
         return (stage is not None and stage.type == 'agent' and stage.session == 'fresh'
                 and not stage.admission_review and not stage.publication
                 and not getattr(stage.hooks, 'on_stage_enter', None))
+
+
+def preserve_foo_startup_custody(orchestration, project):
+    """Preserve retained UIF workspaces without filtering tracker or scheduler reads."""
+    from contextvars import ContextVar
+    from functools import wraps
+    from stat import S_ISLNK
+
+    owner_type = orchestration.Orchestrator
+    cleanup = owner_type._startup_cleanup
+    retains = owner_type._retains_recipient_entry
+    require(not getattr(cleanup, "_uif_retained_custody", False), "foo_startup_custody_already_bound")
+    in_cleanup = ContextVar("foo_startup_custody", default=None)
+
+    @wraps(cleanup)
+    async def protected_cleanup(owner, *args, **kwargs):
+        marker = in_cleanup.set(owner if owner.project_name == project else None)
+        try:
+            return await cleanup(owner, *args, **kwargs)
+        finally:
+            in_cleanup.reset(marker)
+
+    @wraps(retains)
+    def retained(owner, root, identifier):
+        if in_cleanup.get() is owner:
+            work = root / orchestration.sanitize_key(identifier)
+            for parent, child in ((work / ".stokowski", "settlement.json"),
+                                  (work / ".git", "uif-original-effects")):
+                try:
+                    if any(S_ISLNK(path.lstat().st_mode) for path in (work, parent)):
+                        return True
+                    (parent / child).lstat()
+                    return True
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+                except OSError:
+                    return True   # Not proven absent; never delete on uncertainty.
+        return retains(owner, root, identifier)
+
+    protected_cleanup._uif_retained_custody = True
+    owner_type._retains_recipient_entry = retained
+    owner_type._startup_cleanup = protected_cleanup

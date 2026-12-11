@@ -133,6 +133,33 @@ class DynamicReleaseTests(unittest.TestCase):
             M.render(conflicting, json.dumps(selected).encode(), old_site, old_site,
                      **{**normal, 'site_name': 'ordinary_assessment_site.next.py'})
 
+    def test_normal_intake_replaces_only_known_outer_canary_scope(self):
+        issue = '00000000-0000-4000-8000-000000000042'
+        path = '/opt/uif-stokowski/selected/venv/uif/stokowski_native_intake_scope.py'
+        launcher = f"""def launch():
+    configure(runner, orchestrator, publication, ordinary_owner_admission=admit)
+    with selected_native_role():
+        restore_retained_startup()
+        import stokowski.linear as _CanaryLinear
+        _scope_path = Path({path!r})
+        if _CHash.sha256(_CRaw(_scope_path, 131072)).hexdigest() != {'a'*64!r}:
+            raise ValueError("Canary Native stage-scope module differs")
+        from uif.stokowski_native_intake_scope import install_native_intake_scope as _CanaryScope
+        _CanaryScope(orchestrator, _CanaryLinear, project="UIF", issues=({issue!r},))
+        run_core()
+"""
+        options = dict(project='UIF', ready_aliases=('Ready',), selection_module_sha256='b'*64)
+        output = M.replace_selected_canary_filter(launcher, **options)
+        self.assertNotIn(issue, output)
+        self.assertNotIn('_CanaryScope', output)
+        self.assertIn('restore_retained_startup()', output)
+        self.assertIn('run_core()', output)
+        self.assertIn('preserve_foo_startup_custody(', output)
+        self.assertIn("fresh_issue_selection=FooFreshIssueSelection('UIF', ('Ready',))", output)
+        with self.assertRaisesRegex(ValueError, 'known selected canary'):
+            M.replace_selected_canary_filter(
+                launcher.replace("raise ValueError(", "log_unexpected_effect("), **options)
+
     def test_optional_pin_rebind_requires_exact_installed_module_and_preserves_owners(self):
         installed,old_module=self.optional_inputs()
         site=installed['forward/assess/ordinary_assessment_site.optional-v9.py']

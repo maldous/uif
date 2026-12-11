@@ -141,6 +141,15 @@ Set `normal_with_assess:true` only in the target source/preconfiguration artifac
 An already-normal selected launcher may retain its exact normal lifecycle
 anchor in preserve-selected mode. This is not a conversion of a canary intake
 or protected owner package. Check the rendered role bindings separately.
+
+To render normal intake, supply the protected `normal_intake` project and
+workflow aliases, the reviewed replacement delivery owner package, and the
+paired Native launcher and intake-selection module. The renderer replaces
+only the known outer issue filter and preserves the selected retained-startup
+mount. Core still owns eligibility, dispatch and retry; the new cleanup guard
+preserves a workspace when its retained settlement or effects are present.
+Do not take out the outer filter while leaving a canary-only owner package
+selected.
 The resulting source selection preserves genuine Assess admission, while fresh
 Author and terminal authority remain runtime prerequisites. A rendered target is
 not a coupled Control/receiver/engine installation or full-delivery qualification;
