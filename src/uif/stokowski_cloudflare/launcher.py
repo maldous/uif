@@ -487,6 +487,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     polling = ContextVar('ordinary_owner_candidate_poll', default=None)
     admin_assessment = ContextVar('native_admin_assessment', default=None)
     admin_author = ContextVar('native_admin_author', default=None)
+    review_retry_dispatch = ContextVar('native_review_retry_dispatch', default=None)
     recipient_prologue = None
     if (authority_lifecycle is not None and not managed_only
             and 'prepare_turn_thread' in NativeTurnBinding.__dataclass_fields__
@@ -1206,6 +1207,18 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     owner._issue_current_state[issue.id] = previous
                 owner._release_slot(issue.id)
 
+    def normal_delivery_dispatch_eligible(owner, issue, state):
+        # The original Core retry checks the exact object. Passing a number or
+        # looking up a new retry at dispatch would authorize a replacement.
+        selected = review_retry_dispatch.get()
+        if (state != 'independent-review' or selected is None
+                or selected[0] is not owner or selected[1] is not asyncio.current_task()
+                or selected[2] != issue.id):
+            return original_eligible(owner, issue)
+        entry = selected[3]
+        return (owner.retry_attempts.get(issue.id) is entry
+                and original_eligible(owner, issue, retry_entry=entry))
+
     def dispatch(owner, issue, attempt_num=None):
         if assess_only and issue.id in owner.running:
             return None
@@ -1228,7 +1241,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         if delivery is not None:
             if (record is None or record['attempt'] != dict(delivery[0].stage_attempts)[state]
                     or record.get('write_roots') or issue.id in owner.running
-                    or not original_eligible(owner, issue)):
+                    or not normal_delivery_dispatch_eligible(owner, issue, state)):
                 owner._release_slot(issue.id)
                 return None
             try:
@@ -1880,6 +1893,21 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             return await original_retry(owner, issue_id, expected)
 
         orchestration.Orchestrator._handle_retry = handle_retry
+    elif continue_author_dispatch is not None and normal_delivery_ready is not None:
+        original_retry = orchestration.Orchestrator._handle_retry
+
+        async def handle_review_retry(owner, issue_id, expected=None):
+            entry = owner.retry_attempts.get(issue_id)
+            if (owner.project_name != 'UIF' or entry is None
+                    or expected is not None and expected is not entry):
+                return await original_retry(owner, issue_id, expected)
+            marker = review_retry_dispatch.set((owner, asyncio.current_task(), issue_id, entry))
+            try:
+                return await original_retry(owner, issue_id, expected)
+            finally:
+                review_retry_dispatch.reset(marker)
+
+        orchestration.Orchestrator._handle_retry = handle_review_retry
 
     if ordinary_owner_admission is not None:
         from .ordinary_owner_transport import ADMISSION_BATCH_LIMIT
