@@ -1,18 +1,23 @@
 {
   "source": {
-    "revision": "v1.0-rc4",
-    "parentBlob": "a21a24abcce53f22d4f1b1544925cfa503cbdcff",
+    "revision": "v1.0-rc4.1",
+    "parentBlob": "3f2d11345f056703858093314b61af9ac8f0c319",
     "parentSource": {
-      "revision": "v1.0-rc3",
-      "parentBlob": "96ecd338fdded75a057d2b345e5c8dded4775700",
+      "revision": "v1.0-rc4",
+      "parentBlob": "a21a24abcce53f22d4f1b1544925cfa503cbdcff",
       "parentSource": {
-        "page": "https://chatgpt.com/space/page_600d2c89ab288191a4374892550d41b3",
-        "sha256": "cc1feb22b1823f911dd0c253023da930287fdb6b80dba7f02e4de4ced467bd4b",
-        "interpretation": "Exact textual table extraction for Phase 1 qualification; not a Phase 2 schema or executable authority."
+        "revision": "v1.0-rc3",
+        "parentBlob": "96ecd338fdded75a057d2b345e5c8dded4775700",
+        "parentSource": {
+          "page": "https://chatgpt.com/space/page_600d2c89ab288191a4374892550d41b3",
+          "sha256": "cc1feb22b1823f911dd0c253023da930287fdb6b80dba7f02e4de4ced467bd4b",
+          "interpretation": "Exact textual table extraction for Phase 1 qualification; not a Phase 2 schema or executable authority."
+        },
+        "interpretation": "Consolidated Phase 1 normative candidate. JSON is a readable catalogue, not a Phase 2 validation schema. Revised contracts govern all corresponding old rows."
       },
-      "interpretation": "Consolidated Phase 1 normative candidate. JSON is a readable catalogue, not a Phase 2 validation schema. Revised contracts govern all corresponding old rows."
+      "interpretation": "Consolidated Phase 1 corrective normative candidate, not schema implementation; C31–C40 refine RC3."
     },
-    "interpretation": "Consolidated Phase 1 corrective normative candidate, not schema implementation; C31–C40 refine RC3."
+    "interpretation": "Post-qualification adversarial refinements; C41–C50 govern conflicting RC4 wording; original RC4 preserved by Git history."
   },
   "families": [
     {
@@ -814,6 +819,22 @@
     {
       "name": "LifecycleInput",
       "meaning": "One named four-valued classifier fact"
+    },
+    {
+      "name": "ReplayResult",
+      "meaning": "Idempotent operation replay response, not a new commitment"
+    },
+    {
+      "name": "DimensionPower",
+      "meaning": "Signed exponent of one declared base dimension"
+    },
+    {
+      "name": "DimensionVector",
+      "meaning": "Canonical finite dimension vector"
+    },
+    {
+      "name": "ReferencePathSegment",
+      "meaning": "Typed structural path selector"
     }
   ],
   "operators": [
@@ -9947,7 +9968,7 @@
       "inverse": "0..*",
       "ownership": "shared",
       "resolution": "exact revision",
-      "meaning": "derived exact independently selected control population including missing or excluded",
+      "meaning": "derived distinct control definitions for navigation only; completeness uses trusted exact subject keys and ControlCoverage entries",
       "collection": "set",
       "mutability": "derived; no independent write",
       "scope": "same scope or explicitly qualified cross-scope reference",
@@ -10172,7 +10193,7 @@
       "inverse": "0..*",
       "ownership": "shared",
       "resolution": "exact revision",
-      "meaning": "exact inherited feature refinements; stable feature identity preserved; no implicit local-name override",
+      "meaning": "exact inherited feature declarations being refined; all share same root featureOrigin; distinct refinement declaration identity; no local-name override",
       "collection": "set",
       "mutability": "immutable edition; changes via new revision",
       "scope": "same scope or explicitly qualified crossing",
@@ -10187,7 +10208,7 @@
       "inverse": "0..*",
       "ownership": "shared",
       "resolution": "exact revision",
-      "meaning": "exact feature-access result domain; determined by bounds/order/distinct and element domain",
+      "meaning": "exact stable feature-access domain determined by explicit representation and element domain, not current narrowed maximum",
       "collection": "single",
       "mutability": "immutable edition; changes via new revision",
       "scope": "same scope or explicitly qualified crossing",
@@ -10478,6 +10499,336 @@
       "scope": "same scope or explicitly qualified crossing",
       "time": "effective and knowledge-time selection; immutable history",
       "contracts": "C13,C38"
+    },
+    {
+      "record": "AttributeDefinition",
+      "field": "featureOrigin",
+      "target": "AttributeDefinition",
+      "forward": "0..1",
+      "inverse": "0..*",
+      "ownership": "shared",
+      "resolution": "exact revision",
+      "meaning": "exact root declaring feature; absent only on root declaration; refinement has its own distinct declaration identity and same derived root key",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "same scope or explicitly qualified crossing",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C32,C41"
+    },
+    {
+      "record": "AttributeDefinition",
+      "field": "representation",
+      "target": "FeatureRepresentation",
+      "forward": "1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "explicit root feature representation; refinements preserve it even when cardinality narrows",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "declared value domain",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C32,C41"
+    },
+    {
+      "record": "Unit",
+      "field": "dimensionVector",
+      "target": "DimensionVector",
+      "forward": "1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "canonical dimension vector; Unit.dimension label resolves exact vector and canonical basis",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "declared value domain",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C35,C43"
+    },
+    {
+      "record": "Envelope",
+      "field": "journal",
+      "target": "Identifier",
+      "forward": "1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "authoritative recording journal identity for immutable recorded revision",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "declared value domain",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C15,C38,C44"
+    },
+    {
+      "record": "Envelope",
+      "field": "recordedSequence",
+      "target": "Integer",
+      "forward": "1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "strictly increasing unique nonnegative recording position within journal; ties in Instant do not change order",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "declared value domain",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C15,C38,C44"
+    },
+    {
+      "record": "ExclusionDecision",
+      "field": "subjectKey",
+      "target": "AssuranceSubjectKey",
+      "forward": "0..1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "mandatory for admission; exact required instance excluded, not all subjects of same normative definition",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "declared value domain",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C22,C37,C45"
+    },
+    {
+      "record": "Criterion",
+      "field": "admissionClaim",
+      "target": "AdmissionClaim",
+      "forward": "0..1",
+      "inverse": "0..*",
+      "ownership": "shared",
+      "resolution": "exact revision",
+      "meaning": "mandatory for admission; exact subject-qualified claim instance, not reused across independent required subjects",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "same scope or explicitly qualified crossing",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C22,C37,C45"
+    },
+    {
+      "record": "Signature",
+      "field": "subject",
+      "target": "TypedReference",
+      "forward": "1",
+      "inverse": "0..*",
+      "ownership": "shared",
+      "resolution": "exact revision",
+      "meaning": "exact signed subject revision or independently fixed selection/qualification descriptor",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "same scope or explicitly qualified crossing",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C02,C09,C49"
+    },
+    {
+      "record": "Signature",
+      "field": "purpose",
+      "target": "SignaturePurpose",
+      "forward": "1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "domain-separated signed statement purpose",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "declared value domain",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C09,C49"
+    },
+    {
+      "record": "Signature",
+      "field": "algorithm",
+      "target": "Identifier",
+      "forward": "1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "exact signature algorithm and parameter profile identity",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "declared value domain",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C09,C49"
+    },
+    {
+      "record": "Signature",
+      "field": "signatureValue",
+      "target": "OctetSequence",
+      "forward": "1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "actual signature material; not digest or success flag",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "declared value domain",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C09,C49"
+    },
+    {
+      "record": "Verification",
+      "field": "procedure",
+      "target": "Procedure",
+      "forward": "1",
+      "inverse": "0..*",
+      "ownership": "shared",
+      "resolution": "exact revision",
+      "meaning": "exact qualified checking procedure",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "same scope or explicitly qualified crossing",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C09,C49"
+    },
+    {
+      "record": "Verification",
+      "field": "resultArtifact",
+      "target": "Artifact",
+      "forward": "1",
+      "inverse": "0..*",
+      "ownership": "shared",
+      "resolution": "exact revision",
+      "meaning": "observed check evidence, exact verifier/tool/procedure context and outcome",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "same scope or explicitly qualified crossing",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C09,C49"
+    },
+    {
+      "record": "Verification",
+      "field": "context",
+      "target": "Context",
+      "forward": "1",
+      "inverse": "0..*",
+      "ownership": "shared",
+      "resolution": "exact revision",
+      "meaning": "exact verification interpretation boundary",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "same scope or explicitly qualified crossing",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C09,C49"
+    },
+    {
+      "record": "Verification",
+      "field": "valid",
+      "target": "Interval",
+      "forward": "1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "effective validity of verification result",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "declared value domain",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C09,C49,C50"
+    },
+    {
+      "record": "Verification",
+      "field": "supersedes",
+      "target": "Verification",
+      "forward": "0..*",
+      "inverse": "0..*",
+      "ownership": "shared",
+      "resolution": "exact revision",
+      "meaning": "same-key authorised replacements, strict recording/checkedAt order",
+      "collection": "set",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "same scope or explicitly qualified crossing",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C24,C50"
+    },
+    {
+      "record": "Verification",
+      "field": "supersessionFrom",
+      "target": "Instant",
+      "forward": "0..1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "required for explicit replacement, no resurrection",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "declared value domain",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C24,C50"
+    },
+    {
+      "record": "Completeness",
+      "field": "view",
+      "target": "TemporalView",
+      "forward": "1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "trusted exact bitemporal overlay/recording watermark",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "declared value domain",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C17,C38,C50"
+    },
+    {
+      "record": "Completeness",
+      "field": "populationDigest",
+      "target": "Digest",
+      "forward": "1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "digest exact independently resolved covered population and selector, not supplied assessment subset",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "declared value domain",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C17,C50"
+    },
+    {
+      "record": "EvidenceApplicability",
+      "field": "assessedAt",
+      "target": "Instant",
+      "forward": "1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "actual determination instant",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "declared value domain",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C24,C50"
+    },
+    {
+      "record": "EvidenceApplicability",
+      "field": "supersedes",
+      "target": "EvidenceApplicability",
+      "forward": "0..*",
+      "inverse": "0..*",
+      "ownership": "shared",
+      "resolution": "exact revision",
+      "meaning": "explicit same-key prior determinations, authorised and acyclic",
+      "collection": "set",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "same scope or explicitly qualified crossing",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C24,C50"
+    },
+    {
+      "record": "EvidenceApplicability",
+      "field": "supersessionFrom",
+      "target": "Instant",
+      "forward": "0..1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "required replacement boundary, no resurrection",
+      "collection": "single",
+      "mutability": "immutable edition; changes via new revision",
+      "scope": "declared value domain",
+      "time": "effective and knowledge-time selection; immutable history",
+      "contracts": "C24,C50"
     }
   ],
   "enumerations": [
@@ -12708,12 +13059,6 @@
       "binding": "Expression.operator"
     },
     {
-      "name": "CommitDisposition",
-      "value": "replayed",
-      "meaning": "returns existing qualified logical operation receipt; no fresh commitment or new delta",
-      "binding": "Receipt.commitDisposition"
-    },
-    {
       "name": "CountUnit",
       "value": "occurrence",
       "meaning": "number of complete collection occurrences, retaining duplicates",
@@ -12724,6 +13069,174 @@
       "value": "typedValue",
       "meaning": "number of distinct values under declared typed equality",
       "binding": "Expression.countUnit"
+    },
+    {
+      "name": "FeatureRepresentation",
+      "value": "scalar",
+      "meaning": "zero or one occurrence; absence is status, never empty collection",
+      "binding": "AttributeDefinition.representation"
+    },
+    {
+      "name": "FeatureRepresentation",
+      "value": "list",
+      "meaning": "ordered occurrence sequence",
+      "binding": "AttributeDefinition.representation"
+    },
+    {
+      "name": "FeatureRepresentation",
+      "value": "set",
+      "meaning": "unordered distinct occurrence values",
+      "binding": "AttributeDefinition.representation"
+    },
+    {
+      "name": "FeatureRepresentation",
+      "value": "bag",
+      "meaning": "unordered occurrence multiset retaining multiplicity",
+      "binding": "AttributeDefinition.representation"
+    },
+    {
+      "name": "QuantityKind",
+      "value": "absolute",
+      "meaning": "affine point measured from declared unit origin",
+      "binding": "Quantity.kind"
+    },
+    {
+      "name": "QuantityKind",
+      "value": "difference",
+      "meaning": "linear quantity or difference; offsets ignored",
+      "binding": "Quantity.kind"
+    },
+    {
+      "name": "PathSegmentKind",
+      "value": "field",
+      "meaning": "exact declared structure/record field identity",
+      "binding": "ReferencePathSegment.kind"
+    },
+    {
+      "name": "PathSegmentKind",
+      "value": "feature",
+      "meaning": "exact root feature identity",
+      "binding": "ReferencePathSegment.kind"
+    },
+    {
+      "name": "PathSegmentKind",
+      "value": "listIndex",
+      "meaning": "zero-based ordered occurrence index",
+      "binding": "ReferencePathSegment.kind"
+    },
+    {
+      "name": "PathSegmentKind",
+      "value": "setElement",
+      "meaning": "canonical typed element identity",
+      "binding": "ReferencePathSegment.kind"
+    },
+    {
+      "name": "PathSegmentKind",
+      "value": "bagOccurrence",
+      "meaning": "canonical typed element plus multiplicity ordinal",
+      "binding": "ReferencePathSegment.kind"
+    },
+    {
+      "name": "PathSegmentKind",
+      "value": "mapKey",
+      "meaning": "canonical known typed map key",
+      "binding": "ReferencePathSegment.kind"
+    },
+    {
+      "name": "JustificationPurpose",
+      "value": "population",
+      "meaning": "closed population dependency",
+      "binding": "JustificationEdge.purpose"
+    },
+    {
+      "name": "JustificationPurpose",
+      "value": "evidence",
+      "meaning": "supporting evidence",
+      "binding": "JustificationEdge.purpose"
+    },
+    {
+      "name": "JustificationPurpose",
+      "value": "integrity",
+      "meaning": "verification/integrity dependency",
+      "binding": "JustificationEdge.purpose"
+    },
+    {
+      "name": "JustificationPurpose",
+      "value": "applicability",
+      "meaning": "applicability determination",
+      "binding": "JustificationEdge.purpose"
+    },
+    {
+      "name": "JustificationPurpose",
+      "value": "assessment",
+      "meaning": "effective assessment",
+      "binding": "JustificationEdge.purpose"
+    },
+    {
+      "name": "JustificationPurpose",
+      "value": "warrant",
+      "meaning": "formal or scoped warrant",
+      "binding": "JustificationEdge.purpose"
+    },
+    {
+      "name": "JustificationPurpose",
+      "value": "authority",
+      "meaning": "trust or authorisation",
+      "binding": "JustificationEdge.purpose"
+    },
+    {
+      "name": "JustificationPurpose",
+      "value": "exclusion",
+      "meaning": "qualified exclusion",
+      "binding": "JustificationEdge.purpose"
+    },
+    {
+      "name": "JustificationPurpose",
+      "value": "derivation",
+      "meaning": "inference or other justified derivation",
+      "binding": "JustificationEdge.purpose"
+    },
+    {
+      "name": "RuleDependencyKind",
+      "value": "monotone",
+      "meaning": "positive or explicit negative support dependency proved knowledge-monotone",
+      "binding": "RuleDependency.kind"
+    },
+    {
+      "name": "RuleDependencyKind",
+      "value": "nonMonotone",
+      "meaning": "operator can remove positive qualification as support increases; strict lower stratum",
+      "binding": "RuleDependency.kind"
+    },
+    {
+      "name": "RuleDependencyKind",
+      "value": "absence",
+      "meaning": "negation by absence; strict lower stratum and completeness",
+      "binding": "RuleDependency.kind"
+    },
+    {
+      "name": "SignaturePurpose",
+      "value": "artifact",
+      "meaning": "content and representation identity",
+      "binding": "Signature.purpose"
+    },
+    {
+      "name": "SignaturePurpose",
+      "value": "revision",
+      "meaning": "exact semantic revision payload",
+      "binding": "Signature.purpose"
+    },
+    {
+      "name": "SignaturePurpose",
+      "value": "selection",
+      "meaning": "exact baseline selection manifest",
+      "binding": "Signature.purpose"
+    },
+    {
+      "name": "SignaturePurpose",
+      "value": "qualification",
+      "meaning": "exact qualification artifact/decision statement",
+      "binding": "Signature.purpose"
     }
   ],
   "templates": [
@@ -12767,12 +13280,12 @@
     {
       "id": "C02",
       "subject": "Bootstrap and digest",
-      "contract": "BootstrapSeed explicitly selects initial identity, scope, primitive interpretation and trust outside candidate recursion. Preassigned stable and revision identifiers, not recursive content hashes. Ordinary records use envelope; envelope, revision descriptor, primitive/composite values, typed references, expression nodes and seed exempt. Detached attestations and acceptance are not hashed into the subject. Derived fields and transaction backlinks excluded from subject payload digest. Candidate baseline selection precedes admission. Baseline.selectionDigest commits all exact package pins and normalized membership entries including selected revision payload digests. Root selection record, its membership descriptors and detached assessment/acceptance overlays cannot be members of that very selection; historical baseline descriptors may be selected if acyclic. Profile populationManifest similarly binds child claim and spec pins; seed/prior authority pins both manifests. Preassigned references, detached hashes and explicit acyclic selection dependency prevent self-digest cycles."
+      "contract": "BootstrapSeed explicitly selects initial identity, scope, primitive interpretation and trust outside candidate recursion. Preassigned stable and revision identifiers, not recursive content hashes. Ordinary records use envelope; envelope, revision descriptor, primitive/composite values, typed references, expression nodes and seed exempt. Detached attestations and acceptance are not hashed into the subject. Derived fields and transaction backlinks excluded from subject payload digest. Candidate baseline selection precedes admission. Baseline.selectionDigest commits all exact package pins and normalized membership entries including selected revision payload digests. Root selection record, its membership descriptors and detached assessment/acceptance overlays cannot be members of that very selection; historical baseline descriptors may be selected if acyclic. Profile populationManifest similarly binds child claim and spec pins; seed/prior authority pins both manifests. Preassigned references, detached hashes and explicit acyclic selection dependency prevent self-digest cycles. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C03",
       "subject": "Typed values",
-      "contract": "Tagged values: known carries typed payload; non-known cannot be used as value. Domain sort determines required type, enum or collection components. Defaults only on applicable omitted initial features. Record attributes keyed by exact feature identity; no duplicate keys. Reference-valued features require ReferenceContract. Enum scalar holds one code; sets of codes explicit. C31–C40 are normative refinements and govern conflicting earlier general wording."
+      "contract": "Tagged values: known carries typed payload; non-known cannot be used as value. Domain sort determines required type, enum or collection components. Defaults only on applicable omitted initial features. Record attributes keyed by exact feature identity; no duplicate keys. Reference-valued features require ReferenceContract. Enum scalar holds one code; sets of codes explicit. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C04",
@@ -12802,12 +13315,12 @@
     {
       "id": "C09",
       "subject": "Evidence",
-      "contract": "Passing assessment requires verified applicable current sufficient evidence, exact criterion/candidate/context, established independence and authority and no conflict. C17/C18 define complete mandatory population and effective assessment selection. Unknown/notAssessed may lack evidence; justified non-applicability separate. Work completion, satisfaction, closure independent. Exceptions preserve noncompliance; not pass. No vacuous satisfied result."
+      "contract": "Passing assessment requires verified applicable current sufficient evidence, exact criterion/candidate/context, established independence and authority and no conflict. C17/C18 define complete mandatory population and effective assessment selection. Unknown/notAssessed may lack evidence; justified non-applicability separate. Work completion, satisfaction, closure independent. Exceptions preserve noncompliance; not pass. No vacuous satisfied result. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C10",
       "subject": "Operations",
-      "contract": "Operation key unique in actor/scope/action; input digest mismatch conflict. Bounded retry policy; reconcile uncertain effects before retry. Positive unique attempt ordinal; settled exactly one receipt. Protect revision and predicate reads including phantom cardinality changes; atomic candidate validation. Rejected commit leaves authority unchanged; committed requires before/after pins, instant, admitted revisions. External effects and semantic commit separate; compensation separate linked operation. C31–C40 are normative refinements and govern conflicting earlier general wording."
+      "contract": "Operation key unique in actor/scope/action; input digest mismatch conflict. Bounded retry policy; reconcile uncertain effects before retry. Positive unique attempt ordinal; settled exactly one receipt. Protect revision and predicate reads including phantom cardinality changes; atomic candidate validation. Rejected commit leaves authority unchanged; committed requires before/after pins, instant, admitted revisions. External effects and semantic commit separate; compensation separate linked operation. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C11",
@@ -12832,7 +13345,7 @@
     {
       "id": "C15",
       "subject": "Temporal",
-      "contract": "Record, observation, occurrence, valid, commit and admission instants distinct. Half-open valid time; retroactive/future change checks all affected segments. Historical resolution retained. Unknown not false; invalid not unknown; opposing support retained as conflict. Status labels interpreted within declared dimension. C31–C40 are normative refinements and govern conflicting earlier general wording."
+      "contract": "Record, observation, occurrence, valid, commit and admission instants distinct. Half-open valid time; retroactive/future change checks all affected segments. Historical resolution retained. Unknown not false; invalid not unknown; opposing support retained as conflict. Status labels interpreted within declared dimension. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C16",
@@ -12842,7 +13355,7 @@
     {
       "id": "C17",
       "subject": "Closed assurance and entailment",
-      "contract": "Trusted profile resolves exact required claim population independently of submitted evidence; population includes approved applicable normative requirements from prior authority or explicit seed scope; removal needs prior authority. Profile claims exactly equal selected requirements. For each applicable claim, criteria exactly equal fixed mandatory specs, with a nonempty applicable set. Every spec entry exists even if missing. Exclusions require established false applicability and trusted policy; applicable failure cannot be excluded. Assessments must be complete in detached overlay, exact candidate/context/time and unsuperseded, with adequate verified applicable current evidence, authority and required independence. Unresolved conflict/missing/unknown blocks. A valid warrant establishes H ∧ D ⇒ parent; require satisfiable premises H ∧ D, established assumptions H, qualified decomposition D with all applicable mandatory criteria, and no circular warrant. Root must contain at least one applicable passing claim. Acceptance accepts iff exact pinned profile, coverage completePass, matching candidate/context/time, correct trust and grant. Coverage is derived, not asserted by candidate. Excluded is not pass; zero-applicable obligation is notApplicable only with justified exclusion, never satisfied. C22 fixes the exact control population and criterion responsibility; C24 supersession and C25 warrant qualification are mandatory. C31–C40 are normative refinements and govern conflicting earlier general wording."
+      "contract": "Trusted profile resolves exact required claim population independently of submitted evidence; population includes approved applicable normative requirements from prior authority or explicit seed scope; removal needs prior authority. Profile claims exactly equal selected requirements. For each applicable claim, criteria exactly equal fixed mandatory specs, with a nonempty applicable set. Every spec entry exists even if missing. Exclusions require established false applicability and trusted policy; applicable failure cannot be excluded. Assessments must be complete in detached overlay, exact candidate/context/time and unsuperseded, with adequate verified applicable current evidence, authority and required independence. Unresolved conflict/missing/unknown blocks. A valid warrant establishes H ∧ D ⇒ parent; require satisfiable premises H ∧ D, established assumptions H, qualified decomposition D with all applicable mandatory criteria, and no circular warrant. Root must contain at least one applicable passing claim. Acceptance accepts iff exact pinned profile, coverage completePass, matching candidate/context/time, correct trust and grant. Coverage is derived, not asserted by candidate. Excluded is not pass; zero-applicable obligation is notApplicable only with justified exclusion, never satisfied. C22 fixes the exact control population and criterion responsibility; C24 supersession and C25 warrant qualification are mandatory. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C18",
@@ -12857,17 +13370,17 @@
     {
       "id": "C20",
       "subject": "Fixed and dynamic reference policies",
-      "contract": "All fixed references use the attached per-field resolved policy register. Default restrict-retire: cannot remove target from effective selection if it leaves any applicable active reference unresolved; retire dependents only in explicitly authorised atomic transformation; retain immutable historical revisions and exact historical resolution; physical purge separately authorised and cannot invalidate retained references. Counts use distinct exact target/source revisions unless logical-at-baseline resolution then distinct logical identity; aggregate over union, not per union branch. Inverse anchor default every applicable active target in same declared context/baseline/segment; field overrides constrain exact anchor and conditions. Typed references resolve to declared permitted record kind; RoleBinding participant conforms to role type. Owned by target means targetOwnsSource; no child has two distinct exclusive owners across fields. Owner graph acyclic at every affected segment, including dynamic owner unions. Scope association not permission; historical reading does not confer mutation authority. C31–C40 are normative refinements and govern conflicting earlier general wording."
+      "contract": "All fixed references use the attached per-field resolved policy register. Default restrict-retire: cannot remove target from effective selection if it leaves any applicable active reference unresolved; retire dependents only in explicitly authorised atomic transformation; retain immutable historical revisions and exact historical resolution; physical purge separately authorised and cannot invalidate retained references. Counts use distinct exact target/source revisions unless logical-at-baseline resolution then distinct logical identity; aggregate over union, not per union branch. Inverse anchor default every applicable active target in same declared context/baseline/segment; field overrides constrain exact anchor and conditions. Typed references resolve to declared permitted record kind; RoleBinding participant conforms to role type. Owned by target means targetOwnsSource; no child has two distinct exclusive owners across fields. Owner graph acyclic at every affected segment, including dynamic owner unions. Scope association not permission; historical reading does not confer mutation authority. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C21",
       "subject": "Type ontology, identity and admissible instantiation",
-      "contract": "TypeKind is representation kind, TypeClassification is ontological category. Proper parent relation is irreflexive and acyclic; reflexive transitive closure is a partial order. Recursive feature/value declarations are separate and require finite values, never justify subtype cycles. Equivalent types may be proven mutually extensionally equivalent in a qualified mapping, but no implicit identity collapse, parent cycle or canonical alias; use explicit identity-preserving migration/alias where same meaning is intended. Child entity/relation/value may inherit same representation kind or abstract interface; interface inherits interface only. Interface is abstract, never directly instantiated. Instance.type admits concrete entity; RelationType.type relation; realised relation concrete; value record domain concrete value type; reference targets resolve concrete entity/relation subtype or qualified interface conformance. No implicit coercion or cross-kind inheritance. Every inherited identity scheme must be identical or explicitly qualified compatible refinement; nonidentity-bearing value types use structural identity; abstract identity-neutral interface may impose none. Multiple inheritance conjoins all applicable inherited constraints, features, role restrictions, dependence and unity, with no weakening. Inherited disjointness forbids common conforming subject; intentional concrete type requires feasible witness. Rigid type cannot specialise anti-rigid type; anti-rigid role/phase does not supply new identity; unknown rigidity or unity blocks claims that depend on it, not silent acceptance. Principal.kind is representation label, not essential category or permission; contingent roles/capabilities represented through declared typed relations. Subject identity stable across lifecycle, role and capability changes. C28 fixes identity compatibility (same scheme), canonical disjoint declaration, explicit unity predicate and representation of attribute occurrence populations. C31–C40 are normative refinements and govern conflicting earlier general wording."
+      "contract": "TypeKind is representation kind, TypeClassification is ontological category. Proper parent relation is irreflexive and acyclic; reflexive transitive closure is a partial order. Recursive feature/value declarations are separate and require finite values, never justify subtype cycles. Equivalent types may be proven mutually extensionally equivalent in a qualified mapping, but no implicit identity collapse, parent cycle or canonical alias; use explicit identity-preserving migration/alias where same meaning is intended. Child entity/relation/value may inherit same representation kind or abstract interface; interface inherits interface only. Interface is abstract, never directly instantiated. Instance.type admits concrete entity; RelationType.type relation; realised relation concrete; value record domain concrete value type; reference targets resolve concrete entity/relation subtype or qualified interface conformance. No implicit coercion or cross-kind inheritance. Every inherited identity scheme must be identical or explicitly qualified compatible refinement; nonidentity-bearing value types use structural identity; abstract identity-neutral interface may impose none. Multiple inheritance conjoins all applicable inherited constraints, features, role restrictions, dependence and unity, with no weakening. Inherited disjointness forbids common conforming subject; intentional concrete type requires feasible witness. Rigid type cannot specialise anti-rigid type; anti-rigid role/phase does not supply new identity; unknown rigidity or unity blocks claims that depend on it, not silent acceptance. Principal.kind is representation label, not essential category or permission; contingent roles/capabilities represented through declared typed relations. Subject identity stable across lifecycle, role and capability changes. C28 fixes identity compatibility (same scheme), canonical disjoint declaration, explicit unity predicate and representation of attribute occurrence populations. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C22",
       "subject": "Closed control population and exact criterion instantiation",
-      "contract": "Trust fixes complete requirement and control inventories, selectors, applicable context and exact specifications independently of supplied evidence. AdmissionProfile.populationManifest commits the normalized selected population source, claim identities/specification pins, selectors and control identities, not merely profile parent payload. Seed or prior authority pins manifest and selection digests; no evidence-driven omission. Every approved required requirement has one AdmissionClaim; every selected control has one ControlCoverage including missing/excluded. Applicable standalone control must map via Control.requirement to a selected claim whose AdmissionClaim.controls contains it; valid control-specific warrant establishes that claim and established assumptions imply exact Control.outcome. Unknown applicability blocks; proven nonapplicability requires qualified exclusion and never waives applicable failure. For each mandatory expected specification per applicable claim require exactly one CriterionCoverage and candidate-specific Criterion instance with exact Criterion.specification, context, mandatory status and applicability consistent with specification. Criterion.obligation baseline equals candidate; typed OriginBinding ties that obligation to exact claim requirement or separately qualified decomposition; no unrelated matching predicate substitution. Excluded specs preserve entries and cannot cover applicable failure. Effective assessment selection follows C24. Applicable control completePass requires mapped claim completePass and valid exact control warrant. Root admission requires all expected claim/control entries pass or justified exclusion, nonempty applicable passing claim population. C31–C40 are normative refinements and govern conflicting earlier general wording."
+      "contract": "Trust fixes complete requirement and control inventories, selectors, applicable context and exact specifications independently of supplied evidence. AdmissionProfile.populationManifest commits the normalized selected population source, claim identities/specification pins, selectors and control identities, not merely profile parent payload. Seed or prior authority pins manifest and selection digests; no evidence-driven omission. Every approved required requirement has one AdmissionClaim; every selected control has one ControlCoverage including missing/excluded. Applicable standalone control must map via Control.requirement to a selected claim whose AdmissionClaim.controls contains it; valid control-specific warrant establishes that claim and established assumptions imply exact Control.outcome. Unknown applicability blocks; proven nonapplicability requires qualified exclusion and never waives applicable failure. For each mandatory expected specification per applicable claim require exactly one CriterionCoverage and candidate-specific Criterion instance with exact Criterion.specification, context, mandatory status and applicability consistent with specification. Criterion.obligation baseline equals candidate; typed OriginBinding ties that obligation to exact claim requirement or separately qualified decomposition; no unrelated matching predicate substitution. Excluded specs preserve entries and cannot cover applicable failure. Effective assessment selection follows C24. Applicable control completePass requires mapped claim completePass and valid exact control warrant. Root admission requires all expected claim/control entries pass or justified exclusion, nonempty applicable passing claim population. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C23",
@@ -12877,7 +13390,7 @@
     {
       "id": "C24",
       "subject": "Assessment replacement and no resurrection",
-      "contract": "At exact criterion revision, candidate and context, supersession must identify existing older determinations with strictly later assessedAt, authorised replacement and effective boundary supersessionFrom ≥ assessedAt. Supersession graph acyclic; no self or cross-key edges. Valid replacement suppresses named predecessor for all evaluation instants at or after effective boundary even when replacement expires or later is itself superseded. Keep immutable history for earlier valid intervals. Future replacement not effective before boundary. Invalid or uncertain supersession blocks impacted current qualification rather than silently picking latest; conflicting effective assessments block. If all unsuppressed current assessments missing/expired, result unknown/incomplete; no silent reactivation. A new authorised current assessment may establish pass again. Effective population independently closed includes historical supersession chain and all eligible conflicting results. Distinguish assessment time, recording time, effective start and validity. C31–C40 are normative refinements and govern conflicting earlier general wording."
+      "contract": "At exact criterion revision, candidate and context, supersession must identify existing older determinations with strictly later assessedAt, authorised replacement and effective boundary supersessionFrom ≥ assessedAt. Supersession graph acyclic; no self or cross-key edges. Valid replacement suppresses named predecessor for all evaluation instants at or after effective boundary even when replacement expires or later is itself superseded. Keep immutable history for earlier valid intervals. Future replacement not effective before boundary. Invalid or uncertain supersession blocks impacted current qualification rather than silently picking latest; conflicting effective assessments block. If all unsuppressed current assessments missing/expired, result unknown/incomplete; no silent reactivation. A new authorised current assessment may establish pass again. Effective population independently closed includes historical supersession chain and all eligible conflicting results. Distinguish assessment time, recording time, effective start and validity. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C25",
@@ -12887,17 +13400,17 @@
     {
       "id": "C26",
       "subject": "Identity, symmetric association and observational occurrence",
-      "contract": "Content identity is digest under exact algorithm and media interpretation; artifact locator and provenance do not establish byte identity. Evidence identity is contextual occurrence with exact subject/procedure/baseline/context; distinct evidence may reference identical content. Proposition structural identity is exact predicate signature, ordered typed arguments and typed qualifier values under declared equality; assertion and observation occurrence identities are independent. Scope overlap/disjoint symmetric endpoints use canonical order by stable scoped identities; contradictory applicable assertions conflict; directed ScopeAccess is distinct authority. No type identity changes due to resource allocation, capability or state changes."
+      "contract": "Content identity is digest under exact algorithm and media interpretation; artifact locator and provenance do not establish byte identity. Evidence identity is contextual occurrence with exact subject/procedure/baseline/context; distinct evidence may reference identical content. Proposition structural identity is exact predicate signature, ordered typed arguments and typed qualifier values under declared equality; assertion and observation occurrence identities are independent. Scope overlap/disjoint symmetric endpoints use canonical order by stable scoped identities; contradictory applicable assertions conflict; directed ScopeAccess is distinct authority. No type identity changes due to resource allocation, capability or state changes. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C27",
       "subject": "Interpretation closure and semantic projection",
-      "contract": "All accepted package interpretations pin equality and domain parameters, not implicit host defaults. Identifiers opaque exact scoped identities; text Unicode scalar equality by declared profile, no implicit normalization or case folding; integers mathematical within declared bounds; decimals finite exact base ten with declared precision and rounding for operations, no float coercion; units need explicit compatible dimension/conversion. Intervals half-open at declared precision, unbounded end explicit. Known values carry valid typed payload; other statuses no usable payload. Collections set equality independent of order, list equality ordered, maps unique declared keys, records exact declared feature identity; equivalence preserves type, identity, context, valid time, polarity, value status, role binding and authority. Projection equivalence requires qualified forward/inverse meaning preservation on declared domain; lossy mapping explicitly rejected or scoped and authorised, never silent. Canonical byte encoding remains a potential later deliverable composed from these semantic equality contracts. C28 and the complete abstract structure register bind each composite and nested reference; primitive interpretation and operator overloads must not rely on implementation defaults. Bag equality is equality of element multiplicities; set equality ignores order, list equality retains it. Digest bytes are an octet sequence, never text identity. C31–C40 are normative refinements and govern conflicting earlier general wording."
+      "contract": "All accepted package interpretations pin equality and domain parameters, not implicit host defaults. Identifiers opaque exact scoped identities; text Unicode scalar equality by declared profile, no implicit normalization or case folding; integers mathematical within declared bounds; decimals finite exact base ten with declared precision and rounding for operations, no float coercion; units need explicit compatible dimension/conversion. Intervals half-open at declared precision, unbounded end explicit. Known values carry valid typed payload; other statuses no usable payload. Collections set equality independent of order, list equality ordered, maps unique declared keys, records exact declared feature identity; equivalence preserves type, identity, context, valid time, polarity, value status, role binding and authority. Projection equivalence requires qualified forward/inverse meaning preservation on declared domain; lossy mapping explicitly rejected or scoped and authorised, never silent. Canonical byte encoding remains a potential later deliverable composed from these semantic equality contracts. C28 and the complete abstract structure register bind each composite and nested reference; primitive interpretation and operator overloads must not rely on implementation defaults. Bag equality is equality of element multiplicities; set equality ignores order, list equality retains it. Digest bytes are an octet sequence, never text identity. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C28",
       "subject": "Nested structural semantics and instantiation closure",
-      "contract": "The complete abstract structure register is normative, including tagged alternatives, components, finite recursive value/AST interpretation, typed nested references and conditions. Every embedded reference is resolved under its declared exact or qualified mode; never treat nested values as opaque JSON. The containing record scope, temporal applicability, integrity and historical reference policy apply recursively. Identity-bearing nested references do not create exclusive ownership absent an explicit reference contract. Attribute feature bindings distinguish population status, occurrences and value status; count declared occurrences, not collection elements; mandatory applicable counts require established complete population. Ordered and distinct flags are independent. For unknown equality, no distinctness claim. Predicate/role and type instantiation constraints apply recursively. Unity predicates required for integral/aggregate; rigidity quantified over declared admissible existence contexts. Canonical disjoint declaration stored once; symmetric inference derived. Identity-bearing supertypes share the identical declared identity scheme unless explicitly migrated; narrower membership conditions preserve identity. All composite recursion is finite at value level. C28 refines C03/C21/C27; schema syntax and executable evaluation are potential later compositions, not new semantic interpretation. Feature collection semantics include unordered bag for repeated values; list, set and bag are distinct, nested value lengths never substitute for occurrence count. Schema.recordKind binds envelope kind to exact payload type. Enum value payload uses code only under exact declared enum domain. OctetSequence equality independent of byte-to-text encoding. C31–C40 are normative refinements and govern conflicting earlier general wording."
+      "contract": "The complete abstract structure register is normative, including tagged alternatives, components, finite recursive value/AST interpretation, typed nested references and conditions. Every embedded reference is resolved under its declared exact or qualified mode; never treat nested values as opaque JSON. The containing record scope, temporal applicability, integrity and historical reference policy apply recursively. Identity-bearing nested references do not create exclusive ownership absent an explicit reference contract. Attribute feature bindings distinguish population status, occurrences and value status; count declared occurrences, not collection elements; mandatory applicable counts require established complete population. Ordered and distinct flags are independent. For unknown equality, no distinctness claim. Predicate/role and type instantiation constraints apply recursively. Unity predicates required for integral/aggregate; rigidity quantified over declared admissible existence contexts. Canonical disjoint declaration stored once; symmetric inference derived. Identity-bearing supertypes share the identical declared identity scheme unless explicitly migrated; narrower membership conditions preserve identity. All composite recursion is finite at value level. C28 refines C03/C21/C27; schema syntax and executable evaluation are potential later compositions, not new semantic interpretation. Feature collection semantics include unordered bag for repeated values; list, set and bag are distinct, nested value lengths never substitute for occurrence count. Schema.recordKind binds envelope kind to exact payload type. Enum value payload uses code only under exact declared enum domain. OctetSequence equality independent of byte-to-text encoding. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C29",
@@ -12907,7 +13420,7 @@
     {
       "id": "C30",
       "subject": "Closed declarative evaluation environment and rule binding",
-      "contract": "Expressions use exact LanguageProfile, root lexical parameters and explicit finite EvaluationFrame fixing selected baseline, context, valid time, transaction visibility cutoff and complete datasets. No ambient mutable state, implicit current time, hidden variables or untyped host expression. Nested lexical binders only via declared finite quantification/range. Rule.bindings ordered finite ranges; no free/existential head variables, no generation of undeclared symbols, no unbounded domain enumeration; negative absence inference only with completeness. Canonical proposition construction uses exact predicate signature, known typed ordered arguments and qualified known qualifiers; construction does not assert truth. Values and propositions distinguish structural identity from claims. Evaluation of domain refinements checks structural type first, then predicate, with finite/well-founded dependency; circular predicate invocation not accepted merely because AST is finite. Unsupported, invalid, unbound or cyclic evaluation is invalid; nonknown inputs cannot establish known result except an explicit operator rule. Withheld remains protected; other nonknown inputs produce unresolved unknown unless operator defines established absent or notApplicable under declared complete applicability. Boolean classical and four-valued support remain separate. Policy only grants on established applicable permit, never from nonknown values. These are foundational denotational and binding contracts; a potential later execution deliverable composes and qualifies an evaluator against them. C31–C40 are normative refinements and govern conflicting earlier general wording."
+      "contract": "Expressions use exact LanguageProfile, root lexical parameters and explicit finite EvaluationFrame fixing selected baseline, context, valid time, transaction visibility cutoff and complete datasets. No ambient mutable state, implicit current time, hidden variables or untyped host expression. Nested lexical binders only via declared finite quantification/range. Rule.bindings ordered finite ranges; no free/existential head variables, no generation of undeclared symbols, no unbounded domain enumeration; negative absence inference only with completeness. Canonical proposition construction uses exact predicate signature, known typed ordered arguments and qualified known qualifiers; construction does not assert truth. Values and propositions distinguish structural identity from claims. Evaluation of domain refinements checks structural type first, then predicate, with finite/well-founded dependency; circular predicate invocation not accepted merely because AST is finite. Unsupported, invalid, unbound or cyclic evaluation is invalid; nonknown inputs cannot establish known result except an explicit operator rule. Withheld remains protected; other nonknown inputs produce unresolved unknown unless operator defines established absent or notApplicable under declared complete applicability. Boolean classical and four-valued support remain separate. Policy only grants on established applicable permit, never from nonknown values. These are foundational denotational and binding contracts; a potential later execution deliverable composes and qualifies an evaluator against them. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C31",
@@ -12917,12 +13430,12 @@
     {
       "id": "C32",
       "subject": "Feature identity, multiplicity and inheritance",
-      "contract": "Effective inherited feature identity is the original declaring AttributeDefinition logical identity; refines links to exact inherited editions of that same identity only, with acyclic ancestry. Same-name unrelated features remain distinct and unqualified lookup ambiguous. Effective domain is intersection of all inherited and refining predicates; applicable bounds intersect (max of minima, min of maxima), empty intersection infeasible; applicability evaluated independently for each inherited contract, never weakened by child; unresolved applicability blocks acceptance. Ordered/distinct constraints and identity cannot weaken; refinement cannot change occurrence representation without qualified migration. Feature access returns scalar for max=1: known zero occurrences→absent, one→its Value status, incomplete population→nonknown. Otherwise list if ordered, set if unordered distinct, bag if unordered nondistinct; known zero occurrences→known empty collection; nested element collection remains nested. Exact occurrenceDomain declares result type; concrete type requires witness for conjunction of inherited contracts. Outer ValueDomain sort exactly equals ValueSequence.kind for list/set/bag; element/key domains exact, set and map key equality established, map keys known. count basis explicitly occurrence or distinct logical/revision/typed-value identity; no flattening."
+      "contract": "Effective inherited feature identity is the original declaring AttributeDefinition logical identity; refines links to exact inherited editions of that same identity only, with acyclic ancestry. Same-name unrelated features remain distinct and unqualified lookup ambiguous. Effective domain is intersection of all inherited and refining predicates; applicable bounds intersect (max of minima, min of maxima), empty intersection infeasible; applicability evaluated independently for each inherited contract, never weakened by child; unresolved applicability blocks acceptance. Ordered/distinct constraints and identity cannot weaken; refinement cannot change occurrence representation without qualified migration. Feature access returns scalar for max=1: known zero occurrences→absent, one→its Value status, incomplete population→nonknown. Otherwise list if ordered, set if unordered distinct, bag if unordered nondistinct; known zero occurrences→known empty collection; nested element collection remains nested. Exact occurrenceDomain declares result type; concrete type requires witness for conjunction of inherited contracts. Outer ValueDomain sort exactly equals ValueSequence.kind for list/set/bag; element/key domains exact, set and map key equality established, map keys known. count basis explicitly occurrence or distinct logical/revision/typed-value identity; no flattening. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C33",
       "subject": "Selection deltas and commitment",
-      "contract": "Active selection is a finite map from partition-qualified scoped logical identity to exact revision. Create requires absent key; replace and retire require exact expected active revision. Replace inserts proposed revision, retire removes active key but retains historical content. A fresh committed receipt binds before/after distinct selection digests, exact nonempty changed-key delta, commit instant, resultingRevisions equal new active revisions and retiredRevisions equal removed predecessors (including replaced editions). A retirement-only delta may have zero new revisions. A no-op is not fresh commit. Replay returns prior immutable receipt and no new state change; rejected and notAttempted do not claim new selection. Semantic commitment and external effect are independent. Write-set uniqueness and expected-selection checks atomic; any invalid operation rejects whole delta."
+      "contract": "Active selection is a finite map from partition-qualified scoped logical identity to exact revision. Create requires absent key; replace and retire require exact expected active revision. Replace inserts proposed revision, retire removes active key but retains historical content. A fresh committed receipt binds before/after distinct selection digests, exact nonempty changed-key delta, commit instant, resultingRevisions equal new active revisions and retiredRevisions equal removed predecessors (including replaced editions). A retirement-only delta may have zero new revisions. A no-op is not fresh commit. Replay returns prior immutable receipt and no new state change; rejected and notAttempted do not claim new selection. Semantic commitment and external effect are independent. Write-set uniqueness and expected-selection checks atomic; any invalid operation rejects whole delta. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C34",
@@ -12932,22 +13445,22 @@
     {
       "id": "C35",
       "subject": "Well-founded metamathematics and units",
-      "contract": "MetaInterpretation is an external finite axiom tuple: unbounded mathematical integers for parameter interpretation, exact reduced rationals, positive time quantum in SI seconds, fixed epoch/time scale, declared Unicode and digest algorithm. Ordinary finite integer/decimal bounds derived only after meta parameters are interpreted. Unit canonical magnitude = scale*x+offset; scale positive, same dimension and canonical basis required for conversion, exact rational arithmetic followed by declared rounding and bounds. Absolute affine quantities and differences distinguished: differences ignore offset, products/division require zero-offset multiplicative units or explicit conversion to canonical basis. Duration uses nonnegative difference in time dimension. No recursive Unit lookup for metaprecision."
+      "contract": "MetaInterpretation is an external finite axiom tuple: unbounded mathematical integers for parameter interpretation, exact reduced rationals, positive time quantum in SI seconds, fixed epoch/time scale, declared Unicode and digest algorithm. Ordinary finite integer/decimal bounds derived only after meta parameters are interpreted. Unit canonical magnitude = scale*x+offset; scale positive, same dimension and canonical basis required for conversion, exact rational arithmetic followed by declared rounding and bounds. Absolute affine quantities and differences distinguished: differences ignore offset, products/division require zero-offset multiplicative units or explicit conversion to canonical basis. Duration uses nonnegative difference in time dimension. No recursive Unit lookup for metaprecision. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C36",
       "subject": "Recursive reference traversal and well-founded assurance",
-      "contract": "Traverse every finite typed composite by exact component path and declared variant, recording all internal/external references including TypedReference target and nested values. Metadata dependencies use distinct role from participant edges; count unit must explicitly identify distinct target identity or occurrences. Direct fixed policies and owning feature/role reference contracts apply; nesting alone confers no ownership. Exact historical references remain resolvable; retired active targets rejected where contract requires active target. Independently construct justification graph from all actual derivational dependencies across warrants, assessments, evidence validity, completeness, exclusions, verification, acceptance and their trust anchors. Graph finite, acyclic and closed, every leaf independently established observation, trusted axiom or prior qualified authority. Descriptive references do not establish derivation. No conclusion may directly or transitively justify its own premises, evidence validity or complete population. Submitted graph must equal derived graph; missing edges block admission."
+      "contract": "Traverse every finite typed composite by exact component path and declared variant, recording all internal/external references including TypedReference target and nested values. Metadata dependencies use distinct role from participant edges; count unit must explicitly identify distinct target identity or occurrences. Direct fixed policies and owning feature/role reference contracts apply; nesting alone confers no ownership. Exact historical references remain resolvable; retired active targets rejected where contract requires active target. Independently construct justification graph from all actual derivational dependencies across warrants, assessments, evidence validity, completeness, exclusions, verification, acceptance and their trust anchors. Graph finite, acyclic and closed, every leaf independently established observation, trusted axiom or prior qualified authority. Descriptive references do not establish derivation. No conclusion may directly or transitively justify its own premises, evidence validity or complete population. Submitted graph must equal derived graph; missing edges block admission. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C37",
       "subject": "Subject-qualified coverage and proof binding",
-      "contract": "Trusted profile pins exact expected AssuranceSubjectKey population independently of candidate supplied evidence. Exactly one coverage entry per expected requirement/control instance key, including excluded/missing; no collapse of two subjects with same normative definition. Claim/criterion origin, applicable obligation, candidate/context/partition and segment must match exact subject key; control-specific warrant covers same evaluated subject or qualified universally quantified complete subject domain. No mandatory applicable instance omitted. Warrant exact method must be allowed by profile; exact theory, premise, conclusion, artifact digests, verifier and scope match independently expected binding. Formal result requires qualified feasible premise witness and no-counterexample proof under same scope. finiteExhaustive needs explicit bound and cannot establish unbounded claim; empirical/authorReview only scoped reviewed, not proved. Conflicting artifacts, unknown, counterexample, unverified artifact or mismatched binding prevent valid disposition. No reliance on candidate-supplied pass flags."
+      "contract": "Trusted profile pins exact expected AssuranceSubjectKey population independently of candidate supplied evidence. Exactly one coverage entry per expected requirement/control instance key, including excluded/missing; no collapse of two subjects with same normative definition. Claim/criterion origin, applicable obligation, candidate/context/partition and segment must match exact subject key; control-specific warrant covers same evaluated subject or qualified universally quantified complete subject domain. No mandatory applicable instance omitted. Warrant exact method must be allowed by profile; exact theory, premise, conclusion, artifact digests, verifier and scope match independently expected binding. Formal result requires qualified feasible premise witness and no-counterexample proof under same scope. finiteExhaustive needs explicit bound and cannot establish unbounded claim; empirical/authorReview only scoped reviewed, not proved. Conflicting artifacts, unknown, counterexample, unverified artifact or mismatched binding prevent valid disposition. No reliance on candidate-supplied pass flags. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C38",
       "subject": "Bitemporal selection, policy and authority chains",
-      "contract": "Evaluate facts at validAt and inclusive knownAt against independently pinned overlay digest; historical acceptance reconstructs identical original visible set, later retroactive correction produces new determination not rewrite. Supersession effective only once recorded and authorised, never before effective boundary; prior result permanently suppressed after effective boundary at a view that includes replacement even if replacement expires. Authority chain rooted in external seed or prior accepted authority; issuance grant, principal, action, scope, validity, delegation permission and revocation checked at bitemporal view. Effective revocation of ancestor invalidates descendant exercise; no self/cyclic issuance or delegation. Policy evaluates complete applicable rule population; unknown applicability gives indeterminate, known false notApplicable. denyOverrides: any deny→deny, else indeterminate→indeterminate, else nonempty permit→permit, else notApplicable. allPermit: any deny→deny, else indeterminate→indeterminate, else all applicable nonempty permits→permit, else notApplicable. explicitPriority: highest priority applicable rules only; unknown applicability that could tie/outrank highest gives indeterminate; tie deny dominates, then indeterminate, then permit; no applicable rule→notApplicable. No indeterminate/notApplicable grants permission. Only exact qualified applicable permit plus competent grant authorises."
+      "contract": "Evaluate facts at validAt and inclusive knownAt against independently pinned overlay digest; historical acceptance reconstructs identical original visible set, later retroactive correction produces new determination not rewrite. Supersession effective only once recorded and authorised, never before effective boundary; prior result permanently suppressed after effective boundary at a view that includes replacement even if replacement expires. Authority chain rooted in external seed or prior accepted authority; issuance grant, principal, action, scope, validity, delegation permission and revocation checked at bitemporal view. Effective revocation of ancestor invalidates descendant exercise; no self/cyclic issuance or delegation. Policy evaluates complete applicable rule population; unknown applicability gives indeterminate, known false notApplicable. denyOverrides: any deny→deny, else indeterminate→indeterminate, else nonempty permit→permit, else notApplicable. allPermit: any deny→deny, else indeterminate→indeterminate, else all applicable nonempty permits→permit, else notApplicable. explicitPriority: highest priority applicable rules only; unknown applicability that could tie/outrank highest gives indeterminate; tie deny dominates, then indeterminate, then permit; no applicable rule→notApplicable. No indeterminate/notApplicable grants permission. Only exact qualified applicable permit plus competent grant authorises. C41–C50 refine this contract and govern any conflicting earlier wording."
     },
     {
       "id": "C39",
@@ -12957,7 +13470,57 @@
     {
       "id": "C40",
       "subject": "Finite stratified denotational inference",
-      "contract": "Rules use finite explicitly closed active typed domain, finite predicate ground atoms and finite lexical assignments. No fresh values or unbounded generation in head; every derived ground head belongs to declared active domain. Exact signed predicate dependencies complete, positive dependencies may share or lower stratum, negative absence dependencies strictly lower stratum and require qualified completeness. For each stratum, knowledge-order monotone immediate-consequence operator unions positive/negative support bits; least fixed point from empty support for derived facts plus independently established inputs, lower strata fixed. Finite bound at most twice ground atom count strict support additions; least fixed point independent of fair evaluation order. Explicit negative support is not negation by absence. Budget exhaustion, missing dependencies or incomplete domain gives unresolved/incomplete result, never completeness. Rule execution is potential later deliverable composed from this denotation."
+      "contract": "Rules use finite explicitly closed active typed domain, finite predicate ground atoms and finite lexical assignments. No fresh values or unbounded generation in head; every derived ground head belongs to declared active domain. Exact signed predicate dependencies complete, positive dependencies may share or lower stratum, negative absence dependencies strictly lower stratum and require qualified completeness. For each stratum, knowledge-order monotone immediate-consequence operator unions positive/negative support bits; least fixed point from empty support for derived facts plus independently established inputs, lower strata fixed. Finite bound at most twice ground atom count strict support additions; least fixed point independent of fair evaluation order. Explicit negative support is not negation by absence. Budget exhaustion, missing dependencies or incomplete domain gives unresolved/incomplete result, never completeness. Rule execution is potential later deliverable composed from this denotation. C41–C50 refine this contract and govern any conflicting earlier wording."
+    },
+    {
+      "id": "C41",
+      "subject": "Stable feature declaration identity and occurrence representation",
+      "contract": "A root AttributeDefinition owns an immutable feature key (root exact scoped logical identity). Refinements are distinct declarations with own identities and owner; featureOrigin points exact root, refines exact inherited declarations sharing that root, ancestry acyclic and within permitted type hierarchy. Effective constraints intersect over applicable declarations of root; no duplicated binding for same root key. Conflicting applicable predicates or empty feasible bounds reject concrete type. Explicit representation scalar/list/set/bag fixed by root; scalar maximum ≤1, non-scalar may narrow to max=1 without changing representation; ordered/distinct settings consistent with declared representation, ordered list may separately require distinctness. No implicit representation change from a child narrowing; qualified migration required. Feature access uses effective representation and exact occurrenceDomain, not current bound alone. Zero scalar occurrences absent, complete zero collection occurrences known empty."
+    },
+    {
+      "id": "C42",
+      "subject": "Exact write targets and replay response",
+      "contract": "Every WriteIntent identifies partition and ScopedIdentity; logicalId is redundant and must equal subject.logicalId. Exact expected/proposed Revision namespace, kind and subjectId match target; distinct proposed revision, no alias fallback. Replay checked by logical operation scoped identity and input fingerprint before fresh attempt allocation; successful replay returns ReplayResult referencing prior immutable receipt and no new Attempt/Receipt/delta. Unknown effect remains unresolved, not a replay pass. CommitDisposition retains only actual commitment/rejection/notAttempted."
+    },
+    {
+      "id": "C43",
+      "subject": "Explicit dimensional and affine quantity interpretation",
+      "contract": "MetaInterpretation fixes external epoch, time scale and positive SI-second quantum using mathematical rationals. Unit.dimension resolves canonical dimensionVector (unique nonzero integer powers of pinned base dimensions) and canonical basis. Exact conversion only matching dimension vector and basis; absolute affine point x→scale*x+offset; difference x→scale*x. Quantity.kind explicit; do not equate absolute point and difference even same magnitude. Absolute+absolute invalid for affine dimensions; absolute−absolute yields difference; absolute±difference yields absolute, difference±difference yields difference. Product/division require difference/linear quantities and explicitly declared result dimension vector and unit; no affine origin multiplication. Duration is nonnegative elapsed difference. Rounding/bounds only after exact rational calculation under pinned profile."
+    },
+    {
+      "id": "C44",
+      "subject": "Bitemporal journal watermark and complete overlay manifest",
+      "contract": "Each authoritative recording journal assigns unique strictly increasing sequence to immutable record revisions; sequence determines recording visibility within journal, Instant remains actual recording timestamp. TemporalView pins journal, inclusive sequence watermark, knownAt and exact visible revision member set/digest selected independently of candidate. Visible only if sequence and recorded time within cutoffs; completeness requires trusted eligibility selection, not digest alone. Equal-time later entries excluded by watermark. Cross-journal population requires explicit independently qualified composition; single-journal core does not silently merge incomparable sequences. Preserve original acceptance view; subsequent corrections produce new derived determinations. Detached qualification records still have recording metadata, not part of candidate hash."
+    },
+    {
+      "id": "C45",
+      "subject": "Exact assurance-instance responsibility and exclusion",
+      "contract": "AdmissionProfile.requiredSubjects independently fixes exact normative revision/subject/partition/candidate/context/segment keys. Claim and ControlCoverage subject keys exact. An applicable Criterion admissionClaim pins the exact claim instance and its declared spec, obligation origin/subject/baseline and context. ExclusionDecision.subjectKey required for admission and must match exact required claim/control instance; criterion exclusion additionally binds exact spec/criterion in that claim. Definition-level exclusion cannot suppress another subject. CoverageAttestation.expectedControls is derived navigation only; complete coverage is equality of expected and actual instance keys with exactly one entry each. No universal aggregation unless scope enumerated and qualified."
+    },
+    {
+      "id": "C46",
+      "subject": "Typed nested occurrence paths and assurance dependency inventory",
+      "contract": "Reference traversal uses ordered typed path segments, preserving list indices, map keys, set element identities and bag multiplicities; never count metadata paths as participant edges absent explicit contract. ReferenceOccurrence is derived metadata excluded from recursive re-traversal. JustificationPurpose closed; construct actual derivational dependencies according to justificationRules for every derived qualification record. Preserve exact record revisions, trust/context and bitemporal eligibility. Submitted graph equals independently resolved dependencies, including evidence fitness and population completeness; do not infer derivation from arbitrary descriptive reference. DAG leaves require independently established observation, externally fixed axiom/seed or prior accepted authority, not candidate pass flag."
+    },
+    {
+      "id": "C47",
+      "subject": "Complete policy selection and composition",
+      "contract": "EvaluationFrame pins complete trusted policy population for action/subject/principal/context and bitemporal view, selected independently of submitted candidate. Evaluate each policy's own applicable clauses by C38 combiner. Core combines policy-level results by conservative denyOverrides: deny dominates indeterminate, then at least one permit, otherwise notApplicable; empty never permits. Policy.precedence has no effect on core cross-policy denyOverrides; alternative cross-policy order requires distinct qualified language profile and cannot be implicit. Grant chain and applicable policy decision are separate necessary conditions. Unknown applicability never silently omitted."
+    },
+    {
+      "id": "C48",
+      "subject": "Knowledge monotonicity and safe stratification",
+      "contract": "Dependency kind monotone, nonMonotone or absence. Positive or explicit negative support accumulation may be monotone in knowledge order. Operators such as qualifies(support), exact absence, equality or cardinality of growing derivation sets may be nonMonotone; recursively used expression must be proved knowledge-monotone in its dependencies or conservatively classify nonMonotone. Both nonMonotone and absence edges strictly lower stratum, absence additionally requires completeness. No nonmonotone dependency cycle. Fixed point C40 operates only on monotone within-stratum consequence rules, finite active ground domain and explicit support bits. Budget exhaustion incomplete. Negative flag denotes absence only, kind is normative."
+    },
+    {
+      "id": "C49",
+      "subject": "Bound authenticity and observed verification",
+      "contract": "Signature actual octets and exact algorithm/parameter profile required; signed statement domain-separates purpose, exact subject identity/revision, content digest, key identity and signing instant. Verify observed signature against exact statement under selected trusted key/algorithm and qualified procedure; signature valid does not establish authority, truth or applicability. Verification pins procedure, observed result artifact, context and valid interval. No candidate-supplied valid flag alone. Digest equality is computational fingerprint under stated collision-resistance assumptions, not a mathematical identity proof; independently established collision blocks aliasing. Content and evidence occurrence identities remain distinct."
+    },
+    {
+      "id": "C50",
+      "subject": "Closed determination populations and historical replacement",
+      "contract": "Completeness pins exact trusted view, independently resolved eligible population/selector and digest plus evidence; no circular proof of own population. Effective EvidenceApplicability and Verification determinations select complete bitemporal population by exact subject/evidence/criterion/context/baseline as applicable, procedure/trust policy and effective segment. Same-key strictly later authorised supersession with explicit boundary suppresses prior result permanently after boundary at visible view, no resurrection on expiry; conflicting effective determinations block. No latest-wins without qualified supersession. Applicability/verification artifacts must establish exact context and validity. Derived satisfaction and coverage recomputed for exact pinned view, never rewrite original acceptance."
     }
   ],
   "referencePolicies": [
@@ -17268,6 +17831,102 @@
       "all applicable active anchors, aggregate union",
       "qualified scope crossing and bitemporal view",
       "restrict-retire; retain historical resolution"
+    ],
+    [
+      "AttributeDefinition.featureOrigin",
+      "AttributeDefinition",
+      "0..1",
+      "0..*",
+      "none",
+      "exact revision",
+      "distinct exact revisions",
+      "all applicable active anchors, aggregate union",
+      "qualified scope crossing and bitemporal view",
+      "restrict-retire; retain historical resolution"
+    ],
+    [
+      "Criterion.admissionClaim",
+      "AdmissionClaim",
+      "0..1",
+      "0..*",
+      "none",
+      "exact revision",
+      "distinct exact revisions",
+      "all applicable active anchors, aggregate union",
+      "qualified scope crossing and bitemporal view",
+      "restrict-retire; retain historical resolution"
+    ],
+    [
+      "Signature.subject",
+      "TypedReference",
+      "1",
+      "0..*",
+      "none",
+      "exact revision",
+      "distinct exact revisions",
+      "all applicable active anchors, aggregate union",
+      "qualified scope crossing and bitemporal view",
+      "restrict-retire; retain historical resolution"
+    ],
+    [
+      "Verification.procedure",
+      "Procedure",
+      "1",
+      "0..*",
+      "none",
+      "exact revision",
+      "distinct exact revisions",
+      "all applicable active anchors, aggregate union",
+      "qualified scope crossing and bitemporal view",
+      "restrict-retire; retain historical resolution"
+    ],
+    [
+      "Verification.resultArtifact",
+      "Artifact",
+      "1",
+      "0..*",
+      "none",
+      "exact revision",
+      "distinct exact revisions",
+      "all applicable active anchors, aggregate union",
+      "qualified scope crossing and bitemporal view",
+      "restrict-retire; retain historical resolution"
+    ],
+    [
+      "Verification.context",
+      "Context",
+      "1",
+      "0..*",
+      "none",
+      "exact revision",
+      "distinct exact revisions",
+      "all applicable active anchors, aggregate union",
+      "qualified scope crossing and bitemporal view",
+      "restrict-retire; retain historical resolution"
+    ],
+    [
+      "Verification.supersedes",
+      "Verification",
+      "0..*",
+      "0..*",
+      "none",
+      "exact revision",
+      "distinct exact revisions",
+      "all applicable active anchors, aggregate union",
+      "qualified scope crossing and bitemporal view",
+      "restrict-retire; retain historical resolution"
+    ],
+    [
+      "EvidenceApplicability.supersedes",
+      "EvidenceApplicability",
+      "0..*",
+      "0..*",
+      "none",
+      "exact revision",
+      "distinct exact revisions",
+      "all applicable active anchors, aggregate union",
+      "qualified scope crossing and bitemporal view",
+      "restrict-retire; retain historical resolution"
     ]
   ],
   "requirements": [
@@ -17949,6 +18608,38 @@
     ],
     [
       "RC4.allFindings",
+      "PASS"
+    ],
+    [
+      "RC4.1.uniqueFields",
+      "PASS"
+    ],
+    [
+      "RC4.1.fieldTargets",
+      "PASS"
+    ],
+    [
+      "RC4.1.nestedTargets",
+      "PASS"
+    ],
+    [
+      "RC4.1.contracts",
+      "PASS"
+    ],
+    [
+      "RC4.1.referenceCoverage",
+      "PASS"
+    ],
+    [
+      "RC4.1.structureKeys",
+      "PASS"
+    ],
+    [
+      "RC4.1.enumUnique",
+      "PASS"
+    ],
+    [
+      "RC4.1.trace",
       "PASS"
     ]
   ],
@@ -23627,6 +24318,72 @@
       "contracts": "C01–C40",
       "decision": "Combined formal qualification obligation remains open; bounded joint model and proof evidence separate",
       "status": "OPEN"
+    },
+    {
+      "id": "R401",
+      "contracts": "C41",
+      "decision": "Separate declaration identity from root feature key; explicit stable representation independent of narrower bounds.",
+      "status": "normative refinement incorporated; qualification separate"
+    },
+    {
+      "id": "R402",
+      "contracts": "C42",
+      "decision": "Explicit partition-qualified subject key; return unchanged prior receipt via ReplayResult, not a new receipt.",
+      "status": "normative refinement incorporated; qualification separate"
+    },
+    {
+      "id": "R403",
+      "contracts": "C43",
+      "decision": "Explicit quantity kind and normalized dimension vector; qualified affine conversion and metastratum time scale.",
+      "status": "normative refinement incorporated; qualification separate"
+    },
+    {
+      "id": "R404",
+      "contracts": "C44",
+      "decision": "Authority journal and monotonic recording sequence; independently pinned exact visible revision manifest. Retain immutable prior views.",
+      "status": "normative refinement incorporated; qualification separate"
+    },
+    {
+      "id": "R405",
+      "contracts": "C45",
+      "decision": "Exact subject-qualified exclusion, criterion instance and control coverage; completeness over exact instances.",
+      "status": "normative refinement incorporated; qualification separate"
+    },
+    {
+      "id": "R406",
+      "contracts": "C46",
+      "decision": "Typed path segments and closed justification purpose; authoritative dependency graph extraction and explicit roots.",
+      "status": "normative refinement incorporated; qualification separate"
+    },
+    {
+      "id": "R407",
+      "contracts": "C47",
+      "decision": "Frame pins complete trusted policy population, evaluates each policy under its combiner, then conservative core combination.",
+      "status": "normative refinement incorporated; qualification separate"
+    },
+    {
+      "id": "R408",
+      "contracts": "C48",
+      "decision": "Classify dependencies monotone, nonMonotone, absence; strict lower stratum for last two. Require proof of monotonicity or conservative nonmonotone classification.",
+      "status": "normative refinement incorporated; qualification separate"
+    },
+    {
+      "id": "R409",
+      "contracts": "C49",
+      "decision": "Exact signed statement, signature octets, algorithm and qualified verification procedure/artifact/context; computational integrity not mathematical content identity.",
+      "status": "normative refinement incorporated; qualification separate"
+    },
+    {
+      "id": "R410",
+      "contracts": "C50",
+      "decision": "View and population pin; explicit effective determination and no-resurrection rules for applicability and verification.",
+      "status": "normative refinement incorporated; qualification separate"
+    },
+    {
+      "id": "R411",
+      "contracts": "OPEN",
+      "decision": "Translate and qualify full static theory, actual 52 scoped programme warrants and complete projection equivalence; no freeze until achieved.",
+      "status": "OPEN"
     }
   ],
   "deliveryChain": [
@@ -23666,7 +24423,7 @@
       "composition": "Compose Phase 1 acceptance, migration, trust, recovery and realisation contracts into independently governed evolution"
     }
   ],
-  "qualificationNotice": "R301–R316 corrective contracts incorporated; R317 full static theory satisfiability, actual requirement warrants and projection equivalence remain qualification obligations. No freeze or later-stage implementation.",
+  "qualificationNotice": "RC4.1 incorporates R401–R410. Prior RC4 tests apply to prior exact blob only; additional targeted checks required. R317/R411 full static theory, 52 actual scoped warrants and full projection equivalence remain open. No freeze.",
   "structures": [
     {
       "name": "Identifier",
@@ -23938,6 +24695,14 @@
           "meaning": "measurement reference",
           "resolution": "exact revision",
           "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "kind",
+          "target": "QuantityKind",
+          "multiplicity": "1",
+          "meaning": "absolute or difference; duration uses difference",
+          "resolution": "value",
+          "retention": "recursive typed traversal when composite"
         }
       ],
       "invariants": [
@@ -23959,7 +24724,8 @@
         }
       ],
       "invariants": [
-        "Nonnegative, unit has elapsed-time dimension."
+        "Nonnegative, unit has elapsed-time dimension.",
+        "Quantity.kind=difference; dimension exactly elapsed time; nonnegative; no affine offset."
       ]
     },
     {
@@ -24169,7 +24935,8 @@
         }
       ],
       "invariants": [
-        "Unknown/incomplete population cannot establish applicable minimum or maximum. Known population count is occurrences, not nested collection length. Zero known occurrences distinct from one known empty list. Occurrence order/distinctness governed by feature declaration; unknown value equality does not establish distinctness. A known slot may be unknown-valued: structural participation count alone does not establish admissible known value."
+        "Unknown/incomplete population cannot establish applicable minimum or maximum. Known population count is occurrences, not nested collection length. Zero known occurrences distinct from one known empty list. Occurrence order/distinctness governed by feature declaration; unknown value equality does not establish distinctness. A known slot may be unknown-valued: structural participation count alone does not establish admissible known value.",
+        "Canonical feature key is root declaration identity; exact effective feature declaration set is resolved from subject type and intersected; distinct refinements cannot create independent duplicate occurrences for same root."
       ]
     },
     {
@@ -24528,10 +25295,27 @@
           "meaning": "effective interval",
           "resolution": "value",
           "retention": "not a reference"
+        },
+        {
+          "field": "subject",
+          "target": "ScopedIdentity",
+          "multiplicity": "1",
+          "meaning": "exact namespace/kind/logical subject key",
+          "resolution": "value",
+          "retention": "recursive typed traversal when composite"
+        },
+        {
+          "field": "partition",
+          "target": "Scope",
+          "multiplicity": "1",
+          "meaning": "exact selected partition",
+          "resolution": "exact revision",
+          "retention": "restrict-retire; preserve exact historical resolution"
         }
       ],
       "invariants": [
-        "Expected/proposed revision describes exact logical ID; replace distinct editions; retirement preserves history. Mutation not a runtime action."
+        "Expected/proposed revision describes exact logical ID; replace distinct editions; retirement preserves history. Mutation not a runtime action.",
+        "logicalId equals subject.logicalId; expected/proposed revisions match full subject identity; no implicit partition or namespace."
       ]
     },
     {
@@ -25146,11 +25930,20 @@
           "meaning": "exact pinned bitemporal overlay",
           "resolution": "value",
           "retention": "recursive typed reference traversal when composite"
+        },
+        {
+          "field": "policies",
+          "target": "Policy",
+          "multiplicity": "0..*",
+          "meaning": "complete independently pinned applicable policy selection",
+          "resolution": "exact revision",
+          "retention": "restrict-retire; preserve exact historical resolution"
         }
       ],
       "invariants": [
         "Frame parameter names exactly equal root declarations; values conform to declared domains. A missing or nonknown argument never becomes a default false; explicit knownness rules apply. Baseline/context/time are not magic expression variables: a root parameter may explicitly bind them. Frame fixes visible facts; no nondeterministic implicit current time, mutable host state or permission from absence.",
-        "validAt and recordedThrough equal view.validAt and view.knownAt; no conflicting temporal interpretation."
+        "validAt and recordedThrough equal view.validAt and view.knownAt; no conflicting temporal interpretation.",
+        "Policy query fixes exact trusted policy population independently of candidate; no implicit host policy. Empty policy set notApplicable."
       ]
     },
     {
@@ -25309,10 +26102,35 @@
           "meaning": "exact immutable visible overlay membership manifest",
           "resolution": "value",
           "retention": "recursive typed reference traversal when composite"
+        },
+        {
+          "field": "journal",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "trusted selected recording journal",
+          "resolution": "value",
+          "retention": "recursive typed traversal when composite"
+        },
+        {
+          "field": "recordedSequence",
+          "target": "Integer",
+          "multiplicity": "1",
+          "meaning": "inclusive committed journal watermark",
+          "resolution": "value",
+          "retention": "recursive typed traversal when composite"
+        },
+        {
+          "field": "visibleRevisions",
+          "target": "Revision",
+          "multiplicity": "0..*",
+          "meaning": "exact visible overlay member revisions selected independently at watermark",
+          "resolution": "exact revision",
+          "retention": "restrict-retire; preserve exact historical resolution"
         }
       ],
       "invariants": [
-        "Visible records recorded no later than knownAt; overlay independently pinned and complete for declared predicates."
+        "Visible records recorded no later than knownAt; overlay independently pinned and complete for declared predicates.",
+        "overlayDigest commits exact visibleRevisions and journal watermark/knownAt. RecordedAt/recordedSequence must be within cutoffs. Complete eligible population determined by trusted snapshot, not candidate supplied list; journal identities distinguish sequences."
       ]
     },
     {
@@ -25409,6 +26227,14 @@
           "meaning": "external digest algorithm edition",
           "resolution": "value",
           "retention": "recursive typed reference traversal when composite"
+        },
+        {
+          "field": "timeScale",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "externally declared exact time-scale interpretation, independent of Unit",
+          "resolution": "value",
+          "retention": "recursive typed traversal when composite"
         }
       ],
       "invariants": [
@@ -25496,7 +26322,7 @@
         },
         {
           "field": "purpose",
-          "target": "Identifier",
+          "target": "JustificationPurpose",
           "multiplicity": "1",
           "meaning": "declared justification role",
           "resolution": "value",
@@ -25530,9 +26356,9 @@
         },
         {
           "field": "path",
-          "target": "Identifier",
-          "multiplicity": "1",
-          "meaning": "canonical typed structural path",
+          "target": "ReferencePathSegment",
+          "multiplicity": "1..*",
+          "meaning": "ordered canonical typed path from root record payload",
           "resolution": "value",
           "retention": "recursive typed reference traversal when composite"
         },
@@ -25619,10 +26445,19 @@
           "meaning": "true for negation by absence, not explicit negative support",
           "resolution": "value",
           "retention": "recursive typed reference traversal when composite"
+        },
+        {
+          "field": "kind",
+          "target": "RuleDependencyKind",
+          "multiplicity": "1",
+          "meaning": "complete semantic dependency classification, not merely syntactic polarity",
+          "resolution": "value",
+          "retention": "recursive typed traversal when composite"
         }
       ],
       "invariants": [
-        "Dependency inventory equals all predicate reads, including reads through nested expression calls."
+        "Dependency inventory equals all predicate reads, including reads through nested expression calls.",
+        "negative flag equals kind=absence; nonMonotone also requires strict lower stratum. Monotonicity must be justified for composed expressions; otherwise classify nonMonotone."
       ]
     },
     {
@@ -25649,6 +26484,118 @@
       ],
       "invariants": [
         "Input names unique and complete for classifier; missing represented as unknown, not false."
+      ]
+    },
+    {
+      "name": "ReplayResult",
+      "kind": "product",
+      "meaning": "Idempotent operation replay response, not a new commitment",
+      "components": [
+        {
+          "field": "receipt",
+          "target": "Receipt",
+          "multiplicity": "1",
+          "meaning": "unchanged prior settled receipt",
+          "resolution": "exact revision",
+          "retention": "restrict-retire; preserve exact historical resolution"
+        },
+        {
+          "field": "inputDigest",
+          "target": "Digest",
+          "multiplicity": "1",
+          "meaning": "must match original operation input",
+          "resolution": "value",
+          "retention": "recursive typed traversal when composite"
+        }
+      ],
+      "invariants": [
+        "No new Attempt, Receipt, write or selection change; mismatch is conflict, uncertain effects require reconciliation."
+      ]
+    },
+    {
+      "name": "DimensionPower",
+      "kind": "product",
+      "meaning": "Signed exponent of one declared base dimension",
+      "components": [
+        {
+          "field": "base",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "canonical base dimension identity",
+          "resolution": "value",
+          "retention": "recursive typed traversal when composite"
+        },
+        {
+          "field": "exponent",
+          "target": "Integer",
+          "multiplicity": "1",
+          "meaning": "nonzero signed integer exponent",
+          "resolution": "value",
+          "retention": "recursive typed traversal when composite"
+        }
+      ],
+      "invariants": [
+        "Unique base identity per vector; omit zero exponents."
+      ]
+    },
+    {
+      "name": "DimensionVector",
+      "kind": "product",
+      "meaning": "Canonical finite dimension vector",
+      "components": [
+        {
+          "field": "powers",
+          "target": "DimensionPower",
+          "multiplicity": "0..*",
+          "meaning": "unique base dimensions, canonical unordered set",
+          "resolution": "value",
+          "retention": "recursive typed traversal when composite"
+        }
+      ],
+      "invariants": [
+        "Empty vector dimensionless; multiplication adds exponents and division subtracts; zero terms removed."
+      ]
+    },
+    {
+      "name": "ReferencePathSegment",
+      "kind": "product",
+      "meaning": "Typed structural path selector",
+      "components": [
+        {
+          "field": "kind",
+          "target": "PathSegmentKind",
+          "multiplicity": "1",
+          "meaning": "selector kind",
+          "resolution": "value",
+          "retention": "recursive typed traversal when composite"
+        },
+        {
+          "field": "name",
+          "target": "Identifier",
+          "multiplicity": "0..1",
+          "meaning": "required field/feature",
+          "resolution": "value",
+          "retention": "recursive typed traversal when composite"
+        },
+        {
+          "field": "index",
+          "target": "Integer",
+          "multiplicity": "0..1",
+          "meaning": "required listIndex or bagOccurrence",
+          "resolution": "value",
+          "retention": "recursive typed traversal when composite"
+        },
+        {
+          "field": "key",
+          "target": "Value",
+          "multiplicity": "0..1",
+          "meaning": "required setElement, bagOccurrence or mapKey",
+          "resolution": "value",
+          "retention": "recursive typed traversal when composite"
+        }
+      ],
+      "invariants": [
+        "Exactly appropriate selector components; nonnegative index; key known and canonical under declared equality; bag ordinal distinguishes identical occurrences. Derived path metadata excluded from re-traversal."
       ]
     }
   ],
@@ -26136,6 +27083,190 @@
       ],
       "fallback": "unknown",
       "ambiguous": "unknown"
+    }
+  ],
+  "justificationRules": [
+    {
+      "conclusion": "Acceptance",
+      "premises": [
+        "effective coverage",
+        "prior/root trust",
+        "competent grant",
+        "trusted profile/selection pins"
+      ]
+    },
+    {
+      "conclusion": "CoverageAttestation",
+      "premises": [
+        "complete expected population",
+        "complete visible assessment overlay",
+        "all claim/control coverage",
+        "attestor authority"
+      ]
+    },
+    {
+      "conclusion": "ClaimCoverage/ControlCoverage",
+      "premises": [
+        "exact required key",
+        "effective criterion coverage or control claim",
+        "effective warrant or qualified exclusion"
+      ]
+    },
+    {
+      "conclusion": "CriterionCoverage",
+      "premises": [
+        "expected specification",
+        "exact criterion instantiation",
+        "complete effective assessments or qualified exclusion"
+      ]
+    },
+    {
+      "conclusion": "Assessment",
+      "premises": [
+        "exact criterion and frame",
+        "all actual evidence dependencies",
+        "qualified applicability and integrity",
+        "assessor grant and independence"
+      ]
+    },
+    {
+      "conclusion": "Completeness",
+      "premises": [
+        "trusted independently fixed population/selector",
+        "evidence proving coverage",
+        "attestor authority"
+      ]
+    },
+    {
+      "conclusion": "AssuranceWarrant",
+      "premises": [
+        "exact theory/premises/conclusion",
+        "verified proof/result artifacts",
+        "established assumptions",
+        "all supporting warrants",
+        "verifier authority"
+      ]
+    },
+    {
+      "conclusion": "ExclusionDecision/EvidenceApplicability",
+      "premises": [
+        "exact subject/context/frame",
+        "all supporting evidence",
+        "competent authority"
+      ]
+    },
+    {
+      "conclusion": "Verification",
+      "premises": [
+        "exact integrity subject/digest",
+        "signature material and trusted key",
+        "procedure and observed result",
+        "competent verifier"
+      ]
+    },
+    {
+      "conclusion": "Evidence",
+      "premises": [
+        "exact observed source material",
+        "provenance and procedure",
+        "integrity where claimed"
+      ]
+    },
+    {
+      "conclusion": "Leaf",
+      "premises": [
+        "externally selected seed or prior authority, independently recorded raw observation, or explicitly declared mathematical axiom; no derived current acceptance can be leaf"
+      ]
+    }
+  ],
+  "postQualificationFindings": [
+    {
+      "id": "R401",
+      "title": "Feature refinement identity and representation",
+      "counterexample": "RC4 C32 conflates original feature logical identity with child refinement declaration identity. Narrowing a list-valued feature to max=1 would silently switch to scalar.",
+      "contracts": "C41",
+      "correction": "Separate declaration identity from root feature key; explicit stable representation independent of narrower bounds.",
+      "status": "corrective normative candidate"
+    },
+    {
+      "id": "R402",
+      "title": "Mutation key and replay representation",
+      "counterexample": "WriteIntent has only logicalId; distinct partitions/namespace targets cannot be represented. replayed is a response, not a fresh commit disposition.",
+      "contracts": "C42",
+      "correction": "Explicit partition-qualified subject key; return unchanged prior receipt via ReplayResult, not a new receipt.",
+      "status": "corrective normative candidate"
+    },
+    {
+      "id": "R403",
+      "title": "Quantities, unit algebra and affine semantics",
+      "counterexample": "Quantity lacks absolute/difference tag; dimension identifier alone does not specify products/quotients. Meta epoch and time-scale must be independent.",
+      "contracts": "C43",
+      "correction": "Explicit quantity kind and normalized dimension vector; qualified affine conversion and metastratum time scale.",
+      "status": "corrective normative candidate"
+    },
+    {
+      "id": "R404",
+      "title": "Temporal snapshot identity and equal timestamps",
+      "counterexample": "KnownAt alone cannot distinguish later-appended records with same recorded time. Digest is not itself a retrievable population.",
+      "contracts": "C44",
+      "correction": "Authority journal and monotonic recording sequence; independently pinned exact visible revision manifest. Retain immutable prior views.",
+      "status": "corrective normative candidate"
+    },
+    {
+      "id": "R405",
+      "title": "Instance-specific exclusion and applicability",
+      "counterexample": "A shared Control/Requirement revision may apply to several subjects; exclusion attached only to definition can suppress other subject's obligation.",
+      "contracts": "C45",
+      "correction": "Exact subject-qualified exclusion, criterion instance and control coverage; completeness over exact instances.",
+      "status": "corrective normative candidate"
+    },
+    {
+      "id": "R406",
+      "title": "Nested reference path and dependency kind",
+      "counterexample": "Opaque Identifier path and purpose fail to distinguish repeated bag occurrences or prove dependency inventory.",
+      "contracts": "C46",
+      "correction": "Typed path segments and closed justification purpose; authoritative dependency graph extraction and explicit roots.",
+      "status": "corrective normative candidate"
+    },
+    {
+      "id": "R407",
+      "title": "Policy-set interpretation",
+      "counterexample": "Rule priority is specified but selection and combination of multiple applicable policies remain implicit.",
+      "contracts": "C47",
+      "correction": "Frame pins complete trusted policy population, evaluates each policy under its combiner, then conservative core combination.",
+      "status": "corrective normative candidate"
+    },
+    {
+      "id": "R408",
+      "title": "Knowledge-monotone recursive rules",
+      "counterexample": "qualifies(support) can flip true→false when negative support is added; C40 signed absence-only dependencies do not cover this nonmonotonicity.",
+      "contracts": "C48",
+      "correction": "Classify dependencies monotone, nonMonotone, absence; strict lower stratum for last two. Require proof of monotonicity or conservative nonmonotone classification.",
+      "status": "corrective normative candidate"
+    },
+    {
+      "id": "R409",
+      "title": "Authenticity and verification witness binding",
+      "counterexample": "Signature stores signed digest/key but not actual signature material, algorithm or target/purpose binding. Verification result flag alone cannot establish actual checking.",
+      "contracts": "C49",
+      "correction": "Exact signed statement, signature octets, algorithm and qualified verification procedure/artifact/context; computational integrity not mathematical content identity.",
+      "status": "corrective normative candidate"
+    },
+    {
+      "id": "R410",
+      "title": "Completeness and applicability historical determinations",
+      "counterexample": "Completeness lacks independently pinned overlay and population; contradictory applicability/verification decisions can be cherry-picked.",
+      "contracts": "C50",
+      "correction": "View and population pin; explicit effective determination and no-resurrection rules for applicability and verification.",
+      "status": "corrective normative candidate"
+    },
+    {
+      "id": "R411",
+      "title": "Complete model and requirement warrant qualification",
+      "counterexample": "The 4,096-case search is a linked projection, not full many-sorted satisfiability of all 97 record families and all semantic constraints.",
+      "contracts": "OPEN",
+      "correction": "Translate and qualify full static theory, actual 52 scoped programme warrants and complete projection equivalence; no freeze until achieved.",
+      "status": "open verification blocker"
     }
   ]
 }
