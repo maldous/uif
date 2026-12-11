@@ -49,6 +49,35 @@ def selected_site(launcher):
     return found[0]
 
 
+def rebind_selected_native_role(text, *, predecessor, predecessor_sha256,
+                                successor, successor_sha256):
+    """Swap the independently reviewed Native site while preserving its role manifest."""
+    for path, pin in ((predecessor, predecessor_sha256), (successor, successor_sha256)):
+        if (type(path) is not str or not re.fullmatch(r'/[A-Za-z0-9_./-]+[.]py', path)
+                or '..' in Path(path).parts or type(pin) is not str
+                or not re.fullmatch(r'[0-9a-f]{64}', pin)):
+            raise ValueError('Expected exact Native site path and pin')
+    if predecessor == successor:
+        raise ValueError('Successor Native site must not overwrite its predecessor')
+    calls = [node for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Call)
+             and isinstance(node.func, ast.Name) and node.func.id == 'serve_selected_native_role']
+    if len(calls) != 1:
+        raise ValueError('Expected one selected Native role call')
+    call = calls[0]
+    packed = [kv.value for kv in call.keywords if kv.arg is None]
+    if call.args or len(packed) != 1 or len(call.keywords) != 2 or not isinstance(packed[0], ast.Dict):
+        raise ValueError('Unknown selected Native role call')
+    data = ast.literal_eval(packed[0])
+    if (type(data) is not dict or set(data) != {
+            'manifest', 'manifest_sha256', 'site', 'site_sha256', 'recovery_interval'}
+            or len(packed[0].keys) != len(data)
+            or (data['site'], data['site_sha256']) != (predecessor, predecessor_sha256)):
+        raise ValueError('Selected Native owner does not match the recorded predecessor')
+    span = ast.get_source_segment(text, packed[0])
+    data.update(site=successor, site_sha256=successor_sha256)
+    return once(text, span, repr(data))
+
+
 def replace_selected_canary_filter(text, *, project, ready_aliases, selection_module_sha256):
     """Replace only the known outer tracker filter in the pinned predecessor."""
     from uuid import UUID
@@ -260,7 +289,7 @@ def bind_delivery_owner(site, owner):
 def render(launcher, selection, predecessor_site, successor_site, *, site_name,
            modules=None, stock_scope=None, policies=None, metadata_by_target=None, normal_with_assess=False,
            delivery_owner_source=None, delivery_owner_sha256=None, project_scope=None, preconfigured=False,
-           shared_openrouter_review_owner=False, normal_intake=None):
+           shared_openrouter_review_owner=False, normal_intake=None, native_site=None):
     """Return immutable forward/rollback members plus per-effect hashes.
 
     modules maps package-relative filenames to (installed bytes or None, successor).
@@ -384,6 +413,19 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
         if before is not None and before != after:
             text = _rebind_adapter(text, relative, digest(before), digest(after))
         member('package/' + relative, stage + '/venv/lib/python3.12/site-packages/uif/' + relative, before, after)
+    if native_site is not None:
+        if (not preconfigured or not normal_with_assess or type(native_site) is not dict
+                or set(native_site) != {'predecessor', 'predecessor_bytes', 'successor', 'successor_bytes'}
+                or type(native_site['predecessor_bytes']) is not bytes
+                or type(native_site['successor_bytes']) is not bytes):
+            raise ValueError('Expected paired Native site artifacts')
+        prior, next_site = native_site['predecessor_bytes'], native_site['successor_bytes']
+        compile(next_site, native_site['successor'], 'exec')
+        text = rebind_selected_native_role(text,
+            predecessor=native_site['predecessor'], predecessor_sha256=digest(prior),
+            successor=native_site['successor'], successor_sha256=digest(next_site))
+        member('native/selected-site.py', native_site['successor'], None, next_site)
+        output['rollback/selected-native-predecessor.py'] = prior
     compile(text, 'launch.py', 'exec')
     if (delivery_owner_source is None)!=(delivery_owner_sha256 is None):
         raise ValueError('Both independent delivery owner source and pin required')
@@ -422,6 +464,7 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
                 'missing_legitimate_owners':((['writable-author-owner-site'] if '_author_site_pin = None' in text else [])
                     + (['independent-delivery-owner-package'] if delivery_owner_source is None else [])) if normal_with_assess else [],
                 'delivery_owner_sha256':delivery_owner_sha256,
+                'native_site_sha256': digest(native_site['successor_bytes']) if native_site else None,
                 'stage_declarations_sha256': digest(json.dumps(policies,sort_keys=True,separators=(',', ':')).encode()) if policies is not None else None,
                 'project_scope_sha256': digest(json.dumps(identity, sort_keys=True, separators=(',', ':')).encode()) if identity is not None else None,
                 'stock_scope_sha256': digest(json.dumps(stock_scope, sort_keys=True, separators=(',', ':')).encode()) if stock_scope is not None else None,
@@ -467,12 +510,20 @@ def main():
     target_paths=[Path(cfg['launcher']['path']),Path(cfg['selection']['path'])]
     target_paths.extend(Path(e['target']) for e in cfg.get('modules',[]) if e.get('installed') is not None)
     metadata_by_target={str(p):metadata(p) for p in target_paths}
+    native_site = None
+    if 'native_site' in cfg:
+        prior_native, next_native = (cfg['native_site'][key] for key in ('predecessor', 'successor'))
+        target = Path(cfg['native_site']['target'])
+        if target.exists() or target.is_symlink():
+            raise ValueError('Native site successor target already exists')
+        native_site = dict(predecessor=prior_native['path'], predecessor_bytes=pinned(**prior_native),
+                           successor=str(target), successor_bytes=pinned(**next_native))
     out = render(inputs['launcher'], inputs['selection'], inputs['assess_predecessor'], successor_site,
                  site_name=cfg.get('site_name', 'ordinary_assessment_site.normal-v10.py' if preconfigured else 'ordinary_assessment_site.optional-v9.py'), modules=modules, stock_scope=scope,
                  policies=policies,metadata_by_target=metadata_by_target,normal_with_assess=cfg.get('normal_with_assess',False),
                  delivery_owner_source=delivery_source,delivery_owner_sha256=digest(delivery_source) if delivery_source is not None else None,project_scope=project_scope,preconfigured=preconfigured,
                  shared_openrouter_review_owner=cfg.get('shared_openrouter_review_owner',False),
-                 normal_intake=cfg.get('normal_intake'))
+                 normal_intake=cfg.get('normal_intake'),native_site=native_site)
     # Create-only private stage, never writes the source/target paths.
     args.output.mkdir(mode=0o700)
     for relative, raw in out.items():

@@ -215,6 +215,12 @@ Control site, verify the recreated Control completion socket from the
 Publisher process, not merely from an administrative shell; the incumbent
 recovery required reenrolling that access after the site hash changed.
 
+The detached release renderer accepts paired Native site artifacts. It
+checks the exact predecessor selected by the launcher, preserves the
+enrolled role manifest and retained startup, and includes the unchanged
+predecessor for rollback. This is a detached normal release artifact,
+not input to the existing Assess-only installer.
+
 The Git publisher remains a distinct enrolled role. It must use the
 accepted Review and the exact continuation/effect original, not a copied
 issue list. After changing the selected Control site, reverify the

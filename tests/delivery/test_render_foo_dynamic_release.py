@@ -279,6 +279,36 @@ def build_foo_delivery_ports(**kwargs):
             M.bind_delivery_owner(old_site.replace(b'Enrolled delivery owner source pin changed',
                                                    b'unrecognized loader'), owner)
 
+    def test_normal_render_preserves_native_role_manifest_and_retains_exact_site(self):
+        first, _ = self.optional_inputs()
+        site = first['forward/assess/ordinary_assessment_site.optional-v9.py']
+        old_site = b'def get_inputs(): return {"historical": True}\n'
+        new_site = b'def get_inputs(): return {"normal": True}\n'
+        prev, succ = '/protected/prior.py', '/protected/successor.py'
+        settings = {'manifest':'/protected/manifest.json', 'manifest_sha256':'e'*64,
+                    'site':prev, 'site_sha256':M.digest(old_site), 'recovery_interval':30}
+        launcher = first['forward/launch.py'] + (
+            "    retained_startup()\n"
+            f"    with serve_selected_native_role(composition=composition, **{settings!r}):\n"
+            "        pass\n").encode()
+        selection = json.loads(first['forward/selection.json'])
+        selection['launcher_sha256'] = M.digest(launcher)
+        next_native = dict(predecessor=prev, predecessor_bytes=old_site,
+                           successor=succ, successor_bytes=new_site)
+        args = dict(site_name='ordinary_assessment_site.normal-v10.py',
+                    preconfigured=True, normal_with_assess=True, native_site=next_native)
+        out = M.render(launcher, json.dumps(selection).encode(), site, site, **args)
+        final = out['forward/launch.py']
+        self.assertIn(repr(settings | {'site':succ,'site_sha256':M.digest(new_site)}).encode(), final)
+        self.assertIn(b'retained_startup()', final)
+        self.assertEqual(out['rollback/launch.py'], launcher)
+        self.assertEqual(out['rollback/selected-native-predecessor.py'], old_site)
+        self.assertEqual(out['forward/native/selected-site.py'], new_site)
+        self.assertFalse(json.loads(out['manifest.json'])['full_delivery_ready'])
+        with self.assertRaisesRegex(ValueError, 'recorded predecessor'):
+            M.render(launcher, json.dumps(selection).encode(), site, site,
+                     **(args | {'native_site': next_native | {'predecessor_bytes': b'different'}}))
+
     def test_owner_stage_declarations_are_validated(self):
         declaration={'schema':'uif.native-stage-policies/1','states':{'design':{
             'role':'author','required_capabilities':['tools'],'legacy':False}}}
