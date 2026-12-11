@@ -1,0 +1,53 @@
+{
+  "candidateBlob": "96cf63f8cf488f2014f8699e4748f4c480988cea",
+  "priorOracleBlob": "07f5c44d2304fc227d4a2a64a09e7fca8fe105d0",
+  "sourceCommit": "caa340afaef7dbc656689db1eb9d91da4ba8c004",
+  "kind": "T/B",
+  "execution": "ChatGPT isolated JavaScript execution; exact engine version not exposed",
+  "result": {
+    "cases": [
+      {
+        "contract": "C41",
+        "description": "Root list narrowed to max=1 must remain list",
+        "actual": {
+          "status": "known",
+          "value": 7
+        },
+        "expected": {
+          "status": "known",
+          "kind": "list",
+          "items": [
+            {
+              "status": "known",
+              "value": 7
+            }
+          ]
+        },
+        "oracleGap": true
+      },
+      {
+        "contract": "C48",
+        "description": "A same-stratum nonmonotone dependency must be rejected",
+        "actual": true,
+        "expected": false,
+        "oracleGap": true
+      },
+      {
+        "contract": "C44",
+        "description": "Equal-time entry after journal sequence watermark must be invisible",
+        "actual": "fail",
+        "expected": "pass",
+        "oracleGap": true
+      },
+      {
+        "contract": "C49",
+        "description": "A grant check alone is insufficient for policy-set permission (empty policy set)",
+        "actual": false,
+        "expected": false,
+        "oracleGap": false
+      }
+    ],
+    "scope": "Targeted calls to previously scoped RC4 oracles, not a rejection of normative RC4.1. C44 oracle has no watermark parameter; test fixes intended view watermark=1 and knownAt=4 in expected value. C49 combined predicate is a negative control, not a signature test.",
+    "gapCount": 3
+  }
+}
