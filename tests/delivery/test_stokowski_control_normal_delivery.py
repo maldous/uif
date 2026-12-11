@@ -175,3 +175,40 @@ class NormalDeliveryControlTest(TestCase):
         self.assertEqual(port(self.p.hint), proof)
         fresh.assert_not_called()
         self.assertEqual(self.calls.count("/v1/ordinary/delivery/continue"), 1)
+
+    def test_reserved_plan_can_reload_without_fresh_or_legacy_plan_lookup(self):
+        from uif.stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial
+
+        proof = self.action(self.p.hint)
+        journal = self.directory / ("normal-delivery-" + self.p.hint.issue_id)
+        journal.mkdir(mode=0o700)
+        for name in ("ordinary-grant.original", "normal-delivery-plan.original"):
+            (self.directory / name).rename(journal / name)
+        material = object.__new__(FooControlMaterial)
+        for key, value in {"control_uid": os.geteuid(), "control_identity": self.control,
+                           "identity": self.native, "installation_sha256": self.p.installation,
+                           "decision_root": self.directory}.items():
+            object.__setattr__(material, key, value)
+        forbidden = Mock(side_effect=Hold("mutable_or_legacy_reader_used"))
+        candidate = Mock(return_value=self.candidate)
+        with patch("uif.stokowski_cloudflare.ordinary_foo_control_site._transport",
+                   return_value=self.transport):
+            port = bind_enrolled_foo_normal_delivery_control(
+                material=material, read_approved_plan=forbidden, pin_approved_plan=forbidden,
+                observe_candidate=candidate, observe_source=forbidden,
+                read_native_claim=lambda *_: self.claim, verify_native_claim=lambda *_: True,
+                read_retained_plan=forbidden, pin_retained_plan=forbidden,
+                observe_retained_source=self.p.source, clock=lambda: 1000)
+        self.assertEqual(port.read_original(self.p.hint), proof)
+        self.assertEqual(port(self.p.hint), proof)
+        forbidden.assert_not_called()
+        self.assertEqual(self.calls.count("/v1/ordinary/delivery/continue"), 1)
+        from uif.handoff_store import decode, wire
+        path = journal / "normal-delivery-plan.original"
+        changed = decode(path.read_bytes())
+        changed["grant"]["request_id"] = "different-approved-request"
+        path.write_bytes(wire(changed))
+        candidate.reset_mock()
+        with self.assertRaisesRegex(Hold, "original_reservation"):
+            port.read_original(self.p.hint)
+        candidate.assert_not_called()

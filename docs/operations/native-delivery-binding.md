@@ -177,7 +177,12 @@ approved writable source through Native's raw-candidate read and a protected
 binds the installation, issue, scope and existing approved policy digest;
 it neither creates approval nor reads the downstream Publisher head. A
 retained continuation still uses its separate original readers, never this
-fresh selection.
+fresh selection. For new normal continuations, Control retains the exact
+approved plan before sending the grant transition. On restart it compares
+the plan to the approval digest in the original reservation and reads that
+same authority receipt. Older attempts without a plan snapshot still need
+their enrolled historical plan reader. Neither branch substitutes a new
+head or changes claim, fence, or expiry checks.
 Control attaches the shared-plan handlers after constructing the existing
 binding, retaining its settled-result and recovery behavior. The admission
 publisher entry point reads the same pin and takes exactly one inherited

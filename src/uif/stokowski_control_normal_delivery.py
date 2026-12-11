@@ -9,7 +9,9 @@ from .quota_handoff import token
 from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from .stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinarySource
 from .stokowski_cloudflare.ordinary_grant_caller import FirstOrdinaryGrant, FixedOrdinaryGrantCaller, _NAME, _LIMIT
-from .stokowski_cloudflare.native_composition import _handoff_directory, _retained_handoff_bytes
+from .stokowski_cloudflare.native_composition import (
+    _handoff_directory, _publish_private_original, _retained_handoff_bytes,
+)
 from .stokowski_cloudflare.remote_authority import NativeAssignment, _lease
 from .stokowski_cloudflare.shared_admission import NativeClaim
 from .stokowski_native_git_publisher import GitPublicationBinding, validated_git_publication_binding
@@ -187,6 +189,61 @@ class ApprovedNormalDeliveryPlan:
                        expected_grant_sha256=None)
 
 
+_PLAN_ORIGINAL = 'normal-delivery-plan.original'
+
+
+def _plan_original_document(plan, identity, installation):
+    return {"schema": "uif.normal-delivery-plan-original/1",
+            "control": asdict(identity), "installation_sha256": installation,
+            "admission": asdict(plan.admission) | {"workspace": str(plan.admission.workspace)},
+            "grant": asdict(plan.grant)}
+
+
+def _read_plan_original(directory, hint, identity, installation):
+    from .effect_authority import SourcePin
+    from .stokowski_cloudflare.ordinary_control_inputs import _scope
+    from .stokowski_foo_admission_publication_transport import _parse as parse_admission
+
+    try:
+        with _handoff_directory(Path(directory)) as fd:
+            raw = _retained_handoff_bytes(fd, _PLAN_ORIGINAL, _LIMIT)
+    except FileNotFoundError:
+        return None
+    document = decode(raw, limit=_LIMIT)
+    require(type(document) is dict and document.get("control") == asdict(identity)
+            and document.get("installation_sha256") == installation,
+            "normal_delivery_plan_original_owner")
+    try:
+        admission = parse_admission(document["admission"], hint)
+        row = dict(document["grant"])
+        first = dict(row["first"])
+        first.update(scope=_scope(first["scope"]), source=SourcePin(**first["source"]))
+        row.update(first=FirstOrdinaryGrant(**first),
+                   stage_attempts=tuple(tuple(item) for item in row["stage_attempts"]))
+        grant = NormalDeliveryGrant(**row)
+        plan = ApprovedNormalDeliveryPlan(admission, grant)
+        plan.assignment()
+    except (KeyError, TypeError, ValueError):
+        require(False, "normal_delivery_plan_original_shape")
+    require(all(getattr(grant, name) is None for name in (
+                "candidate_sha256", "current", "approval_sha256", "author_terminal_sha256", "candidate"))
+            and raw == wire(_plan_original_document(plan, identity, installation)),
+            "normal_delivery_plan_original_changed")
+    return plan
+
+
+def _retain_plan_original(directory, plan, identity, installation):
+    raw = wire(_plan_original_document(plan, identity, installation))
+    require(len(raw) <= _LIMIT, "normal_delivery_plan_original_size")
+    with _handoff_directory(Path(directory)) as fd:
+        try:
+            _publish_private_original(fd, _PLAN_ORIGINAL, raw, prefix='.normal-plan-')
+        except FileExistsError:
+            pass
+        require(_retained_handoff_bytes(fd, _PLAN_ORIGINAL, _LIMIT) == raw,
+                "normal_delivery_plan_original_changed")
+
+
 @dataclass(frozen=True)
 class NativeNormalDeliveryCandidate:
     binding: GitPublicationBinding
@@ -284,10 +341,19 @@ def bind_control_normal_delivery(*, control_uid, control_identity, native_identi
         plan_reader=read_retained_plan if progressing and read_retained_plan is not None else read_approved_plan
         pin_reader=pin_retained_plan if progressing and pin_retained_plan is not None else pin_approved_plan
         source_reader=observe_retained_source if progressing and observe_retained_source is not None else observe_source
-        plan = plan_reader(hint)
+        saved = (_read_plan_original(original_directory, hint, control_identity, installation)
+                 if progressing else None)
+        plan = saved if saved is not None else plan_reader(hint)
+        if saved is not None:
+            with _handoff_directory(Path(original_directory)) as fd:
+                reserved = decode(_retained_handoff_bytes(fd, _NAME, _LIMIT), limit=_LIMIT)
+            require(type(reserved) is dict and type(reserved.get("body")) is dict
+                    and reserved["body"].get("approval_sha256") == digest(saved.proof()),
+                    "normal_delivery_plan_original_reservation")
         require(type(plan) is ApprovedNormalDeliveryPlan
                 and plan.grant.candidate_sha256 is None
-                and digest(plan.proof()) == pinned_sha(pin_reader(hint)), "normal_delivery_approval")
+                and (saved is not None or digest(plan.proof()) == pinned_sha(pin_reader(hint))),
+                "normal_delivery_approval")
         assignment = plan.assignment()
         require((assignment.scope.key.issue_id, assignment.scope_sha256)
                 == (hint.issue_id, hint.scope_sha256), "normal_delivery_scope")
@@ -331,6 +397,7 @@ def bind_control_normal_delivery(*, control_uid, control_identity, native_identi
         grant = replace(plan.grant, candidate_sha256=_candidate(plan, candidate), current=claim.lease,
                         approval_sha256=digest(plan.proof()),
                         author_terminal_sha256=candidate.author_terminal_sha256, candidate=candidate)
+        _retain_plan_original(original_directory, plan, control_identity, installation)
         receipt = caller._call_verified_original(grant, path="/v1/ordinary/delivery/continue")
         require(read_inputs(hint) == inputs, "normal_delivery_inputs_changed")
         return finish(inputs, receipt, grant)
@@ -425,7 +492,7 @@ def bind_enrolled_foo_normal_delivery_control(*, material, read_approved_plan, p
         name='normal-delivery-'+hint.issue_id
         directory = material.decision_root / name
         retained = not create
-        if create and read_retained_plan is not None:
+        if create:
             # A previous submission must not depend on a mutable fresh
             # policy head just to read its own existing journal.
             try:
@@ -437,9 +504,11 @@ def bind_enrolled_foo_normal_delivery_control(*, material, read_approved_plan, p
                 retained = True
         plan_reader = read_retained_plan if retained and read_retained_plan is not None else read_approved_plan
         pin_reader = pin_retained_plan if retained and pin_retained_plan is not None else pin_approved_plan
-        approved=plan_reader(hint)
+        saved_plan = (_read_plan_original(directory, hint, material.control_identity,
+                                          material.installation_sha256) if retained else None)
+        approved = saved_plan if saved_plan is not None else plan_reader(hint)
         require(type(approved) is ApprovedNormalDeliveryPlan
-                and digest(approved.proof())==pinned_sha(pin_reader(hint)),
+                and (saved_plan is not None or digest(approved.proof()) == pinned_sha(pin_reader(hint))),
                 'normal_delivery_foo_approval')
         with _handoff_directory(material.decision_root) as fd:
             if create:
