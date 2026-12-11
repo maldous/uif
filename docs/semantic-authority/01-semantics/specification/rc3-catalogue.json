@@ -636,7 +636,7 @@
     },
     {
       "name": "Value",
-      "meaning": "Tagged finite value; known requires payload; other statuses have no usable payload."
+      "meaning": "Typed value disposition; known carries exactly one payload variant matching domain."
     },
     {
       "name": "RecordKind",
@@ -652,7 +652,7 @@
     },
     {
       "name": "FeatureValue",
-      "meaning": "Exact AttributeDefinition reference and typed Value; unique feature key."
+      "meaning": "One feature binding with explicit occurrence population."
     },
     {
       "name": "EnumMember",
@@ -724,7 +724,7 @@
     },
     {
       "name": "ValueSequence",
-      "meaning": "List or set value payload; element domain pinned in containing ValueDomain."
+      "meaning": "List, set or bag value payload; exact element domain pinned by containing ValueDomain."
     },
     {
       "name": "ValueMap",
@@ -745,6 +745,10 @@
     {
       "name": "LifecycleQualifierDomain",
       "meaning": "Typed qualifier signature."
+    },
+    {
+      "name": "OctetSequence",
+      "meaning": "Finite ordered sequence of integers 0..255. Equality by length and elements, not text representation."
     }
   ],
   "operators": [
@@ -6242,12 +6246,12 @@
       "inverse": "0..*",
       "ownership": "shared",
       "resolution": "exact revision",
-      "meaning": "exact structural contract revision",
+      "meaning": "exact schema revision whose recordKind equals Envelope.kind and whose root type admits the payload; no schema pin to unrelated record family",
       "collection": "single",
       "mutability": "immutable edition; new revision for changes",
       "scope": "same scope or explicit permitted cross-scope reference",
       "time": "detached or bootstrap structure",
-      "contracts": "C01,C02,C03,C04,C05"
+      "contracts": "C01,C02,C03,C28"
     },
     {
       "record": "Envelope",
@@ -9602,7 +9606,7 @@
       "inverse": "—",
       "ownership": "value",
       "resolution": "—",
-      "meaning": "intrinsic/contextual identity-bearing types inherit the exact same scheme identity and interpretation; a narrower membership predicate cannot replace identity; structural value types and identity-neutral abstract interfaces separately classified",
+      "meaning": "intrinsic/contextual identity-bearing types inherit the exact same scheme identity and interpretation; a narrower membership predicate cannot replace identity; structural value types and identity-neutral abstract interfaces separately classified Role/phase conformance is contextual classification of existing subject; no new identity-bearing instance solely for that role.",
       "collection": "single",
       "mutability": "immutable edition; new revision for changes",
       "scope": "declared value domain",
@@ -10043,6 +10047,21 @@
       "scope": "declared value domain",
       "time": "applicable valid-time; preserve exact historical interpretation",
       "contracts": "C21,C28"
+    },
+    {
+      "record": "Schema",
+      "field": "recordKind",
+      "target": "RecordKind",
+      "forward": "0..1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "exact record family binding, mandatory when used as an ordinary Envelope.schemaPin; absent for general procedure/value root schemas",
+      "collection": "single",
+      "mutability": "immutable edition; new revision for changes",
+      "scope": "declared value domain",
+      "time": "applicable valid-time; preserve exact historical interpretation",
+      "contracts": "C01,C02,C03,C28"
     }
   ],
   "enumerations": [
@@ -12247,6 +12266,18 @@
       "value": "liftKnown",
       "meaning": "Exact declared operator liftKnown in pinned language profile",
       "binding": "Expression.operator"
+    },
+    {
+      "name": "CollectionKind",
+      "value": "bag",
+      "meaning": "unordered finite multiset; repeated values retained with multiplicity",
+      "binding": "ValueDomain.collection, ValueSequence.kind"
+    },
+    {
+      "name": "ValueSort",
+      "value": "bag",
+      "meaning": "unordered finite multiset of declared element domain",
+      "binding": "ValueDomain.sort"
     }
   ],
   "templates": [
@@ -12415,12 +12446,12 @@
     {
       "id": "C27",
       "subject": "Interpretation closure and semantic projection",
-      "contract": "All accepted package interpretations pin equality and domain parameters, not implicit host defaults. Identifiers opaque exact scoped identities; text Unicode scalar equality by declared profile, no implicit normalization or case folding; integers mathematical within declared bounds; decimals finite exact base ten with declared precision and rounding for operations, no float coercion; units need explicit compatible dimension/conversion. Intervals half-open at declared precision, unbounded end explicit. Known values carry valid typed payload; other statuses no usable payload. Collections set equality independent of order, list equality ordered, maps unique declared keys, records exact declared feature identity; equivalence preserves type, identity, context, valid time, polarity, value status, role binding and authority. Projection equivalence requires qualified forward/inverse meaning preservation on declared domain; lossy mapping explicitly rejected or scoped and authorised, never silent. Canonical byte encoding remains a potential later deliverable composed from these semantic equality contracts. C28 and the complete abstract structure register bind each composite and nested reference; primitive interpretation and operator overloads must not rely on implementation defaults."
+      "contract": "All accepted package interpretations pin equality and domain parameters, not implicit host defaults. Identifiers opaque exact scoped identities; text Unicode scalar equality by declared profile, no implicit normalization or case folding; integers mathematical within declared bounds; decimals finite exact base ten with declared precision and rounding for operations, no float coercion; units need explicit compatible dimension/conversion. Intervals half-open at declared precision, unbounded end explicit. Known values carry valid typed payload; other statuses no usable payload. Collections set equality independent of order, list equality ordered, maps unique declared keys, records exact declared feature identity; equivalence preserves type, identity, context, valid time, polarity, value status, role binding and authority. Projection equivalence requires qualified forward/inverse meaning preservation on declared domain; lossy mapping explicitly rejected or scoped and authorised, never silent. Canonical byte encoding remains a potential later deliverable composed from these semantic equality contracts. C28 and the complete abstract structure register bind each composite and nested reference; primitive interpretation and operator overloads must not rely on implementation defaults. Bag equality is equality of element multiplicities; set equality ignores order, list equality retains it. Digest bytes are an octet sequence, never text identity."
     },
     {
       "id": "C28",
       "subject": "Nested structural semantics and instantiation closure",
-      "contract": "The complete abstract structure register is normative, including tagged alternatives, components, finite recursive value/AST interpretation, typed nested references and conditions. Every embedded reference is resolved under its declared exact or qualified mode; never treat nested values as opaque JSON. The containing record scope, temporal applicability, integrity and historical reference policy apply recursively. Identity-bearing nested references do not create exclusive ownership absent an explicit reference contract. Attribute feature bindings distinguish population status, occurrences and value status; count declared occurrences, not collection elements; mandatory applicable counts require established complete population. Ordered and distinct flags are independent. For unknown equality, no distinctness claim. Predicate/role and type instantiation constraints apply recursively. Unity predicates required for integral/aggregate; rigidity quantified over declared admissible existence contexts. Canonical disjoint declaration stored once; symmetric inference derived. Identity-bearing supertypes share the identical declared identity scheme unless explicitly migrated; narrower membership conditions preserve identity. All composite recursion is finite at value level. C28 refines C03/C21/C27; schema syntax and executable evaluation are potential later compositions, not new semantic interpretation."
+      "contract": "The complete abstract structure register is normative, including tagged alternatives, components, finite recursive value/AST interpretation, typed nested references and conditions. Every embedded reference is resolved under its declared exact or qualified mode; never treat nested values as opaque JSON. The containing record scope, temporal applicability, integrity and historical reference policy apply recursively. Identity-bearing nested references do not create exclusive ownership absent an explicit reference contract. Attribute feature bindings distinguish population status, occurrences and value status; count declared occurrences, not collection elements; mandatory applicable counts require established complete population. Ordered and distinct flags are independent. For unknown equality, no distinctness claim. Predicate/role and type instantiation constraints apply recursively. Unity predicates required for integral/aggregate; rigidity quantified over declared admissible existence contexts. Canonical disjoint declaration stored once; symmetric inference derived. Identity-bearing supertypes share the identical declared identity scheme unless explicitly migrated; narrower membership conditions preserve identity. All composite recursion is finite at value level. C28 refines C03/C21/C27; schema syntax and executable evaluation are potential later compositions, not new semantic interpretation. Feature collection semantics include unordered bag for repeated values; list, set and bag are distinct, nested value lengths never substitute for occurrence count. Schema.recordKind binds envelope kind to exact payload type. Enum value payload uses code only under exact declared enum domain. OctetSequence equality independent of byte-to-text encoding."
     },
     {
       "id": "C29",
@@ -17257,6 +17288,26 @@
     ],
     [
       "C28-C29.enumUnique",
+      "PASS"
+    ],
+    [
+      "RC3.refinement.allTargets",
+      "PASS"
+    ],
+    [
+      "RC3.refinement.uniqueNames",
+      "PASS"
+    ],
+    [
+      "RC3.refinement.enumUnique",
+      "PASS"
+    ],
+    [
+      "RC3.refinement.allStructures",
+      "PASS"
+    ],
+    [
+      "RC3.refinement.uniqueFields",
       "PASS"
     ]
   ],
@@ -22821,6 +22872,12 @@
       "contracts": "C28,C29",
       "decision": "explicit nested abstract tuple fields, composite variant constraints, operator signatures, feature occurrence populations and identity/unity refinements",
       "status": "incorporated; finite qualification separate"
+    },
+    {
+      "id": "N02",
+      "contracts": "C02,C27,C28",
+      "decision": "explicit envelope schema-kind binding, enum code identity, unordered bag semantics, digest octet sequence",
+      "status": "incorporated"
     }
   ],
   "deliveryChain": [
@@ -22987,9 +23044,9 @@
         },
         {
           "field": "bytes",
-          "target": "Text",
+          "target": "OctetSequence",
           "multiplicity": "1",
-          "meaning": "finite byte sequence denoted abstractly; length and alphabet governed by algorithm; byte encoding later",
+          "meaning": "finite octets, each integer 0..255; length governed by exact digest algorithm; byte representation in later encoding deliverable",
           "resolution": "value",
           "retention": "not a reference"
         }
@@ -23255,7 +23312,7 @@
         },
         {
           "field": "payload",
-          "target": "Boolean/Integer/Decimal/Text/Identifier/Instant/Interval/Digest/URI/Quantity/Duration/LogicalSupport/TypedReference/EnumMember/RecordPayload/ValueSequence/ValueMap",
+          "target": "Boolean/Integer/Decimal/Text/Identifier/Instant/Interval/Digest/URI/Quantity/Duration/LogicalSupport/TypedReference/RecordPayload/ValueSequence/ValueMap",
           "multiplicity": "0..1",
           "meaning": "exact domain-sort payload; absent unless known",
           "resolution": "value",
@@ -23263,19 +23320,19 @@
         }
       ],
       "invariants": [
-        "Known only with exactly one valid payload variant; non-known has none. Enumeration payload is member code/meaning resolved in exact declared enum; canonical equality by code, no duplicate meaning source. Recursive values finite; domain may recursively describe finite values."
+        "Known only with exactly one valid domain-sort payload; non-known has none. Enum payload is Identifier member code in exact declared enumeration; meaning resolved from declaration, not duplicated in payload. Recursive values finite; domains may describe finite recursive values."
       ]
     },
     {
       "name": "ValueSequence",
       "kind": "product",
-      "meaning": "List or set value payload; element domain pinned in containing ValueDomain.",
+      "meaning": "List, set or bag value payload; exact element domain pinned by containing ValueDomain.",
       "components": [
         {
           "field": "kind",
           "target": "CollectionKind",
           "multiplicity": "1",
-          "meaning": "list or set only",
+          "meaning": "list, set or bag only",
           "resolution": "value",
           "retention": "not a reference"
         },
@@ -23283,13 +23340,13 @@
           "field": "items",
           "target": "Value",
           "multiplicity": "0..*",
-          "meaning": "ordered occurrences if list; distinct elements if set",
+          "meaning": "finite values; list ordered, set distinct, bag unordered multiplicities",
           "resolution": "value",
           "retention": "not a reference"
         }
       ],
       "invariants": [
-        "Map forbidden here; set equality disregards order; list equality preserves order."
+        "Map forbidden here; list equality preserves order; set equality disregards order and duplicates forbidden; bag equality disregards order but preserves multiplicity."
       ]
     },
     {
@@ -24146,6 +24203,15 @@
       ],
       "invariants": [
         "Outside candidate payload hash; seed not derived by candidate. No prior baseline, nondelegable grant, exact candidate/profile/author/scope/actions/time. No authority reuse for evolution."
+      ]
+    },
+    {
+      "name": "OctetSequence",
+      "kind": "atomic",
+      "meaning": "Finite ordered sequence of octets; exact mathematical byte equality.",
+      "components": [],
+      "invariants": [
+        "Each element integer 0..255; byte/text conversions only by declared encoding."
       ]
     }
   ],
