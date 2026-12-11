@@ -256,6 +256,29 @@ def build_foo_delivery_ports(**kwargs):
                      site_name='ordinary_assessment_site.optional-v9.py',delivery_owner_source=owner,
                      delivery_owner_sha256='0'*64)
 
+    def test_replace_selected_owner_without_executing_incumbent(self):
+        first, _ = self.optional_inputs()
+        old_site = first['forward/assess/ordinary_assessment_site.optional-v9.py']
+        old_site += (M._delivery_owner_loader(b'raise AssertionError("incumbent ran")') +
+                     "    if author_runtime is None:\n        capture(release)\n").encode()
+        old_launch = first['forward/launch.py'].replace(
+            M.selected_site(first['forward/launch.py'])[1].encode(), M.digest(old_site).encode())
+        record = json.loads(first['forward/selection.json'])
+        record['launcher_sha256'] = M.digest(old_launch)
+        owner = b'def build_foo_delivery_ports(**kwargs): return None\n'
+        out = M.render(old_launch, json.dumps(record).encode(), old_site, old_site,
+                       site_name='ordinary_assessment_site.normal-v10.py', preconfigured=True,
+                       normal_with_assess=True, delivery_owner_source=owner,
+                       delivery_owner_sha256=M.digest(owner))
+        site = out['forward/assess/ordinary_assessment_site.normal-v10.py']
+        self.assertEqual(site.count(b'_delivery_source = '), 1)
+        self.assertNotIn(b'incumbent ran', site)
+        self.assertEqual(M.digest(site), M.selected_site(out['forward/launch.py'])[1])
+        self.assertEqual(old_site, out['rollback/selected-assess-predecessor.py'])
+        with self.assertRaises(ValueError):
+            M.bind_delivery_owner(old_site.replace(b'Enrolled delivery owner source pin changed',
+                                                   b'unrecognized loader'), owner)
+
     def test_owner_stage_declarations_are_validated(self):
         declaration={'schema':'uif.native-stage-policies/1','states':{'design':{
             'role':'author','required_capabilities':['tools'],'legacy':False}}}

@@ -220,6 +220,43 @@ def metadata(path):
     return {'uid':info.st_uid,'gid':info.st_gid,'mode':stat.S_IMODE(info.st_mode),'acl':acl}
 
 
+def _delivery_owner_loader(owner):
+    return f'''    # Selected independent delivery owner; no account/credential is invented.
+    from hashlib import sha256 as _DeliveryHash
+    from uif.stokowski_foo_delivery_site import FooDeliveryPorts as _FooDeliveryPorts
+    _delivery_source = {owner!r}
+    if _DeliveryHash(_delivery_source).hexdigest() != {digest(owner)!r}:
+        raise ValueError("Enrolled delivery owner source pin changed")
+    _delivery_owner = {{"__name__": "_uif_enrolled_delivery_owner"}}
+    exec(compile(_delivery_source, "<enrolled Foo delivery owner>", "exec"), _delivery_owner)
+    _delivery_ports = _delivery_owner["build_foo_delivery_ports"](
+        composition=composition, orchestration=orchestrator, publication=publication, release=release)
+    if type(_delivery_ports) is not _FooDeliveryPorts:
+        raise ValueError("Enrolled delivery owner returned invalid typed ports")
+    release = replace(release, delivery_ports=_delivery_ports)
+'''
+
+
+def bind_delivery_owner(site, owner):
+    """Replace the exact previous generated loader instead of running two owners."""
+    source = site.decode()
+    assignments = [node for node in ast.walk(ast.parse(source))
+                   if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+                   and node.id == "_delivery_source"]
+    anchor = '    if author_runtime is None:\n'
+    replacement = _delivery_owner_loader(owner)
+    if not assignments:
+        return once(source, anchor, replacement + anchor).encode()
+    match = re.findall(r"^    _delivery_source = (.+)$", source, re.MULTILINE)
+    if len(assignments) != 1 or len(match) != 1:
+        raise ValueError("Unknown incumbent delivery owner loader")
+    old_owner = ast.literal_eval(match[0])
+    if type(old_owner) is not bytes:
+        raise ValueError("Unknown incumbent delivery owner loader")
+    return once(source, _delivery_owner_loader(old_owner) + anchor,
+                replacement + anchor).encode()
+
+
 def render(launcher, selection, predecessor_site, successor_site, *, site_name,
            modules=None, stock_scope=None, policies=None, metadata_by_target=None, normal_with_assess=False,
            delivery_owner_source=None, delivery_owner_sha256=None, project_scope=None, preconfigured=False,
@@ -360,23 +397,10 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
         if len(factories)!=1:
             raise ValueError('Expected one enrolled delivery owner factory')
         before='    if author_runtime is None:\n'
-        loader=f'''    # Selected independent delivery owner; no account/credential is invented.
-    from hashlib import sha256 as _DeliveryHash
-    from uif.stokowski_foo_delivery_site import FooDeliveryPorts as _FooDeliveryPorts
-    _delivery_source = {delivery_owner_source!r}
-    if _DeliveryHash(_delivery_source).hexdigest() != {delivery_owner_sha256!r}:
-        raise ValueError("Enrolled delivery owner source pin changed")
-    _delivery_owner = {{"__name__": "_uif_enrolled_delivery_owner"}}
-    exec(compile(_delivery_source, "<enrolled Foo delivery owner>", "exec"), _delivery_owner)
-    _delivery_ports = _delivery_owner["build_foo_delivery_ports"](
-        composition=composition, orchestration=orchestrator, publication=publication, release=release)
-    if type(_delivery_ports) is not _FooDeliveryPorts:
-        raise ValueError("Enrolled delivery owner returned invalid typed ports")
-    release = replace(release, delivery_ports=_delivery_ports)
-'''
-        successor_site=once(successor_site.decode(),before,loader+before).encode()
+        previous_site_pin = digest(successor_site)
+        successor_site = bind_delivery_owner(successor_site, delivery_owner_source)
         # The outer selected load is bound to the final complete owner site.
-        text=once(text,repr(digest(successor_site.replace(loader.encode(),b'',1))),repr(digest(successor_site)))
+        text = once(text, repr(previous_site_pin), repr(digest(successor_site)))
     compile(successor_site, site_name, 'exec')
     result = text.encode()
     selected = dict(record, launcher_sha256=digest(result))
