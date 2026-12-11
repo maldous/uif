@@ -749,6 +749,26 @@
     {
       "name": "OctetSequence",
       "meaning": "Finite ordered sequence of integers 0..255. Equality by length and elements, not text representation."
+    },
+    {
+      "name": "ParameterBinding",
+      "meaning": "One exact typed argument of a root expression evaluation."
+    },
+    {
+      "name": "EvaluationFrame",
+      "meaning": "Closed explicit context of one declarative expression interpretation."
+    },
+    {
+      "name": "VariableRange",
+      "meaning": "Finite typed rule-variable range declaration."
+    },
+    {
+      "name": "QualifierPattern",
+      "meaning": "Typed qualifier terms for a proposition construction."
+    },
+    {
+      "name": "PropositionKey",
+      "meaning": "Structural identity value of a truth-evaluable proposition, independent of any assertion occurrence."
     }
   ],
   "operators": [
@@ -895,6 +915,12 @@
       "operands": "known Boolean",
       "result": "LogicalSupport",
       "contract": "true→(1,0), false→(0,1); unknown proposition support is (0,0), invalid/withheld/notApplicable not silently lifted"
+    },
+    {
+      "name": "makeProposition",
+      "operands": "exact Predicate metadata, ordered known typed argument expressions, typed qualifier terms",
+      "result": "proposition value domain",
+      "contract": "arity/domain/qualifier validation; nonknown identity components cannot construct proposition"
     }
   ],
   "fields": [
@@ -3006,12 +3032,12 @@
       "inverse": "—",
       "ownership": "value",
       "resolution": "—",
-      "meaning": "derived proposition with typed bound terms and polarity, never a write",
+      "meaning": "exact predicate pattern and polarity; every variable bound by explicit frame/ranges, with known typed canonical proposition identity before assertion derivation",
       "collection": "single",
       "mutability": "immutable edition; new revision for changes",
       "scope": "declared value domain",
       "time": "applicable record valid-time; exact historical interpretation",
-      "contracts": "C03,C07,C08,C10"
+      "contracts": "C06,C08,C28,C30"
     },
     {
       "record": "Rule",
@@ -3021,12 +3047,12 @@
       "inverse": "—",
       "ownership": "value",
       "resolution": "—",
-      "meaning": "derivation conditions",
+      "meaning": "finite typed predicate in explicit EvaluationFrame and declared range bindings; no implicit global or side effect",
       "collection": "single",
       "mutability": "immutable edition; new revision for changes",
       "scope": "declared value domain",
       "time": "applicable record valid-time; exact historical interpretation",
-      "contracts": "C03,C07,C08,C10"
+      "contracts": "C08,C29,C30"
     },
     {
       "record": "Rule",
@@ -10062,6 +10088,21 @@
       "scope": "declared value domain",
       "time": "applicable valid-time; preserve exact historical interpretation",
       "contracts": "C01,C02,C03,C28"
+    },
+    {
+      "record": "Rule",
+      "field": "bindings",
+      "target": "VariableRange",
+      "forward": "0..*",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "ordered finite typed variable ranges; earlier binders visible to later ranges, all head/body variables explicitly bound in frame or ranges",
+      "collection": "list",
+      "mutability": "immutable edition; new revision for changes",
+      "scope": "declared value domain",
+      "time": "applicable valid-time; preserve exact historical interpretation",
+      "contracts": "C08,C28,C29,C30"
     }
   ],
   "enumerations": [
@@ -12278,6 +12319,18 @@
       "value": "bag",
       "meaning": "unordered finite multiset of declared element domain",
       "binding": "ValueDomain.sort"
+    },
+    {
+      "name": "ValueSort",
+      "value": "proposition",
+      "meaning": "nonidentity-bearing canonical structural proposition key",
+      "binding": "ValueDomain.sort"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "makeProposition",
+      "meaning": "construct a canonical PropositionKey from exact predicate and known typed terms",
+      "binding": "Expression.operator"
     }
   ],
   "templates": [
@@ -12351,7 +12404,7 @@
     {
       "id": "C08",
       "subject": "Rules and authority",
-      "contract": "Finite typed expressions, bound variables, explicit domains and no coercion. Rules derive claims, never mutate; negative absence inference requires completeness; stratified finite evaluation. Policy rule only permit/deny when condition established true. Nonempty applicable permit set, no indeterminate permission. Core denyOverrides; alternative combining policy explicit. Grant issuer, action, scope, conditions, interval, delegation subset and revocation apply."
+      "contract": "Finite typed expressions, bound variables, explicit domains and no coercion. Rules derive claims, never mutate; negative absence inference requires completeness; stratified finite evaluation. Policy rule only permit/deny when condition established true. Nonempty applicable permit set, no indeterminate permission. Core denyOverrides; alternative combining policy explicit. Grant issuer, action, scope, conditions, interval, delegation subset and revocation apply. Rules use explicit finite VariableRange list and EvaluationFrame; no undeclared free variables or implicit global facts."
     },
     {
       "id": "C09",
@@ -12456,7 +12509,12 @@
     {
       "id": "C29",
       "subject": "Operator and proof obligation closure",
-      "contract": "Exact OperatorCode and signature register is normative. Expressions are typed finite syntax; evaluation may be potential later delivery but denotational interpretation, arity, domain compatibility, status and invalidity behavior fixed here. No implicit coercion, default sort, floating-point behavior or permission from absence. For Boolean and/or use strict known inputs in core; short-circuit result on nonknown inputs only if separately qualified language profile states equivalent truth condition; unresolved otherwise. Quantifiers use explicitly closed finite domain, empty identities do not grant admission. Arithmetic overflow/precision/domain errors invalid; unknown operands unknown except explicit established result rule. Every applicable Constraint, Rule, Criterion, PolicyRule, Warrant and value domain predicate must resolve exact LanguageProfile and input context; unsupported operator/domain blocks qualification. Meta-proof claims bind exact axioms and scope via WarrantProofBinding. Actual runtime refinement is a potential later deliverable, not an unresolved foundational definition."
+      "contract": "Exact OperatorCode and signature register is normative. Expressions are typed finite syntax; evaluation may be potential later delivery but denotational interpretation, arity, domain compatibility, status and invalidity behavior fixed here. No implicit coercion, default sort, floating-point behavior or permission from absence. For Boolean and/or use strict known inputs in core; short-circuit result on nonknown inputs only if separately qualified language profile states equivalent truth condition; unresolved otherwise. Quantifiers use explicitly closed finite domain, empty identities do not grant admission. Arithmetic overflow/precision/domain errors invalid; unknown operands unknown except explicit established result rule. Every applicable Constraint, Rule, Criterion, PolicyRule, Warrant and value domain predicate must resolve exact LanguageProfile and input context; unsupported operator/domain blocks qualification. Meta-proof claims bind exact axioms and scope via WarrantProofBinding. Actual runtime refinement is a potential later deliverable, not an unresolved foundational definition. Exact expression language, lexical parameter/range binding and canonical proposition construction follow C30."
+    },
+    {
+      "id": "C30",
+      "subject": "Closed declarative evaluation environment and rule binding",
+      "contract": "Expressions use exact LanguageProfile, root lexical parameters and explicit finite EvaluationFrame fixing selected baseline, context, valid time, transaction visibility cutoff and complete datasets. No ambient mutable state, implicit current time, hidden variables or untyped host expression. Nested lexical binders only via declared finite quantification/range. Rule.bindings ordered finite ranges; no free/existential head variables, no generation of undeclared symbols, no unbounded domain enumeration; negative absence inference only with completeness. Canonical proposition construction uses exact predicate signature, known typed ordered arguments and qualified known qualifiers; construction does not assert truth. Values and propositions distinguish structural identity from claims. Evaluation of domain refinements checks structural type first, then predicate, with finite/well-founded dependency; circular predicate invocation not accepted merely because AST is finite. Unsupported, invalid, unbound or cyclic evaluation is invalid; nonknown inputs cannot establish known result except an explicit operator rule. Withheld remains protected; other nonknown inputs produce unresolved unknown unless operator defines established absent or notApplicable under declared complete applicability. Boolean classical and four-valued support remain separate. Policy only grants on established applicable permit, never from nonknown values. These are foundational denotational and binding contracts; a potential later execution deliverable composes and qualifies an evaluator against them."
     }
   ],
   "referencePolicies": [
@@ -17308,6 +17366,26 @@
     ],
     [
       "RC3.refinement.uniqueFields",
+      "PASS"
+    ],
+    [
+      "C30.nestedClosure",
+      "PASS"
+    ],
+    [
+      "C30.recordClosure",
+      "PASS"
+    ],
+    [
+      "C30.operatorClosure",
+      "PASS"
+    ],
+    [
+      "C30.uniqueFields",
+      "PASS"
+    ],
+    [
+      "C30.uniqueComponents",
       "PASS"
     ]
   ],
@@ -22878,6 +22956,12 @@
       "contracts": "C02,C27,C28",
       "decision": "explicit envelope schema-kind binding, enum code identity, unordered bag semantics, digest octet sequence",
       "status": "incorporated"
+    },
+    {
+      "id": "N03",
+      "contracts": "C28,C29,C30",
+      "decision": "explicit finite typed evaluation frame, lexical parameter and rule ranges, canonical proposition construction; no implicit host-language variables",
+      "status": "incorporated; qualification evidence separate"
     }
   ],
   "deliveryChain": [
@@ -23312,7 +23396,7 @@
         },
         {
           "field": "payload",
-          "target": "Boolean/Integer/Decimal/Text/Identifier/Instant/Interval/Digest/URI/Quantity/Duration/LogicalSupport/TypedReference/RecordPayload/ValueSequence/ValueMap",
+          "target": "Boolean/Integer/Decimal/Text/Identifier/Instant/Interval/Digest/URI/Quantity/Duration/LogicalSupport/TypedReference/RecordPayload/ValueSequence/ValueMap/PropositionKey",
           "multiplicity": "0..1",
           "meaning": "exact domain-sort payload; absent unless known",
           "resolution": "value",
@@ -23517,10 +23601,42 @@
           "meaning": "required for feature operator",
           "resolution": "exact revision",
           "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "language",
+          "target": "LanguageProfile",
+          "multiplicity": "1",
+          "meaning": "exact language edition; all nested nodes share pinned language unless explicitly qualified translation",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "parameters",
+          "target": "VariableBinding",
+          "multiplicity": "0..*",
+          "meaning": "root-only explicitly declared lexical parameters; nested nodes use empty declaration set and inherit enclosing frame",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "predicate",
+          "target": "Predicate",
+          "multiplicity": "0..1",
+          "meaning": "exact predicate signature required only for makeProposition",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "qualifierTerms",
+          "target": "QualifierPattern",
+          "multiplicity": "0..*",
+          "meaning": "typed qualifier occurrence expressions for makeProposition only",
+          "resolution": "value",
+          "retention": "not a reference"
         }
       ],
       "invariants": [
-        "Tagged exclusivity; type-check every operand/result against pinned operator signature, literal domain matches result, variables resolved in lexical environment, finite quantifier range explicitly complete where required. No opaque code, nondeterminism, side effects or implicit coercion."
+        "Tagged exclusivity: literal uses literal; variable uses variable; apply uses operator and ordered operands plus operator-specific exact metadata; quantify uses operator, binder, range and body. Other variant-only fields absent. Root parameters unique, explicitly typed and supplied exactly by EvaluationFrame; nested nodes inherit lexical scope, no implicit global or unbound parameter. Language and result domains exact; each operator checks arity, domain, metadata and result signature. Qualifier terms only on makeProposition; feature metadata only on feature; countUnit only on count when identity count is required. Finite acyclic AST; recursive domain declarations do not permit recursive expression evaluation without declared well-founded restriction."
       ]
     },
     {
@@ -23546,9 +23662,9 @@
         },
         {
           "field": "qualifiers",
-          "target": "FeatureValue",
+          "target": "QualifierPattern",
           "multiplicity": "0..*",
-          "meaning": "typed qualifier binding population",
+          "meaning": "unique predicate-declared qualifier feature expressions, bound by frame/range",
           "resolution": "value",
           "retention": "not a reference"
         },
@@ -24213,6 +24329,192 @@
       "invariants": [
         "Each element integer 0..255; byte/text conversions only by declared encoding."
       ]
+    },
+    {
+      "name": "ParameterBinding",
+      "kind": "product",
+      "meaning": "One exact typed argument of a root expression evaluation.",
+      "components": [
+        {
+          "field": "name",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "exact lexical parameter name",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "value",
+          "target": "Value",
+          "multiplicity": "1",
+          "meaning": "typed supplied value matching VariableBinding.domain",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Parameter names unique within frame; no default or undeclared parameter substitution."
+      ]
+    },
+    {
+      "name": "EvaluationFrame",
+      "kind": "product",
+      "meaning": "Closed explicit context of one declarative expression interpretation.",
+      "components": [
+        {
+          "field": "language",
+          "target": "LanguageProfile",
+          "multiplicity": "1",
+          "meaning": "exact root language",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "baseline",
+          "target": "Baseline",
+          "multiplicity": "1",
+          "meaning": "exact selected semantic baseline",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "context",
+          "target": "Context",
+          "multiplicity": "1",
+          "meaning": "exact interpretation boundary",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "validAt",
+          "target": "Instant",
+          "multiplicity": "1",
+          "meaning": "effective valid time",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "recordedThrough",
+          "target": "Instant",
+          "multiplicity": "1",
+          "meaning": "transaction-time visibility cutoff",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "parameters",
+          "target": "ParameterBinding",
+          "multiplicity": "0..*",
+          "meaning": "exact binding population for root declared parameters",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "datasets",
+          "target": "Completeness",
+          "multiplicity": "0..*",
+          "meaning": "exact eligible completeness attestations for finite closed queries",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        }
+      ],
+      "invariants": [
+        "Frame parameter names exactly equal root declarations; values conform to declared domains. A missing or nonknown argument never becomes a default false; explicit knownness rules apply. Baseline/context/time are not magic expression variables: a root parameter may explicitly bind them. Frame fixes visible facts; no nondeterministic implicit current time, mutable host state or permission from absence."
+      ]
+    },
+    {
+      "name": "VariableRange",
+      "kind": "product",
+      "meaning": "Finite typed rule-variable range declaration.",
+      "components": [
+        {
+          "field": "binder",
+          "target": "VariableBinding",
+          "multiplicity": "1",
+          "meaning": "lexical variable and exact domain",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "source",
+          "target": "Expression",
+          "multiplicity": "1",
+          "meaning": "finite collection expression; earlier bindings or root frame parameters only",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "completeness",
+          "target": "Completeness",
+          "multiplicity": "0..1",
+          "meaning": "required where source queries absence or complete population",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        }
+      ],
+      "invariants": [
+        "Range element domain conforms to binder. Range list is ordered; earlier binders may appear in later sources; no forward/cyclic or unbounded binding. Empty range yields no assignment; zero ranges yield one empty assignment. Head variables must be bound in frame or explicit ranges; no existential head creation."
+      ]
+    },
+    {
+      "name": "QualifierPattern",
+      "kind": "product",
+      "meaning": "Typed qualifier terms for a proposition construction.",
+      "components": [
+        {
+          "field": "feature",
+          "target": "AttributeDefinition",
+          "multiplicity": "1",
+          "meaning": "exact predicate qualifier feature",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "terms",
+          "target": "Expression",
+          "multiplicity": "0..*",
+          "meaning": "known typed occurrence expressions obeying qualifier bounds/order/distinctness",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "All required qualifier occurrences known for canonical proposition identity; duplicate feature keys forbidden. Terms evaluated only in the declared frame."
+      ]
+    },
+    {
+      "name": "PropositionKey",
+      "kind": "product",
+      "meaning": "Structural identity value of a truth-evaluable proposition, independent of any assertion occurrence.",
+      "components": [
+        {
+          "field": "predicate",
+          "target": "Predicate",
+          "multiplicity": "1",
+          "meaning": "exact predicate revision",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "arguments",
+          "target": "Value",
+          "multiplicity": "0..*",
+          "meaning": "ordered known typed arguments of exact signature",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "qualifiers",
+          "target": "FeatureValue",
+          "multiplicity": "0..*",
+          "meaning": "complete known applicable qualifier bindings",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Argument count equals Predicate.arity; exact domains by position; qualifier identity canonical under declared typed equality. Nonknown/invalid identity components cannot construct a canonical proposition key. Proposition record has this structural key; multiple distinct contextual assertion or observation occurrences may refer to it."
+      ]
     }
   ],
   "operatorSignatures": [
@@ -24231,8 +24533,8 @@
     {
       "code": "feature",
       "operands": "record or internal reference; node.feature exact AttributeDefinition",
-      "result": "declared feature occurrence domain",
-      "interpretation": "return declared occurrence collection or single value according to bounds/profile; unknown population stays unknown; never flatten nested collection"
+      "result": "declared feature value or occurrence-collection domain",
+      "interpretation": "Single-valued feature returns its one typed occurrence; optional absent yields absent only when complete population is known empty. Multi-occurrence feature returns list/set/bag according to ordered/distinct contract. Unknown population stays unknown. Never flatten nested collection."
     },
     {
       "code": "eq",
@@ -24332,9 +24634,9 @@
     },
     {
       "code": "supports",
-      "operands": "typed proposition identity, Context, Baseline, Instant",
+      "operands": "PropositionKey or exact Proposition identity, Context, Baseline, Instant",
       "result": "LogicalSupport",
-      "interpretation": "separate positive/negative established support; missing both unknown"
+      "interpretation": "Within exact frame visibility and valid time, obtain independent positive and negative established support; missing both unknown."
     },
     {
       "code": "status",
@@ -24419,6 +24721,12 @@
       "operands": "known Boolean",
       "result": "LogicalSupport",
       "interpretation": "true=(1,0), false=(0,1); no lifting nonknown status"
+    },
+    {
+      "code": "makeProposition",
+      "operands": "Expression.predicate exact Predicate; ordered known argument operands; qualifierTerms",
+      "result": "ValueSort.proposition",
+      "interpretation": "Construct canonical PropositionKey by exact predicate, ordered typed arguments and qualifier bindings. Does not create an assertion, truth support or mutation."
     }
   ]
 }
