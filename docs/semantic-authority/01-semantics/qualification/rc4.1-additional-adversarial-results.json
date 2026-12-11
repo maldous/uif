@@ -1,0 +1,36 @@
+{
+  "candidateBlob": "96cf63f8cf488f2014f8699e4748f4c480988cea",
+  "sourceBlob": "008bc537a9b91e931149ea2e180502a1c674ef3c",
+  "probeCommit": "a13b7ee233aa50e33d991188e4a7c6660585bc8c",
+  "result": {
+    "tests": [
+      {
+        "contract": "C45",
+        "finding": "Pass assessment and false-applicability exclusion fixture coexist for same exact key; no common applicability gate",
+        "actual": true,
+        "expected": false
+      },
+      {
+        "contract": "C46",
+        "finding": "Reference nested in typed map key is omitted",
+        "actual": [],
+        "expected": [
+          "key-revision"
+        ]
+      },
+      {
+        "contract": "C47",
+        "finding": "Known policy ID with substituted rule payload can pass",
+        "actual": true,
+        "expected": false
+      },
+      {
+        "contract": "C50",
+        "finding": "Candidate-controlled expectedRows is not safe as a trust root; API must independently select expectedRows",
+        "actual": "pass",
+        "expected": "rejected if authoritative journal contains d2"
+      }
+    ]
+  },
+  "interpretation": "C45 fixture coherence, C46 typed map-key traversal, C47 immutable policy population and C50 caller trust-boundary limitations; these are oracle gaps or assumptions, not established contradictions in RC4.1."
+}
