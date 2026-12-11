@@ -322,15 +322,27 @@ def get_inputs(*, assembly, stop, normal_owner=None):
             build_foo_configured_normal_control, read_foo_normal_owner_configuration,
         )
         # Provided by the pinned site wrapper, never by host JSON or RPC.
-        require(type(normal_owner) is dict and set(normal_owner) == {
-            'path', 'sha256', 'observe_issue', 'resolve_delivery_policy_pin', 'observe_candidate',
-            'clock', 'read_retained_plan', 'pin_retained_plan', 'observe_retained_source',
+        require(type(normal_owner) is dict and set(normal_owner) - {
+            'observe_issue', 'resolve_delivery_policy_pin'} == {
+            'path', 'sha256', 'observe_candidate', 'clock', 'read_retained_plan',
+            'pin_retained_plan', 'observe_retained_source',
         } and all(callable(normal_owner[key]) for key in normal_owner.keys() - {'path', 'sha256'}),
             'ordinary_foo_control_normal_owner')
         config = read_foo_normal_owner_configuration(normal_owner['path'], normal_owner['sha256'])
+        from ..stokowski_foo_normal_control_readers import (
+            bind_fresh_control_issue_reader, bind_foo_stage_policy_head,
+        )
+        from ..stokowski_foo_normal_owner_configuration import _site
+        ports = {key: value for key, value in normal_owner.items() if key not in {'path', 'sha256'}}
+        if 'observe_issue' not in ports:
+            ports['observe_issue'] = bind_fresh_control_issue_reader(material=material,
+                read_writable_plan=_site(config, sources.observe_source)['read_writable_plan'])
+        if 'resolve_delivery_policy_pin' not in ports:
+            ports['resolve_delivery_policy_pin'] = bind_foo_stage_policy_head(
+                directory=config.stage_policies, installation_sha256=config.installation_sha256)
         binding = build_foo_configured_normal_control(
             config=config, assembly=assembly, material=material, binding=binding,
             observe_source=sources.observe_source,
-            **{key: value for key, value in normal_owner.items() if key not in {'path', 'sha256'}},
+            **ports,
         )
     return {'binding': binding}

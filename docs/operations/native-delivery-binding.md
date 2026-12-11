@@ -171,6 +171,13 @@ Without that reference the existing Native mounts remain selected.
 
 The pinned Control site passes the same reference and its enrolled issue,
 stage-policy, and retained-original readers to Control's ordinary entry point.
+The defaults for fresh issue observation and stage-policy selection use the
+approved writable source through Native's raw-candidate read and a protected
+`head-<immutable-issue-id>.json` in the stage-policy directory. The head
+binds the installation, issue, scope and existing approved policy digest;
+it neither creates approval nor reads the downstream Publisher head. A
+retained continuation still uses its separate original readers, never this
+fresh selection.
 Control attaches the shared-plan handlers after constructing the existing
 binding, retaining its settled-result and recovery behavior. The admission
 publisher entry point reads the same pin and takes exactly one inherited
