@@ -138,6 +138,9 @@ account is not a usable route, and a fresh roster entry does not prove an
 individual dispatch.
 
 Set `normal_with_assess:true` only in the target source/preconfiguration artifact.
+An already-normal selected launcher may retain its exact normal lifecycle
+anchor in preserve-selected mode. This is not a conversion of a canary intake
+or protected owner package. Check the rendered role bindings separately.
 The resulting source selection preserves genuine Assess admission, while fresh
 Author and terminal authority remain runtime prerequisites. A rendered target is
 not a coupled Control/receiver/engine installation or full-delivery qualification;

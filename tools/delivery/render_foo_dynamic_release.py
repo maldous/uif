@@ -233,8 +233,15 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
     if type(normal_with_assess) is not bool:
         raise ValueError('Explicit normal lifecycle selection required')
     if normal_with_assess:
-        text=once(text,'**_launch_options, assess_only=True, **_author_options,',
-                  '**_launch_options, assess_only=False, allow_assess_admission=True, **_author_options,')
+        assess_anchor = '**_launch_options, assess_only=True, **_author_options,'
+        normal_anchor = '**_launch_options, assess_only=False, allow_assess_admission=True, **_author_options,'
+        anchors = (text.count(assess_anchor), text.count(normal_anchor))
+        if anchors == (1, 0):
+            text = once(text, assess_anchor, normal_anchor)
+        elif not (preconfigured and anchors == (0, 1)):
+            raise ValueError('Selected launcher has an unknown or ambiguous release anchor')
+        # The selected layout may already use the normal lifecycle. Preserve
+        # it verbatim; this does not replace an incumbent canary intake scope.
     if policies is not None:
         declarations=stage_declarations(policies)
         before='        _enrolled = _site["install_assessment"](\n'

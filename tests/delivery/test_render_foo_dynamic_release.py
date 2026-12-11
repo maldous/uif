@@ -110,6 +110,29 @@ class DynamicReleaseTests(unittest.TestCase):
             M.render(prior_launch+b'\n',prior_selection,prior_site,successor,
                      site_name='ordinary_assessment_site.normal-v10.py',preconfigured=True,normal_with_assess=True)
 
+    def test_already_normal_selected_launcher_retains_scope_and_exact_rollback(self):
+        first, _ = self.optional_inputs()
+        old_site = first['forward/assess/ordinary_assessment_site.optional-v9.py']
+        old_launch = first['forward/launch.py']
+        selected = json.loads(first['forward/selection.json'])
+        normal = dict(site_name='ordinary_assessment_site.normal-v10.py',
+                      preconfigured=True, normal_with_assess=True)
+        new = M.render(old_launch, first['forward/selection.json'], old_site, old_site, **normal)
+        launcher = new['forward/launch.py'] + b"\n    _CanaryScope(owner, tracker)\n"
+        selected['launcher_sha256'] = M.digest(launcher)
+        old_selection = json.dumps(selected).encode()
+        rendered = M.render(launcher, old_selection, old_site, old_site,
+                            **{**normal, 'site_name': 'ordinary_assessment_site.next.py'})
+        self.assertIn(b'_CanaryScope(owner, tracker)', rendered['forward/launch.py'])
+        self.assertFalse(json.loads(rendered['manifest.json'])['full_delivery_ready'])
+        self.assertEqual(launcher, rendered['rollback/launch.py'])
+        self.assertEqual(old_selection, rendered['rollback/selection.json'])
+        conflicting = launcher + b"\n# **_launch_options, assess_only=True, **_author_options,\n"
+        selected['launcher_sha256'] = M.digest(conflicting)
+        with self.assertRaisesRegex(ValueError, 'unknown or ambiguous'):
+            M.render(conflicting, json.dumps(selected).encode(), old_site, old_site,
+                     **{**normal, 'site_name': 'ordinary_assessment_site.next.py'})
+
     def test_optional_pin_rebind_requires_exact_installed_module_and_preserves_owners(self):
         installed,old_module=self.optional_inputs()
         site=installed['forward/assess/ordinary_assessment_site.optional-v9.py']
