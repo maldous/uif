@@ -323,8 +323,8 @@ def get_inputs(*, assembly, stop, normal_owner=None):
         )
         # Provided by the pinned site wrapper, never by host JSON or RPC.
         require(type(normal_owner) is dict and set(normal_owner) - {
-            'observe_issue', 'resolve_delivery_policy_pin'} == {
-            'path', 'sha256', 'observe_candidate', 'clock', 'read_retained_plan',
+            'observe_issue', 'resolve_delivery_policy_pin', 'observe_candidate'} == {
+            'path', 'sha256', 'clock', 'read_retained_plan',
             'pin_retained_plan', 'observe_retained_source',
         } and all(callable(normal_owner[key]) for key in normal_owner.keys() - {'path', 'sha256'}),
             'ordinary_foo_control_normal_owner')
@@ -340,6 +340,11 @@ def get_inputs(*, assembly, stop, normal_owner=None):
         if 'resolve_delivery_policy_pin' not in ports:
             ports['resolve_delivery_policy_pin'] = bind_foo_stage_policy_head(
                 directory=config.stage_policies, installation_sha256=config.installation_sha256)
+        if 'observe_candidate' not in ports:
+            from ..stokowski_foo_normal_candidate_transport import bind_foo_control_normal_candidate_reader
+            ports['observe_candidate'] = bind_foo_control_normal_candidate_reader(
+                endpoint=material.native_workspace_endpoint, control_uid=material.control_uid,
+                release_sha256=material.release_binding_sha256)
         binding = build_foo_configured_normal_control(
             config=config, assembly=assembly, material=material, binding=binding,
             observe_source=sources.observe_source,

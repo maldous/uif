@@ -182,7 +182,12 @@ approved plan before sending the grant transition. On restart it compares
 the plan to the approval digest in the original reservation and reads that
 same authority receipt. Older attempts without a plan snapshot still need
 their enrolled historical plan reader. Neither branch substitutes a new
-head or changes claim, fence, or expiry checks.
+head or changes claim, fence, or expiry checks. The normal candidate reader
+uses the existing Native workspace-read listener. The pinned Native site
+must supply its enrolled Author candidate observer. The request carries
+only the issue and scope locator, and Control checks the returned candidate
+against the exact Author attempt and workspace in its approved plan.
+Other schemas continue through the prior listener.
 Control attaches the shared-plan handlers after constructing the existing
 binding, retaining its settled-result and recovery behavior. The admission
 publisher entry point reads the same pin and takes exactly one inherited
