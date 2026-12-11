@@ -1,6 +1,6 @@
 # Dynamic model selection: delivery gaps and go-live plan
 
-Canary evidence through **10 December 2026, 23:40 UTC** (11 December AEDT).
+Canary evidence through **11 December 2026, 00:17 UTC** (11:17 AEDT).
 The original writer correction was published at `dee29e6` on
 `feature/uif-1359-dynamic-stock-models`. This is the continuation plan for that
 feature, alongside its [model-set contract](stock-model-set-v2.md). Linear
@@ -235,6 +235,25 @@ expected fields. The runtime owner is checking the reader against the actual
 issued grant before activation. At 23:39 UTC Linear showed both issues Ready.
 [Controlled start](https://windmill.aldous.info/run/01a2624e-70f2-6b83-86e2-02523748c230?workspace=foo) · [Author context](https://windmill.aldous.info/run/01a2624f-d09e-edad-66a2-fd7237a3d4cd?workspace=foo) · [Generation-seven plan](https://windmill.aldous.info/run/01a2624f-f9e7-850f-4855-dc56c326fb63?workspace=foo)
 
+At 23:49 UTC the corrected scheduler automatically claimed UIF-1382. The
+provider acknowledged the third Author launch on the selected `gpt-6.2-sol`
+route. The Author returned a complete result with 12 changed files. Native
+staged those files on its review branch. Its local Git commit failed because
+the managed checkout had no commit identity. Foo now supplies the existing
+publisher identity only to managed UIF checkouts. An independent run on a
+copy of the exact staged patch passed all 101 affected tests with Foo’s
+installed Core library. [Activated scheduler](https://windmill.aldous.info/run/01a2625d-546b-aaaf-c9f6-0e4213bf4f19?workspace=foo)
+
+The generation-seven lease expired at 00:01:46 UTC during checkpoint recovery.
+The completed result and all 12 staged file hashes remain verified. The next
+owner must use that result to finish the local checkpoint, run an independent
+review and publish. Native was stopped at 00:13 UTC while retaining its one
+occupied UIF slot. Two test subprocess groups survived the completed turn and
+wrote a fixture after staging. Foo retained the fixture separately and reaped
+both groups. The receipt and staged patch still match. Control acknowledgement
+and automatic subprocess cleanup are tracked separately in the backlog.
+[Retained checkout and slot](https://windmill.aldous.info/run/01a26273-2c60-c1c4-4b57-4fd8132aab26?workspace=foo) · [Control acknowledgement](https://linear.app/maldous/issue/UIF-1391) · [Test process cleanup](https://linear.app/maldous/issue/UIF-1392)
+
 Delivery requires an enforced limit, an independent review of the resulting
 implementation, its deployed readback, and an automatic second pickup.
 [Original release](https://windmill.aldous.info/run/01a261dd-a6b3-7888-3229-5184aea2d4f0?workspace=foo) · [Production retry](https://windmill.aldous.info/run/01a261dd-ed26-3275-de75-3a6c390f0e8f?workspace=foo)
@@ -248,9 +267,9 @@ implementation, its deployed readback, and an automatic second pickup.
 
 After the scope correction, the existing owners complete delivery in this order.
 
-1. Let normal polling grant and claim UIF-1382. Revalidate the available coding
-   model and its included capacity at the actual send. Capture the output and
-   the workspace changes under that invocation.
+1. Complete the existing review checkpoint from the retained Author result.
+   Bind the receiving owner to the exact source, staged changes and prompt
+   receipt. All three Author launches on this route are accounted for.
 2. Have the existing independent Review owner select an eligible model and
    review exactly that candidate. An adverse verdict remains attached to its
    candidate. Any repair needs a bounded successor and a new independent review.
