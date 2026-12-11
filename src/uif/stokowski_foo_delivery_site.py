@@ -41,6 +41,7 @@ class FooIndependentReviewer:
     # authors no longer offered by the current provider catalogue.
     read_author: Callable
     max_prompt_bytes: int = 65536
+    read_hosted_reviewer: Callable | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,7 @@ class FooDynamicReviewer:
     read_author: Callable
     capabilities: Callable | None = None
     max_prompt_bytes: int = 65536
+    read_hosted_reviewer: Callable | None = None
 
 
 @dataclass(frozen=True)
@@ -118,6 +120,7 @@ def bind_foo_independent_reviewer(publication, port):
             or type(port.adapter.route) is not ProviderRoute
             or port.adapter.route.roles != frozenset({"review"})
             or not callable(port.read_sender) or not callable(port.read_author)
+            or port.read_hosted_reviewer is not None and not callable(port.read_hosted_reviewer)
             or type(port.max_prompt_bytes) is not int or not 0 < port.max_prompt_bytes <= 65536):
         raise ValueError("Expected the enrolled isolated Foo reviewer")
     route = port.adapter.route
@@ -127,6 +130,18 @@ def bind_foo_independent_reviewer(publication, port):
                 or (stage.role, stage.permission_mode) != ("review", "plan")
                 or type(review) is not NativeReviewReservation or review.stage != stage):
             return None
+        if port.read_hosted_reviewer is not None:
+            # The protected owner supplies its actual typed recipient. Reuse
+            # Native's existing registration/recovery path before any send.
+            from .stokowski_ordinary_hosted_ports import (
+                OrdinaryStockReviewerPort, reserve_ordinary_stock_openrouter_review)
+            recipient = port.read_hosted_reviewer(stage, choice)
+            if type(recipient) is not OrdinaryStockReviewerPort or recipient.route != route:
+                return None
+            author = await port.read_author(stage, review)
+            reserved = await reserve_ordinary_stock_openrouter_review(stage, choice, review,
+                publication=publication, author_port=author, reviewer=recipient)
+            return replace(reserved, selected_route=route) if reserved is not None else None
         sender = await port.read_sender(stage, choice)
         if not _review_sender_matches(sender, route):
             return None
@@ -185,6 +200,7 @@ def enroll_foo_dynamic_reviewer(base, publication, owner):
             or not all(callable(fn) for fn in (owner.read_qualified, owner.project,
                                               owner.read_sender, owner.read_author))
             or owner.capabilities is not None and not callable(owner.capabilities)
+            or owner.read_hosted_reviewer is not None and not callable(owner.read_hosted_reviewer)
             or type(owner.max_prompt_bytes) is not int or not 0 < owner.max_prompt_bytes <= 65536):
         raise ValueError("Expected an enrolled dynamic isolated reviewer")
     enrollment, roster = owner.enrollment, base.model_roster
@@ -216,7 +232,7 @@ def enroll_foo_dynamic_reviewer(base, publication, owner):
                 or choice.route.roles != frozenset({"review"})):
             return None
         port = FooIndependentReviewer(Adapter(choice.route, owner.read_qualified, owner.project),
-                                      owner.read_sender, owner.read_author, owner.max_prompt_bytes)
+                                      owner.read_sender, owner.read_author, owner.max_prompt_bytes, owner.read_hosted_reviewer)
         return await bind_foo_independent_reviewer(publication, port)(stage, choice, review)
 
     accept = roster.bind_source(EnrolledModelSource(enrollment, owner.project, owner.capabilities, reserve))

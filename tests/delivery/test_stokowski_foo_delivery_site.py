@@ -101,6 +101,41 @@ class FooDeliverySiteTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await reserve(stage, self.choice(stage=stage)))
         sender.assert_not_awaited()
 
+    async def test_hosted_reviewer_preserves_exact_core_reservation(self):
+        route = replace(self.route, route_id='review', roles=frozenset({'review'}))
+        self.route = route
+        stage = replace(self.stage, stage='review-alias', role='review')
+        choice = self.choice(stage=stage)
+        review = NativeReviewReservation(stage,
+            NativeIssueObservation(stage.issue_id, 'UIF-1', 'Active', 'Title', None),
+            b'{}', b'[]', b'{}', b'{}', 'a'*64, AsyncMock())
+
+        class Recipient:
+            pass
+
+        recipient = Recipient()
+        recipient.route = replace(route, route_id='wrong-review')
+        sender, author = AsyncMock(), AsyncMock(return_value=object())
+        port = FooIndependentReviewer(replace(self.adapter, route=route), sender, author,
+                                      read_hosted_reviewer=lambda *_: recipient)
+        publication = object()
+        reserve = bind_foo_independent_reviewer(publication, port)
+        module = 'uif.stokowski_ordinary_hosted_ports'
+        with patch(module + '.OrdinaryStockReviewerPort', Recipient), patch(
+            module + '.reserve_ordinary_stock_openrouter_review', new_callable=AsyncMock,
+        ) as register:
+            self.assertIsNone(await reserve(stage, choice, review))
+            register.assert_not_awaited()
+            author.assert_not_awaited()
+
+            recipient.route = route
+            register.return_value = None
+            self.assertIsNone(await reserve(stage, choice, review))
+            register.assert_awaited_once_with(stage, choice, review,
+                publication=publication, author_port=author.return_value, reviewer=recipient)
+            author.assert_awaited_once_with(stage, review)
+            sender.assert_not_awaited()
+
     async def test_release_mount_passes_explicit_stage_policy_to_existing_runner(self):
         policy = {'publish':NativeStagePolicy('publish')}
         configured = replace(self.base, native_stage_policies=policy)

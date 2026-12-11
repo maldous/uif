@@ -85,6 +85,9 @@ class UIFCheckRequirementsSource:
 
     document: bytes = field(repr=False)
     sha256: str
+    # Independently enrolled owner may supply an exact successor revision profile.
+    # Original revision never consults this reader; identities cannot change.
+    read_revision: Callable[[ProtectedGitPublicationRequest], Awaitable["UIFCheckRequirementsSource"]] | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -724,15 +727,25 @@ def revision_bound_uif_requirements(
 
     async def requirements(request: ProtectedGitPublicationRequest) -> RequiredChecks:
         binding = getattr(request, "binding", None)
-        if (
-            type(request) is not ProtectedGitPublicationRequest
-            or binding.repo != value["repository"]
-            or binding.base != value["base"]
-            or binding.integration_baseline != value["revision"]
-        ):
+        if (type(request) is not ProtectedGitPublicationRequest
+                or binding.repo != value["repository"] or binding.base != value["base"]):
             raise ValueError("UIF check requirements do not bind this candidate")
+        selected = value
+        if binding.integration_baseline != value["revision"]:
+            if not callable(source.read_revision):
+                raise ValueError("UIF check requirements do not bind this candidate")
+            await request.assert_current()
+            successor = await source.read_revision(request)
+            selected = _requirements_source(successor)
+            if (successor.read_revision is not None
+                    or selected["repository"] != value["repository"]
+                    or selected["base"] != value["base"]
+                    or selected["revision"] != binding.integration_baseline
+                    or selected["checks"] != value["checks"]):
+                raise ValueError("UIF successor check requirements changed or unbound")
+            await request.assert_current()
         return RequiredChecks(
-            binding.repo, binding.base, binding.candidate, value["checks"],
+            binding.repo, binding.base, binding.candidate, selected["checks"],
         )
 
     return requirements
