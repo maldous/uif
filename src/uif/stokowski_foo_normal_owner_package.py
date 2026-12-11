@@ -96,3 +96,27 @@ def bind_foo_normal_admission_publisher(*, site, admission_root, native_uid, rea
 
     return FooAdmissionPublisherPorts(publish, lambda hints: _batch(site["select_fresh_candidates"], publish, hints),
                                       leaves.read)
+
+
+def bind_foo_normal_control_publisher_ingress(*, site, control, material):
+    """Export the exact original lookup for use in Control's completion listener."""
+    from .stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial
+    from .stokowski_foo_admission_publication_transport import bind_control_publication_read
+
+    require(type(control) is FooControlIntakePorts and type(material) is FooControlMaterial,
+            "foo_normal_control_publication_binding")
+    return bind_control_publication_read(control_uid=material.control_uid,
+        release_sha256=material.release_binding_sha256, read_approved_plan=site["read_writable_plan"],
+        read_original=control.read_original)
+
+
+def bind_foo_normal_publisher_from_control(*, site, admission_root, native_uid, control_endpoint,
+        release_sha256, observe_control_process, observe_native_placement):
+    """Connect the root publisher to the enrolled Control peer, not a local callback."""
+    from .stokowski_foo_admission_publication_transport import bind_foo_publication_control_client
+
+    read_original = bind_foo_publication_control_client(endpoint=control_endpoint,
+        release_sha256=release_sha256, observe_control_process=observe_control_process)
+    return bind_foo_normal_admission_publisher(site=site, admission_root=admission_root,
+        native_uid=native_uid, read_control_original=read_original,
+        observe_native_placement=observe_native_placement)

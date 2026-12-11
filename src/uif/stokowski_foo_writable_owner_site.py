@@ -245,5 +245,6 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
         "control": control, "native": native, "installer": installer,
         "publisher": installer, "continuation": continuation, "normal_control": normal_control,
         "read_issue_hint": policy.read_hint,
+        "read_writable_plan": policy.read_plan,
         "select_fresh_candidates": lambda hints: select_foo_writable_candidates(policy, hints),
     })

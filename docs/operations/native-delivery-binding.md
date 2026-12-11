@@ -123,6 +123,13 @@ per issue, and send retained continuations to the original reader. The root
 publisher must be bound to the authenticated Control original and Native
 placement callbacks, not a local mock or an unverified stored response.
 
+Mount `bind_foo_normal_control_publisher_ingress` only in the selected
+Control owner. The corresponding root publisher client sends only the issue
+locator, checks the kernel peer against the active Control service's PID
+and invocation, then compares the returned approval pin to its own approved
+plan. A Control restart, changed plan or mismatched release refuses this
+read. This read cannot prepare a workspace or issue a grant.
+
 The Git publisher remains a distinct enrolled role. It must use the
 accepted Review and the exact continuation/effect original, not a copied
 issue list. After changing the selected Control site, reverify the
