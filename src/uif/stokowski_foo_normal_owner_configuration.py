@@ -1,0 +1,127 @@
+"""Select a single protected normal-site configuration for Foo's owner roles."""
+from dataclasses import dataclass, fields
+from pathlib import Path
+
+from .effect_authority import pinned_sha
+from .handoff_store import digest, require
+from .stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial
+from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+from .stokowski_cloudflare.ordinary_role_assembly import EnrolledAssembly
+from .stokowski_cloudflare.remote_authority import protected_record
+from .stokowski_foo_admission_publisher_inbox import bind_foo_publisher_notify
+from .stokowski_foo_admission_publisher_service import bind_foo_admission_publisher_service
+from .stokowski_foo_normal_control_admission import mount_foo_normal_control_admission
+from .stokowski_foo_normal_control_completion import mount_foo_normal_control_completion
+from .stokowski_foo_normal_owner_package import bind_foo_normal_control_package
+from .stokowski_foo_writable_owner_site import bind_foo_writable_site_policy
+from .stokowski_foo_writable_policy import WritableIssuePolicyDirectories
+
+
+@dataclass(frozen=True)
+class FooNormalOwnerConfiguration:
+    installation_sha256: str
+    release_sha256: str
+    workspace_root: Path
+    plan_heads: Path
+    plan_records: Path
+    stage_policies: Path
+    admission_leaves: Path
+    publisher_journal: Path
+    publisher_endpoint: OwnerEndpoint
+    control_endpoint: OwnerEndpoint
+    native_workspace_endpoint: OwnerEndpoint
+    control_unit: str
+
+    def __post_init__(self):
+        pinned_sha(self.installation_sha256)
+        pinned_sha(self.release_sha256)
+        roots = (self.workspace_root, self.plan_heads, self.plan_records,
+                 self.stage_policies, self.admission_leaves, self.publisher_journal)
+        require(all(isinstance(root, Path) and root.is_absolute()
+                    and root != Path("/") and ".." not in root.parts for root in roots),
+                "foo_normal_owner_configuration_roots")
+        require(all(not left.is_relative_to(right) and not right.is_relative_to(left)
+                    for index, left in enumerate(roots) for right in roots[index+1:]),
+                "foo_normal_owner_configuration_overlapping_roots")
+        endpoints = (self.publisher_endpoint, self.control_endpoint, self.native_workspace_endpoint)
+        require(all(type(ep) is OwnerEndpoint for ep in endpoints)
+                and len({ep.path for ep in endpoints}) == len({ep.uid for ep in endpoints}) == 3
+                and self.publisher_endpoint.uid == 0 and type(self.control_unit) is str
+                and self.control_unit.endswith(".service"), "foo_normal_owner_configuration_endpoints")
+
+
+def read_foo_normal_owner_configuration(path, expected_sha256):
+    record = protected_record(path)
+    require(type(record) is dict and set(record) == {"schema", *(f.name for f in fields(FooNormalOwnerConfiguration))}
+            and record["schema"] == "uif.foo-normal-owner-configuration/1"
+            and digest(record) == pinned_sha(expected_sha256), "foo_normal_owner_configuration_pin")
+    values = dict(record)
+    del values["schema"]
+    for name in ("workspace_root", "plan_heads", "plan_records", "stage_policies",
+                 "admission_leaves", "publisher_journal"):
+        require(type(values[name]) is str, "foo_normal_owner_configuration_path")
+        values[name] = Path(values[name])
+    for name in ("publisher_endpoint", "control_endpoint", "native_workspace_endpoint"):
+        value = values[name]
+        require(type(value) is dict and set(value) == {"path", "uid"} and type(value["path"]) is str,
+                "foo_normal_owner_configuration_endpoint")
+        values[name] = OwnerEndpoint(Path(value["path"]), value["uid"])
+    return FooNormalOwnerConfiguration(**values)
+
+
+def _site(config, observe_source):
+    require(type(config) is FooNormalOwnerConfiguration, "foo_normal_owner_configuration")
+    return bind_foo_writable_site_policy(policy_path=None, policy_sha256=None,
+        installation_sha256=config.installation_sha256, workspace_root=config.workspace_root,
+        observe_source=observe_source, issue_policies=WritableIssuePolicyDirectories(
+            config.plan_heads, config.plan_records))
+
+
+def build_foo_configured_normal_control(*, config, assembly, material, binding, observe_issue, observe_source,
+        resolve_delivery_policy_pin, observe_candidate, clock, read_retained_plan, pin_retained_plan,
+        observe_retained_source):
+    require(type(config) is FooNormalOwnerConfiguration and type(assembly) is EnrolledAssembly
+            and type(material) is FooControlMaterial and assembly.role == "control"
+            and assembly.uid == material.control_uid == config.control_endpoint.uid
+            and assembly.installation_sha256 == material.installation_sha256 == config.installation_sha256
+            and assembly.release_sha256 == material.release_binding_sha256 == config.release_sha256
+            and dict(assembly.endpoints).get("completion") == config.control_endpoint
+            and material.native_workspace_endpoint == config.native_workspace_endpoint
+            and material.workspace_roots.get("UIF") == config.workspace_root,
+            "foo_normal_control_configuration_selection")
+    site = _site(config, observe_source)
+    control = bind_foo_normal_control_package(site=site, material=material, observe_issue=observe_issue,
+        normal_context={"delivery_policy_root": config.stage_policies,
+                        "resolve_delivery_policy_pin": resolve_delivery_policy_pin,
+                        "admission_root": config.admission_leaves,
+                        "native_uid": config.native_workspace_endpoint.uid,
+                        "observe_candidate": observe_candidate, "clock": clock,
+                        "read_retained_plan": read_retained_plan, "pin_retained_plan": pin_retained_plan,
+                        "observe_retained_source": observe_retained_source})
+    completion = mount_foo_normal_control_completion(binding=binding, material=material, site=site, control=control)
+    notify = bind_foo_publisher_notify(publisher_endpoint=config.publisher_endpoint,
+        control_uid=config.control_endpoint.uid, release_sha256=config.release_sha256)
+    return mount_foo_normal_control_admission(binding=completion, control=control, notify_publisher=notify)
+
+
+def build_foo_configured_native_workspace(*, config, assembly, observe_source, journal_root,
+                                          workspace_roots, ordinary_resolve, evidence_ingress):
+    require(type(config) is FooNormalOwnerConfiguration and type(assembly) is EnrolledAssembly
+            and assembly.role == "native" and assembly.uid == config.native_workspace_endpoint.uid
+            and assembly.installation_sha256 == config.installation_sha256
+            and assembly.release_sha256 == config.release_sha256
+            and dict(assembly.endpoints).get("workspace-read") == config.native_workspace_endpoint
+            and dict(assembly.peer_uids).get("workspace-read") == config.control_endpoint.uid
+            and workspace_roots.get("UIF") == config.workspace_root,
+            "foo_normal_native_configuration_selection")
+    return _site(config, observe_source)["native"](native_uid=assembly.uid, control_uid=config.control_endpoint.uid,
+        release_sha256=config.release_sha256, journal_root=journal_root, workspace_roots=workspace_roots,
+        ordinary_resolve=ordinary_resolve, evidence_ingress=evidence_ingress, root_publisher_read=True)
+
+
+def build_foo_configured_admission_publisher(*, config, observe_source):
+    return bind_foo_admission_publisher_service(site=_site(config, observe_source),
+        publisher_endpoint=config.publisher_endpoint, control_endpoint=config.control_endpoint,
+        control_unit=config.control_unit, native_workspace_endpoint=config.native_workspace_endpoint,
+        release_sha256=config.release_sha256, journal_root=config.publisher_journal,
+        admission_root=config.admission_leaves)

@@ -156,6 +156,13 @@ checkout pin. The selected Native owner enables the root placement reader
 only for approved UIF plans; it does not expose the ordinary Control evidence
 routes or allow root to prepare a workspace on that listener.
 
+The three replacement entry points load the same independently pinned
+`uif.foo-normal-owner-configuration/1` record. It fixes the installation,
+release, owner endpoints and disjoint plan, workspace, admission and journal
+roots, not issue IDs. Control and Native compare it with their enrolled role
+assemblies before binding. This record supplies no plan, workspace grant or
+provider enrollment; those remain owner inputs.
+
 The Git publisher remains a distinct enrolled role. It must use the
 accepted Review and the exact continuation/effect original, not a copied
 issue list. After changing the selected Control site, reverify the
