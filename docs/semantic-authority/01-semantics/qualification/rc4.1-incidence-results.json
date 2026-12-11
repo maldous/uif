@@ -1,0 +1,4123 @@
+{
+  "candidate": "96cf63f8cf488f2014f8699e4748f4c480988cea",
+  "sourceCommit": "caa7d652b21351af005c0807c44be2edd1081648",
+  "execution": "ChatGPT isolated JavaScript execution; same structural function as persisted Node CLI source; exact engine version not exposed",
+  "result": {
+    "scope": "Direct-reference incidence only: finite disjoint record sorts, one opaque TypedReference sort, typed binary relations, forward/inverse bounds, nonempty sorts, unique edge tuples. No nested reference semantics, actual primitive values, ordered/bag occurrences, identity/ownership/time, full record validity or C01–C50 entailment. The 97 family sorts are not the set of instantiated semantic concrete TypeDefinitions. Union inverse lower bounds zero in this catalogue. Field-local solving is complete for fixed population and simple edge sets because this fragment contains no cross-field constraints.",
+    "stats": {
+      "families": 97,
+      "nodes": 100,
+      "edges": 253,
+      "referenceRelations": 367,
+      "errors": 0,
+      "mandatoryDeletionCases": 253,
+      "mandatoryDeletionRejected": 253,
+      "nodeDeletionCases": 100,
+      "nodeDeletionRejected": 100,
+      "roundtrip": true
+    },
+    "witness": {
+      "nodes": [
+        {
+          "id": "Namespace:0",
+          "sort": "Namespace"
+        },
+        {
+          "id": "Term:0",
+          "sort": "Term"
+        },
+        {
+          "id": "Package:0",
+          "sort": "Package"
+        },
+        {
+          "id": "Import:0",
+          "sort": "Import"
+        },
+        {
+          "id": "Schema:0",
+          "sort": "Schema"
+        },
+        {
+          "id": "TypeDefinition:0",
+          "sort": "TypeDefinition"
+        },
+        {
+          "id": "AttributeDefinition:0",
+          "sort": "AttributeDefinition"
+        },
+        {
+          "id": "ValueDomain:0",
+          "sort": "ValueDomain"
+        },
+        {
+          "id": "Unit:0",
+          "sort": "Unit"
+        },
+        {
+          "id": "RelationType:0",
+          "sort": "RelationType"
+        },
+        {
+          "id": "RoleDefinition:0",
+          "sort": "RoleDefinition"
+        },
+        {
+          "id": "RoleDefinition:1",
+          "sort": "RoleDefinition"
+        },
+        {
+          "id": "CardinalityConstraint:0",
+          "sort": "CardinalityConstraint"
+        },
+        {
+          "id": "ExtensionProfile:0",
+          "sort": "ExtensionProfile"
+        },
+        {
+          "id": "Revision:0",
+          "sort": "Revision"
+        },
+        {
+          "id": "Baseline:0",
+          "sort": "Baseline"
+        },
+        {
+          "id": "BaselineMember:0",
+          "sort": "BaselineMember"
+        },
+        {
+          "id": "Scope:0",
+          "sort": "Scope"
+        },
+        {
+          "id": "ScopeAssociation:0",
+          "sort": "ScopeAssociation"
+        },
+        {
+          "id": "Context:0",
+          "sort": "Context"
+        },
+        {
+          "id": "Instance:0",
+          "sort": "Instance"
+        },
+        {
+          "id": "Relation:0",
+          "sort": "Relation"
+        },
+        {
+          "id": "RoleBinding:0",
+          "sort": "RoleBinding"
+        },
+        {
+          "id": "RoleBinding:1",
+          "sort": "RoleBinding"
+        },
+        {
+          "id": "Predicate:0",
+          "sort": "Predicate"
+        },
+        {
+          "id": "Proposition:0",
+          "sort": "Proposition"
+        },
+        {
+          "id": "Assertion:0",
+          "sort": "Assertion"
+        },
+        {
+          "id": "Completeness:0",
+          "sort": "Completeness"
+        },
+        {
+          "id": "StateMachine:0",
+          "sort": "StateMachine"
+        },
+        {
+          "id": "StateDimension:0",
+          "sort": "StateDimension"
+        },
+        {
+          "id": "State:0",
+          "sort": "State"
+        },
+        {
+          "id": "StateSnapshot:0",
+          "sort": "StateSnapshot"
+        },
+        {
+          "id": "Transition:0",
+          "sort": "Transition"
+        },
+        {
+          "id": "Constraint:0",
+          "sort": "Constraint"
+        },
+        {
+          "id": "Rule:0",
+          "sort": "Rule"
+        },
+        {
+          "id": "Transformation:0",
+          "sort": "Transformation"
+        },
+        {
+          "id": "Principal:0",
+          "sort": "Principal"
+        },
+        {
+          "id": "ExternalReference:0",
+          "sort": "ExternalReference"
+        },
+        {
+          "id": "IdentityBinding:0",
+          "sort": "IdentityBinding"
+        },
+        {
+          "id": "Membership:0",
+          "sort": "Membership"
+        },
+        {
+          "id": "Action:0",
+          "sort": "Action"
+        },
+        {
+          "id": "Capability:0",
+          "sort": "Capability"
+        },
+        {
+          "id": "Authority:0",
+          "sort": "Authority"
+        },
+        {
+          "id": "Delegation:0",
+          "sort": "Delegation"
+        },
+        {
+          "id": "Revocation:0",
+          "sort": "Revocation"
+        },
+        {
+          "id": "Policy:0",
+          "sort": "Policy"
+        },
+        {
+          "id": "TrustRoot:0",
+          "sort": "TrustRoot"
+        },
+        {
+          "id": "Requirement:0",
+          "sort": "Requirement"
+        },
+        {
+          "id": "Control:0",
+          "sort": "Control"
+        },
+        {
+          "id": "Observation:0",
+          "sort": "Observation"
+        },
+        {
+          "id": "ModelGap:0",
+          "sort": "ModelGap"
+        },
+        {
+          "id": "Obligation:0",
+          "sort": "Obligation"
+        },
+        {
+          "id": "OriginBinding:0",
+          "sort": "OriginBinding"
+        },
+        {
+          "id": "Criterion:0",
+          "sort": "Criterion"
+        },
+        {
+          "id": "CriterionSpecification:0",
+          "sort": "CriterionSpecification"
+        },
+        {
+          "id": "Procedure:0",
+          "sort": "Procedure"
+        },
+        {
+          "id": "Evidence:0",
+          "sort": "Evidence"
+        },
+        {
+          "id": "Assessment:0",
+          "sort": "Assessment"
+        },
+        {
+          "id": "Satisfaction:0",
+          "sort": "Satisfaction"
+        },
+        {
+          "id": "Closure:0",
+          "sort": "Closure"
+        },
+        {
+          "id": "Exception:0",
+          "sort": "Exception"
+        },
+        {
+          "id": "Activity:0",
+          "sort": "Activity"
+        },
+        {
+          "id": "Provenance:0",
+          "sort": "Provenance"
+        },
+        {
+          "id": "Artifact:0",
+          "sort": "Artifact"
+        },
+        {
+          "id": "Integrity:0",
+          "sort": "Integrity"
+        },
+        {
+          "id": "Signature:0",
+          "sort": "Signature"
+        },
+        {
+          "id": "Verification:0",
+          "sort": "Verification"
+        },
+        {
+          "id": "Operation:0",
+          "sort": "Operation"
+        },
+        {
+          "id": "Attempt:0",
+          "sort": "Attempt"
+        },
+        {
+          "id": "Mutation:0",
+          "sort": "Mutation"
+        },
+        {
+          "id": "Receipt:0",
+          "sort": "Receipt"
+        },
+        {
+          "id": "Event:0",
+          "sort": "Event"
+        },
+        {
+          "id": "Resource:0",
+          "sort": "Resource"
+        },
+        {
+          "id": "Environment:0",
+          "sort": "Environment"
+        },
+        {
+          "id": "Lease:0",
+          "sort": "Lease"
+        },
+        {
+          "id": "Projection:0",
+          "sort": "Projection"
+        },
+        {
+          "id": "Migration:0",
+          "sort": "Migration"
+        },
+        {
+          "id": "Envelope:0",
+          "sort": "Envelope"
+        },
+        {
+          "id": "EvidenceApplicability:0",
+          "sort": "EvidenceApplicability"
+        },
+        {
+          "id": "ScopeAccess:0",
+          "sort": "ScopeAccess"
+        },
+        {
+          "id": "EnumerationDefinition:0",
+          "sort": "EnumerationDefinition"
+        },
+        {
+          "id": "PolicyRule:0",
+          "sort": "PolicyRule"
+        },
+        {
+          "id": "FidelityProfile:0",
+          "sort": "FidelityProfile"
+        },
+        {
+          "id": "DeploymentProfile:0",
+          "sort": "DeploymentProfile"
+        },
+        {
+          "id": "RealisationBinding:0",
+          "sort": "RealisationBinding"
+        },
+        {
+          "id": "DependencyBinding:0",
+          "sort": "DependencyBinding"
+        },
+        {
+          "id": "BootstrapManifest:0",
+          "sort": "BootstrapManifest"
+        },
+        {
+          "id": "Acceptance:0",
+          "sort": "Acceptance"
+        },
+        {
+          "id": "RecoveryPlan:0",
+          "sort": "RecoveryPlan"
+        },
+        {
+          "id": "ReferenceContract:0",
+          "sort": "ReferenceContract"
+        },
+        {
+          "id": "AdmissionProfile:0",
+          "sort": "AdmissionProfile"
+        },
+        {
+          "id": "AdmissionClaim:0",
+          "sort": "AdmissionClaim"
+        },
+        {
+          "id": "AssuranceWarrant:0",
+          "sort": "AssuranceWarrant"
+        },
+        {
+          "id": "ExclusionDecision:0",
+          "sort": "ExclusionDecision"
+        },
+        {
+          "id": "CoverageAttestation:0",
+          "sort": "CoverageAttestation"
+        },
+        {
+          "id": "ClaimCoverage:0",
+          "sort": "ClaimCoverage"
+        },
+        {
+          "id": "CriterionCoverage:0",
+          "sort": "CriterionCoverage"
+        },
+        {
+          "id": "LifecycleDimensionTemplate:0",
+          "sort": "LifecycleDimensionTemplate"
+        },
+        {
+          "id": "ControlCoverage:0",
+          "sort": "ControlCoverage"
+        },
+        {
+          "id": "TypedReference:0",
+          "sort": "TypedReference"
+        }
+      ],
+      "edges": [
+        {
+          "source": "Term:0",
+          "field": "namespace",
+          "target": "Namespace:0"
+        },
+        {
+          "source": "Package:0",
+          "field": "namespace",
+          "target": "Namespace:0"
+        },
+        {
+          "source": "Import:0",
+          "field": "owner",
+          "target": "Package:0"
+        },
+        {
+          "source": "Import:0",
+          "field": "target",
+          "target": "Package:0"
+        },
+        {
+          "source": "Schema:0",
+          "field": "package",
+          "target": "Package:0"
+        },
+        {
+          "source": "Schema:0",
+          "field": "rootType",
+          "target": "TypeDefinition:0"
+        },
+        {
+          "source": "TypeDefinition:0",
+          "field": "term",
+          "target": "Term:0"
+        },
+        {
+          "source": "AttributeDefinition:0",
+          "field": "owner",
+          "target": "TypeDefinition:0"
+        },
+        {
+          "source": "AttributeDefinition:0",
+          "field": "domain",
+          "target": "ValueDomain:0"
+        },
+        {
+          "source": "RelationType:0",
+          "field": "type",
+          "target": "TypeDefinition:0"
+        },
+        {
+          "source": "RoleDefinition:0",
+          "field": "owner",
+          "target": "RelationType:0"
+        },
+        {
+          "source": "RoleDefinition:1",
+          "field": "owner",
+          "target": "RelationType:0"
+        },
+        {
+          "source": "RoleDefinition:0",
+          "field": "participantType",
+          "target": "TypeDefinition:0"
+        },
+        {
+          "source": "RoleDefinition:1",
+          "field": "participantType",
+          "target": "TypeDefinition:0"
+        },
+        {
+          "source": "CardinalityConstraint:0",
+          "field": "relationType",
+          "target": "RelationType:0"
+        },
+        {
+          "source": "CardinalityConstraint:0",
+          "field": "scope",
+          "target": "Scope:0"
+        },
+        {
+          "source": "ExtensionProfile:0",
+          "field": "owner",
+          "target": "Package:0"
+        },
+        {
+          "source": "Baseline:0",
+          "field": "packages",
+          "target": "Package:0"
+        },
+        {
+          "source": "BaselineMember:0",
+          "field": "baseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "BaselineMember:0",
+          "field": "revision",
+          "target": "Revision:0"
+        },
+        {
+          "source": "BaselineMember:0",
+          "field": "partition",
+          "target": "Scope:0"
+        },
+        {
+          "source": "Scope:0",
+          "field": "owner",
+          "target": "Principal:0"
+        },
+        {
+          "source": "ScopeAssociation:0",
+          "field": "left",
+          "target": "Scope:0"
+        },
+        {
+          "source": "ScopeAssociation:0",
+          "field": "right",
+          "target": "Scope:0"
+        },
+        {
+          "source": "ScopeAssociation:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Context:0",
+          "field": "scope",
+          "target": "Scope:0"
+        },
+        {
+          "source": "Instance:0",
+          "field": "type",
+          "target": "TypeDefinition:0"
+        },
+        {
+          "source": "Relation:0",
+          "field": "type",
+          "target": "RelationType:0"
+        },
+        {
+          "source": "RoleBinding:0",
+          "field": "owner",
+          "target": "Relation:0"
+        },
+        {
+          "source": "RoleBinding:1",
+          "field": "owner",
+          "target": "Relation:0"
+        },
+        {
+          "source": "RoleBinding:0",
+          "field": "role",
+          "target": "RoleDefinition:1"
+        },
+        {
+          "source": "RoleBinding:1",
+          "field": "role",
+          "target": "RoleDefinition:1"
+        },
+        {
+          "source": "RoleBinding:0",
+          "field": "participant",
+          "target": "TypedReference:0"
+        },
+        {
+          "source": "RoleBinding:1",
+          "field": "participant",
+          "target": "TypedReference:0"
+        },
+        {
+          "source": "Predicate:0",
+          "field": "term",
+          "target": "Term:0"
+        },
+        {
+          "source": "Proposition:0",
+          "field": "predicate",
+          "target": "Predicate:0"
+        },
+        {
+          "source": "Assertion:0",
+          "field": "proposition",
+          "target": "Proposition:0"
+        },
+        {
+          "source": "Assertion:0",
+          "field": "context",
+          "target": "Context:0"
+        },
+        {
+          "source": "Assertion:0",
+          "field": "assertedBy",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Assertion:0",
+          "field": "provenance",
+          "target": "Provenance:0"
+        },
+        {
+          "source": "Completeness:0",
+          "field": "baseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "Completeness:0",
+          "field": "predicates",
+          "target": "Predicate:0"
+        },
+        {
+          "source": "Completeness:0",
+          "field": "scope",
+          "target": "Scope:0"
+        },
+        {
+          "source": "Completeness:0",
+          "field": "attestor",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Completeness:0",
+          "field": "evidence",
+          "target": "Evidence:0"
+        },
+        {
+          "source": "StateMachine:0",
+          "field": "subjectType",
+          "target": "TypeDefinition:0"
+        },
+        {
+          "source": "StateDimension:0",
+          "field": "owner",
+          "target": "StateMachine:0"
+        },
+        {
+          "source": "StateDimension:0",
+          "field": "initial",
+          "target": "State:0"
+        },
+        {
+          "source": "State:0",
+          "field": "dimension",
+          "target": "StateDimension:0"
+        },
+        {
+          "source": "StateSnapshot:0",
+          "field": "subject",
+          "target": "TypedReference:0"
+        },
+        {
+          "source": "StateSnapshot:0",
+          "field": "machine",
+          "target": "StateMachine:0"
+        },
+        {
+          "source": "StateSnapshot:0",
+          "field": "baseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "StateSnapshot:0",
+          "field": "states",
+          "target": "State:0"
+        },
+        {
+          "source": "StateSnapshot:0",
+          "field": "context",
+          "target": "Context:0"
+        },
+        {
+          "source": "Transition:0",
+          "field": "dimension",
+          "target": "StateDimension:0"
+        },
+        {
+          "source": "Transition:0",
+          "field": "source",
+          "target": "State:0"
+        },
+        {
+          "source": "Transition:0",
+          "field": "target",
+          "target": "State:0"
+        },
+        {
+          "source": "Constraint:0",
+          "field": "scope",
+          "target": "Scope:0"
+        },
+        {
+          "source": "Transformation:0",
+          "field": "subjectType",
+          "target": "TypeDefinition:0"
+        },
+        {
+          "source": "Transformation:0",
+          "field": "action",
+          "target": "Action:0"
+        },
+        {
+          "source": "Transformation:0",
+          "field": "policy",
+          "target": "Policy:0"
+        },
+        {
+          "source": "IdentityBinding:0",
+          "field": "principal",
+          "target": "Principal:0"
+        },
+        {
+          "source": "IdentityBinding:0",
+          "field": "external",
+          "target": "ExternalReference:0"
+        },
+        {
+          "source": "Membership:0",
+          "field": "member",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Membership:0",
+          "field": "group",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Membership:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Action:0",
+          "field": "term",
+          "target": "Term:0"
+        },
+        {
+          "source": "Capability:0",
+          "field": "term",
+          "target": "Term:0"
+        },
+        {
+          "source": "Authority:0",
+          "field": "principal",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Authority:0",
+          "field": "actions",
+          "target": "Action:0"
+        },
+        {
+          "source": "Authority:0",
+          "field": "scope",
+          "target": "Scope:0"
+        },
+        {
+          "source": "Delegation:0",
+          "field": "parentGrant",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Delegation:0",
+          "field": "childGrant",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Delegation:0",
+          "field": "delegator",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Delegation:0",
+          "field": "delegate",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Revocation:0",
+          "field": "target",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Revocation:0",
+          "field": "actor",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Policy:0",
+          "field": "scope",
+          "target": "Scope:0"
+        },
+        {
+          "source": "Policy:0",
+          "field": "owner",
+          "target": "Principal:0"
+        },
+        {
+          "source": "TrustRoot:0",
+          "field": "anchor",
+          "target": "ExternalReference:0"
+        },
+        {
+          "source": "TrustRoot:0",
+          "field": "custodian",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Requirement:0",
+          "field": "source",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Control:0",
+          "field": "term",
+          "target": "Term:0"
+        },
+        {
+          "source": "Observation:0",
+          "field": "subject",
+          "target": "TypedReference:0"
+        },
+        {
+          "source": "Observation:0",
+          "field": "observer",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Observation:0",
+          "field": "provenance",
+          "target": "Provenance:0"
+        },
+        {
+          "source": "ModelGap:0",
+          "field": "subject",
+          "target": "TypedReference:0"
+        },
+        {
+          "source": "ModelGap:0",
+          "field": "baseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "Obligation:0",
+          "field": "subject",
+          "target": "TypedReference:0"
+        },
+        {
+          "source": "Obligation:0",
+          "field": "baseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "Obligation:0",
+          "field": "ownerScope",
+          "target": "Scope:0"
+        },
+        {
+          "source": "OriginBinding:0",
+          "field": "obligation",
+          "target": "Obligation:0"
+        },
+        {
+          "source": "OriginBinding:0",
+          "field": "origin",
+          "target": "ModelGap:0"
+        },
+        {
+          "source": "Criterion:0",
+          "field": "obligation",
+          "target": "Obligation:0"
+        },
+        {
+          "source": "Criterion:0",
+          "field": "procedures",
+          "target": "Procedure:0"
+        },
+        {
+          "source": "CriterionSpecification:0",
+          "field": "owner",
+          "target": "BootstrapManifest:0"
+        },
+        {
+          "source": "Procedure:0",
+          "field": "input",
+          "target": "Schema:0"
+        },
+        {
+          "source": "Procedure:0",
+          "field": "capability",
+          "target": "Capability:0"
+        },
+        {
+          "source": "Procedure:0",
+          "field": "steps",
+          "target": "Artifact:0"
+        },
+        {
+          "source": "Procedure:0",
+          "field": "output",
+          "target": "Schema:0"
+        },
+        {
+          "source": "Procedure:0",
+          "field": "safetyScope",
+          "target": "Scope:0"
+        },
+        {
+          "source": "Evidence:0",
+          "field": "subjects",
+          "target": "TypedReference:0"
+        },
+        {
+          "source": "Evidence:0",
+          "field": "procedure",
+          "target": "Procedure:0"
+        },
+        {
+          "source": "Evidence:0",
+          "field": "baseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "Evidence:0",
+          "field": "environment",
+          "target": "Environment:0"
+        },
+        {
+          "source": "Evidence:0",
+          "field": "executor",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Evidence:0",
+          "field": "provenance",
+          "target": "Provenance:0"
+        },
+        {
+          "source": "Assessment:0",
+          "field": "criterion",
+          "target": "Criterion:0"
+        },
+        {
+          "source": "Assessment:0",
+          "field": "assessor",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Assessment:0",
+          "field": "baseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "Assessment:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Satisfaction:0",
+          "field": "obligation",
+          "target": "Obligation:0"
+        },
+        {
+          "source": "Satisfaction:0",
+          "field": "baseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "Satisfaction:0",
+          "field": "context",
+          "target": "Context:0"
+        },
+        {
+          "source": "Closure:0",
+          "field": "obligation",
+          "target": "Obligation:0"
+        },
+        {
+          "source": "Closure:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Exception:0",
+          "field": "subject",
+          "target": "Criterion:0"
+        },
+        {
+          "source": "Exception:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Activity:0",
+          "field": "actors",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Provenance:0",
+          "field": "activity",
+          "target": "Activity:0"
+        },
+        {
+          "source": "Provenance:0",
+          "field": "responsible",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Artifact:0",
+          "field": "provenance",
+          "target": "Provenance:0"
+        },
+        {
+          "source": "Integrity:0",
+          "field": "subject",
+          "target": "TypedReference:0"
+        },
+        {
+          "source": "Signature:0",
+          "field": "signer",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Signature:0",
+          "field": "key",
+          "target": "ExternalReference:0"
+        },
+        {
+          "source": "Verification:0",
+          "field": "integrity",
+          "target": "Integrity:0"
+        },
+        {
+          "source": "Verification:0",
+          "field": "verifier",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Verification:0",
+          "field": "trustRoot",
+          "target": "TrustRoot:0"
+        },
+        {
+          "source": "Operation:0",
+          "field": "actor",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Operation:0",
+          "field": "scope",
+          "target": "Scope:0"
+        },
+        {
+          "source": "Operation:0",
+          "field": "action",
+          "target": "Action:0"
+        },
+        {
+          "source": "Attempt:0",
+          "field": "operation",
+          "target": "Operation:0"
+        },
+        {
+          "source": "Mutation:0",
+          "field": "operation",
+          "target": "Operation:0"
+        },
+        {
+          "source": "Mutation:0",
+          "field": "transformation",
+          "target": "Transformation:0"
+        },
+        {
+          "source": "Mutation:0",
+          "field": "actor",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Mutation:0",
+          "field": "expectedBaseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "Mutation:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Mutation:0",
+          "field": "policy",
+          "target": "Policy:0"
+        },
+        {
+          "source": "Receipt:0",
+          "field": "attempt",
+          "target": "Attempt:0"
+        },
+        {
+          "source": "Receipt:0",
+          "field": "actor",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Event:0",
+          "field": "source",
+          "target": "Instance:0"
+        },
+        {
+          "source": "Event:0",
+          "field": "subject",
+          "target": "TypedReference:0"
+        },
+        {
+          "source": "Event:0",
+          "field": "payload",
+          "target": "Artifact:0"
+        },
+        {
+          "source": "Resource:0",
+          "field": "instance",
+          "target": "Instance:0"
+        },
+        {
+          "source": "Resource:0",
+          "field": "capabilities",
+          "target": "Capability:0"
+        },
+        {
+          "source": "Environment:0",
+          "field": "scope",
+          "target": "Scope:0"
+        },
+        {
+          "source": "Lease:0",
+          "field": "resource",
+          "target": "Resource:0"
+        },
+        {
+          "source": "Lease:0",
+          "field": "holder",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Lease:0",
+          "field": "scope",
+          "target": "Scope:0"
+        },
+        {
+          "source": "Lease:0",
+          "field": "renewalPolicy",
+          "target": "Policy:0"
+        },
+        {
+          "source": "Lease:0",
+          "field": "releasePolicy",
+          "target": "Policy:0"
+        },
+        {
+          "source": "Projection:0",
+          "field": "source",
+          "target": "TypedReference:0"
+        },
+        {
+          "source": "Projection:0",
+          "field": "sourceRevision",
+          "target": "Revision:0"
+        },
+        {
+          "source": "Migration:0",
+          "field": "from",
+          "target": "Schema:0"
+        },
+        {
+          "source": "Migration:0",
+          "field": "to",
+          "target": "Schema:0"
+        },
+        {
+          "source": "Migration:0",
+          "field": "mapping",
+          "target": "Artifact:0"
+        },
+        {
+          "source": "Envelope:0",
+          "field": "schemaPin",
+          "target": "Schema:0"
+        },
+        {
+          "source": "Envelope:0",
+          "field": "namespace",
+          "target": "Namespace:0"
+        },
+        {
+          "source": "Envelope:0",
+          "field": "scope",
+          "target": "Scope:0"
+        },
+        {
+          "source": "EvidenceApplicability:0",
+          "field": "evidence",
+          "target": "Evidence:0"
+        },
+        {
+          "source": "EvidenceApplicability:0",
+          "field": "criterion",
+          "target": "Criterion:0"
+        },
+        {
+          "source": "EvidenceApplicability:0",
+          "field": "baseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "ScopeAccess:0",
+          "field": "source",
+          "target": "Scope:0"
+        },
+        {
+          "source": "ScopeAccess:0",
+          "field": "target",
+          "target": "Scope:0"
+        },
+        {
+          "source": "ScopeAccess:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Term:0",
+          "field": "declaringPackage",
+          "target": "Package:0"
+        },
+        {
+          "source": "TypeDefinition:0",
+          "field": "declaringPackage",
+          "target": "Package:0"
+        },
+        {
+          "source": "Envelope:0",
+          "field": "declaringPackage",
+          "target": "Package:0"
+        },
+        {
+          "source": "EnumerationDefinition:0",
+          "field": "term",
+          "target": "Term:0"
+        },
+        {
+          "source": "Completeness:0",
+          "field": "dataset",
+          "target": "TypedReference:0"
+        },
+        {
+          "source": "PolicyRule:0",
+          "field": "owner",
+          "target": "Policy:0"
+        },
+        {
+          "source": "Mutation:0",
+          "field": "attempt",
+          "target": "Attempt:0"
+        },
+        {
+          "source": "EvidenceApplicability:0",
+          "field": "assessor",
+          "target": "Principal:0"
+        },
+        {
+          "source": "EvidenceApplicability:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Criterion:0",
+          "field": "fidelity",
+          "target": "FidelityProfile:0"
+        },
+        {
+          "source": "Environment:0",
+          "field": "fidelity",
+          "target": "FidelityProfile:0"
+        },
+        {
+          "source": "FidelityProfile:0",
+          "field": "subjectType",
+          "target": "TypeDefinition:0"
+        },
+        {
+          "source": "Lease:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Environment:0",
+          "field": "baseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "Environment:0",
+          "field": "profile",
+          "target": "DeploymentProfile:0"
+        },
+        {
+          "source": "DeploymentProfile:0",
+          "field": "term",
+          "target": "Term:0"
+        },
+        {
+          "source": "RealisationBinding:0",
+          "field": "subject",
+          "target": "TypedReference:0"
+        },
+        {
+          "source": "RealisationBinding:0",
+          "field": "baseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "RealisationBinding:0",
+          "field": "implementation",
+          "target": "Artifact:0"
+        },
+        {
+          "source": "DependencyBinding:0",
+          "field": "owner",
+          "target": "Artifact:0"
+        },
+        {
+          "source": "DependencyBinding:0",
+          "field": "dependency",
+          "target": "Artifact:0"
+        },
+        {
+          "source": "BootstrapManifest:0",
+          "field": "baseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "BootstrapManifest:0",
+          "field": "entrypoint",
+          "target": "Artifact:0"
+        },
+        {
+          "source": "BootstrapManifest:0",
+          "field": "inputs",
+          "target": "Artifact:0"
+        },
+        {
+          "source": "BootstrapManifest:0",
+          "field": "profile",
+          "target": "DeploymentProfile:0"
+        },
+        {
+          "source": "BootstrapManifest:0",
+          "field": "trustRoot",
+          "target": "TrustRoot:0"
+        },
+        {
+          "source": "BootstrapManifest:0",
+          "field": "criteria",
+          "target": "CriterionSpecification:0"
+        },
+        {
+          "source": "Acceptance:0",
+          "field": "candidate",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "Acceptance:0",
+          "field": "assessor",
+          "target": "Principal:0"
+        },
+        {
+          "source": "Acceptance:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Acceptance:0",
+          "field": "trustRoot",
+          "target": "TrustRoot:0"
+        },
+        {
+          "source": "RecoveryPlan:0",
+          "field": "baseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "RecoveryPlan:0",
+          "field": "manifest",
+          "target": "BootstrapManifest:0"
+        },
+        {
+          "source": "RecoveryPlan:0",
+          "field": "procedures",
+          "target": "Procedure:0"
+        },
+        {
+          "source": "RecoveryPlan:0",
+          "field": "criteria",
+          "target": "CriterionSpecification:0"
+        },
+        {
+          "source": "RecoveryPlan:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Projection:0",
+          "field": "targetSystem",
+          "target": "ExternalReference:0"
+        },
+        {
+          "source": "Authority:0",
+          "field": "issuer",
+          "target": "Principal:0"
+        },
+        {
+          "source": "RoleDefinition:0",
+          "field": "referenceContract",
+          "target": "ReferenceContract:0"
+        },
+        {
+          "source": "RoleDefinition:1",
+          "field": "referenceContract",
+          "target": "ReferenceContract:0"
+        },
+        {
+          "source": "ReferenceContract:0",
+          "field": "target",
+          "target": "TypeDefinition:0"
+        },
+        {
+          "source": "Operation:0",
+          "field": "retryPolicy",
+          "target": "Policy:0"
+        },
+        {
+          "source": "ScopeAccess:0",
+          "field": "actions",
+          "target": "Action:0"
+        },
+        {
+          "source": "Observation:0",
+          "field": "context",
+          "target": "Context:0"
+        },
+        {
+          "source": "Observation:0",
+          "field": "baseline",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "EvidenceApplicability:0",
+          "field": "context",
+          "target": "Context:0"
+        },
+        {
+          "source": "Observation:0",
+          "field": "measurement",
+          "target": "Term:0"
+        },
+        {
+          "source": "Observation:0",
+          "field": "domain",
+          "target": "ValueDomain:0"
+        },
+        {
+          "source": "AdmissionProfile:0",
+          "field": "scope",
+          "target": "Scope:0"
+        },
+        {
+          "source": "AdmissionProfile:0",
+          "field": "exclusionPolicy",
+          "target": "Policy:0"
+        },
+        {
+          "source": "AdmissionClaim:0",
+          "field": "profile",
+          "target": "AdmissionProfile:0"
+        },
+        {
+          "source": "AdmissionClaim:0",
+          "field": "requirement",
+          "target": "Requirement:0"
+        },
+        {
+          "source": "AdmissionClaim:0",
+          "field": "criteria",
+          "target": "CriterionSpecification:0"
+        },
+        {
+          "source": "AssuranceWarrant:0",
+          "field": "claim",
+          "target": "AdmissionClaim:0"
+        },
+        {
+          "source": "AssuranceWarrant:0",
+          "field": "candidate",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "AssuranceWarrant:0",
+          "field": "context",
+          "target": "Context:0"
+        },
+        {
+          "source": "AssuranceWarrant:0",
+          "field": "artifacts",
+          "target": "Artifact:0"
+        },
+        {
+          "source": "AssuranceWarrant:0",
+          "field": "verifier",
+          "target": "Principal:0"
+        },
+        {
+          "source": "AssuranceWarrant:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "ExclusionDecision:0",
+          "field": "subject",
+          "target": "Control:0"
+        },
+        {
+          "source": "ExclusionDecision:0",
+          "field": "candidate",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "ExclusionDecision:0",
+          "field": "context",
+          "target": "Context:0"
+        },
+        {
+          "source": "ExclusionDecision:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "ExclusionDecision:0",
+          "field": "evidence",
+          "target": "Evidence:0"
+        },
+        {
+          "source": "CoverageAttestation:0",
+          "field": "profile",
+          "target": "AdmissionProfile:0"
+        },
+        {
+          "source": "CoverageAttestation:0",
+          "field": "candidate",
+          "target": "Baseline:0"
+        },
+        {
+          "source": "CoverageAttestation:0",
+          "field": "context",
+          "target": "Context:0"
+        },
+        {
+          "source": "CoverageAttestation:0",
+          "field": "attestor",
+          "target": "Principal:0"
+        },
+        {
+          "source": "CoverageAttestation:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "CoverageAttestation:0",
+          "field": "assessmentPopulation",
+          "target": "Completeness:0"
+        },
+        {
+          "source": "ClaimCoverage:0",
+          "field": "attestation",
+          "target": "CoverageAttestation:0"
+        },
+        {
+          "source": "ClaimCoverage:0",
+          "field": "claim",
+          "target": "AdmissionClaim:0"
+        },
+        {
+          "source": "CriterionCoverage:0",
+          "field": "claimCoverage",
+          "target": "ClaimCoverage:0"
+        },
+        {
+          "source": "CriterionCoverage:0",
+          "field": "specification",
+          "target": "CriterionSpecification:0"
+        },
+        {
+          "source": "LifecycleDimensionTemplate:0",
+          "field": "enumeration",
+          "target": "EnumerationDefinition:0"
+        },
+        {
+          "source": "Acceptance:0",
+          "field": "profile",
+          "target": "AdmissionProfile:0"
+        },
+        {
+          "source": "Acceptance:0",
+          "field": "context",
+          "target": "Context:0"
+        },
+        {
+          "source": "Assessment:0",
+          "field": "context",
+          "target": "Context:0"
+        },
+        {
+          "source": "ControlCoverage:0",
+          "field": "attestation",
+          "target": "CoverageAttestation:0"
+        },
+        {
+          "source": "ControlCoverage:0",
+          "field": "control",
+          "target": "Control:0"
+        },
+        {
+          "source": "AttributeDefinition:0",
+          "field": "occurrenceDomain",
+          "target": "ValueDomain:0"
+        },
+        {
+          "source": "Revision:0",
+          "field": "namespace",
+          "target": "Namespace:0"
+        },
+        {
+          "source": "Rule:0",
+          "field": "activeDomain",
+          "target": "Completeness:0"
+        },
+        {
+          "source": "Revocation:0",
+          "field": "authority",
+          "target": "Authority:0"
+        },
+        {
+          "source": "Signature:0",
+          "field": "subject",
+          "target": "TypedReference:0"
+        },
+        {
+          "source": "Verification:0",
+          "field": "procedure",
+          "target": "Procedure:0"
+        },
+        {
+          "source": "Verification:0",
+          "field": "resultArtifact",
+          "target": "Artifact:0"
+        },
+        {
+          "source": "Verification:0",
+          "field": "context",
+          "target": "Context:0"
+        }
+      ]
+    },
+    "errors": [],
+    "mutations": {
+      "deletions": [
+        {
+          "edge": {
+            "source": "Term:0",
+            "field": "namespace",
+            "target": "Namespace:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Package:0",
+            "field": "namespace",
+            "target": "Namespace:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Import:0",
+            "field": "owner",
+            "target": "Package:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Import:0",
+            "field": "target",
+            "target": "Package:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Schema:0",
+            "field": "package",
+            "target": "Package:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Schema:0",
+            "field": "rootType",
+            "target": "TypeDefinition:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "TypeDefinition:0",
+            "field": "term",
+            "target": "Term:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "AttributeDefinition:0",
+            "field": "owner",
+            "target": "TypeDefinition:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "AttributeDefinition:0",
+            "field": "domain",
+            "target": "ValueDomain:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RelationType:0",
+            "field": "type",
+            "target": "TypeDefinition:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RoleDefinition:0",
+            "field": "owner",
+            "target": "RelationType:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RoleDefinition:1",
+            "field": "owner",
+            "target": "RelationType:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RoleDefinition:0",
+            "field": "participantType",
+            "target": "TypeDefinition:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RoleDefinition:1",
+            "field": "participantType",
+            "target": "TypeDefinition:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "CardinalityConstraint:0",
+            "field": "relationType",
+            "target": "RelationType:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "CardinalityConstraint:0",
+            "field": "scope",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ExtensionProfile:0",
+            "field": "owner",
+            "target": "Package:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Baseline:0",
+            "field": "packages",
+            "target": "Package:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "BaselineMember:0",
+            "field": "baseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "BaselineMember:0",
+            "field": "revision",
+            "target": "Revision:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "BaselineMember:0",
+            "field": "partition",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Scope:0",
+            "field": "owner",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ScopeAssociation:0",
+            "field": "left",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ScopeAssociation:0",
+            "field": "right",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ScopeAssociation:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Context:0",
+            "field": "scope",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Instance:0",
+            "field": "type",
+            "target": "TypeDefinition:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Relation:0",
+            "field": "type",
+            "target": "RelationType:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RoleBinding:0",
+            "field": "owner",
+            "target": "Relation:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RoleBinding:1",
+            "field": "owner",
+            "target": "Relation:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RoleBinding:0",
+            "field": "role",
+            "target": "RoleDefinition:1"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RoleBinding:1",
+            "field": "role",
+            "target": "RoleDefinition:1"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RoleBinding:0",
+            "field": "participant",
+            "target": "TypedReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RoleBinding:1",
+            "field": "participant",
+            "target": "TypedReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Predicate:0",
+            "field": "term",
+            "target": "Term:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Proposition:0",
+            "field": "predicate",
+            "target": "Predicate:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Assertion:0",
+            "field": "proposition",
+            "target": "Proposition:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Assertion:0",
+            "field": "context",
+            "target": "Context:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Assertion:0",
+            "field": "assertedBy",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Assertion:0",
+            "field": "provenance",
+            "target": "Provenance:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Completeness:0",
+            "field": "baseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Completeness:0",
+            "field": "predicates",
+            "target": "Predicate:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Completeness:0",
+            "field": "scope",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Completeness:0",
+            "field": "attestor",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Completeness:0",
+            "field": "evidence",
+            "target": "Evidence:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "StateMachine:0",
+            "field": "subjectType",
+            "target": "TypeDefinition:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "StateDimension:0",
+            "field": "owner",
+            "target": "StateMachine:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "StateDimension:0",
+            "field": "initial",
+            "target": "State:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "State:0",
+            "field": "dimension",
+            "target": "StateDimension:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "StateSnapshot:0",
+            "field": "subject",
+            "target": "TypedReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "StateSnapshot:0",
+            "field": "machine",
+            "target": "StateMachine:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "StateSnapshot:0",
+            "field": "baseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "StateSnapshot:0",
+            "field": "states",
+            "target": "State:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "StateSnapshot:0",
+            "field": "context",
+            "target": "Context:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Transition:0",
+            "field": "dimension",
+            "target": "StateDimension:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Transition:0",
+            "field": "source",
+            "target": "State:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Transition:0",
+            "field": "target",
+            "target": "State:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Constraint:0",
+            "field": "scope",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Transformation:0",
+            "field": "subjectType",
+            "target": "TypeDefinition:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Transformation:0",
+            "field": "action",
+            "target": "Action:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Transformation:0",
+            "field": "policy",
+            "target": "Policy:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "IdentityBinding:0",
+            "field": "principal",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "IdentityBinding:0",
+            "field": "external",
+            "target": "ExternalReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Membership:0",
+            "field": "member",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Membership:0",
+            "field": "group",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Membership:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Action:0",
+            "field": "term",
+            "target": "Term:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Capability:0",
+            "field": "term",
+            "target": "Term:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Authority:0",
+            "field": "principal",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Authority:0",
+            "field": "actions",
+            "target": "Action:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Authority:0",
+            "field": "scope",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Delegation:0",
+            "field": "parentGrant",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Delegation:0",
+            "field": "childGrant",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Delegation:0",
+            "field": "delegator",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Delegation:0",
+            "field": "delegate",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Revocation:0",
+            "field": "target",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Revocation:0",
+            "field": "actor",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Policy:0",
+            "field": "scope",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Policy:0",
+            "field": "owner",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "TrustRoot:0",
+            "field": "anchor",
+            "target": "ExternalReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "TrustRoot:0",
+            "field": "custodian",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Requirement:0",
+            "field": "source",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Control:0",
+            "field": "term",
+            "target": "Term:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Observation:0",
+            "field": "subject",
+            "target": "TypedReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Observation:0",
+            "field": "observer",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Observation:0",
+            "field": "provenance",
+            "target": "Provenance:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ModelGap:0",
+            "field": "subject",
+            "target": "TypedReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ModelGap:0",
+            "field": "baseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Obligation:0",
+            "field": "subject",
+            "target": "TypedReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Obligation:0",
+            "field": "baseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Obligation:0",
+            "field": "ownerScope",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "OriginBinding:0",
+            "field": "obligation",
+            "target": "Obligation:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "OriginBinding:0",
+            "field": "origin",
+            "target": "ModelGap:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Criterion:0",
+            "field": "obligation",
+            "target": "Obligation:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Criterion:0",
+            "field": "procedures",
+            "target": "Procedure:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "CriterionSpecification:0",
+            "field": "owner",
+            "target": "BootstrapManifest:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Procedure:0",
+            "field": "input",
+            "target": "Schema:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Procedure:0",
+            "field": "capability",
+            "target": "Capability:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Procedure:0",
+            "field": "steps",
+            "target": "Artifact:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Procedure:0",
+            "field": "output",
+            "target": "Schema:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Procedure:0",
+            "field": "safetyScope",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Evidence:0",
+            "field": "subjects",
+            "target": "TypedReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Evidence:0",
+            "field": "procedure",
+            "target": "Procedure:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Evidence:0",
+            "field": "baseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Evidence:0",
+            "field": "environment",
+            "target": "Environment:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Evidence:0",
+            "field": "executor",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Evidence:0",
+            "field": "provenance",
+            "target": "Provenance:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Assessment:0",
+            "field": "criterion",
+            "target": "Criterion:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Assessment:0",
+            "field": "assessor",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Assessment:0",
+            "field": "baseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Assessment:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Satisfaction:0",
+            "field": "obligation",
+            "target": "Obligation:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Satisfaction:0",
+            "field": "baseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Satisfaction:0",
+            "field": "context",
+            "target": "Context:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Closure:0",
+            "field": "obligation",
+            "target": "Obligation:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Closure:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Exception:0",
+            "field": "subject",
+            "target": "Criterion:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Exception:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Activity:0",
+            "field": "actors",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Provenance:0",
+            "field": "activity",
+            "target": "Activity:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Provenance:0",
+            "field": "responsible",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Artifact:0",
+            "field": "provenance",
+            "target": "Provenance:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Integrity:0",
+            "field": "subject",
+            "target": "TypedReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Signature:0",
+            "field": "signer",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Signature:0",
+            "field": "key",
+            "target": "ExternalReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Verification:0",
+            "field": "integrity",
+            "target": "Integrity:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Verification:0",
+            "field": "verifier",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Verification:0",
+            "field": "trustRoot",
+            "target": "TrustRoot:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Operation:0",
+            "field": "actor",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Operation:0",
+            "field": "scope",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Operation:0",
+            "field": "action",
+            "target": "Action:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Attempt:0",
+            "field": "operation",
+            "target": "Operation:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Mutation:0",
+            "field": "operation",
+            "target": "Operation:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Mutation:0",
+            "field": "transformation",
+            "target": "Transformation:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Mutation:0",
+            "field": "actor",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Mutation:0",
+            "field": "expectedBaseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Mutation:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Mutation:0",
+            "field": "policy",
+            "target": "Policy:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Receipt:0",
+            "field": "attempt",
+            "target": "Attempt:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Receipt:0",
+            "field": "actor",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Event:0",
+            "field": "source",
+            "target": "Instance:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Event:0",
+            "field": "subject",
+            "target": "TypedReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Event:0",
+            "field": "payload",
+            "target": "Artifact:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Resource:0",
+            "field": "instance",
+            "target": "Instance:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Resource:0",
+            "field": "capabilities",
+            "target": "Capability:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Environment:0",
+            "field": "scope",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Lease:0",
+            "field": "resource",
+            "target": "Resource:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Lease:0",
+            "field": "holder",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Lease:0",
+            "field": "scope",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Lease:0",
+            "field": "renewalPolicy",
+            "target": "Policy:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Lease:0",
+            "field": "releasePolicy",
+            "target": "Policy:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Projection:0",
+            "field": "source",
+            "target": "TypedReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Projection:0",
+            "field": "sourceRevision",
+            "target": "Revision:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Migration:0",
+            "field": "from",
+            "target": "Schema:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Migration:0",
+            "field": "to",
+            "target": "Schema:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Migration:0",
+            "field": "mapping",
+            "target": "Artifact:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Envelope:0",
+            "field": "schemaPin",
+            "target": "Schema:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Envelope:0",
+            "field": "namespace",
+            "target": "Namespace:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Envelope:0",
+            "field": "scope",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "EvidenceApplicability:0",
+            "field": "evidence",
+            "target": "Evidence:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "EvidenceApplicability:0",
+            "field": "criterion",
+            "target": "Criterion:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "EvidenceApplicability:0",
+            "field": "baseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ScopeAccess:0",
+            "field": "source",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ScopeAccess:0",
+            "field": "target",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ScopeAccess:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Term:0",
+            "field": "declaringPackage",
+            "target": "Package:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "TypeDefinition:0",
+            "field": "declaringPackage",
+            "target": "Package:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Envelope:0",
+            "field": "declaringPackage",
+            "target": "Package:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "EnumerationDefinition:0",
+            "field": "term",
+            "target": "Term:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Completeness:0",
+            "field": "dataset",
+            "target": "TypedReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "PolicyRule:0",
+            "field": "owner",
+            "target": "Policy:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Mutation:0",
+            "field": "attempt",
+            "target": "Attempt:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "EvidenceApplicability:0",
+            "field": "assessor",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "EvidenceApplicability:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Criterion:0",
+            "field": "fidelity",
+            "target": "FidelityProfile:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Environment:0",
+            "field": "fidelity",
+            "target": "FidelityProfile:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "FidelityProfile:0",
+            "field": "subjectType",
+            "target": "TypeDefinition:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Lease:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Environment:0",
+            "field": "baseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Environment:0",
+            "field": "profile",
+            "target": "DeploymentProfile:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "DeploymentProfile:0",
+            "field": "term",
+            "target": "Term:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RealisationBinding:0",
+            "field": "subject",
+            "target": "TypedReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RealisationBinding:0",
+            "field": "baseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RealisationBinding:0",
+            "field": "implementation",
+            "target": "Artifact:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "DependencyBinding:0",
+            "field": "owner",
+            "target": "Artifact:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "DependencyBinding:0",
+            "field": "dependency",
+            "target": "Artifact:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "BootstrapManifest:0",
+            "field": "baseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "BootstrapManifest:0",
+            "field": "entrypoint",
+            "target": "Artifact:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "BootstrapManifest:0",
+            "field": "inputs",
+            "target": "Artifact:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "BootstrapManifest:0",
+            "field": "profile",
+            "target": "DeploymentProfile:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "BootstrapManifest:0",
+            "field": "trustRoot",
+            "target": "TrustRoot:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "BootstrapManifest:0",
+            "field": "criteria",
+            "target": "CriterionSpecification:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Acceptance:0",
+            "field": "candidate",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Acceptance:0",
+            "field": "assessor",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Acceptance:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Acceptance:0",
+            "field": "trustRoot",
+            "target": "TrustRoot:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RecoveryPlan:0",
+            "field": "baseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RecoveryPlan:0",
+            "field": "manifest",
+            "target": "BootstrapManifest:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RecoveryPlan:0",
+            "field": "procedures",
+            "target": "Procedure:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RecoveryPlan:0",
+            "field": "criteria",
+            "target": "CriterionSpecification:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RecoveryPlan:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Projection:0",
+            "field": "targetSystem",
+            "target": "ExternalReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Authority:0",
+            "field": "issuer",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RoleDefinition:0",
+            "field": "referenceContract",
+            "target": "ReferenceContract:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "RoleDefinition:1",
+            "field": "referenceContract",
+            "target": "ReferenceContract:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ReferenceContract:0",
+            "field": "target",
+            "target": "TypeDefinition:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Operation:0",
+            "field": "retryPolicy",
+            "target": "Policy:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ScopeAccess:0",
+            "field": "actions",
+            "target": "Action:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Observation:0",
+            "field": "context",
+            "target": "Context:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Observation:0",
+            "field": "baseline",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "EvidenceApplicability:0",
+            "field": "context",
+            "target": "Context:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Observation:0",
+            "field": "measurement",
+            "target": "Term:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Observation:0",
+            "field": "domain",
+            "target": "ValueDomain:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "AdmissionProfile:0",
+            "field": "scope",
+            "target": "Scope:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "AdmissionProfile:0",
+            "field": "exclusionPolicy",
+            "target": "Policy:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "AdmissionClaim:0",
+            "field": "profile",
+            "target": "AdmissionProfile:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "AdmissionClaim:0",
+            "field": "requirement",
+            "target": "Requirement:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "AdmissionClaim:0",
+            "field": "criteria",
+            "target": "CriterionSpecification:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "AssuranceWarrant:0",
+            "field": "claim",
+            "target": "AdmissionClaim:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "AssuranceWarrant:0",
+            "field": "candidate",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "AssuranceWarrant:0",
+            "field": "context",
+            "target": "Context:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "AssuranceWarrant:0",
+            "field": "artifacts",
+            "target": "Artifact:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "AssuranceWarrant:0",
+            "field": "verifier",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "AssuranceWarrant:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ExclusionDecision:0",
+            "field": "subject",
+            "target": "Control:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ExclusionDecision:0",
+            "field": "candidate",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ExclusionDecision:0",
+            "field": "context",
+            "target": "Context:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ExclusionDecision:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ExclusionDecision:0",
+            "field": "evidence",
+            "target": "Evidence:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "CoverageAttestation:0",
+            "field": "profile",
+            "target": "AdmissionProfile:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "CoverageAttestation:0",
+            "field": "candidate",
+            "target": "Baseline:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "CoverageAttestation:0",
+            "field": "context",
+            "target": "Context:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "CoverageAttestation:0",
+            "field": "attestor",
+            "target": "Principal:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "CoverageAttestation:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "CoverageAttestation:0",
+            "field": "assessmentPopulation",
+            "target": "Completeness:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ClaimCoverage:0",
+            "field": "attestation",
+            "target": "CoverageAttestation:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ClaimCoverage:0",
+            "field": "claim",
+            "target": "AdmissionClaim:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "CriterionCoverage:0",
+            "field": "claimCoverage",
+            "target": "ClaimCoverage:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "CriterionCoverage:0",
+            "field": "specification",
+            "target": "CriterionSpecification:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "LifecycleDimensionTemplate:0",
+            "field": "enumeration",
+            "target": "EnumerationDefinition:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Acceptance:0",
+            "field": "profile",
+            "target": "AdmissionProfile:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Acceptance:0",
+            "field": "context",
+            "target": "Context:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Assessment:0",
+            "field": "context",
+            "target": "Context:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ControlCoverage:0",
+            "field": "attestation",
+            "target": "CoverageAttestation:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "ControlCoverage:0",
+            "field": "control",
+            "target": "Control:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "AttributeDefinition:0",
+            "field": "occurrenceDomain",
+            "target": "ValueDomain:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Revision:0",
+            "field": "namespace",
+            "target": "Namespace:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Rule:0",
+            "field": "activeDomain",
+            "target": "Completeness:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Revocation:0",
+            "field": "authority",
+            "target": "Authority:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Signature:0",
+            "field": "subject",
+            "target": "TypedReference:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Verification:0",
+            "field": "procedure",
+            "target": "Procedure:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Verification:0",
+            "field": "resultArtifact",
+            "target": "Artifact:0"
+          },
+          "rejected": true
+        },
+        {
+          "edge": {
+            "source": "Verification:0",
+            "field": "context",
+            "target": "Context:0"
+          },
+          "rejected": true
+        }
+      ],
+      "absent": [
+        {
+          "node": "Namespace:0",
+          "rejected": true
+        },
+        {
+          "node": "Term:0",
+          "rejected": true
+        },
+        {
+          "node": "Package:0",
+          "rejected": true
+        },
+        {
+          "node": "Import:0",
+          "rejected": true
+        },
+        {
+          "node": "Schema:0",
+          "rejected": true
+        },
+        {
+          "node": "TypeDefinition:0",
+          "rejected": true
+        },
+        {
+          "node": "AttributeDefinition:0",
+          "rejected": true
+        },
+        {
+          "node": "ValueDomain:0",
+          "rejected": true
+        },
+        {
+          "node": "Unit:0",
+          "rejected": true
+        },
+        {
+          "node": "RelationType:0",
+          "rejected": true
+        },
+        {
+          "node": "RoleDefinition:0",
+          "rejected": true
+        },
+        {
+          "node": "RoleDefinition:1",
+          "rejected": true
+        },
+        {
+          "node": "CardinalityConstraint:0",
+          "rejected": true
+        },
+        {
+          "node": "ExtensionProfile:0",
+          "rejected": true
+        },
+        {
+          "node": "Revision:0",
+          "rejected": true
+        },
+        {
+          "node": "Baseline:0",
+          "rejected": true
+        },
+        {
+          "node": "BaselineMember:0",
+          "rejected": true
+        },
+        {
+          "node": "Scope:0",
+          "rejected": true
+        },
+        {
+          "node": "ScopeAssociation:0",
+          "rejected": true
+        },
+        {
+          "node": "Context:0",
+          "rejected": true
+        },
+        {
+          "node": "Instance:0",
+          "rejected": true
+        },
+        {
+          "node": "Relation:0",
+          "rejected": true
+        },
+        {
+          "node": "RoleBinding:0",
+          "rejected": true
+        },
+        {
+          "node": "RoleBinding:1",
+          "rejected": true
+        },
+        {
+          "node": "Predicate:0",
+          "rejected": true
+        },
+        {
+          "node": "Proposition:0",
+          "rejected": true
+        },
+        {
+          "node": "Assertion:0",
+          "rejected": true
+        },
+        {
+          "node": "Completeness:0",
+          "rejected": true
+        },
+        {
+          "node": "StateMachine:0",
+          "rejected": true
+        },
+        {
+          "node": "StateDimension:0",
+          "rejected": true
+        },
+        {
+          "node": "State:0",
+          "rejected": true
+        },
+        {
+          "node": "StateSnapshot:0",
+          "rejected": true
+        },
+        {
+          "node": "Transition:0",
+          "rejected": true
+        },
+        {
+          "node": "Constraint:0",
+          "rejected": true
+        },
+        {
+          "node": "Rule:0",
+          "rejected": true
+        },
+        {
+          "node": "Transformation:0",
+          "rejected": true
+        },
+        {
+          "node": "Principal:0",
+          "rejected": true
+        },
+        {
+          "node": "ExternalReference:0",
+          "rejected": true
+        },
+        {
+          "node": "IdentityBinding:0",
+          "rejected": true
+        },
+        {
+          "node": "Membership:0",
+          "rejected": true
+        },
+        {
+          "node": "Action:0",
+          "rejected": true
+        },
+        {
+          "node": "Capability:0",
+          "rejected": true
+        },
+        {
+          "node": "Authority:0",
+          "rejected": true
+        },
+        {
+          "node": "Delegation:0",
+          "rejected": true
+        },
+        {
+          "node": "Revocation:0",
+          "rejected": true
+        },
+        {
+          "node": "Policy:0",
+          "rejected": true
+        },
+        {
+          "node": "TrustRoot:0",
+          "rejected": true
+        },
+        {
+          "node": "Requirement:0",
+          "rejected": true
+        },
+        {
+          "node": "Control:0",
+          "rejected": true
+        },
+        {
+          "node": "Observation:0",
+          "rejected": true
+        },
+        {
+          "node": "ModelGap:0",
+          "rejected": true
+        },
+        {
+          "node": "Obligation:0",
+          "rejected": true
+        },
+        {
+          "node": "OriginBinding:0",
+          "rejected": true
+        },
+        {
+          "node": "Criterion:0",
+          "rejected": true
+        },
+        {
+          "node": "CriterionSpecification:0",
+          "rejected": true
+        },
+        {
+          "node": "Procedure:0",
+          "rejected": true
+        },
+        {
+          "node": "Evidence:0",
+          "rejected": true
+        },
+        {
+          "node": "Assessment:0",
+          "rejected": true
+        },
+        {
+          "node": "Satisfaction:0",
+          "rejected": true
+        },
+        {
+          "node": "Closure:0",
+          "rejected": true
+        },
+        {
+          "node": "Exception:0",
+          "rejected": true
+        },
+        {
+          "node": "Activity:0",
+          "rejected": true
+        },
+        {
+          "node": "Provenance:0",
+          "rejected": true
+        },
+        {
+          "node": "Artifact:0",
+          "rejected": true
+        },
+        {
+          "node": "Integrity:0",
+          "rejected": true
+        },
+        {
+          "node": "Signature:0",
+          "rejected": true
+        },
+        {
+          "node": "Verification:0",
+          "rejected": true
+        },
+        {
+          "node": "Operation:0",
+          "rejected": true
+        },
+        {
+          "node": "Attempt:0",
+          "rejected": true
+        },
+        {
+          "node": "Mutation:0",
+          "rejected": true
+        },
+        {
+          "node": "Receipt:0",
+          "rejected": true
+        },
+        {
+          "node": "Event:0",
+          "rejected": true
+        },
+        {
+          "node": "Resource:0",
+          "rejected": true
+        },
+        {
+          "node": "Environment:0",
+          "rejected": true
+        },
+        {
+          "node": "Lease:0",
+          "rejected": true
+        },
+        {
+          "node": "Projection:0",
+          "rejected": true
+        },
+        {
+          "node": "Migration:0",
+          "rejected": true
+        },
+        {
+          "node": "Envelope:0",
+          "rejected": true
+        },
+        {
+          "node": "EvidenceApplicability:0",
+          "rejected": true
+        },
+        {
+          "node": "ScopeAccess:0",
+          "rejected": true
+        },
+        {
+          "node": "EnumerationDefinition:0",
+          "rejected": true
+        },
+        {
+          "node": "PolicyRule:0",
+          "rejected": true
+        },
+        {
+          "node": "FidelityProfile:0",
+          "rejected": true
+        },
+        {
+          "node": "DeploymentProfile:0",
+          "rejected": true
+        },
+        {
+          "node": "RealisationBinding:0",
+          "rejected": true
+        },
+        {
+          "node": "DependencyBinding:0",
+          "rejected": true
+        },
+        {
+          "node": "BootstrapManifest:0",
+          "rejected": true
+        },
+        {
+          "node": "Acceptance:0",
+          "rejected": true
+        },
+        {
+          "node": "RecoveryPlan:0",
+          "rejected": true
+        },
+        {
+          "node": "ReferenceContract:0",
+          "rejected": true
+        },
+        {
+          "node": "AdmissionProfile:0",
+          "rejected": true
+        },
+        {
+          "node": "AdmissionClaim:0",
+          "rejected": true
+        },
+        {
+          "node": "AssuranceWarrant:0",
+          "rejected": true
+        },
+        {
+          "node": "ExclusionDecision:0",
+          "rejected": true
+        },
+        {
+          "node": "CoverageAttestation:0",
+          "rejected": true
+        },
+        {
+          "node": "ClaimCoverage:0",
+          "rejected": true
+        },
+        {
+          "node": "CriterionCoverage:0",
+          "rejected": true
+        },
+        {
+          "node": "LifecycleDimensionTemplate:0",
+          "rejected": true
+        },
+        {
+          "node": "ControlCoverage:0",
+          "rejected": true
+        },
+        {
+          "node": "TypedReference:0",
+          "rejected": true
+        }
+      ]
+    },
+    "projectionTheorem": "For finite simple typed incidence graphs with unique node IDs, encode lists every node and every outgoing field/target pair. Decode reconstructs each original node and edge exactly once. Thus decode(encode(G))=G modulo ordering, by elementwise identity. This is a conditional mathematical derivation for this fragment, not a machine-checked whole-model equivalence."
+  }
+}
