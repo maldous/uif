@@ -18,6 +18,7 @@ from .stokowski_cloudflare.ordinary_owner_dispatch import mount_workspace_intake
 from .stokowski_cloudflare.ordinary_owner_transport import _ADMISSION, owner_ingress
 from .stokowski_cloudflare.ordinary_provisioning_caller import ReviewedOrdinaryWorkspace
 from .stokowski_cloudflare.ordinary_workspace_transport import bind_native_workspace_read_ingress
+from .stokowski_cloudflare.ordinary_native_evidence_transport import bind_native_publisher_source_ingress
 from .stokowski_control_writable_provision import (
     ReviewedWritableControlPlan, bind_control_writable_provision,
 )
@@ -96,7 +97,7 @@ def bind_enrolled_foo_writable_control(*, material, read_approved_plan, pin_appr
 def bind_enrolled_foo_writable_workspace_ports(*, native_uid, control_uid, release_sha256,
                                                journal_root, workspace_roots, read_author_plan,
                                                pin_author_plan, ordinary_resolve, evidence_ingress=None,
-                                               root_publisher_read=False):
+                                               root_publisher_read=False, publisher_source=None):
     """Use the existing Native prepare/read protocol and preserve ordinary callers.
 
     The launcher replaces only its workspace and workspace-read handlers with
@@ -108,6 +109,7 @@ def bind_enrolled_foo_writable_workspace_ports(*, native_uid, control_uid, relea
     require(
         "UIF" in roots and isinstance(journal_root, Path) and journal_root.is_absolute()
         and type(root_publisher_read) is bool
+        and (publisher_source is None or root_publisher_read and callable(publisher_source))
         and all(callable(port) for port in (read_author_plan, pin_author_plan, ordinary_resolve)),
         "writable_foo_workspace_mount",
     )
@@ -158,7 +160,8 @@ def bind_enrolled_foo_writable_workspace_ports(*, native_uid, control_uid, relea
             classify_absence=True, resolve_reviewed=publisher_resolve)
         publisher_read = bind_native_workspace_read_ingress(
             native_uid=native_uid, control_uid=0, release_sha256=release_sha256,
-            resolve_reviewed=publisher_resolve, observe_native=publisher_observe)
+            resolve_reviewed=publisher_resolve, observe_native=publisher_observe,
+            evidence_ingress=publisher_source)
 
         def read(connection):
             with connection:
@@ -210,7 +213,10 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
             journal_root=journal_root, workspace_roots=workspace_roots,
             read_author_plan=policy.read_plan, pin_author_plan=policy.read_pin,
             ordinary_resolve=ordinary_resolve, evidence_ingress=evidence_ingress,
-            **({"root_publisher_read": True} if root_publisher_read else {}),
+            **({"root_publisher_read": True, "publisher_source":
+                bind_native_publisher_source_ingress(native_uid=native_uid,
+                    release_sha256=release_sha256, observe_source=observe_source)}
+               if root_publisher_read else {}),
         )
 
     def installer(*, root, native_uid, read_control_original, observe_native_placement):

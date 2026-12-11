@@ -174,8 +174,10 @@ stage-policy, and retained-original readers to Control's ordinary entry point.
 Control attaches the shared-plan handlers after constructing the existing
 binding, retaining its settled-result and recovery behavior. The admission
 publisher entry point reads the same pin and takes exactly one inherited
-systemd listener. Its enrolled source observer must be supplied by its
-protected startup source; the publisher must not execute checkout Git as root.
+systemd listener. By default its source checks use the enrolled Native reader: the root client can
+read only exact, protected UIF `develop` source records and cannot use Control's
+other evidence operations. Native checks the current remote and verified bundle
+under its own identity; the publisher does not execute checkout Git as root.
 Use `tools/delivery/render_foo_admission_publisher_units.py` to render the
 detached socket, service and entry script. The socket admits the enrolled
 Control UID and the service checks notification identity again. The entry

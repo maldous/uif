@@ -37,10 +37,10 @@ def render(*, config, configuration_path, configuration_sha256,
         "    parser.add_argument('--' + name, required=True)\n"
         "args = parser.parse_args()\n"
         "inputs = _load_site_inputs(args.site, args.site_sha256)()\n"
-        "require(type(inputs) is dict and set(inputs) == {'observe_source'}, 'foo_publisher_site_inputs')\n"
+        "require(type(inputs) is dict and set(inputs) <= {'observe_source'}, 'foo_publisher_site_inputs')\n"
         "asyncio.run(run_foo_configured_admission_publisher(\n"
         "    configuration_path=Path(args.configuration), configuration_sha256=args.configuration_sha256,\n"
-        "    observe_source=inputs['observe_source']))\n"
+        "    observe_source=inputs.get('observe_source')))\n"
     )
     socket_unit = (
         "[Unit]\nDescription=UIF normal admission Publisher listener\n\n"

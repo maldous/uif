@@ -101,3 +101,37 @@ class NativeEvidenceBatchWireTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PublisherSourceTransportTest(unittest.TestCase):
+    def test_only_exact_canonical_source_is_allowed_for_root(self):
+        from dataclasses import replace
+        from pathlib import Path
+        from uif.stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinarySource
+        release = 'a' * 64
+        source = SourcePin('maldous/uif', 'develop', 'b'*40, 'c'*40, 'd'*40)
+        good = CurrentOrdinarySource(source, source.base, Path('/protected/bundle'), 'e'*64)
+        reader = Mock(return_value=good)
+        handler = transport.bind_native_publisher_source_ingress(native_uid=1000,
+            release_sha256=release, observe_source=reader)
+        sock = Mock(family=socket.AF_UNIX, type=socket.SOCK_STREAM)
+        with (patch.object(transport.os, 'geteuid', return_value=1000),
+              patch.object(transport, '_peer_equals') as peer):
+            raw = transport._request(release, 'source', source)
+            record = decode(raw)
+            self.assertTrue(handler(sock, raw, record))
+            peer.assert_called_once_with(sock, 0)
+            sock.sendall.assert_called_once_with(transport._reply(raw, 'source', good))
+            reader.assert_called_once_with(source)
+            for wrong in (record | {'kind': 'candidate'}, record | {'release_sha256': 'f'*64}):
+                with self.assertRaisesRegex(Hold, 'foo_publisher_source_request'):
+                    handler(sock, raw, wrong)
+            wrong_source = replace(source, repository='maldous/offmenu')
+            other = transport._request(release, 'source', wrong_source)
+            with self.assertRaisesRegex(Hold, 'foo_publisher_source_scope'):
+                handler(sock, other, decode(other))
+            self.assertEqual(reader.call_count, 1)
+            reader.return_value = replace(good, current_develop='f'*40)
+            with self.assertRaisesRegex(Hold, 'foo_publisher_source_observation'):
+                handler(sock, raw, record)
+            self.assertEqual(sock.sendall.call_count, 1)

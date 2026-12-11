@@ -387,6 +387,51 @@ def bind_native_control_evidence_client(*, endpoint, control_uid, release_sha256
             lambda source: read('source', source))
 
 
+def _publisher_source_allowed(source):
+    require(type(source) is SourcePin and source.repository == 'maldous/uif'
+            and source.branch == 'develop', 'foo_publisher_source_scope')
+
+
+def bind_native_publisher_source_ingress(*, native_uid, release_sha256, observe_source):
+    """Read one canonical UIF source for the root publisher; no other evidence RPC."""
+    release = pinned_sha(release_sha256)
+    require(_uid(native_uid) > 0 and callable(observe_source), 'foo_publisher_source_binding')
+
+    def receive(sock, raw, record):
+        if type(record) is not dict or record.get('schema') != _SCHEMA:
+            return False
+        require(os.geteuid() == native_uid and sock.family == socket.AF_UNIX
+                and sock.type == socket.SOCK_STREAM, 'foo_publisher_source_role')
+        _peer_equals(sock, 0)
+        require(set(record) == {'schema', 'release_sha256', 'kind', 'source'}
+                and record.get('kind') == 'source' and record.get('release_sha256') == release,
+                'foo_publisher_source_request')
+        source = _source(record['source'])
+        _publisher_source_allowed(source)
+        require(raw == _request(release, 'source', source), 'foo_publisher_source_request')
+        result = observe_source(source)
+        require(type(result) is CurrentOrdinarySource and result.source == source
+                and result.current_develop == source.base,
+                'foo_publisher_source_observation')
+        sock.sendall(_reply(raw, 'source', result))
+        return True
+
+    return receive
+
+
+def bind_native_publisher_source_client(*, endpoint, release_sha256):
+    _, _, read = bind_native_control_evidence_client(endpoint=endpoint, control_uid=0,
+                                                    release_sha256=release_sha256, timeout=20)
+
+    def observe(source):
+        _publisher_source_allowed(source)
+        result = read(source)
+        require(result.current_develop == source.base, 'foo_publisher_source_observation')
+        return result
+
+    return observe
+
+
 def bind_native_raw_candidate_client(*, endpoint, control_uid, release_sha256, timeout=5):
     """Read one raw Native candidate observation without a policy approval."""
     release = pinned_sha(release_sha256)
