@@ -557,6 +557,14 @@ class NativeComposition:
         from ..stokowski_normal_delivery_native import install
         return install(self, owner, issue, None, proof)
 
+    def install_normal_release_events(self, events):
+        """Attach the selected Native delivery site's release event journal."""
+        from ..stokowski_foo_release_events import FooNativeReleaseEvents
+        require(type(events) is FooNativeReleaseEvents and getattr(self, '_foo_release_events', None) is None,
+                'normal_delivery_release_event_binding')
+        self._foo_release_events = events
+        return events.subscribe
+
     def install_normal_delivery_reader(self, reader):
         require(callable(reader) and not asyncio.iscoroutinefunction(reader)
                 and not asyncio.iscoroutinefunction(getattr(reader, '__call__', None))
@@ -2221,6 +2229,12 @@ class NativeComposition:
             await asyncio.to_thread(self.receive_late_completions, native_owner)
         except (OSError, Hold):
             logger.warning('Native shared completion observation unavailable')
+        events = getattr(self, '_foo_release_events', None)
+        if events is not None:
+            try:
+                await events.reconcile(native_owner)
+            except (OSError, Hold):
+                logger.warning('Native retained release notifications unavailable')
         if getattr(self, '_source_free_terminal', None) is not None:
             try:
                 await self._source_free_terminal.reconcile(native_owner)
@@ -2323,6 +2337,20 @@ class NativeComposition:
         pending = directory / (key + '.settled')
         complete = directory / (key + '.released')
         if complete.exists():
+            issue_id = grant.scope.key.issue_id
+            if getattr(self, '_foo_release_events', None) is not None and issue_id in self._normal_deliveries:
+                # Release already committed. Retry only the retirement side
+                # of its exact original; never submit release again here.
+                from ..effect_authority import ReleaseReceipt
+                from ..shared_issue_coordinator import _fence
+                from ..stokowski_normal_delivery_native import retire
+                with _handoff_directory(directory) as fd:
+                    raw = _retained_handoff_bytes(fd, complete.name, 8192)
+                value = decode(raw, limit=8192)
+                completion = value['completion']
+                receipt = ReleaseReceipt(value['request_kind'], value['request_id'], value['request_sha256'],
+                    Completion(_fence(completion['fence']), completion['accepted'], completion['receipt_sha256']))
+                retire(self, issue_id, receipt)
             return
         historical = directory / (key + '.historical-read-only-completion')
         if historical.exists() or historical.is_symlink():

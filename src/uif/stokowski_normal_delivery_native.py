@@ -143,6 +143,9 @@ def retire(composition, issue_id, receipt):
             'normal_delivery_release_unverified')
     _retain_handoff_original(proof.workspace / '.git/uif-original-effects',
         request.request_id + '.normal-delivery-retired', wire(asdict(receipt)), 16384)
+    events = getattr(composition, '_foo_release_events', None)
+    if events is not None:
+        events.record_retired(proof, receipt)
     require(composition._normal_deliveries.get(issue_id) == entry, 'normal_delivery_proof_changed')
     with composition._normal_delivery_lock:
         require(composition._normal_deliveries.get(issue_id) == entry, 'normal_delivery_proof_changed')

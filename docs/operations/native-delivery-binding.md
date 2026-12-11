@@ -144,6 +144,15 @@ only after the existing terminal port is mounted. The enrolled release source
 owns durable replay, and the source owner owns refresh originals; the
 consumer's Boolean reports a new scheduler wake, not a durable receipt.
 
+For the existing Native retirement path, use
+`NativeComposition.install_normal_release_events` with the protected
+`FooNativeReleaseEvents` journal, and use its returned subscription method.
+Native records a notification only after independently observing the original
+authority release; after restart the existing reconciliation delivers the
+pending notice. The consumer still verifies release and source readback.
+If the release is already recorded locally but retirement is incomplete,
+re-observe that release and resume retirement without sending it again.
+
 ### Reproducing the joined qualification
 
 From the UIF checkout on Foo, run the following with the project's Python

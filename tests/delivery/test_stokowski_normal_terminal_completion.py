@@ -139,3 +139,88 @@ class RefillReleaseObservationTests(unittest.IsolatedAsyncioTestCase):
   self.assertEqual(actions, ["refresh", "observe current develop", "wake existing scanner"])
   self.assertFalse(await callbacks[0](original))
   self.assertEqual(actions.count("wake existing scanner"), 1)
+
+
+class DurableNativeReleaseEventTests(unittest.IsolatedAsyncioTestCase):
+ async def test_verified_retirement_notifies_once_and_survives_restart(self):
+  from threading import RLock
+  from unittest.mock import AsyncMock
+  from uif.effect_authority import Completion, ReleaseRequest, ReleaseReceipt, transition_request_sha256
+  from uif.stokowski_foo_release_events import FooNativeReleaseEvents
+  from uif.stokowski_normal_delivery_native import retire
+
+  x = Fixture()
+  x.setup(self)
+  root = Path(self.enterContext(TemporaryDirectory()))
+  workspace = root / "work"
+  (workspace / ".git").mkdir(parents=True, mode=0o700)
+  proof = replace(x.proof, workspace=workspace)
+  terminal = NativeTerminalOriginal(**x.capture["terminal_original"])
+  row = {"phase": "complete", "terminal_retired": True, "state": "publish",
+         "native_terminal_original": asdict(terminal)}
+  publication = NS(read=Mock(return_value=row))
+  events = FooNativeReleaseEvents(root / "events", publication)
+  completion = Completion(proof.claim.lease.fence, True, normal_terminal_completion_sha256(x.capture))
+  request = ReleaseRequest(x.f.native, completion, digest({"release": asdict(completion)}))
+  release = ReleaseReceipt(request.kind, request.request_id, transition_request_sha256(request), completion)
+  observe = Mock(return_value=None)
+  comp = NS(_normal_deliveries={terminal.issue_id: (proof,)}, _normal_delivery_lock=RLock(),
+            _foo_release_events=events, remote=NS(historical_release_request=Mock(return_value=request),
+                                                  observe_release_in_realm=observe))
+  with self.assertRaises(Hold):
+   retire(comp, terminal.issue_id, release)
+  self.assertFalse((root / "events").exists())
+
+  observe.return_value = release
+  retire(comp, terminal.issue_id, release)
+  self.assertEqual(comp._normal_deliveries, {})
+  self.assertTrue((root / "events" / (terminal.operation + ".notice")).is_file())
+  # Simulate process loss after retirement but before notification.
+  replay = FooNativeReleaseEvents(root / "events", publication)
+  delivered = AsyncMock(side_effect=[False, True])
+  replay.subscribe(delivered)
+  pool = NS(is_paused=Mock(return_value=True))
+  owner = NS(project_name="UIF", pool=pool)
+  await replay.reconcile(owner)
+  delivered.assert_not_called()
+  pool.is_paused.return_value = False
+  await replay.reconcile(owner)
+  await replay.reconcile(owner)
+  await replay.reconcile(owner)
+  self.assertEqual(delivered.await_count, 2)
+  self.assertTrue(all(call.args == (terminal.operation,) for call in delivered.await_args_list))
+  self.assertTrue((root / "events" / (terminal.operation + ".delivered")).is_file())
+
+ async def test_local_release_receipt_recovers_notice_without_resubmitting_release(self):
+  from contextvars import ContextVar
+  from threading import RLock
+  from uif.effect_authority import Completion, ReleaseRequest, ReleaseReceipt, transition_request_sha256
+  from uif.handoff_store import wire
+  from uif.stokowski_cloudflare.native_composition import NativeComposition
+  from uif.stokowski_foo_release_events import FooNativeReleaseEvents
+
+  x = Fixture()
+  x.setup(self)
+  root = Path(self.enterContext(TemporaryDirectory()))
+  workspace = root / "work"
+  directory = workspace / ".git" / "uif-original-effects"
+  directory.mkdir(parents=True, mode=0o700)
+  proof = replace(x.proof, workspace=workspace)
+  original = NativeTerminalOriginal(**x.capture["terminal_original"])
+  notice = {"phase": "complete", "terminal_retired": True, "state": "publish",
+            "native_terminal_original": asdict(original)}
+  completion = Completion(proof.claim.lease.fence, True, normal_terminal_completion_sha256(x.capture))
+  request = ReleaseRequest(x.f.native, completion, digest({"release": asdict(completion)}))
+  release = ReleaseReceipt(request.kind, request.request_id, transition_request_sha256(request), completion)
+  (directory / (request.request_id + ".released")).write_bytes(wire(asdict(release)))
+  (directory / (request.request_id + ".released")).chmod(0o600)
+  remote = NS(identity=x.f.native, historical_release_request=Mock(return_value=request),
+              observe_release_in_realm=Mock(return_value=release), release=Mock())
+  comp = NS(remote=remote, _recipient_execution=ContextVar("recipient", default=None),
+            _normal_deliveries={original.issue_id: (proof,)}, _normal_delivery_lock=RLock(),
+            _foo_release_events=FooNativeReleaseEvents(root / "events", NS(read=Mock(return_value=notice))))
+  grant = NS(scope=proof.assignment.scope, claim=Mock(return_value=request))
+  NativeComposition.try_release(comp, grant, workspace)
+  remote.release.assert_not_called()
+  remote.observe_release_in_realm.assert_called_once_with(request, proof.installation_sha256)
+  self.assertTrue((root / "events" / (original.operation + ".notice")).is_file())
