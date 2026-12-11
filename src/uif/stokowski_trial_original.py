@@ -39,8 +39,29 @@ def retain_trial_original(orchestrator, publication, *, issue_id, workspace, sco
 
 
 def retain_dynamic_ordinary_original(orchestrator, publication, binding):
-    """Consume only the scoped selection inherited by the Native worker."""
-    _retain_author_original(orchestrator, publication, binding, field=ORDINARY_FIELD, dynamic=True)
+    """Use one owning save for the exact Author selection or retained original."""
+    owner_type = orchestrator.Orchestrator
+    current = owner_type._save_settlement
+    selectors = getattr(current, "_uif_ordinary_original_selectors", None)
+    if selectors is not None:
+        selectors.append(binding)
+        return
+
+    selectors = [binding]
+
+    def selected(owner, issue, record):
+        rows = [row for reader in selectors if (row := reader(owner, issue, record)) is not None]
+        exact = [row for row in rows if row[2] is not None and row[3] is not None]
+        if exact:
+            if any(row != exact[0] for row in exact):
+                raise Unavailable("Ordinary author original has conflicting enrolled owners")
+            return exact[0]
+        # A recovery-only selection carries the previous record but never
+        # authorizes a new send or a replacement after an uncertain outcome.
+        return rows[0] if rows else None
+
+    _retain_author_original(orchestrator, publication, selected, field=ORDINARY_FIELD, dynamic=True)
+    owner_type._save_settlement._uif_ordinary_original_selectors = selectors
 
 
 def _retain_author_original(orchestrator, publication, binding, *, field, dynamic=False):
