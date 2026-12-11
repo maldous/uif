@@ -26,6 +26,7 @@ from .stokowski_native_git_publisher import NativeGitPublisherSender, register_n
 from .stokowski_native_provider_runner import NativeReviewReservation, NativeStage, ReservedSender
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
 from .stokowski_native_terminal_settlement import ProtectedNativeTerminalPort
+from .stokowski_foo_refill import FooReleaseRefill
 from .stokowski_uif1359_composition import native_review_context
 from .stokowski_dynamic_roster import EnrolledModelSource, ProviderEnrollment, QualifiedModel, QualifiedModelRoster
 from .quota_handoff import FRESH_SECONDS, SHA
@@ -71,6 +72,7 @@ class FooDeliveryPorts:
     publisher: FooGitPublisher | None = None
     terminal: ProtectedNativeTerminalPort | None = None
     reviewer_sources: tuple[FooDynamicReviewer, ...] = ()
+    refill: FooReleaseRefill | None = None
 
 
 def _selected(stage, choice, route):

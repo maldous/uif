@@ -133,11 +133,26 @@ def bind_mixed_routing(release: MixedRoutingRelease):
         if type(release.delivery_ports) is not FooDeliveryPorts:
             raise ValueError("Expected protected independent delivery ports")
 
+        ports = release.delivery_ports
+        mount_refill = None
+        if ports.refill is not None:
+            from .stokowski_foo_refill import prepare_foo_release_refill
+            if (ports.terminal is None or type(release.observe_owner) is not OrdinaryRouteOwner
+                    or release.native_managed_projects != frozenset({"UIF"})
+                    or release.observe_owner.repository != "maldous/uif"):
+                raise ValueError("Release refill requires the enrolled UIF terminal owner")
+            mount_refill = prepare_foo_release_refill(
+                ports.refill, project="UIF", repository=release.observe_owner.repository,
+            )
+
         def install_delivery(orchestrator, publication):
             prepared = compose_foo_delivery_release(
-                replace(release, delivery_ports=None), publication, release.delivery_ports,
+                replace(release, delivery_ports=None), publication, ports,
             )
-            return bind_mixed_routing(prepared)(orchestrator, publication)
+            installed = bind_mixed_routing(prepared)(orchestrator, publication)
+            if mount_refill is not None:
+                mount_refill()
+            return installed
 
         return install_delivery
     discovery = release.discovery

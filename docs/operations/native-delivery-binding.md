@@ -131,6 +131,12 @@ authenticated witness to the existing refill handler and the enrolled source
 owner; do not carry forward the old static issue list or tick wrapper. The
 observer does not release a claim, publish a plan, or call a model.
 
+An enrolled normal delivery site may supply `FooReleaseRefill` in its
+`FooDeliveryPorts`. The selected launcher binds the async release consumer
+only after the existing terminal port is mounted. The enrolled release source
+owns durable replay, and the source owner owns refresh originals; the
+consumer's Boolean reports a new scheduler wake, not a durable receipt.
+
 ### Reproducing the joined qualification
 
 From the UIF checkout on Foo, run the following with the project's Python

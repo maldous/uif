@@ -92,3 +92,50 @@ class RefillReleaseObservationTests(unittest.IsolatedAsyncioTestCase):
   with self.assertRaises(Hold):
    await read("f"*64)
   observe.assert_not_called()
+
+ async def test_owner_event_refreshes_before_waking_existing_intake(self):
+  from unittest.mock import AsyncMock
+  from uif.effect_authority import ReleaseRequest, ReleaseReceipt, SourcePin, transition_request_sha256
+  from uif.stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinarySource
+  from uif.stokowski_foo_refill import FooReleaseRefill, RefillSourceReceipt, prepare_foo_release_refill
+
+  capture, proof = self.x.capture, self.proof
+  callbacks, actions, journal = [], [], {}
+  head = "2"*40
+  pin = SourcePin("maldous/uif", "develop", head, head, "3"*40)
+  authority_released = False
+
+  def release_request(completion):
+   return ReleaseRequest(self.x.f.native, completion, digest({"release": asdict(completion)}))
+
+  def release_original(request, realm):
+   self.assertEqual(realm, proof.installation_sha256)
+   if authority_released:
+    return ReleaseReceipt(request.kind, request.request_id, transition_request_sha256(request),
+                          request.completion)
+
+  async def refresh(witness):
+   actions.append("refresh")
+   journal[witness.operation] = RefillSourceReceipt(witness.operation, pin, witness.release_sha256)
+
+  async def observe_source(_project):
+   actions.append("observe current develop")
+   return CurrentOrdinarySource(pin, head, Path("/fixture"), "4"*64)
+
+  ports = FooReleaseRefill(
+   remote=NS(historical_release_request=release_request, observe_release_in_realm=release_original),
+   read_retained=AsyncMock(return_value=(capture, proof)),
+   observe_refresh=AsyncMock(side_effect=journal.get), refresh_source=refresh,
+   select_standing_source=observe_source, can_refill=lambda: True,
+   request_refill=lambda: actions.append("wake existing scanner"), subscribe_release=callbacks.append)
+  mount = prepare_foo_release_refill(ports, project="UIF", repository="maldous/uif")
+  self.assertEqual(callbacks, [])
+  mount()
+  original = self.original.operation
+  self.assertFalse(await callbacks[0](original))
+  self.assertEqual(actions, [])
+  authority_released = True
+  self.assertTrue(await callbacks[0](original))
+  self.assertEqual(actions, ["refresh", "observe current develop", "wake existing scanner"])
+  self.assertFalse(await callbacks[0](original))
+  self.assertEqual(actions.count("wake existing scanner"), 1)

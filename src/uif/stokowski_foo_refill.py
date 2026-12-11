@@ -7,6 +7,7 @@ must supply its custody and source refresh; nothing here issues admission.
 
 import asyncio
 from dataclasses import asdict, dataclass
+from typing import Callable
 
 from .effect_authority import Completion, ReleaseReceipt, SourcePin, pinned_sha, transition_request_sha256
 from .handoff_store import digest, require
@@ -33,6 +34,42 @@ class RefillSourceReceipt:
     operation: str
     source: SourcePin
     release_sha256: str
+
+
+@dataclass(frozen=True)
+class FooReleaseRefill:
+    """Existing owner ports used by the selected delivery site.
+
+    The enrolled event source registers an async consumer for durable release
+    notifications. The event owner retains and replays originals on restart.
+    The callback reports a new wake, not a durable acknowledgement. This
+    adapter adds no polling.
+    """
+    remote: object
+    read_retained: Callable
+    observe_refresh: Callable
+    refresh_source: Callable
+    select_standing_source: Callable
+    can_refill: Callable
+    request_refill: Callable
+    subscribe_release: Callable
+
+
+def prepare_foo_release_refill(ports, *, project, repository):
+    """Prepare a registration callback without starting a listener or worker."""
+    require(type(ports) is FooReleaseRefill and callable(ports.subscribe_release),
+            "foo_refill_owner_binding")
+    receive = bind_foo_refill(project=project, repository=repository,
+        observe_released=bind_normal_release_observer(
+            remote=ports.remote, repository=repository, read_retained=ports.read_retained),
+        observe_refresh=ports.observe_refresh, refresh_source=ports.refresh_source,
+        select_standing_source=ports.select_standing_source, can_refill=ports.can_refill,
+        request_refill=ports.request_refill)
+
+    def mount():
+        return ports.subscribe_release(receive)
+
+    return mount
 
 
 def bind_normal_release_observer(*, remote, repository, read_retained):
