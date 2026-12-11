@@ -1,0 +1,6 @@
+// Targeted review of the pinned additional-fragment runner; Node 18+.
+import {readFileSync} from 'node:fs';
+const s=readFileSync(process.argv[2],'utf8'),c=JSON.parse(readFileSync(process.argv[3],'utf8'));
+const base=s.slice(s.indexOf('function qualify(c)'),s.indexOf('\nconst r=qualify(')),at=base.lastIndexOf(' return {scope:');
+const injection=" return {tests:[\n{contract:\"C45\",finding:\"Pass assessment and false-applicability exclusion fixture coexist for same exact key; no common applicability gate\",actual:coverage(qualified).ok,expected:false},\n{contract:\"C46\",finding:\"Reference nested in typed map key is omitted\",actual:occurrences({tag:\"map\",entries:[[ref(\"key-revision\"),{tag:\"literal\",value:1}]]}).map(x=>x.target),expected:[\"key-revision\"]},\n{contract:\"C47\",finding:\"Known policy ID with substituted rule payload can pass\",actual:frame([P,{...Q,rules:[{applicable:true,decision:\"permit\",priority:0}]}],true).ok,expected:false},\n{contract:\"C50\",finding:\"Candidate-controlled expectedRows is not safe as a trust root; API must independently select expectedRows\",actual:effective([d1],[d1],{watermark:2,knownAt:6,validAt:4}).status,expected:\"rejected if authoritative journal contains d2\"}\n]};";
+console.log(JSON.stringify(new Function('c',base.slice(0,at)+injection+base.slice(at)+'\nreturn qualify(c);')(c),null,2));
