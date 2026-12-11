@@ -4,10 +4,13 @@ import os
 import socket
 import struct
 
-from .handoff_store import decode, require
+from .handoff_store import decode, require, wire
+from .stokowski_cloudflare.ordinary_admission_evidence import ApprovedOrdinaryAdmission
+from .stokowski_cloudflare import ordinary_control_approved_plan_transport as approved_plan
+from .stokowski_control_writable_provision import ReviewedWritableControlPlan
 from .stokowski_cloudflare.ordinary_control_launch import ControlLaunchBinding
 from .stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial
-from .stokowski_cloudflare.ordinary_owner_transport import _read_deadline
+from .stokowski_cloudflare.ordinary_owner_transport import _ADMISSION, _hint, _read_deadline
 from .stokowski_foo_admission_publication_transport import SCHEMA as PUBLICATION_SCHEMA
 from .stokowski_foo_normal_owner_package import FooControlIntakePorts, bind_foo_normal_control_publisher_ingress
 from .stokowski_normal_delivery_transport import SCHEMA as CONTINUATION_SCHEMA, bind_control_normal_delivery_ingress
@@ -72,6 +75,30 @@ def mount_foo_normal_control_completion(*, binding, material, site, control, tim
             require(schema != PUBLICATION_SCHEMA, "foo_normal_completion_native_scope")
             if schema == CONTINUATION_SCHEMA:
                 return continuation(_ReadOnceConnection(connection, raw))
+            if schema == approved_plan._SCHEMA:
+                release = material.release_binding_sha256
+                require(set(packet) == {'schema', 'release_sha256', 'hint'}
+                        and packet['release_sha256'] == release,
+                        'foo_normal_approved_plan_request')
+                hint = _hint(wire(packet['hint']), _ADMISSION, release)
+                require(raw == approved_plan._request(release, hint), 'foo_normal_approved_plan_request')
+                if hint.project == 'UIF':
+                    plan = site['read_writable_plan'](hint)
+                    if plan is not None:
+                        require(type(plan) is ReviewedWritableControlPlan,
+                                'foo_normal_approved_plan_type')
+                        checkout = plan.checkout
+                        require((checkout.plan.project, checkout.plan.attempt.scope.key.issue_id,
+                                 checkout.plan.attempt.scope_sha256)
+                                == (hint.project, hint.issue_id, hint.scope_sha256),
+                                'foo_normal_approved_plan_scope')
+                        result = ApprovedOrdinaryAdmission(checkout.plan, plan.grant,
+                            material.workspace_roots['UIF'], checkout.approved_workspace_sha256,
+                            material.installation_sha256)
+                        require(approved_plan._plan(approved_plan._entry(result)) == result,
+                                'foo_normal_approved_plan_entry')
+                        connection.sendall(approved_plan._reply(raw, result))
+                        return
             return binding.completion_ingress(_ReadOnceConnection(connection, raw))
 
     return replace(binding, completion_ingress=serve)

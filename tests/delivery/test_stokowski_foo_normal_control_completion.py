@@ -4,7 +4,7 @@ from types import SimpleNamespace as NS
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from uif.handoff_store import Hold, wire
+from uif.handoff_store import Hold, decode, wire
 from uif.stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial
 from uif.stokowski_foo_admission_publication_transport import SCHEMA as PUBLICATION_SCHEMA
 from uif.stokowski_foo_normal_control_completion import mount_foo_normal_control_completion
@@ -66,3 +66,32 @@ class FooNormalControlCompletionTest(TestCase):
         self.publication.assert_called_once()
         self.original.assert_not_called()
         self.continuation.assert_not_called()
+
+
+    def test_writable_plan_read_uses_upstream_scope_without_effects(self):
+        import test_stokowski_foo_writable_policy as policy_fixture
+        from uif.stokowski_cloudflare import ordinary_control_approved_plan_transport as approved
+
+        f = policy_fixture.FooWritablePolicyTest()
+        f.setUp()
+        self.addCleanup(f.doCleanups)
+        object.__setattr__(self.material, 'workspace_roots', {'UIF':f.admission.workspace.parent})
+        select = Mock(return_value=f.approved)
+        self.mounted = mount_foo_normal_control_completion(binding=self.binding, material=self.material,
+            site={'read_writable_plan':select}, control=self.control)
+        raw = approved._request(self.material.release_binding_sha256, f.hint)
+        client, server = socket.socketpair()
+        with client, server, patch(MODULE + '.os', NS(geteuid=lambda: 983)), patch(
+            MODULE + '.struct', NS(unpack=lambda *_: (1, 1000, 0), calcsize=lambda _: 12)):
+            client.sendall(raw)
+            client.shutdown(socket.SHUT_WR)
+            self.mounted.completion_ingress(server)
+            record = decode(client.recv(16384))
+        self.assertEqual(approved._plan(record['entry']).grant, f.approved.grant)
+        select.assert_called_once_with(f.hint)
+        self.control.prepare.assert_not_called()
+        self.original.assert_not_called()
+        select.return_value = None
+        self.assertEqual(self.deliver(1000, raw), (raw, b''))
+        with self.assertRaisesRegex(Hold, 'publisher_scope'):
+            self.deliver(0, raw)

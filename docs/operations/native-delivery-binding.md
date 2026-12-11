@@ -199,6 +199,11 @@ uses Core's retained Author receipt and the enrolled route by default,
 not a later stage's receipt or a route inferred from the current catalogue.
 Stock Codex still has to supply its original turn proof. The candidate
 checkpoint is checked against the exact admitted assignment and paths.
+Native's approved-plan read on Control's completion socket uses the same
+upstream writable plan that Control intake and the Publisher validate.
+With no explicit writable plan, it retains the ordinary approved-plan
+reader; an invalid writable plan does not fall back. The request does not
+prepare a grant, and the Publisher cannot invoke the Native approval route.
 Control attaches the shared-plan handlers after constructing the existing
 binding, retaining its settled-result and recovery behavior. The admission
 publisher entry point reads the same pin and takes exactly one inherited
