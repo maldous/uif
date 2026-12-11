@@ -1,0 +1,1357 @@
+{
+  "candidateBlob": "96cf63f8cf488f2014f8699e4748f4c480988cea",
+  "sourceCommit": "f8ffa6b1c59898e02112ec53b89d91d1a43a8ddc",
+  "execution": "Isolated JavaScript execution; exact engine version unavailable",
+  "kind": "B/T",
+  "result": {
+    "scope": "Abstract finite mathematical relations and synthetic qualification fixtures for selected C42/C43/C45/C46/C47/C49/C50 clauses. No runtime implementation; no actual cryptographic verification, complete policy-rule semantics, external grant/assessment/observation authenticity, digest proof, complete typed path universe, product/division value algebra, full many-sorted theory or all requirements. C49 checks observed-result binding only. Independent fixtures are mathematical assumptions, not operational evidence. Joint test links selected values and gates, not complete derivational correspondence.",
+    "stats": {
+      "checks": 31,
+      "passed": 31,
+      "failed": [],
+      "countedCases": 2694,
+      "jointCases": 1024,
+      "jointAccepted": 1
+    },
+    "tests": [
+      {
+        "id": "42.1",
+        "desc": "Exact replace witness",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "42.2",
+        "desc": "Exact target and revision combinations",
+        "actual": [],
+        "expected": [],
+        "cases": 48,
+        "pass": true
+      },
+      {
+        "id": "42.3",
+        "desc": "Replay retains prior receipt with zero new events",
+        "actual": {
+          "kind": "replay",
+          "receipt": "receipt-1",
+          "attempts": 0,
+          "receipts": 0,
+          "writes": 0
+        },
+        "expected": {
+          "kind": "replay",
+          "receipt": "receipt-1",
+          "attempts": 0,
+          "receipts": 0,
+          "writes": 0
+        },
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "42.4",
+        "desc": "Fingerprint conflict and unresolved effect",
+        "actual": [
+          "conflict",
+          "unresolved"
+        ],
+        "expected": [
+          "conflict",
+          "unresolved"
+        ],
+        "cases": 2,
+        "pass": true
+      },
+      {
+        "id": "43.1",
+        "desc": "Absolute and difference conversion",
+        "actual": [
+          "32/1",
+          "9/1"
+        ],
+        "expected": [
+          "32/1",
+          "9/1"
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "43.2",
+        "desc": "Exact rational unit roundtrip",
+        "actual": [],
+        "expected": [],
+        "cases": 1530,
+        "pass": true
+      },
+      {
+        "id": "43.3",
+        "desc": "Incompatible dimension and basis reject",
+        "actual": [
+          null,
+          null
+        ],
+        "expected": [
+          null,
+          null
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "43.4",
+        "desc": "Affine addition/subtraction kind table",
+        "actual": [
+          null,
+          "absolute",
+          "absolute",
+          "difference",
+          "difference",
+          "absolute",
+          null,
+          "difference"
+        ],
+        "expected": [
+          null,
+          "absolute",
+          "absolute",
+          "difference",
+          "difference",
+          "absolute",
+          null,
+          "difference"
+        ],
+        "cases": 8,
+        "pass": true
+      },
+      {
+        "id": "43.5",
+        "desc": "Dimensional exponent algebra",
+        "actual": [
+          [
+            [
+              "length",
+              2
+            ]
+          ],
+          []
+        ],
+        "expected": [
+          [
+            [
+              "length",
+              2
+            ]
+          ],
+          []
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "45.1",
+        "desc": "Both exact instances covered",
+        "actual": {
+          "ok": true,
+          "pass": 2
+        },
+        "expected": {
+          "ok": true,
+          "pass": 2
+        },
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "45.2",
+        "desc": "Exclusion bound to one subject",
+        "actual": {
+          "ok": true,
+          "pass": 1
+        },
+        "expected": {
+          "ok": true,
+          "pass": 1
+        },
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "45.3",
+        "desc": "Cross-subject exclusion rejected",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "45.4",
+        "desc": "Every subset of submitted instance variants",
+        "actual": [],
+        "expected": [],
+        "cases": 16,
+        "pass": true
+      },
+      {
+        "id": "46.1",
+        "desc": "All nine occurrences, distinct typed paths, metadata excluded",
+        "actual": [
+          9,
+          9,
+          false
+        ],
+        "expected": [
+          9,
+          9,
+          false
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "46.2",
+        "desc": "Unordered nested projections invariant",
+        "actual": [
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "bag"
+              },
+              {
+                "kind": "bagOccurrence",
+                "key": "{\"tag\":\"ref\",\"target\":\"r1\"}",
+                "index": 0
+              }
+            ],
+            "target": "r1"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "bag"
+              },
+              {
+                "kind": "bagOccurrence",
+                "key": "{\"tag\":\"ref\",\"target\":\"r2\"}",
+                "index": 0
+              }
+            ],
+            "target": "r2"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "bag"
+              },
+              {
+                "kind": "bagOccurrence",
+                "key": "{\"tag\":\"ref\",\"target\":\"r2\"}",
+                "index": 1
+              }
+            ],
+            "target": "r2"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "list"
+              },
+              {
+                "kind": "listIndex",
+                "index": 0
+              }
+            ],
+            "target": "r1"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "list"
+              },
+              {
+                "kind": "listIndex",
+                "index": 1
+              }
+            ],
+            "target": "r1"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "map"
+              },
+              {
+                "kind": "mapKey",
+                "key": "\"a\""
+              }
+            ],
+            "target": "r1"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "map"
+              },
+              {
+                "kind": "mapKey",
+                "key": "\"b\""
+              }
+            ],
+            "target": "r2"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "set"
+              },
+              {
+                "kind": "setElement",
+                "key": "{\"tag\":\"ref\",\"target\":\"r1\"}"
+              }
+            ],
+            "target": "r1"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "set"
+              },
+              {
+                "kind": "setElement",
+                "key": "{\"tag\":\"ref\",\"target\":\"r2\"}"
+              }
+            ],
+            "target": "r2"
+          }
+        ],
+        "expected": [
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "bag"
+              },
+              {
+                "kind": "bagOccurrence",
+                "key": "{\"tag\":\"ref\",\"target\":\"r1\"}",
+                "index": 0
+              }
+            ],
+            "target": "r1"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "bag"
+              },
+              {
+                "kind": "bagOccurrence",
+                "key": "{\"tag\":\"ref\",\"target\":\"r2\"}",
+                "index": 0
+              }
+            ],
+            "target": "r2"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "bag"
+              },
+              {
+                "kind": "bagOccurrence",
+                "key": "{\"tag\":\"ref\",\"target\":\"r2\"}",
+                "index": 1
+              }
+            ],
+            "target": "r2"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "list"
+              },
+              {
+                "kind": "listIndex",
+                "index": 0
+              }
+            ],
+            "target": "r1"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "list"
+              },
+              {
+                "kind": "listIndex",
+                "index": 1
+              }
+            ],
+            "target": "r1"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "map"
+              },
+              {
+                "kind": "mapKey",
+                "key": "\"a\""
+              }
+            ],
+            "target": "r1"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "map"
+              },
+              {
+                "kind": "mapKey",
+                "key": "\"b\""
+              }
+            ],
+            "target": "r2"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "set"
+              },
+              {
+                "kind": "setElement",
+                "key": "{\"tag\":\"ref\",\"target\":\"r1\"}"
+              }
+            ],
+            "target": "r1"
+          },
+          {
+            "path": [
+              {
+                "kind": "field",
+                "name": "set"
+              },
+              {
+                "kind": "setElement",
+                "key": "{\"tag\":\"ref\",\"target\":\"r2\"}"
+              }
+            ],
+            "target": "r2"
+          }
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "46.3",
+        "desc": "Ordered path change observed",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "46.4",
+        "desc": "Exact rooted dependency inventory",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "46.5",
+        "desc": "Missing edge or cycle rejected",
+        "actual": [
+          false,
+          false
+        ],
+        "expected": [
+          false,
+          false
+        ],
+        "cases": 2,
+        "pass": true
+      },
+      {
+        "id": "47.1",
+        "desc": "Cross-policy denial dominates regardless of precedence",
+        "actual": {
+          "ok": false,
+          "decision": "deny"
+        },
+        "expected": {
+          "ok": false,
+          "decision": "deny"
+        },
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "47.2",
+        "desc": "Omission cannot grant permission",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "47.3",
+        "desc": "Complete policy decision grid and order independence",
+        "actual": [],
+        "expected": [],
+        "cases": 32,
+        "pass": true
+      },
+      {
+        "id": "47.4",
+        "desc": "Unknown applicability may outrank known permit",
+        "actual": "indeterminate",
+        "expected": "indeterminate",
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "49.1",
+        "desc": "Exact observed verification binding",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "49.2",
+        "desc": "Statement substitution rejected for every bound component",
+        "actual": [],
+        "expected": [],
+        "cases": 7,
+        "pass": true
+      },
+      {
+        "id": "49.3",
+        "desc": "Candidate flag and expired observation cannot qualify",
+        "actual": [
+          false,
+          false
+        ],
+        "expected": [
+          false,
+          false
+        ],
+        "cases": 2,
+        "pass": true
+      },
+      {
+        "id": "50.1",
+        "desc": "Historical view and correction and no resurrection",
+        "actual": [
+          "pass",
+          "fail",
+          "unknown"
+        ],
+        "expected": [
+          "pass",
+          "fail",
+          "unknown"
+        ],
+        "cases": 3,
+        "pass": true
+      },
+      {
+        "id": "50.2",
+        "desc": "Omitted population rejected",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "50.3",
+        "desc": "Conflicting unsuperseded determinations block",
+        "actual": "conflict",
+        "expected": "conflict",
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "50.4",
+        "desc": "Unauthorised supersession rejected",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "J1",
+        "desc": "Pinned linked synthetic scenario",
+        "actual": {
+          "ok": true
+        },
+        "expected": {
+          "ok": true
+        },
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "J2",
+        "desc": "All joint mutation combinations under fixed target",
+        "actual": [
+          0
+        ],
+        "expected": [
+          0
+        ],
+        "cases": 1024,
+        "pass": true
+      }
+    ],
+    "witness": {
+      "selection": [
+        {
+          "partition": "P",
+          "subject": {
+            "namespace": "N",
+            "kind": "Instance",
+            "logicalId": "x"
+          },
+          "revision": {
+            "namespace": "N",
+            "kind": "Instance",
+            "logicalId": "x",
+            "id": "r1"
+          }
+        }
+      ],
+      "prior": {
+        "identity": [
+          "N",
+          "Operation",
+          "o1"
+        ],
+        "fingerprint": "input-A",
+        "effect": "settled",
+        "receipt": "receipt-1"
+      },
+      "expected": [
+        {
+          "normative": "REQ@1",
+          "subject": "a",
+          "partition": "P",
+          "candidate": "B",
+          "context": "X",
+          "segment": [
+            0,
+            10
+          ]
+        },
+        {
+          "normative": "REQ@1",
+          "subject": "b",
+          "partition": "P",
+          "candidate": "B",
+          "context": "X",
+          "segment": [
+            0,
+            10
+          ]
+        }
+      ],
+      "assessed": [
+        {
+          "key": {
+            "normative": "REQ@1",
+            "subject": "a",
+            "partition": "P",
+            "candidate": "B",
+            "context": "X",
+            "segment": [
+              0,
+              10
+            ]
+          },
+          "spec": "s1",
+          "criterion": "ca",
+          "assessment": "aa"
+        },
+        {
+          "key": {
+            "normative": "REQ@1",
+            "subject": "b",
+            "partition": "P",
+            "candidate": "B",
+            "context": "X",
+            "segment": [
+              0,
+              10
+            ]
+          },
+          "spec": "s1",
+          "criterion": "cb",
+          "assessment": "ab"
+        }
+      ],
+      "exclusions": [
+        {
+          "key": {
+            "normative": "REQ@1",
+            "subject": "b",
+            "partition": "P",
+            "candidate": "B",
+            "context": "X",
+            "segment": [
+              0,
+              10
+            ]
+          },
+          "spec": "s1",
+          "criterion": "cb",
+          "id": "eB",
+          "applicable": false
+        }
+      ],
+      "observation": {
+        "statement": {
+          "purpose": "evidence",
+          "subject": [
+            "N",
+            "Artifact",
+            "a",
+            "r1"
+          ],
+          "digest": "d1",
+          "key": "k1",
+          "signedAt": 4,
+          "algorithm": "test-profile",
+          "octets": [
+            1,
+            2
+          ]
+        },
+        "procedure": "v1",
+        "resultArtifact": "observed-1",
+        "context": "X",
+        "valid": [
+          4,
+          9
+        ],
+        "result": "valid"
+      },
+      "journal": [
+        {
+          "id": "d1",
+          "key": [
+            "subject",
+            "evidence",
+            "criterion",
+            "X",
+            "B",
+            "procedure",
+            "trust"
+          ],
+          "seq": 1,
+          "recorded": 1,
+          "assessed": 1,
+          "valid": [
+            1,
+            10
+          ],
+          "result": "pass",
+          "supersedes": [],
+          "authorised": true
+        },
+        {
+          "id": "d2",
+          "key": [
+            "subject",
+            "evidence",
+            "criterion",
+            "X",
+            "B",
+            "procedure",
+            "trust"
+          ],
+          "seq": 2,
+          "recorded": 6,
+          "assessed": 2,
+          "valid": [
+            2,
+            7
+          ],
+          "result": "fail",
+          "supersedes": [
+            "d1"
+          ],
+          "boundary": 2,
+          "authorised": true
+        }
+      ],
+      "joint": {
+        "write": {
+          "partition": "P",
+          "subject": {
+            "namespace": "N",
+            "kind": "Instance",
+            "logicalId": "x"
+          },
+          "logicalId": "x",
+          "kind": "replace",
+          "expected": {
+            "namespace": "N",
+            "kind": "Instance",
+            "logicalId": "x",
+            "id": "r1"
+          },
+          "proposed": {
+            "namespace": "N",
+            "kind": "Instance",
+            "logicalId": "x",
+            "id": "r2"
+          }
+        },
+        "operation": {
+          "identity": [
+            "N",
+            "Operation",
+            "o1"
+          ],
+          "fingerprint": "input-A"
+        },
+        "quantity": {
+          "amount": 0,
+          "kind": "absolute",
+          "unit": "C",
+          "expected": "32/1"
+        },
+        "tree": {
+          "tag": "record",
+          "fields": {
+            "list": {
+              "tag": "list",
+              "items": [
+                {
+                  "tag": "ref",
+                  "target": "r1"
+                },
+                {
+                  "tag": "ref",
+                  "target": "r1"
+                }
+              ]
+            },
+            "bag": {
+              "tag": "bag",
+              "items": [
+                {
+                  "tag": "ref",
+                  "target": "r2"
+                },
+                {
+                  "tag": "ref",
+                  "target": "r1"
+                },
+                {
+                  "tag": "ref",
+                  "target": "r2"
+                }
+              ]
+            },
+            "set": {
+              "tag": "set",
+              "items": [
+                {
+                  "tag": "ref",
+                  "target": "r1"
+                },
+                {
+                  "tag": "ref",
+                  "target": "r2"
+                }
+              ]
+            },
+            "map": {
+              "tag": "map",
+              "entries": [
+                [
+                  "b",
+                  {
+                    "tag": "ref",
+                    "target": "r2"
+                  }
+                ],
+                [
+                  "a",
+                  {
+                    "tag": "ref",
+                    "target": "r1"
+                  }
+                ]
+              ]
+            },
+            "derived": {
+              "tag": "metadata",
+              "ref": {
+                "tag": "ref",
+                "target": "ignored"
+              }
+            }
+          }
+        },
+        "dependencyEdges": [
+          [
+            "accept",
+            "coverage",
+            "population"
+          ],
+          [
+            "coverage",
+            "assessment",
+            "assessment"
+          ],
+          [
+            "coverage",
+            "warrant",
+            "warrant"
+          ],
+          [
+            "assessment",
+            "observation",
+            "evidence"
+          ],
+          [
+            "assessment",
+            "verification",
+            "integrity"
+          ],
+          [
+            "verification",
+            "observation",
+            "evidence"
+          ],
+          [
+            "warrant",
+            "axiom",
+            "derivation"
+          ]
+        ],
+        "verification": {
+          "statement": {
+            "purpose": "evidence",
+            "subject": [
+              "N",
+              "Artifact",
+              "a",
+              "r1"
+            ],
+            "digest": "d1",
+            "key": "k1",
+            "signedAt": 4,
+            "algorithm": "test-profile",
+            "octets": [
+              1,
+              2
+            ]
+          },
+          "observation": {
+            "statement": {
+              "purpose": "evidence",
+              "subject": [
+                "N",
+                "Artifact",
+                "a",
+                "r1"
+              ],
+              "digest": "d1",
+              "key": "k1",
+              "signedAt": 4,
+              "algorithm": "test-profile",
+              "octets": [
+                1,
+                2
+              ]
+            },
+            "procedure": "v1",
+            "resultArtifact": "observed-1",
+            "context": "X",
+            "valid": [
+              4,
+              9
+            ],
+            "result": "valid"
+          }
+        },
+        "determinations": [
+          {
+            "id": "d1",
+            "key": [
+              "subject",
+              "evidence",
+              "criterion",
+              "X",
+              "B",
+              "procedure",
+              "trust"
+            ],
+            "seq": 1,
+            "recorded": 1,
+            "assessed": 1,
+            "valid": [
+              1,
+              10
+            ],
+            "result": "pass",
+            "supersedes": [],
+            "authorised": true
+          },
+          {
+            "id": "d2",
+            "key": [
+              "subject",
+              "evidence",
+              "criterion",
+              "X",
+              "B",
+              "procedure",
+              "trust"
+            ],
+            "seq": 2,
+            "recorded": 6,
+            "assessed": 2,
+            "valid": [
+              2,
+              7
+            ],
+            "result": "fail",
+            "supersedes": [
+              "d1"
+            ],
+            "boundary": 2,
+            "authorised": true
+          }
+        ],
+        "view": {
+          "watermark": 1,
+          "knownAt": 4,
+          "validAt": 4
+        },
+        "coverage": [
+          {
+            "key": {
+              "normative": "REQ@1",
+              "subject": "a",
+              "partition": "P",
+              "candidate": "B",
+              "context": "X",
+              "segment": [
+                0,
+                10
+              ]
+            },
+            "spec": "s1",
+            "criterion": "ca",
+            "status": "pass",
+            "assessment": "aa"
+          },
+          {
+            "key": {
+              "normative": "REQ@1",
+              "subject": "b",
+              "partition": "P",
+              "candidate": "B",
+              "context": "X",
+              "segment": [
+                0,
+                10
+              ]
+            },
+            "spec": "s1",
+            "criterion": "cb",
+            "status": "pass",
+            "assessment": "ab"
+          }
+        ],
+        "policies": [
+          {
+            "id": "p1",
+            "combiner": "denyOverrides",
+            "precedence": 9,
+            "rules": [
+              {
+                "applicable": true,
+                "decision": "permit",
+                "priority": 0
+              }
+            ]
+          },
+          {
+            "id": "p2",
+            "combiner": "denyOverrides",
+            "precedence": 1,
+            "rules": [
+              {
+                "applicable": true,
+                "decision": "permit",
+                "priority": 0
+              }
+            ]
+          }
+        ],
+        "grant": true
+      },
+      "target": {
+        "view": {
+          "watermark": 1,
+          "knownAt": 4,
+          "validAt": 4
+        },
+        "receipt": "receipt-1",
+        "expectedOccurrenceTargets": [
+          "r1",
+          "r2",
+          "r2",
+          "r1",
+          "r1",
+          "r1",
+          "r2",
+          "r1",
+          "r2"
+        ],
+        "statement": {
+          "purpose": "evidence",
+          "subject": [
+            "N",
+            "Artifact",
+            "a",
+            "r1"
+          ],
+          "digest": "d1",
+          "key": "k1",
+          "signedAt": 4,
+          "algorithm": "test-profile",
+          "octets": [
+            1,
+            2
+          ]
+        },
+        "quantity": {
+          "amount": 0,
+          "kind": "absolute",
+          "unit": "C",
+          "expected": "32/1"
+        },
+        "assessment": "aa"
+      },
+      "occurrences": [
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "bag"
+            },
+            {
+              "kind": "bagOccurrence",
+              "key": "{\"tag\":\"ref\",\"target\":\"r1\"}",
+              "index": 0
+            }
+          ],
+          "target": "r1"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "bag"
+            },
+            {
+              "kind": "bagOccurrence",
+              "key": "{\"tag\":\"ref\",\"target\":\"r2\"}",
+              "index": 0
+            }
+          ],
+          "target": "r2"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "bag"
+            },
+            {
+              "kind": "bagOccurrence",
+              "key": "{\"tag\":\"ref\",\"target\":\"r2\"}",
+              "index": 1
+            }
+          ],
+          "target": "r2"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "list"
+            },
+            {
+              "kind": "listIndex",
+              "index": 0
+            }
+          ],
+          "target": "r1"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "list"
+            },
+            {
+              "kind": "listIndex",
+              "index": 1
+            }
+          ],
+          "target": "r1"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "map"
+            },
+            {
+              "kind": "mapKey",
+              "key": "\"a\""
+            }
+          ],
+          "target": "r1"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "map"
+            },
+            {
+              "kind": "mapKey",
+              "key": "\"b\""
+            }
+          ],
+          "target": "r2"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "set"
+            },
+            {
+              "kind": "setElement",
+              "key": "{\"tag\":\"ref\",\"target\":\"r1\"}"
+            }
+          ],
+          "target": "r1"
+        },
+        {
+          "path": [
+            {
+              "kind": "field",
+              "name": "set"
+            },
+            {
+              "kind": "setElement",
+              "key": "{\"tag\":\"ref\",\"target\":\"r2\"}"
+            }
+          ],
+          "target": "r2"
+        }
+      ]
+    },
+    "counterexamples": [
+      {
+        "mask": 1,
+        "result": {
+          "ok": false,
+          "reason": "write/replay"
+        }
+      },
+      {
+        "mask": 2,
+        "result": {
+          "ok": false,
+          "reason": "write/replay"
+        }
+      },
+      {
+        "mask": 4,
+        "result": {
+          "ok": false,
+          "reason": "target pin"
+        }
+      },
+      {
+        "mask": 8,
+        "result": {
+          "ok": false,
+          "reason": "occurrences/dependencies"
+        }
+      },
+      {
+        "mask": 16,
+        "result": {
+          "ok": false,
+          "reason": "occurrences/dependencies"
+        }
+      },
+      {
+        "mask": 32,
+        "result": {
+          "ok": false,
+          "reason": "verification"
+        }
+      },
+      {
+        "mask": 64,
+        "result": {
+          "ok": false,
+          "reason": "determination"
+        }
+      },
+      {
+        "mask": 128,
+        "result": {
+          "ok": false,
+          "reason": "coverage"
+        }
+      },
+      {
+        "mask": 256,
+        "result": {
+          "ok": false,
+          "reason": "policy"
+        }
+      },
+      {
+        "mask": 512,
+        "result": {
+          "ok": false,
+          "reason": "policy"
+        }
+      }
+    ]
+  }
+}
