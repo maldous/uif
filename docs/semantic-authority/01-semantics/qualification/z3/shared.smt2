@@ -1,0 +1,63 @@
+; RC4.2, candidate 5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0
+; Restricted shared theory: two immutable revisions, exact evidence and claim keys,
+; two policies, two partitions, two disclosure facets. Integer time is unbounded.
+(set-option :produce-models true)
+(set-option :timeout 10000)
+(declare-datatypes () ((Rev none r1 r2) (Part P Q) (App yes no unresolved)
+ (Effect permit deny) (Decision allow refuse na indeterminate) (Status pass fail unknown conflict)
+ (Mode seed evolution) (Obs withheld absent (observed (value Int)))))
+(declare-datatypes () ((Key noKey (key (kr Rev) (kp Part) (kt Int) (kk Int) (kw Int)))))
+(declare-datatypes () ((Evidence noEvidence (evidence (er Rev) (ep Part) (observedAt Int)
+ (startAt Int) (endAt Int) (verified Bool) (independent Bool) (outcome Status)))))
+(declare-datatypes () ((World (world (v1 Int) (v2 Int) (recorded2 Int) (watermark Int)
+ (knownAt Int) (validAt Int) (partition Part) (app1 App) (effect1 Effect) (app2 App)
+ (effect2 Effect) (policyComplete Bool) (readGrant Bool) (admitGrant Bool) (mode Mode)
+ (seedTrusted Bool) (priorTrusted Bool) (ev Evidence) (submitted Key)
+ (releaseExist Bool) (releaseValue Bool)))))
+(define-fun well ((w World)) Bool (and (<= 1 (watermark w)) (<= (watermark w) 2)
+ (>= (recorded2 w) 1) (or (= (v1 w) 0) (= (v1 w) 1)) (or (= (v2 w) 0) (= (v2 w) 1))
+ (=> (is-evidence (ev w)) (and (not (= (er (ev w)) none)) (< (startAt (ev w)) (endAt (ev w)))))))
+(define-fun visible1 ((w World)) Bool (>= (knownAt w) 1))
+(define-fun visible2 ((w World)) Bool (and (= (watermark w) 2) (>= (knownAt w) (recorded2 w))))
+; Authorized replacement of r1 by r2 at valid time 2 is a fixed profile assumption.
+(define-fun selected ((w World)) Rev (ite (= (partition w) Q) none
+ (ite (and (visible2 w) (<= 2 (validAt w)) (< (validAt w) 3)) r2
+ (ite (and (visible1 w) (<= 1 (validAt w)) (< (validAt w) 4)
+ (not (and (visible2 w) (<= 2 (validAt w))))) r1 none))))
+(define-fun score ((w World)) Int (ite (= (selected w) r1) (v1 w) (ite (= (selected w) r2) (v2 w) -1)))
+(define-fun clause ((a App) (e Effect)) Decision (ite (= a unresolved) indeterminate (ite (= a no) na (ite (= e permit) allow refuse))))
+(define-fun combine ((a Decision) (b Decision)) Decision (ite (or (= a refuse) (= b refuse)) refuse
+ (ite (or (= a indeterminate) (= b indeterminate)) indeterminate (ite (or (= a allow) (= b allow)) allow na))))
+(define-fun policy ((w World)) Decision (ite (policyComplete w) (combine (clause (app1 w) (effect1 w)) (clause (app2 w) (effect2 w))) indeterminate))
+(define-fun fit ((w World)) Bool (and (not (= (selected w) none)) (is-evidence (ev w))
+ (= (er (ev w)) (selected w)) (= (ep (ev w)) (partition w)) (verified (ev w)) (independent (ev w))
+ (<= (observedAt (ev w)) (validAt w)) (<= (startAt (ev w)) (validAt w)) (< (validAt w) (endAt (ev w)))))
+(define-fun assess ((w World)) Status (ite (not (fit w)) unknown
+ (ite (or (= (outcome (ev w)) unknown) (= (outcome (ev w)) conflict)) (outcome (ev w))
+ (ite (= (= (score w) 1) (= (outcome (ev w)) pass)) (outcome (ev w)) conflict))))
+(define-fun expected ((w World)) Key (ite (= (selected w) none) noKey (key (selected w) (partition w) (validAt w) (knownAt w) (watermark w))))
+(define-fun coverage ((w World)) Bool (and (not (= (expected w) noKey)) (= (submitted w) (expected w)) (= (assess w) pass)))
+(define-fun trusted ((w World)) Bool (ite (= (mode w) seed) (and (seedTrusted w) (not (priorTrusted w))) (and (priorTrusted w) (not (seedTrusted w)))))
+(define-fun accepted ((w World)) Bool (and (coverage w) (admitGrant w) (= (policy w) allow) (trusted w)))
+(define-fun exRelease ((w World)) Bool (and (readGrant w) (= (policy w) allow) (releaseExist w)))
+(define-fun valRelease ((w World)) Bool (and (exRelease w) (releaseValue w)))
+(define-fun exObs ((w World)) Obs (ite (exRelease w) (observed (ite (= (selected w) none) 0 1)) withheld))
+(define-fun valObs ((w World)) Obs (ite (not (valRelease w)) withheld (ite (= (selected w) none) absent (observed (score w)))))
+; Compare independent public frame/authority assumptions and released source values, not outputs.
+(define-fun lowEq ((a World) (b World)) Bool (and (= (partition a) (partition b)) (= (validAt a) (validAt b))
+ (= (knownAt a) (knownAt b)) (= (watermark a) (watermark b)) (= (readGrant a) (readGrant b))
+ (= (app1 a) (app1 b)) (= (app2 a) (app2 b)) (= (effect1 a) (effect1 b)) (= (effect2 a) (effect2 b))
+ (= (policyComplete a) (policyComplete b)) (= (releaseExist a) (releaseExist b)) (= (releaseValue a) (releaseValue b))
+ (=> (exRelease a) (= (= (selected a) none) (= (selected b) none)))
+ (=> (and (valRelease a) (not (= (selected a) none))) (= (score a) (score b)))))
+; Internal history projection is not the observer interface. It preserves the visible revision values,
+; exact selected identity and frame. Hidden journal values are deliberately not in this projection domain.
+(declare-datatypes () ((History (history (hp Part) (hw Int) (hk Int) (ht Int) (h1 Bool) (hv1 Int)
+ (h2 Bool) (hv2 Int) (hr2 Int) (hs Rev)))))
+(define-fun project ((w World)) History (history (partition w) (watermark w) (knownAt w) (validAt w)
+ (visible1 w) (ite (visible1 w) (v1 w) -1) (visible2 w) (ite (visible2 w) (v2 w) -1)
+ (ite (visible2 w) (recorded2 w) -1) (selected w)))
+(declare-const a World)
+(declare-const b World)
+(assert (well a))
+(assert (well b))
