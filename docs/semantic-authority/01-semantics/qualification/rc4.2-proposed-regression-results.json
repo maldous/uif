@@ -1,0 +1,4597 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "parentBlob": "96cf63f8cf488f2014f8699e4748f4c480988cea",
+  "sourceBlob": "07f5c44d2304fc227d4a2a64a09e7fca8fe105d0",
+  "scope": "Actual rerun of legacy finite qualification on exact proposed successor plus eight structural wording checks. No full C51 interpretation, projection proof or inherited acceptance.",
+  "legacy": {
+    "scope": "Catalogue read from RC4; finite author-review models, exhaustive only within explicit bounds and selected mutation domain. Shared model is a projection of C31–C40, not a full admissible 97-family model or machine-checked theorem. Warrant check evaluates explicit finite truth vectors; not the actual programme warrants. No runtime or later deliverable.",
+    "stats": {
+      "checks": 67,
+      "passed": 67,
+      "cases": 16491,
+      "combinedCases": 4096,
+      "combinedAccepted": 1,
+      "lifecycleCases": 7424,
+      "failed": []
+    },
+    "results": [
+      {
+        "id": "C01",
+        "description": "All record field rows resolve targets, contracts, bounds, and direct reference policy",
+        "actual": true,
+        "expected": true,
+        "cases": 656,
+        "pass": true
+      },
+      {
+        "id": "C02",
+        "description": "All nested component rows resolve target and multiplicity",
+        "actual": true,
+        "expected": true,
+        "cases": 211,
+        "pass": true
+      },
+      {
+        "id": "C03",
+        "description": "No duplicate canonical declarations or field/enum keys",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "C04",
+        "description": "All extracted prior mappings resolve",
+        "actual": true,
+        "expected": true,
+        "cases": 1085,
+        "pass": true
+      },
+      {
+        "id": "C05",
+        "description": "All operator codes have exact signature",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "C06",
+        "description": "All 17 prior findings mapped",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "V01",
+        "description": "Every declared sort has one payload alternative when known and no payload when nonknown",
+        "actual": true,
+        "expected": true,
+        "cases": 2160,
+        "pass": true
+      },
+      {
+        "id": "V02",
+        "description": "Strict status reduction total and permutation invariant",
+        "actual": 0,
+        "expected": 0,
+        "cases": 216,
+        "pass": true
+      },
+      {
+        "id": "V03",
+        "description": "Exact collection tag match",
+        "actual": 4,
+        "expected": 4,
+        "cases": 16,
+        "pass": true
+      },
+      {
+        "id": "V04",
+        "description": "Feature access mapping total over scalar and multivalued order/distinct cases",
+        "actual": 12,
+        "expected": 12,
+        "cases": 12,
+        "pass": true
+      },
+      {
+        "id": "V05",
+        "description": "Bag equality preserves multiplicity and ignores ordering",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "V06",
+        "description": "Zero scalar occurrences absent; nested empty collection distinct from no occurrence",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "T01",
+        "description": "Nonempty compatible inheritance intersection",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "T02",
+        "description": "Inconsistent inherited bounds rejected",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "T03",
+        "description": "Subtype cycle rejected",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "T04",
+        "description": "Representation kind inheritance allows same kind or concrete-to-interface only",
+        "actual": 7,
+        "expected": 7,
+        "cases": 16,
+        "pass": true
+      },
+      {
+        "id": "I01",
+        "description": "Partition qualified same logical identity has distinct selected revisions",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "I02",
+        "description": "Competing same partition selections unresolved",
+        "actual": null,
+        "expected": null,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "I03",
+        "description": "Namespace crossing not implicit",
+        "actual": null,
+        "expected": null,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "D01",
+        "description": "Retirement-only commit changes selection with no new active revisions",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "D02",
+        "description": "Incorrect expected predecessor rejects entire delta",
+        "actual": null,
+        "expected": null,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "D03",
+        "description": "Duplicate target write rejected",
+        "actual": null,
+        "expected": null,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "M01",
+        "description": "Exact affine temperature conversion and roundtrip",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "M02",
+        "description": "Temperature differences ignore affine offsets",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "M03",
+        "description": "Incompatible dimensions rejected",
+        "actual": null,
+        "expected": null,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "M04",
+        "description": "Exact rational unit roundtrips across finite signed range",
+        "actual": 0,
+        "expected": 0,
+        "cases": 200,
+        "pass": true
+      },
+      {
+        "id": "B01",
+        "description": "Later-recorded retroactive correction does not rewrite prior knownAt view",
+        "actual": "pass",
+        "expected": "pass",
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "B02",
+        "description": "Later knowledge view sees retroactive replacement",
+        "actual": "fail",
+        "expected": "fail",
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "B03",
+        "description": "Replacement expiry does not resurrect superseded assessment",
+        "actual": "unknown",
+        "expected": "unknown",
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "B04",
+        "description": "Unauthorised replacement blocks selection",
+        "actual": "conflict",
+        "expected": "conflict",
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P01",
+        "description": "Policy combination total and permutation invariant within bounded priority cases",
+        "actual": 0,
+        "expected": 0,
+        "cases": 192,
+        "pass": true
+      },
+      {
+        "id": "P02",
+        "description": "Highest-priority indeterminate blocks lower permit",
+        "actual": "indeterminate",
+        "expected": "indeterminate",
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P03",
+        "description": "Bounded delegated permission grounded in root",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P04",
+        "description": "Ancestor revocation propagates",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P05",
+        "description": "Later recorded revocation not visible at historical cutoff",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P06",
+        "description": "Delegation from nondelegable grant rejected",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "L01",
+        "description": "All five lifecycle classifiers total over declared four-valued input combinations",
+        "actual": 0,
+        "expected": 0,
+        "cases": 7424,
+        "pass": true
+      },
+      {
+        "id": "F01",
+        "description": "Positive support least fixed point order independent and preserves conflict",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "F02",
+        "description": "Budget exhaustion cannot establish completeness",
+        "actual": "incomplete",
+        "expected": "incomplete",
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "F03",
+        "description": "Fresh undeclared head rejected",
+        "actual": "invalid",
+        "expected": "invalid",
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "F04",
+        "description": "Signed dependency inequalities exhaustive for two predicates / three strata",
+        "actual": 9,
+        "expected": 9,
+        "cases": 18,
+        "pass": true
+      },
+      {
+        "id": "F05",
+        "description": "Negative recursive cycle not stratifiable",
+        "actual": false,
+        "expected": false,
+        "cases": 9,
+        "pass": true
+      },
+      {
+        "id": "F06",
+        "description": "Least fixed point order invariance on enumerated finite positive rule systems",
+        "actual": 0,
+        "expected": 0,
+        "cases": 128,
+        "pass": true
+      },
+      {
+        "id": "W01",
+        "description": "Nonvacuous finite implication witness (a∧b)⇒(a∨b)",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "W02",
+        "description": "Counterexample invalidates warrant",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "W03",
+        "description": "Contradictory premise set cannot qualify",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "W04",
+        "description": "Finite proof cannot qualify mismatched bound",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "W05",
+        "description": "Method not admitted by profile fails",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "N01",
+        "description": "Nested duplicate reference occurrences retained as distinct paths",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "N02",
+        "description": "Nested map order does not change occurrence paths",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "G01",
+        "description": "Cross-family assurance dependency graph finite and acyclic",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "G02",
+        "description": "Circular completeness/evidence acceptance rejected",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "J01",
+        "description": "Shared finite model simultaneously satisfies 12 linked constraints",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "J02",
+        "description": "Reject type mutation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true,
+        "reason": [
+          "type"
+        ]
+      },
+      {
+        "id": "J03",
+        "description": "Reject selection mutation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true,
+        "reason": [
+          "selection",
+          "commit delta"
+        ]
+      },
+      {
+        "id": "J04",
+        "description": "Reject nested mutation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true,
+        "reason": [
+          "nested reference"
+        ]
+      },
+      {
+        "id": "J05",
+        "description": "Reject delta mutation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true,
+        "reason": [
+          "commit delta"
+        ]
+      },
+      {
+        "id": "J06",
+        "description": "Reject authority mutation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true,
+        "reason": [
+          "authority"
+        ]
+      },
+      {
+        "id": "J07",
+        "description": "Reject missing subject mutation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true,
+        "reason": [
+          "required subject population"
+        ]
+      },
+      {
+        "id": "J08",
+        "description": "Reject warrant mutation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true,
+        "reason": [
+          "assessment/warrant"
+        ]
+      },
+      {
+        "id": "J09",
+        "description": "Reject assessment cutoff mutation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true,
+        "reason": [
+          "assessment/warrant"
+        ]
+      },
+      {
+        "id": "J10",
+        "description": "Reject justification mutation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true,
+        "reason": [
+          "justification"
+        ]
+      },
+      {
+        "id": "J11",
+        "description": "Reject dependency mutation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true,
+        "reason": [
+          "bootstrap dependency closure"
+        ]
+      },
+      {
+        "id": "J12",
+        "description": "Reject inference mutation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true,
+        "reason": [
+          "inference"
+        ]
+      },
+      {
+        "id": "J13",
+        "description": "Reject lifecycle mutation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true,
+        "reason": [
+          "lifecycle"
+        ]
+      },
+      {
+        "id": "J14",
+        "description": "Reject numeric mutation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true,
+        "reason": [
+          "numeric"
+        ]
+      },
+      {
+        "id": "J15",
+        "description": "Combined finite search finds only unmutated witness within selected 12-dimensional mutation domain",
+        "actual": true,
+        "expected": true,
+        "cases": 4096,
+        "pass": true
+      }
+    ],
+    "fieldChecks": [
+      {
+        "field": "Namespace.name",
+        "pass": true
+      },
+      {
+        "field": "Term.namespace",
+        "pass": true
+      },
+      {
+        "field": "Term.name",
+        "pass": true
+      },
+      {
+        "field": "Term.definition",
+        "pass": true
+      },
+      {
+        "field": "Term.aliases",
+        "pass": true
+      },
+      {
+        "field": "Term.dependencies",
+        "pass": true
+      },
+      {
+        "field": "Package.namespace",
+        "pass": true
+      },
+      {
+        "field": "Package.version",
+        "pass": true
+      },
+      {
+        "field": "Package.exports",
+        "pass": true
+      },
+      {
+        "field": "Package.compatibility",
+        "pass": true
+      },
+      {
+        "field": "Import.owner",
+        "pass": true
+      },
+      {
+        "field": "Import.target",
+        "pass": true
+      },
+      {
+        "field": "Schema.package",
+        "pass": true
+      },
+      {
+        "field": "Schema.rootType",
+        "pass": true
+      },
+      {
+        "field": "TypeDefinition.term",
+        "pass": true
+      },
+      {
+        "field": "TypeDefinition.parents",
+        "pass": true
+      },
+      {
+        "field": "TypeDefinition.extensionPolicy",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.owner",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.name",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.domain",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.min",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.max",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.unit",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.precision",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.default",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.mutability",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.sensitivity",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.authority",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.constraints",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.derivation",
+        "pass": true
+      },
+      {
+        "field": "ValueDomain.name",
+        "pass": true
+      },
+      {
+        "field": "ValueDomain.predicate",
+        "pass": true
+      },
+      {
+        "field": "ValueDomain.collection",
+        "pass": true
+      },
+      {
+        "field": "Unit.symbol",
+        "pass": true
+      },
+      {
+        "field": "Unit.dimension",
+        "pass": true
+      },
+      {
+        "field": "RelationType.type",
+        "pass": true
+      },
+      {
+        "field": "RelationType.uniqueness",
+        "pass": true
+      },
+      {
+        "field": "RoleDefinition.owner",
+        "pass": true
+      },
+      {
+        "field": "RoleDefinition.name",
+        "pass": true
+      },
+      {
+        "field": "RoleDefinition.participantType",
+        "pass": true
+      },
+      {
+        "field": "RoleDefinition.min",
+        "pass": true
+      },
+      {
+        "field": "RoleDefinition.max",
+        "pass": true
+      },
+      {
+        "field": "RoleDefinition.ordered",
+        "pass": true
+      },
+      {
+        "field": "RoleDefinition.distinct",
+        "pass": true
+      },
+      {
+        "field": "CardinalityConstraint.relationType",
+        "pass": true
+      },
+      {
+        "field": "CardinalityConstraint.mode",
+        "pass": true
+      },
+      {
+        "field": "CardinalityConstraint.anchorRole",
+        "pass": true
+      },
+      {
+        "field": "CardinalityConstraint.countedRole",
+        "pass": true
+      },
+      {
+        "field": "CardinalityConstraint.countUnit",
+        "pass": true
+      },
+      {
+        "field": "CardinalityConstraint.min",
+        "pass": true
+      },
+      {
+        "field": "CardinalityConstraint.max",
+        "pass": true
+      },
+      {
+        "field": "CardinalityConstraint.grouping",
+        "pass": true
+      },
+      {
+        "field": "CardinalityConstraint.applicability",
+        "pass": true
+      },
+      {
+        "field": "CardinalityConstraint.scope",
+        "pass": true
+      },
+      {
+        "field": "CardinalityConstraint.phase",
+        "pass": true
+      },
+      {
+        "field": "CardinalityConstraint.violation",
+        "pass": true
+      },
+      {
+        "field": "ExtensionProfile.owner",
+        "pass": true
+      },
+      {
+        "field": "ExtensionProfile.imports",
+        "pass": true
+      },
+      {
+        "field": "ExtensionProfile.extensionPoints",
+        "pass": true
+      },
+      {
+        "field": "ExtensionProfile.constraints",
+        "pass": true
+      },
+      {
+        "field": "ExtensionProfile.migrations",
+        "pass": true
+      },
+      {
+        "field": "Revision.subjectId",
+        "pass": true
+      },
+      {
+        "field": "Revision.edition",
+        "pass": true
+      },
+      {
+        "field": "Revision.digest",
+        "pass": true
+      },
+      {
+        "field": "Revision.supersedes",
+        "pass": true
+      },
+      {
+        "field": "Baseline.packages",
+        "pass": true
+      },
+      {
+        "field": "Baseline.parents",
+        "pass": true
+      },
+      {
+        "field": "Baseline.acceptedBy",
+        "pass": true
+      },
+      {
+        "field": "Baseline.acceptedAt",
+        "pass": true
+      },
+      {
+        "field": "BaselineMember.baseline",
+        "pass": true
+      },
+      {
+        "field": "BaselineMember.revision",
+        "pass": true
+      },
+      {
+        "field": "BaselineMember.partition",
+        "pass": true
+      },
+      {
+        "field": "Scope.parent",
+        "pass": true
+      },
+      {
+        "field": "Scope.owner",
+        "pass": true
+      },
+      {
+        "field": "Scope.kind",
+        "pass": true
+      },
+      {
+        "field": "Scope.boundary",
+        "pass": true
+      },
+      {
+        "field": "ScopeAssociation.left",
+        "pass": true
+      },
+      {
+        "field": "ScopeAssociation.right",
+        "pass": true
+      },
+      {
+        "field": "ScopeAssociation.kind",
+        "pass": true
+      },
+      {
+        "field": "ScopeAssociation.valid",
+        "pass": true
+      },
+      {
+        "field": "ScopeAssociation.authority",
+        "pass": true
+      },
+      {
+        "field": "Context.scope",
+        "pass": true
+      },
+      {
+        "field": "Context.purpose",
+        "pass": true
+      },
+      {
+        "field": "Instance.type",
+        "pass": true
+      },
+      {
+        "field": "Instance.attributes",
+        "pass": true
+      },
+      {
+        "field": "Instance.machine",
+        "pass": true
+      },
+      {
+        "field": "Relation.type",
+        "pass": true
+      },
+      {
+        "field": "Relation.attributes",
+        "pass": true
+      },
+      {
+        "field": "RoleBinding.owner",
+        "pass": true
+      },
+      {
+        "field": "RoleBinding.role",
+        "pass": true
+      },
+      {
+        "field": "RoleBinding.participant",
+        "pass": true
+      },
+      {
+        "field": "RoleBinding.position",
+        "pass": true
+      },
+      {
+        "field": "Predicate.term",
+        "pass": true
+      },
+      {
+        "field": "Predicate.arity",
+        "pass": true
+      },
+      {
+        "field": "Predicate.argumentTypes",
+        "pass": true
+      },
+      {
+        "field": "Proposition.predicate",
+        "pass": true
+      },
+      {
+        "field": "Proposition.arguments",
+        "pass": true
+      },
+      {
+        "field": "Proposition.qualifiers",
+        "pass": true
+      },
+      {
+        "field": "Assertion.proposition",
+        "pass": true
+      },
+      {
+        "field": "Assertion.kind",
+        "pass": true
+      },
+      {
+        "field": "Assertion.polarity",
+        "pass": true
+      },
+      {
+        "field": "Assertion.context",
+        "pass": true
+      },
+      {
+        "field": "Assertion.valid",
+        "pass": true
+      },
+      {
+        "field": "Assertion.assertedBy",
+        "pass": true
+      },
+      {
+        "field": "Assertion.authority",
+        "pass": true
+      },
+      {
+        "field": "Assertion.provenance",
+        "pass": true
+      },
+      {
+        "field": "Assertion.evidence",
+        "pass": true
+      },
+      {
+        "field": "Assertion.supersedes",
+        "pass": true
+      },
+      {
+        "field": "Completeness.baseline",
+        "pass": true
+      },
+      {
+        "field": "Completeness.predicates",
+        "pass": true
+      },
+      {
+        "field": "Completeness.scope",
+        "pass": true
+      },
+      {
+        "field": "Completeness.valid",
+        "pass": true
+      },
+      {
+        "field": "Completeness.attestor",
+        "pass": true
+      },
+      {
+        "field": "Completeness.evidence",
+        "pass": true
+      },
+      {
+        "field": "StateMachine.subjectType",
+        "pass": true
+      },
+      {
+        "field": "StateMachine.invariants",
+        "pass": true
+      },
+      {
+        "field": "StateDimension.owner",
+        "pass": true
+      },
+      {
+        "field": "StateDimension.name",
+        "pass": true
+      },
+      {
+        "field": "StateDimension.initial",
+        "pass": true
+      },
+      {
+        "field": "State.dimension",
+        "pass": true
+      },
+      {
+        "field": "State.name",
+        "pass": true
+      },
+      {
+        "field": "State.meaning",
+        "pass": true
+      },
+      {
+        "field": "State.terminal",
+        "pass": true
+      },
+      {
+        "field": "StateSnapshot.subject",
+        "pass": true
+      },
+      {
+        "field": "StateSnapshot.machine",
+        "pass": true
+      },
+      {
+        "field": "StateSnapshot.baseline",
+        "pass": true
+      },
+      {
+        "field": "StateSnapshot.states",
+        "pass": true
+      },
+      {
+        "field": "StateSnapshot.assertions",
+        "pass": true
+      },
+      {
+        "field": "StateSnapshot.observedAt",
+        "pass": true
+      },
+      {
+        "field": "StateSnapshot.context",
+        "pass": true
+      },
+      {
+        "field": "Transition.dimension",
+        "pass": true
+      },
+      {
+        "field": "Transition.source",
+        "pass": true
+      },
+      {
+        "field": "Transition.target",
+        "pass": true
+      },
+      {
+        "field": "Transition.guard",
+        "pass": true
+      },
+      {
+        "field": "Transition.transformation",
+        "pass": true
+      },
+      {
+        "field": "Constraint.expression",
+        "pass": true
+      },
+      {
+        "field": "Constraint.scope",
+        "pass": true
+      },
+      {
+        "field": "Constraint.severity",
+        "pass": true
+      },
+      {
+        "field": "Constraint.inputTypes",
+        "pass": true
+      },
+      {
+        "field": "Constraint.failureCode",
+        "pass": true
+      },
+      {
+        "field": "Rule.head",
+        "pass": true
+      },
+      {
+        "field": "Rule.body",
+        "pass": true
+      },
+      {
+        "field": "Rule.inputScopes",
+        "pass": true
+      },
+      {
+        "field": "Rule.completeness",
+        "pass": true
+      },
+      {
+        "field": "Rule.evaluationBudget",
+        "pass": true
+      },
+      {
+        "field": "Transformation.subjectType",
+        "pass": true
+      },
+      {
+        "field": "Transformation.sourcePredicate",
+        "pass": true
+      },
+      {
+        "field": "Transformation.targetPredicate",
+        "pass": true
+      },
+      {
+        "field": "Transformation.preconditions",
+        "pass": true
+      },
+      {
+        "field": "Transformation.invariants",
+        "pass": true
+      },
+      {
+        "field": "Transformation.action",
+        "pass": true
+      },
+      {
+        "field": "Transformation.policy",
+        "pass": true
+      },
+      {
+        "field": "Transformation.effect",
+        "pass": true
+      },
+      {
+        "field": "Transformation.compensation",
+        "pass": true
+      },
+      {
+        "field": "Principal.kind",
+        "pass": true
+      },
+      {
+        "field": "Principal.status",
+        "pass": true
+      },
+      {
+        "field": "ExternalReference.issuer",
+        "pass": true
+      },
+      {
+        "field": "ExternalReference.subject",
+        "pass": true
+      },
+      {
+        "field": "ExternalReference.locator",
+        "pass": true
+      },
+      {
+        "field": "IdentityBinding.principal",
+        "pass": true
+      },
+      {
+        "field": "IdentityBinding.external",
+        "pass": true
+      },
+      {
+        "field": "IdentityBinding.valid",
+        "pass": true
+      },
+      {
+        "field": "Membership.member",
+        "pass": true
+      },
+      {
+        "field": "Membership.group",
+        "pass": true
+      },
+      {
+        "field": "Membership.valid",
+        "pass": true
+      },
+      {
+        "field": "Membership.authority",
+        "pass": true
+      },
+      {
+        "field": "Action.term",
+        "pass": true
+      },
+      {
+        "field": "Capability.term",
+        "pass": true
+      },
+      {
+        "field": "Authority.principal",
+        "pass": true
+      },
+      {
+        "field": "Authority.actions",
+        "pass": true
+      },
+      {
+        "field": "Authority.scope",
+        "pass": true
+      },
+      {
+        "field": "Authority.conditions",
+        "pass": true
+      },
+      {
+        "field": "Authority.valid",
+        "pass": true
+      },
+      {
+        "field": "Authority.status",
+        "pass": true
+      },
+      {
+        "field": "Delegation.parentGrant",
+        "pass": true
+      },
+      {
+        "field": "Delegation.childGrant",
+        "pass": true
+      },
+      {
+        "field": "Delegation.delegator",
+        "pass": true
+      },
+      {
+        "field": "Delegation.delegate",
+        "pass": true
+      },
+      {
+        "field": "Delegation.valid",
+        "pass": true
+      },
+      {
+        "field": "Revocation.target",
+        "pass": true
+      },
+      {
+        "field": "Revocation.actor",
+        "pass": true
+      },
+      {
+        "field": "Revocation.effectiveAt",
+        "pass": true
+      },
+      {
+        "field": "Revocation.reason",
+        "pass": true
+      },
+      {
+        "field": "Policy.scope",
+        "pass": true
+      },
+      {
+        "field": "Policy.applicability",
+        "pass": true
+      },
+      {
+        "field": "Policy.precedence",
+        "pass": true
+      },
+      {
+        "field": "Policy.combining",
+        "pass": true
+      },
+      {
+        "field": "Policy.owner",
+        "pass": true
+      },
+      {
+        "field": "TrustRoot.anchor",
+        "pass": true
+      },
+      {
+        "field": "TrustRoot.custodian",
+        "pass": true
+      },
+      {
+        "field": "TrustRoot.valid",
+        "pass": true
+      },
+      {
+        "field": "Requirement.source",
+        "pass": true
+      },
+      {
+        "field": "Requirement.stakeholders",
+        "pass": true
+      },
+      {
+        "field": "Requirement.desired",
+        "pass": true
+      },
+      {
+        "field": "Requirement.constraints",
+        "pass": true
+      },
+      {
+        "field": "Requirement.priority",
+        "pass": true
+      },
+      {
+        "field": "Requirement.applicability",
+        "pass": true
+      },
+      {
+        "field": "Requirement.status",
+        "pass": true
+      },
+      {
+        "field": "Control.term",
+        "pass": true
+      },
+      {
+        "field": "Control.requirement",
+        "pass": true
+      },
+      {
+        "field": "Observation.subject",
+        "pass": true
+      },
+      {
+        "field": "Observation.value",
+        "pass": true
+      },
+      {
+        "field": "Observation.observedAt",
+        "pass": true
+      },
+      {
+        "field": "Observation.observer",
+        "pass": true
+      },
+      {
+        "field": "Observation.provenance",
+        "pass": true
+      },
+      {
+        "field": "ModelGap.subject",
+        "pass": true
+      },
+      {
+        "field": "ModelGap.baseline",
+        "pass": true
+      },
+      {
+        "field": "ModelGap.description",
+        "pass": true
+      },
+      {
+        "field": "Obligation.subject",
+        "pass": true
+      },
+      {
+        "field": "Obligation.outcome",
+        "pass": true
+      },
+      {
+        "field": "Obligation.baseline",
+        "pass": true
+      },
+      {
+        "field": "Obligation.prerequisites",
+        "pass": true
+      },
+      {
+        "field": "Obligation.ownerScope",
+        "pass": true
+      },
+      {
+        "field": "Obligation.stableKey",
+        "pass": true
+      },
+      {
+        "field": "Obligation.workStatus",
+        "pass": true
+      },
+      {
+        "field": "OriginBinding.obligation",
+        "pass": true
+      },
+      {
+        "field": "OriginBinding.origin",
+        "pass": true
+      },
+      {
+        "field": "Criterion.obligation",
+        "pass": true
+      },
+      {
+        "field": "Criterion.predicate",
+        "pass": true
+      },
+      {
+        "field": "Criterion.threshold",
+        "pass": true
+      },
+      {
+        "field": "Criterion.unit",
+        "pass": true
+      },
+      {
+        "field": "Criterion.procedures",
+        "pass": true
+      },
+      {
+        "field": "Criterion.independence",
+        "pass": true
+      },
+      {
+        "field": "Criterion.specification",
+        "pass": true
+      },
+      {
+        "field": "CriterionSpecification.owner",
+        "pass": true
+      },
+      {
+        "field": "CriterionSpecification.predicate",
+        "pass": true
+      },
+      {
+        "field": "Procedure.input",
+        "pass": true
+      },
+      {
+        "field": "Procedure.capability",
+        "pass": true
+      },
+      {
+        "field": "Procedure.steps",
+        "pass": true
+      },
+      {
+        "field": "Procedure.output",
+        "pass": true
+      },
+      {
+        "field": "Procedure.safetyScope",
+        "pass": true
+      },
+      {
+        "field": "Evidence.subjects",
+        "pass": true
+      },
+      {
+        "field": "Evidence.criteria",
+        "pass": true
+      },
+      {
+        "field": "Evidence.procedure",
+        "pass": true
+      },
+      {
+        "field": "Evidence.baseline",
+        "pass": true
+      },
+      {
+        "field": "Evidence.environment",
+        "pass": true
+      },
+      {
+        "field": "Evidence.executor",
+        "pass": true
+      },
+      {
+        "field": "Evidence.collectedAt",
+        "pass": true
+      },
+      {
+        "field": "Evidence.result",
+        "pass": true
+      },
+      {
+        "field": "Evidence.artifacts",
+        "pass": true
+      },
+      {
+        "field": "Evidence.digest",
+        "pass": true
+      },
+      {
+        "field": "Evidence.valid",
+        "pass": true
+      },
+      {
+        "field": "Evidence.limitations",
+        "pass": true
+      },
+      {
+        "field": "Evidence.provenance",
+        "pass": true
+      },
+      {
+        "field": "Evidence.integrityStatus",
+        "pass": true
+      },
+      {
+        "field": "Assessment.criterion",
+        "pass": true
+      },
+      {
+        "field": "Assessment.evidence",
+        "pass": true
+      },
+      {
+        "field": "Assessment.assessor",
+        "pass": true
+      },
+      {
+        "field": "Assessment.baseline",
+        "pass": true
+      },
+      {
+        "field": "Assessment.disposition",
+        "pass": true
+      },
+      {
+        "field": "Assessment.rationale",
+        "pass": true
+      },
+      {
+        "field": "Assessment.limitations",
+        "pass": true
+      },
+      {
+        "field": "Assessment.authority",
+        "pass": true
+      },
+      {
+        "field": "Satisfaction.obligation",
+        "pass": true
+      },
+      {
+        "field": "Satisfaction.assessments",
+        "pass": true
+      },
+      {
+        "field": "Satisfaction.disposition",
+        "pass": true
+      },
+      {
+        "field": "Satisfaction.baseline",
+        "pass": true
+      },
+      {
+        "field": "Satisfaction.context",
+        "pass": true
+      },
+      {
+        "field": "Satisfaction.valid",
+        "pass": true
+      },
+      {
+        "field": "Closure.obligation",
+        "pass": true
+      },
+      {
+        "field": "Closure.satisfaction",
+        "pass": true
+      },
+      {
+        "field": "Closure.authority",
+        "pass": true
+      },
+      {
+        "field": "Closure.status",
+        "pass": true
+      },
+      {
+        "field": "Closure.reason",
+        "pass": true
+      },
+      {
+        "field": "Exception.subject",
+        "pass": true
+      },
+      {
+        "field": "Exception.authority",
+        "pass": true
+      },
+      {
+        "field": "Exception.valid",
+        "pass": true
+      },
+      {
+        "field": "Exception.rationale",
+        "pass": true
+      },
+      {
+        "field": "Activity.kind",
+        "pass": true
+      },
+      {
+        "field": "Activity.startedAt",
+        "pass": true
+      },
+      {
+        "field": "Activity.endedAt",
+        "pass": true
+      },
+      {
+        "field": "Activity.operation",
+        "pass": true
+      },
+      {
+        "field": "Activity.actors",
+        "pass": true
+      },
+      {
+        "field": "Provenance.activity",
+        "pass": true
+      },
+      {
+        "field": "Provenance.sources",
+        "pass": true
+      },
+      {
+        "field": "Provenance.responsible",
+        "pass": true
+      },
+      {
+        "field": "Artifact.mediaType",
+        "pass": true
+      },
+      {
+        "field": "Artifact.digest",
+        "pass": true
+      },
+      {
+        "field": "Artifact.size",
+        "pass": true
+      },
+      {
+        "field": "Artifact.locator",
+        "pass": true
+      },
+      {
+        "field": "Artifact.provenance",
+        "pass": true
+      },
+      {
+        "field": "Integrity.subject",
+        "pass": true
+      },
+      {
+        "field": "Integrity.digest",
+        "pass": true
+      },
+      {
+        "field": "Integrity.signatures",
+        "pass": true
+      },
+      {
+        "field": "Signature.signer",
+        "pass": true
+      },
+      {
+        "field": "Signature.key",
+        "pass": true
+      },
+      {
+        "field": "Signature.signedDigest",
+        "pass": true
+      },
+      {
+        "field": "Signature.signedAt",
+        "pass": true
+      },
+      {
+        "field": "Verification.integrity",
+        "pass": true
+      },
+      {
+        "field": "Verification.verifier",
+        "pass": true
+      },
+      {
+        "field": "Verification.trustRoot",
+        "pass": true
+      },
+      {
+        "field": "Verification.result",
+        "pass": true
+      },
+      {
+        "field": "Verification.checkedAt",
+        "pass": true
+      },
+      {
+        "field": "Operation.actor",
+        "pass": true
+      },
+      {
+        "field": "Operation.scope",
+        "pass": true
+      },
+      {
+        "field": "Operation.action",
+        "pass": true
+      },
+      {
+        "field": "Operation.idempotencyKey",
+        "pass": true
+      },
+      {
+        "field": "Operation.compensates",
+        "pass": true
+      },
+      {
+        "field": "Attempt.operation",
+        "pass": true
+      },
+      {
+        "field": "Attempt.ordinal",
+        "pass": true
+      },
+      {
+        "field": "Attempt.state",
+        "pass": true
+      },
+      {
+        "field": "Mutation.operation",
+        "pass": true
+      },
+      {
+        "field": "Mutation.transformation",
+        "pass": true
+      },
+      {
+        "field": "Mutation.actor",
+        "pass": true
+      },
+      {
+        "field": "Mutation.expectedBaseline",
+        "pass": true
+      },
+      {
+        "field": "Mutation.readSet",
+        "pass": true
+      },
+      {
+        "field": "Mutation.authority",
+        "pass": true
+      },
+      {
+        "field": "Mutation.evidence",
+        "pass": true
+      },
+      {
+        "field": "Mutation.policy",
+        "pass": true
+      },
+      {
+        "field": "Mutation.fencingToken",
+        "pass": true
+      },
+      {
+        "field": "Mutation.compensation",
+        "pass": true
+      },
+      {
+        "field": "Receipt.attempt",
+        "pass": true
+      },
+      {
+        "field": "Receipt.mutation",
+        "pass": true
+      },
+      {
+        "field": "Receipt.outcome",
+        "pass": true
+      },
+      {
+        "field": "Receipt.previousBaseline",
+        "pass": true
+      },
+      {
+        "field": "Receipt.resultingBaseline",
+        "pass": true
+      },
+      {
+        "field": "Receipt.actor",
+        "pass": true
+      },
+      {
+        "field": "Receipt.policy",
+        "pass": true
+      },
+      {
+        "field": "Receipt.reasons",
+        "pass": true
+      },
+      {
+        "field": "Receipt.evidence",
+        "pass": true
+      },
+      {
+        "field": "Event.source",
+        "pass": true
+      },
+      {
+        "field": "Event.subject",
+        "pass": true
+      },
+      {
+        "field": "Event.occurredAt",
+        "pass": true
+      },
+      {
+        "field": "Event.correlation",
+        "pass": true
+      },
+      {
+        "field": "Event.causation",
+        "pass": true
+      },
+      {
+        "field": "Event.payload",
+        "pass": true
+      },
+      {
+        "field": "Resource.instance",
+        "pass": true
+      },
+      {
+        "field": "Resource.capabilities",
+        "pass": true
+      },
+      {
+        "field": "Resource.allocationDomain",
+        "pass": true
+      },
+      {
+        "field": "Resource.exclusive",
+        "pass": true
+      },
+      {
+        "field": "Environment.scope",
+        "pass": true
+      },
+      {
+        "field": "Environment.lifecycle",
+        "pass": true
+      },
+      {
+        "field": "Lease.resource",
+        "pass": true
+      },
+      {
+        "field": "Lease.holder",
+        "pass": true
+      },
+      {
+        "field": "Lease.scope",
+        "pass": true
+      },
+      {
+        "field": "Lease.valid",
+        "pass": true
+      },
+      {
+        "field": "Lease.fencingToken",
+        "pass": true
+      },
+      {
+        "field": "Lease.renewalPolicy",
+        "pass": true
+      },
+      {
+        "field": "Lease.releasePolicy",
+        "pass": true
+      },
+      {
+        "field": "Projection.source",
+        "pass": true
+      },
+      {
+        "field": "Projection.target",
+        "pass": true
+      },
+      {
+        "field": "Projection.stableKey",
+        "pass": true
+      },
+      {
+        "field": "Projection.sourceRevision",
+        "pass": true
+      },
+      {
+        "field": "Projection.status",
+        "pass": true
+      },
+      {
+        "field": "Projection.lastReceipt",
+        "pass": true
+      },
+      {
+        "field": "Migration.from",
+        "pass": true
+      },
+      {
+        "field": "Migration.to",
+        "pass": true
+      },
+      {
+        "field": "Migration.mapping",
+        "pass": true
+      },
+      {
+        "field": "Migration.classes",
+        "pass": true
+      },
+      {
+        "field": "Migration.compatibility",
+        "pass": true
+      },
+      {
+        "field": "Migration.lossPolicy",
+        "pass": true
+      },
+      {
+        "field": "Migration.rollback",
+        "pass": true
+      },
+      {
+        "field": "Migration.requalification",
+        "pass": true
+      },
+      {
+        "field": "Envelope.logicalId",
+        "pass": true
+      },
+      {
+        "field": "Envelope.revisionId",
+        "pass": true
+      },
+      {
+        "field": "Envelope.kind",
+        "pass": true
+      },
+      {
+        "field": "Envelope.schemaPin",
+        "pass": true
+      },
+      {
+        "field": "Envelope.namespace",
+        "pass": true
+      },
+      {
+        "field": "Envelope.scope",
+        "pass": true
+      },
+      {
+        "field": "Envelope.recordedAt",
+        "pass": true
+      },
+      {
+        "field": "Envelope.payloadDigest",
+        "pass": true
+      },
+      {
+        "field": "Envelope.extensionProfile",
+        "pass": true
+      },
+      {
+        "field": "EvidenceApplicability.evidence",
+        "pass": true
+      },
+      {
+        "field": "EvidenceApplicability.criterion",
+        "pass": true
+      },
+      {
+        "field": "EvidenceApplicability.baseline",
+        "pass": true
+      },
+      {
+        "field": "EvidenceApplicability.disposition",
+        "pass": true
+      },
+      {
+        "field": "ScopeAccess.source",
+        "pass": true
+      },
+      {
+        "field": "ScopeAccess.target",
+        "pass": true
+      },
+      {
+        "field": "ScopeAccess.authority",
+        "pass": true
+      },
+      {
+        "field": "ScopeAccess.valid",
+        "pass": true
+      },
+      {
+        "field": "Term.declaringPackage",
+        "pass": true
+      },
+      {
+        "field": "TypeDefinition.declaringPackage",
+        "pass": true
+      },
+      {
+        "field": "Envelope.declaringPackage",
+        "pass": true
+      },
+      {
+        "field": "ValueDomain.sort",
+        "pass": true
+      },
+      {
+        "field": "ValueDomain.elementDomain",
+        "pass": true
+      },
+      {
+        "field": "ValueDomain.keyDomain",
+        "pass": true
+      },
+      {
+        "field": "ValueDomain.recordType",
+        "pass": true
+      },
+      {
+        "field": "ValueDomain.enumeration",
+        "pass": true
+      },
+      {
+        "field": "EnumerationDefinition.term",
+        "pass": true
+      },
+      {
+        "field": "EnumerationDefinition.members",
+        "pass": true
+      },
+      {
+        "field": "EnumerationDefinition.multiSelect",
+        "pass": true
+      },
+      {
+        "field": "Predicate.qualifierTypes",
+        "pass": true
+      },
+      {
+        "field": "TypeDefinition.invariants",
+        "pass": true
+      },
+      {
+        "field": "Package.conformanceCriteria",
+        "pass": true
+      },
+      {
+        "field": "Package.migrations",
+        "pass": true
+      },
+      {
+        "field": "Completeness.dataset",
+        "pass": true
+      },
+      {
+        "field": "Completeness.coverage",
+        "pass": true
+      },
+      {
+        "field": "StateSnapshot.valid",
+        "pass": true
+      },
+      {
+        "field": "StateSnapshot.view",
+        "pass": true
+      },
+      {
+        "field": "Rule.stratum",
+        "pass": true
+      },
+      {
+        "field": "Rule.language",
+        "pass": true
+      },
+      {
+        "field": "Constraint.language",
+        "pass": true
+      },
+      {
+        "field": "PolicyRule.owner",
+        "pass": true
+      },
+      {
+        "field": "PolicyRule.condition",
+        "pass": true
+      },
+      {
+        "field": "PolicyRule.decision",
+        "pass": true
+      },
+      {
+        "field": "PolicyRule.priority",
+        "pass": true
+      },
+      {
+        "field": "Transformation.requiredCapability",
+        "pass": true
+      },
+      {
+        "field": "Transformation.criteria",
+        "pass": true
+      },
+      {
+        "field": "Mutation.writeSet",
+        "pass": true
+      },
+      {
+        "field": "Mutation.attempt",
+        "pass": true
+      },
+      {
+        "field": "Mutation.valid",
+        "pass": true
+      },
+      {
+        "field": "Mutation.lease",
+        "pass": true
+      },
+      {
+        "field": "Receipt.commitDisposition",
+        "pass": true
+      },
+      {
+        "field": "Receipt.committedAt",
+        "pass": true
+      },
+      {
+        "field": "Receipt.effectDisposition",
+        "pass": true
+      },
+      {
+        "field": "Receipt.resultingRevisions",
+        "pass": true
+      },
+      {
+        "field": "Event.eventType",
+        "pass": true
+      },
+      {
+        "field": "EvidenceApplicability.assessor",
+        "pass": true
+      },
+      {
+        "field": "EvidenceApplicability.authority",
+        "pass": true
+      },
+      {
+        "field": "EvidenceApplicability.valid",
+        "pass": true
+      },
+      {
+        "field": "EvidenceApplicability.rationale",
+        "pass": true
+      },
+      {
+        "field": "Criterion.mandatory",
+        "pass": true
+      },
+      {
+        "field": "Criterion.fidelity",
+        "pass": true
+      },
+      {
+        "field": "Environment.fidelity",
+        "pass": true
+      },
+      {
+        "field": "FidelityProfile.level",
+        "pass": true
+      },
+      {
+        "field": "FidelityProfile.subjectType",
+        "pass": true
+      },
+      {
+        "field": "FidelityProfile.preserved",
+        "pass": true
+      },
+      {
+        "field": "FidelityProfile.deviations",
+        "pass": true
+      },
+      {
+        "field": "FidelityProfile.qualification",
+        "pass": true
+      },
+      {
+        "field": "Resource.capacity",
+        "pass": true
+      },
+      {
+        "field": "Lease.quantity",
+        "pass": true
+      },
+      {
+        "field": "Lease.issuedAt",
+        "pass": true
+      },
+      {
+        "field": "Lease.status",
+        "pass": true
+      },
+      {
+        "field": "Lease.authority",
+        "pass": true
+      },
+      {
+        "field": "Environment.baseline",
+        "pass": true
+      },
+      {
+        "field": "Environment.profile",
+        "pass": true
+      },
+      {
+        "field": "DeploymentProfile.term",
+        "pass": true
+      },
+      {
+        "field": "DeploymentProfile.isolation",
+        "pass": true
+      },
+      {
+        "field": "DeploymentProfile.dataPolicy",
+        "pass": true
+      },
+      {
+        "field": "DeploymentProfile.teardown",
+        "pass": true
+      },
+      {
+        "field": "DeploymentProfile.criteria",
+        "pass": true
+      },
+      {
+        "field": "RealisationBinding.subject",
+        "pass": true
+      },
+      {
+        "field": "RealisationBinding.baseline",
+        "pass": true
+      },
+      {
+        "field": "RealisationBinding.implementation",
+        "pass": true
+      },
+      {
+        "field": "RealisationBinding.environment",
+        "pass": true
+      },
+      {
+        "field": "RealisationBinding.criteria",
+        "pass": true
+      },
+      {
+        "field": "RealisationBinding.mapping",
+        "pass": true
+      },
+      {
+        "field": "RealisationBinding.status",
+        "pass": true
+      },
+      {
+        "field": "DependencyBinding.owner",
+        "pass": true
+      },
+      {
+        "field": "DependencyBinding.dependency",
+        "pass": true
+      },
+      {
+        "field": "DependencyBinding.purpose",
+        "pass": true
+      },
+      {
+        "field": "DependencyBinding.required",
+        "pass": true
+      },
+      {
+        "field": "BootstrapManifest.baseline",
+        "pass": true
+      },
+      {
+        "field": "BootstrapManifest.entrypoint",
+        "pass": true
+      },
+      {
+        "field": "BootstrapManifest.inputs",
+        "pass": true
+      },
+      {
+        "field": "BootstrapManifest.profile",
+        "pass": true
+      },
+      {
+        "field": "BootstrapManifest.trustRoot",
+        "pass": true
+      },
+      {
+        "field": "BootstrapManifest.criteria",
+        "pass": true
+      },
+      {
+        "field": "BootstrapManifest.completeness",
+        "pass": true
+      },
+      {
+        "field": "Acceptance.candidate",
+        "pass": true
+      },
+      {
+        "field": "Acceptance.prior",
+        "pass": true
+      },
+      {
+        "field": "Acceptance.assessor",
+        "pass": true
+      },
+      {
+        "field": "Acceptance.authority",
+        "pass": true
+      },
+      {
+        "field": "Acceptance.trustRoot",
+        "pass": true
+      },
+      {
+        "field": "Acceptance.assessments",
+        "pass": true
+      },
+      {
+        "field": "Acceptance.mode",
+        "pass": true
+      },
+      {
+        "field": "Acceptance.decision",
+        "pass": true
+      },
+      {
+        "field": "Acceptance.decidedAt",
+        "pass": true
+      },
+      {
+        "field": "RecoveryPlan.baseline",
+        "pass": true
+      },
+      {
+        "field": "RecoveryPlan.manifest",
+        "pass": true
+      },
+      {
+        "field": "RecoveryPlan.procedures",
+        "pass": true
+      },
+      {
+        "field": "RecoveryPlan.criteria",
+        "pass": true
+      },
+      {
+        "field": "RecoveryPlan.objectives",
+        "pass": true
+      },
+      {
+        "field": "RecoveryPlan.authority",
+        "pass": true
+      },
+      {
+        "field": "Projection.targetSystem",
+        "pass": true
+      },
+      {
+        "field": "Artifact.signatures",
+        "pass": true
+      },
+      {
+        "field": "Artifact.availability",
+        "pass": true
+      },
+      {
+        "field": "Closure.exception",
+        "pass": true
+      },
+      {
+        "field": "Satisfaction.exception",
+        "pass": true
+      },
+      {
+        "field": "CriterionSpecification.procedures",
+        "pass": true
+      },
+      {
+        "field": "CriterionSpecification.mandatory",
+        "pass": true
+      },
+      {
+        "field": "CriterionSpecification.fidelity",
+        "pass": true
+      },
+      {
+        "field": "Authority.issuer",
+        "pass": true
+      },
+      {
+        "field": "Authority.delegable",
+        "pass": true
+      },
+      {
+        "field": "Envelope.transaction",
+        "pass": true
+      },
+      {
+        "field": "Envelope.valid",
+        "pass": true
+      },
+      {
+        "field": "Envelope.definitionStatus",
+        "pass": true
+      },
+      {
+        "field": "TypeDefinition.kind",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.applicability",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.referenceContract",
+        "pass": true
+      },
+      {
+        "field": "RoleDefinition.referenceContract",
+        "pass": true
+      },
+      {
+        "field": "ReferenceContract.target",
+        "pass": true
+      },
+      {
+        "field": "ReferenceContract.mode",
+        "pass": true
+      },
+      {
+        "field": "ReferenceContract.inverseMin",
+        "pass": true
+      },
+      {
+        "field": "ReferenceContract.inverseMax",
+        "pass": true
+      },
+      {
+        "field": "ReferenceContract.ownership",
+        "pass": true
+      },
+      {
+        "field": "ReferenceContract.scope",
+        "pass": true
+      },
+      {
+        "field": "ReferenceContract.validity",
+        "pass": true
+      },
+      {
+        "field": "ReferenceContract.deletion",
+        "pass": true
+      },
+      {
+        "field": "ReferenceContract.countUnit",
+        "pass": true
+      },
+      {
+        "field": "ReferenceContract.applicability",
+        "pass": true
+      },
+      {
+        "field": "Mutation.readPredicates",
+        "pass": true
+      },
+      {
+        "field": "Operation.inputDigest",
+        "pass": true
+      },
+      {
+        "field": "Operation.retryPolicy",
+        "pass": true
+      },
+      {
+        "field": "ScopeAccess.actions",
+        "pass": true
+      },
+      {
+        "field": "Observation.context",
+        "pass": true
+      },
+      {
+        "field": "Observation.baseline",
+        "pass": true
+      },
+      {
+        "field": "EvidenceApplicability.context",
+        "pass": true
+      },
+      {
+        "field": "Observation.measurement",
+        "pass": true
+      },
+      {
+        "field": "Observation.domain",
+        "pass": true
+      },
+      {
+        "field": "ModelGap.classification",
+        "pass": true
+      },
+      {
+        "field": "ModelGap.expected",
+        "pass": true
+      },
+      {
+        "field": "ModelGap.observations",
+        "pass": true
+      },
+      {
+        "field": "Capability.input",
+        "pass": true
+      },
+      {
+        "field": "Capability.output",
+        "pass": true
+      },
+      {
+        "field": "Capability.conditions",
+        "pass": true
+      },
+      {
+        "field": "DeploymentProfile.configuration",
+        "pass": true
+      },
+      {
+        "field": "Acceptance.bootstrapSeed",
+        "pass": true
+      },
+      {
+        "field": "AdmissionProfile.scope",
+        "pass": true
+      },
+      {
+        "field": "AdmissionProfile.mode",
+        "pass": true
+      },
+      {
+        "field": "AdmissionProfile.prior",
+        "pass": true
+      },
+      {
+        "field": "AdmissionProfile.valid",
+        "pass": true
+      },
+      {
+        "field": "AdmissionProfile.exclusionPolicy",
+        "pass": true
+      },
+      {
+        "field": "AdmissionProfile.population",
+        "pass": true
+      },
+      {
+        "field": "AdmissionClaim.profile",
+        "pass": true
+      },
+      {
+        "field": "AdmissionClaim.requirement",
+        "pass": true
+      },
+      {
+        "field": "AdmissionClaim.criteria",
+        "pass": true
+      },
+      {
+        "field": "AdmissionClaim.assumptions",
+        "pass": true
+      },
+      {
+        "field": "AdmissionClaim.composition",
+        "pass": true
+      },
+      {
+        "field": "AdmissionClaim.warrantMethod",
+        "pass": true
+      },
+      {
+        "field": "AssuranceWarrant.claim",
+        "pass": true
+      },
+      {
+        "field": "AssuranceWarrant.candidate",
+        "pass": true
+      },
+      {
+        "field": "AssuranceWarrant.context",
+        "pass": true
+      },
+      {
+        "field": "AssuranceWarrant.method",
+        "pass": true
+      },
+      {
+        "field": "AssuranceWarrant.disposition",
+        "pass": true
+      },
+      {
+        "field": "AssuranceWarrant.artifacts",
+        "pass": true
+      },
+      {
+        "field": "AssuranceWarrant.dependencies",
+        "pass": true
+      },
+      {
+        "field": "AssuranceWarrant.verifier",
+        "pass": true
+      },
+      {
+        "field": "AssuranceWarrant.authority",
+        "pass": true
+      },
+      {
+        "field": "AssuranceWarrant.valid",
+        "pass": true
+      },
+      {
+        "field": "AssuranceWarrant.limitations",
+        "pass": true
+      },
+      {
+        "field": "ExclusionDecision.profile",
+        "pass": true
+      },
+      {
+        "field": "ExclusionDecision.subject",
+        "pass": true
+      },
+      {
+        "field": "ExclusionDecision.candidate",
+        "pass": true
+      },
+      {
+        "field": "ExclusionDecision.context",
+        "pass": true
+      },
+      {
+        "field": "ExclusionDecision.authority",
+        "pass": true
+      },
+      {
+        "field": "ExclusionDecision.evidence",
+        "pass": true
+      },
+      {
+        "field": "ExclusionDecision.valid",
+        "pass": true
+      },
+      {
+        "field": "ExclusionDecision.rationale",
+        "pass": true
+      },
+      {
+        "field": "CoverageAttestation.profile",
+        "pass": true
+      },
+      {
+        "field": "CoverageAttestation.candidate",
+        "pass": true
+      },
+      {
+        "field": "CoverageAttestation.context",
+        "pass": true
+      },
+      {
+        "field": "CoverageAttestation.effectiveAt",
+        "pass": true
+      },
+      {
+        "field": "CoverageAttestation.attestor",
+        "pass": true
+      },
+      {
+        "field": "CoverageAttestation.authority",
+        "pass": true
+      },
+      {
+        "field": "CoverageAttestation.populationDigest",
+        "pass": true
+      },
+      {
+        "field": "CoverageAttestation.assessmentPopulation",
+        "pass": true
+      },
+      {
+        "field": "CoverageAttestation.disposition",
+        "pass": true
+      },
+      {
+        "field": "ClaimCoverage.attestation",
+        "pass": true
+      },
+      {
+        "field": "ClaimCoverage.claim",
+        "pass": true
+      },
+      {
+        "field": "ClaimCoverage.warrant",
+        "pass": true
+      },
+      {
+        "field": "ClaimCoverage.exclusion",
+        "pass": true
+      },
+      {
+        "field": "ClaimCoverage.disposition",
+        "pass": true
+      },
+      {
+        "field": "CriterionCoverage.claimCoverage",
+        "pass": true
+      },
+      {
+        "field": "CriterionCoverage.specification",
+        "pass": true
+      },
+      {
+        "field": "CriterionCoverage.criterion",
+        "pass": true
+      },
+      {
+        "field": "CriterionCoverage.assessments",
+        "pass": true
+      },
+      {
+        "field": "CriterionCoverage.exclusion",
+        "pass": true
+      },
+      {
+        "field": "CriterionCoverage.disposition",
+        "pass": true
+      },
+      {
+        "field": "LifecycleDimensionTemplate.enumeration",
+        "pass": true
+      },
+      {
+        "field": "LifecycleDimensionTemplate.name",
+        "pass": true
+      },
+      {
+        "field": "LifecycleDimensionTemplate.subjects",
+        "pass": true
+      },
+      {
+        "field": "LifecycleDimensionTemplate.initialMember",
+        "pass": true
+      },
+      {
+        "field": "LifecycleDimensionTemplate.applicability",
+        "pass": true
+      },
+      {
+        "field": "LifecycleDimensionTemplate.precedence",
+        "pass": true
+      },
+      {
+        "field": "Acceptance.profile",
+        "pass": true
+      },
+      {
+        "field": "Acceptance.context",
+        "pass": true
+      },
+      {
+        "field": "Acceptance.coverage",
+        "pass": true
+      },
+      {
+        "field": "Assessment.context",
+        "pass": true
+      },
+      {
+        "field": "Assessment.assessedAt",
+        "pass": true
+      },
+      {
+        "field": "Assessment.valid",
+        "pass": true
+      },
+      {
+        "field": "Assessment.supersedes",
+        "pass": true
+      },
+      {
+        "field": "Criterion.applicability",
+        "pass": true
+      },
+      {
+        "field": "CriterionSpecification.applicability",
+        "pass": true
+      },
+      {
+        "field": "Satisfaction.requiredCriteria",
+        "pass": true
+      },
+      {
+        "field": "Satisfaction.exclusions",
+        "pass": true
+      },
+      {
+        "field": "ReferenceContract.direction",
+        "pass": true
+      },
+      {
+        "field": "StateDimension.template",
+        "pass": true
+      },
+      {
+        "field": "State.memberCode",
+        "pass": true
+      },
+      {
+        "field": "TypeDefinition.abstract",
+        "pass": true
+      },
+      {
+        "field": "TypeDefinition.identityScheme",
+        "pass": true
+      },
+      {
+        "field": "TypeDefinition.classification",
+        "pass": true
+      },
+      {
+        "field": "TypeDefinition.disjointWith",
+        "pass": true
+      },
+      {
+        "field": "TypeDefinition.unity",
+        "pass": true
+      },
+      {
+        "field": "TypeDefinition.dependence",
+        "pass": true
+      },
+      {
+        "field": "TypeDefinition.rigidity",
+        "pass": true
+      },
+      {
+        "field": "LifecycleDimensionTemplate.keyContract",
+        "pass": true
+      },
+      {
+        "field": "StateSnapshot.subjectKey",
+        "pass": true
+      },
+      {
+        "field": "Control.outcome",
+        "pass": true
+      },
+      {
+        "field": "Control.applicability",
+        "pass": true
+      },
+      {
+        "field": "AdmissionProfile.controlPopulation",
+        "pass": true
+      },
+      {
+        "field": "AdmissionProfile.populationManifest",
+        "pass": true
+      },
+      {
+        "field": "Baseline.selectionDigest",
+        "pass": true
+      },
+      {
+        "field": "AdmissionClaim.applicability",
+        "pass": true
+      },
+      {
+        "field": "AdmissionClaim.controls",
+        "pass": true
+      },
+      {
+        "field": "Criterion.context",
+        "pass": true
+      },
+      {
+        "field": "AssuranceWarrant.control",
+        "pass": true
+      },
+      {
+        "field": "AssuranceWarrant.proofBinding",
+        "pass": true
+      },
+      {
+        "field": "CoverageAttestation.expectedControls",
+        "pass": true
+      },
+      {
+        "field": "ControlCoverage.attestation",
+        "pass": true
+      },
+      {
+        "field": "ControlCoverage.control",
+        "pass": true
+      },
+      {
+        "field": "ControlCoverage.claimCoverage",
+        "pass": true
+      },
+      {
+        "field": "ControlCoverage.warrant",
+        "pass": true
+      },
+      {
+        "field": "ControlCoverage.exclusion",
+        "pass": true
+      },
+      {
+        "field": "ControlCoverage.disposition",
+        "pass": true
+      },
+      {
+        "field": "Assessment.supersessionFrom",
+        "pass": true
+      },
+      {
+        "field": "Package.interpretation",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.ordered",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.distinct",
+        "pass": true
+      },
+      {
+        "field": "TypeDefinition.unityPredicate",
+        "pass": true
+      },
+      {
+        "field": "Schema.recordKind",
+        "pass": true
+      },
+      {
+        "field": "Rule.bindings",
+        "pass": true
+      },
+      {
+        "field": "ValueDomain.recordKinds",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.refines",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.occurrenceDomain",
+        "pass": true
+      },
+      {
+        "field": "Revision.namespace",
+        "pass": true
+      },
+      {
+        "field": "Revision.kind",
+        "pass": true
+      },
+      {
+        "field": "Receipt.retiredRevisions",
+        "pass": true
+      },
+      {
+        "field": "Unit.scale",
+        "pass": true
+      },
+      {
+        "field": "Unit.offset",
+        "pass": true
+      },
+      {
+        "field": "Unit.basis",
+        "pass": true
+      },
+      {
+        "field": "CoverageAttestation.view",
+        "pass": true
+      },
+      {
+        "field": "Acceptance.view",
+        "pass": true
+      },
+      {
+        "field": "AdmissionClaim.subjectKey",
+        "pass": true
+      },
+      {
+        "field": "ControlCoverage.subjectKey",
+        "pass": true
+      },
+      {
+        "field": "AdmissionProfile.requiredSubjects",
+        "pass": true
+      },
+      {
+        "field": "CoverageAttestation.justification",
+        "pass": true
+      },
+      {
+        "field": "AssuranceWarrant.subjectKey",
+        "pass": true
+      },
+      {
+        "field": "Rule.dependencies",
+        "pass": true
+      },
+      {
+        "field": "Rule.activeDomain",
+        "pass": true
+      },
+      {
+        "field": "LifecycleDimensionTemplate.inputNames",
+        "pass": true
+      },
+      {
+        "field": "StateSnapshot.classifierInputs",
+        "pass": true
+      },
+      {
+        "field": "Revocation.authority",
+        "pass": true
+      },
+      {
+        "field": "Authority.issuanceAuthority",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.featureOrigin",
+        "pass": true
+      },
+      {
+        "field": "AttributeDefinition.representation",
+        "pass": true
+      },
+      {
+        "field": "Unit.dimensionVector",
+        "pass": true
+      },
+      {
+        "field": "Envelope.journal",
+        "pass": true
+      },
+      {
+        "field": "Envelope.recordedSequence",
+        "pass": true
+      },
+      {
+        "field": "ExclusionDecision.subjectKey",
+        "pass": true
+      },
+      {
+        "field": "Criterion.admissionClaim",
+        "pass": true
+      },
+      {
+        "field": "Signature.subject",
+        "pass": true
+      },
+      {
+        "field": "Signature.purpose",
+        "pass": true
+      },
+      {
+        "field": "Signature.algorithm",
+        "pass": true
+      },
+      {
+        "field": "Signature.signatureValue",
+        "pass": true
+      },
+      {
+        "field": "Verification.procedure",
+        "pass": true
+      },
+      {
+        "field": "Verification.resultArtifact",
+        "pass": true
+      },
+      {
+        "field": "Verification.context",
+        "pass": true
+      },
+      {
+        "field": "Verification.valid",
+        "pass": true
+      },
+      {
+        "field": "Verification.supersedes",
+        "pass": true
+      },
+      {
+        "field": "Verification.supersessionFrom",
+        "pass": true
+      },
+      {
+        "field": "Completeness.view",
+        "pass": true
+      },
+      {
+        "field": "Completeness.populationDigest",
+        "pass": true
+      },
+      {
+        "field": "EvidenceApplicability.assessedAt",
+        "pass": true
+      },
+      {
+        "field": "EvidenceApplicability.supersedes",
+        "pass": true
+      },
+      {
+        "field": "EvidenceApplicability.supersessionFrom",
+        "pass": true
+      }
+    ],
+    "nestedChecks": [
+      {
+        "component": "IntervalEnd.kind",
+        "pass": true
+      },
+      {
+        "component": "IntervalEnd.instant",
+        "pass": true
+      },
+      {
+        "component": "Interval.start",
+        "pass": true
+      },
+      {
+        "component": "Interval.end",
+        "pass": true
+      },
+      {
+        "component": "Digest.algorithm",
+        "pass": true
+      },
+      {
+        "component": "Digest.bytes",
+        "pass": true
+      },
+      {
+        "component": "Bound.kind",
+        "pass": true
+      },
+      {
+        "component": "Bound.maximum",
+        "pass": true
+      },
+      {
+        "component": "TypedReference.mode",
+        "pass": true
+      },
+      {
+        "component": "TypedReference.kind",
+        "pass": true
+      },
+      {
+        "component": "TypedReference.logicalId",
+        "pass": true
+      },
+      {
+        "component": "TypedReference.revisionId",
+        "pass": true
+      },
+      {
+        "component": "TypedReference.baseline",
+        "pass": true
+      },
+      {
+        "component": "TypedReference.validAt",
+        "pass": true
+      },
+      {
+        "component": "TypedReference.external",
+        "pass": true
+      },
+      {
+        "component": "TypedReference.namespace",
+        "pass": true
+      },
+      {
+        "component": "TypedReference.partition",
+        "pass": true
+      },
+      {
+        "component": "TypedReference.knownAt",
+        "pass": true
+      },
+      {
+        "component": "Quantity.amount",
+        "pass": true
+      },
+      {
+        "component": "Quantity.unit",
+        "pass": true
+      },
+      {
+        "component": "Quantity.kind",
+        "pass": true
+      },
+      {
+        "component": "Duration.quantity",
+        "pass": true
+      },
+      {
+        "component": "LogicalSupport.positive",
+        "pass": true
+      },
+      {
+        "component": "LogicalSupport.negative",
+        "pass": true
+      },
+      {
+        "component": "EnumMember.code",
+        "pass": true
+      },
+      {
+        "component": "EnumMember.meaning",
+        "pass": true
+      },
+      {
+        "component": "MapEntry.key",
+        "pass": true
+      },
+      {
+        "component": "MapEntry.value",
+        "pass": true
+      },
+      {
+        "component": "RecordPayload.type",
+        "pass": true
+      },
+      {
+        "component": "RecordPayload.features",
+        "pass": true
+      },
+      {
+        "component": "Value.domain",
+        "pass": true
+      },
+      {
+        "component": "Value.status",
+        "pass": true
+      },
+      {
+        "component": "Value.payload",
+        "pass": true
+      },
+      {
+        "component": "ValueSequence.kind",
+        "pass": true
+      },
+      {
+        "component": "ValueSequence.items",
+        "pass": true
+      },
+      {
+        "component": "ValueMap.entries",
+        "pass": true
+      },
+      {
+        "component": "FeatureValue.feature",
+        "pass": true
+      },
+      {
+        "component": "FeatureValue.populationStatus",
+        "pass": true
+      },
+      {
+        "component": "FeatureValue.occurrences",
+        "pass": true
+      },
+      {
+        "component": "VariableBinding.name",
+        "pass": true
+      },
+      {
+        "component": "VariableBinding.domain",
+        "pass": true
+      },
+      {
+        "component": "Expression.kind",
+        "pass": true
+      },
+      {
+        "component": "Expression.resultDomain",
+        "pass": true
+      },
+      {
+        "component": "Expression.literal",
+        "pass": true
+      },
+      {
+        "component": "Expression.variable",
+        "pass": true
+      },
+      {
+        "component": "Expression.operator",
+        "pass": true
+      },
+      {
+        "component": "Expression.operands",
+        "pass": true
+      },
+      {
+        "component": "Expression.binder",
+        "pass": true
+      },
+      {
+        "component": "Expression.range",
+        "pass": true
+      },
+      {
+        "component": "Expression.body",
+        "pass": true
+      },
+      {
+        "component": "Expression.countUnit",
+        "pass": true
+      },
+      {
+        "component": "Expression.feature",
+        "pass": true
+      },
+      {
+        "component": "Expression.language",
+        "pass": true
+      },
+      {
+        "component": "Expression.parameters",
+        "pass": true
+      },
+      {
+        "component": "Expression.predicate",
+        "pass": true
+      },
+      {
+        "component": "Expression.qualifierTerms",
+        "pass": true
+      },
+      {
+        "component": "PropositionPattern.predicate",
+        "pass": true
+      },
+      {
+        "component": "PropositionPattern.arguments",
+        "pass": true
+      },
+      {
+        "component": "PropositionPattern.qualifiers",
+        "pass": true
+      },
+      {
+        "component": "PropositionPattern.polarity",
+        "pass": true
+      },
+      {
+        "component": "LanguageProfile.id",
+        "pass": true
+      },
+      {
+        "component": "LanguageProfile.edition",
+        "pass": true
+      },
+      {
+        "component": "LanguageProfile.contractDigest",
+        "pass": true
+      },
+      {
+        "component": "EffectClause.id",
+        "pass": true
+      },
+      {
+        "component": "EffectClause.kind",
+        "pass": true
+      },
+      {
+        "component": "EffectClause.target",
+        "pass": true
+      },
+      {
+        "component": "EffectClause.action",
+        "pass": true
+      },
+      {
+        "component": "EffectClause.outcome",
+        "pass": true
+      },
+      {
+        "component": "EffectClause.reconciliation",
+        "pass": true
+      },
+      {
+        "component": "EffectClause.dependsOn",
+        "pass": true
+      },
+      {
+        "component": "EffectSpecification.clauses",
+        "pass": true
+      },
+      {
+        "component": "WriteIntent.kind",
+        "pass": true
+      },
+      {
+        "component": "WriteIntent.logicalId",
+        "pass": true
+      },
+      {
+        "component": "WriteIntent.expected",
+        "pass": true
+      },
+      {
+        "component": "WriteIntent.proposed",
+        "pass": true
+      },
+      {
+        "component": "WriteIntent.valid",
+        "pass": true
+      },
+      {
+        "component": "WriteIntent.subject",
+        "pass": true
+      },
+      {
+        "component": "WriteIntent.partition",
+        "pass": true
+      },
+      {
+        "component": "IdentityScheme.mode",
+        "pass": true
+      },
+      {
+        "component": "IdentityScheme.schemeId",
+        "pass": true
+      },
+      {
+        "component": "IdentityScheme.keyPredicate",
+        "pass": true
+      },
+      {
+        "component": "LifecycleSubjectKey.template",
+        "pass": true
+      },
+      {
+        "component": "LifecycleSubjectKey.anchor",
+        "pass": true
+      },
+      {
+        "component": "LifecycleSubjectKey.qualifiers",
+        "pass": true
+      },
+      {
+        "component": "LifecycleQualifier.name",
+        "pass": true
+      },
+      {
+        "component": "LifecycleQualifier.value",
+        "pass": true
+      },
+      {
+        "component": "LifecycleQualifierDomain.name",
+        "pass": true
+      },
+      {
+        "component": "LifecycleQualifierDomain.domain",
+        "pass": true
+      },
+      {
+        "component": "LifecycleKeyContract.anchorKinds",
+        "pass": true
+      },
+      {
+        "component": "LifecycleKeyContract.qualifiers",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.method",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.theory",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.theoryDigest",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.premises",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.premisesDigest",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.conclusion",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.conclusionDigest",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.scope",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.tool",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.toolEdition",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.resultArtifact",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.resultDigest",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.result",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.nonVacuous",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.limitations",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.proofScope",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.premiseResult",
+        "pass": true
+      },
+      {
+        "component": "WarrantProofBinding.counterexampleResult",
+        "pass": true
+      },
+      {
+        "component": "InterpretationProfile.textEquality",
+        "pass": true
+      },
+      {
+        "component": "InterpretationProfile.unicodeEdition",
+        "pass": true
+      },
+      {
+        "component": "InterpretationProfile.integerMin",
+        "pass": true
+      },
+      {
+        "component": "InterpretationProfile.integerMax",
+        "pass": true
+      },
+      {
+        "component": "InterpretationProfile.decimalPrecision",
+        "pass": true
+      },
+      {
+        "component": "InterpretationProfile.rounding",
+        "pass": true
+      },
+      {
+        "component": "InterpretationProfile.timePrecision",
+        "pass": true
+      },
+      {
+        "component": "InterpretationProfile.timeScale",
+        "pass": true
+      },
+      {
+        "component": "InterpretationProfile.digestAlgorithm",
+        "pass": true
+      },
+      {
+        "component": "InterpretationProfile.language",
+        "pass": true
+      },
+      {
+        "component": "InterpretationProfile.meta",
+        "pass": true
+      },
+      {
+        "component": "BootstrapSeed.author",
+        "pass": true
+      },
+      {
+        "component": "BootstrapSeed.namespace",
+        "pass": true
+      },
+      {
+        "component": "BootstrapSeed.scope",
+        "pass": true
+      },
+      {
+        "component": "BootstrapSeed.interpretation",
+        "pass": true
+      },
+      {
+        "component": "BootstrapSeed.packages",
+        "pass": true
+      },
+      {
+        "component": "BootstrapSeed.trustAnchor",
+        "pass": true
+      },
+      {
+        "component": "BootstrapSeed.profile",
+        "pass": true
+      },
+      {
+        "component": "BootstrapSeed.populationManifest",
+        "pass": true
+      },
+      {
+        "component": "BootstrapSeed.candidate",
+        "pass": true
+      },
+      {
+        "component": "BootstrapSeed.selectionDigest",
+        "pass": true
+      },
+      {
+        "component": "BootstrapSeed.grant",
+        "pass": true
+      },
+      {
+        "component": "BootstrapSeed.actions",
+        "pass": true
+      },
+      {
+        "component": "BootstrapSeed.valid",
+        "pass": true
+      },
+      {
+        "component": "ParameterBinding.name",
+        "pass": true
+      },
+      {
+        "component": "ParameterBinding.value",
+        "pass": true
+      },
+      {
+        "component": "EvaluationFrame.language",
+        "pass": true
+      },
+      {
+        "component": "EvaluationFrame.baseline",
+        "pass": true
+      },
+      {
+        "component": "EvaluationFrame.context",
+        "pass": true
+      },
+      {
+        "component": "EvaluationFrame.validAt",
+        "pass": true
+      },
+      {
+        "component": "EvaluationFrame.recordedThrough",
+        "pass": true
+      },
+      {
+        "component": "EvaluationFrame.parameters",
+        "pass": true
+      },
+      {
+        "component": "EvaluationFrame.datasets",
+        "pass": true
+      },
+      {
+        "component": "EvaluationFrame.view",
+        "pass": true
+      },
+      {
+        "component": "EvaluationFrame.policies",
+        "pass": true
+      },
+      {
+        "component": "VariableRange.binder",
+        "pass": true
+      },
+      {
+        "component": "VariableRange.source",
+        "pass": true
+      },
+      {
+        "component": "VariableRange.completeness",
+        "pass": true
+      },
+      {
+        "component": "QualifierPattern.feature",
+        "pass": true
+      },
+      {
+        "component": "QualifierPattern.terms",
+        "pass": true
+      },
+      {
+        "component": "PropositionKey.predicate",
+        "pass": true
+      },
+      {
+        "component": "PropositionKey.arguments",
+        "pass": true
+      },
+      {
+        "component": "PropositionKey.qualifiers",
+        "pass": true
+      },
+      {
+        "component": "ScopedIdentity.namespace",
+        "pass": true
+      },
+      {
+        "component": "ScopedIdentity.kind",
+        "pass": true
+      },
+      {
+        "component": "ScopedIdentity.logicalId",
+        "pass": true
+      },
+      {
+        "component": "TemporalView.validAt",
+        "pass": true
+      },
+      {
+        "component": "TemporalView.knownAt",
+        "pass": true
+      },
+      {
+        "component": "TemporalView.overlayDigest",
+        "pass": true
+      },
+      {
+        "component": "TemporalView.journal",
+        "pass": true
+      },
+      {
+        "component": "TemporalView.recordedSequence",
+        "pass": true
+      },
+      {
+        "component": "TemporalView.visibleRevisions",
+        "pass": true
+      },
+      {
+        "component": "Rational.numerator",
+        "pass": true
+      },
+      {
+        "component": "Rational.denominator",
+        "pass": true
+      },
+      {
+        "component": "MetaInterpretation.epoch",
+        "pass": true
+      },
+      {
+        "component": "MetaInterpretation.timeQuantumSeconds",
+        "pass": true
+      },
+      {
+        "component": "MetaInterpretation.integerLower",
+        "pass": true
+      },
+      {
+        "component": "MetaInterpretation.integerUpper",
+        "pass": true
+      },
+      {
+        "component": "MetaInterpretation.decimalDigits",
+        "pass": true
+      },
+      {
+        "component": "MetaInterpretation.rounding",
+        "pass": true
+      },
+      {
+        "component": "MetaInterpretation.unicodeEdition",
+        "pass": true
+      },
+      {
+        "component": "MetaInterpretation.digestAlgorithm",
+        "pass": true
+      },
+      {
+        "component": "MetaInterpretation.timeScale",
+        "pass": true
+      },
+      {
+        "component": "AssuranceSubjectKey.normative",
+        "pass": true
+      },
+      {
+        "component": "AssuranceSubjectKey.subject",
+        "pass": true
+      },
+      {
+        "component": "AssuranceSubjectKey.partition",
+        "pass": true
+      },
+      {
+        "component": "AssuranceSubjectKey.candidate",
+        "pass": true
+      },
+      {
+        "component": "AssuranceSubjectKey.context",
+        "pass": true
+      },
+      {
+        "component": "AssuranceSubjectKey.segment",
+        "pass": true
+      },
+      {
+        "component": "JustificationEdge.conclusion",
+        "pass": true
+      },
+      {
+        "component": "JustificationEdge.premise",
+        "pass": true
+      },
+      {
+        "component": "JustificationEdge.purpose",
+        "pass": true
+      },
+      {
+        "component": "ReferenceOccurrence.owner",
+        "pass": true
+      },
+      {
+        "component": "ReferenceOccurrence.ownerRevision",
+        "pass": true
+      },
+      {
+        "component": "ReferenceOccurrence.path",
+        "pass": true
+      },
+      {
+        "component": "ReferenceOccurrence.target",
+        "pass": true
+      },
+      {
+        "component": "ReferenceOccurrence.role",
+        "pass": true
+      },
+      {
+        "component": "ProofScope.theoryDigest",
+        "pass": true
+      },
+      {
+        "component": "ProofScope.domain",
+        "pass": true
+      },
+      {
+        "component": "ProofScope.bound",
+        "pass": true
+      },
+      {
+        "component": "ProofScope.coverage",
+        "pass": true
+      },
+      {
+        "component": "RuleDependency.predicate",
+        "pass": true
+      },
+      {
+        "component": "RuleDependency.negative",
+        "pass": true
+      },
+      {
+        "component": "RuleDependency.kind",
+        "pass": true
+      },
+      {
+        "component": "LifecycleInput.name",
+        "pass": true
+      },
+      {
+        "component": "LifecycleInput.support",
+        "pass": true
+      },
+      {
+        "component": "ReplayResult.receipt",
+        "pass": true
+      },
+      {
+        "component": "ReplayResult.inputDigest",
+        "pass": true
+      },
+      {
+        "component": "DimensionPower.base",
+        "pass": true
+      },
+      {
+        "component": "DimensionPower.exponent",
+        "pass": true
+      },
+      {
+        "component": "DimensionVector.powers",
+        "pass": true
+      },
+      {
+        "component": "ReferencePathSegment.kind",
+        "pass": true
+      },
+      {
+        "component": "ReferencePathSegment.name",
+        "pass": true
+      },
+      {
+        "component": "ReferencePathSegment.index",
+        "pass": true
+      },
+      {
+        "component": "ReferencePathSegment.key",
+        "pass": true
+      },
+      {
+        "component": "DisclosureFrame.observer",
+        "pass": true
+      },
+      {
+        "component": "DisclosureFrame.action",
+        "pass": true
+      },
+      {
+        "component": "DisclosureFrame.sourceScope",
+        "pass": true
+      },
+      {
+        "component": "DisclosureFrame.destinationScope",
+        "pass": true
+      },
+      {
+        "component": "DisclosureFrame.evaluation",
+        "pass": true
+      },
+      {
+        "component": "DisclosureFrame.subject",
+        "pass": true
+      },
+      {
+        "component": "DisclosureFrame.path",
+        "pass": true
+      },
+      {
+        "component": "DisclosureFrame.facet",
+        "pass": true
+      }
+    ],
+    "model": {
+      "trust": {
+        "expected": [
+          "req@dev-east",
+          "ctl@dev-east",
+          "ctl@dev-west"
+        ],
+        "context": "X",
+        "baseline": "B",
+        "knownAt": 4,
+        "validAt": 4,
+        "requiredInput": [
+          "source",
+          "tool"
+        ],
+        "roots": [
+          "observation",
+          "axiom"
+        ]
+      },
+      "witness": {
+        "types": [
+          {
+            "id": "Interface",
+            "kind": "interface",
+            "abstract": true,
+            "identity": "none",
+            "rigidity": "nonRigid"
+          },
+          {
+            "id": "Device",
+            "kind": "entity",
+            "abstract": false,
+            "identity": "device",
+            "rigidity": "rigid"
+          },
+          {
+            "id": "Managed",
+            "kind": "entity",
+            "abstract": false,
+            "identity": "device",
+            "rigidity": "antiRigid"
+          }
+        ],
+        "typeEdges": [
+          [
+            "Device",
+            "Interface"
+          ],
+          [
+            "Managed",
+            "Device"
+          ]
+        ],
+        "features": [
+          {
+            "owner": "Device",
+            "key": "f",
+            "domain": "integer",
+            "min": 0,
+            "max": 3
+          },
+          {
+            "owner": "Managed",
+            "key": "f",
+            "domain": "integer",
+            "min": 1,
+            "max": 2
+          }
+        ],
+        "selection": [
+          {
+            "partition": "east",
+            "namespace": "N",
+            "kind": "Instance",
+            "logicalId": "dev",
+            "revision": "r1"
+          },
+          {
+            "partition": "west",
+            "namespace": "N",
+            "kind": "Instance",
+            "logicalId": "dev",
+            "revision": "r2"
+          }
+        ],
+        "references": [
+          {
+            "partition": "east",
+            "namespace": "N",
+            "kind": "Instance",
+            "logicalId": "dev",
+            "revision": "r1"
+          },
+          {
+            "partition": "west",
+            "namespace": "N",
+            "kind": "Instance",
+            "logicalId": "dev",
+            "revision": "r2"
+          }
+        ],
+        "value": {
+          "tag": "map",
+          "entries": [
+            [
+              "a",
+              {
+                "tag": "list",
+                "items": [
+                  {
+                    "tag": "ref",
+                    "target": "r1"
+                  },
+                  {
+                    "tag": "ref",
+                    "target": "r1"
+                  }
+                ]
+              }
+            ],
+            [
+              "b",
+              {
+                "tag": "ref",
+                "target": "r2"
+              }
+            ]
+          ]
+        },
+        "availableRevisions": [
+          "r1",
+          "r2"
+        ],
+        "writes": [
+          {
+            "kind": "retire",
+            "key": {
+              "partition": "west",
+              "namespace": "N",
+              "kind": "Instance",
+              "logicalId": "dev",
+              "revision": "r2"
+            },
+            "expected": "r2"
+          }
+        ],
+        "receipt": {
+          "added": [],
+          "removed": [
+            "r2"
+          ]
+        },
+        "grants": [
+          {
+            "id": "g0",
+            "root": true,
+            "actions": [
+              "assess",
+              "admit"
+            ],
+            "scope": "S",
+            "valid": [
+              0,
+              10
+            ],
+            "delegable": true
+          },
+          {
+            "id": "g1",
+            "parent": "g0",
+            "actions": [
+              "assess"
+            ],
+            "scope": "S",
+            "valid": [
+              1,
+              8
+            ],
+            "delegable": false
+          }
+        ],
+        "grant": "g1",
+        "coverage": [
+          {
+            "id": "req@dev-east",
+            "subject": "dev-east",
+            "context": "X",
+            "baseline": "B",
+            "warrant": {
+              "method": "finiteExhaustive",
+              "allowed": [
+                "finiteExhaustive"
+              ],
+              "bound": 4,
+              "assignments": [
+                [
+                  false,
+                  false
+                ],
+                [
+                  false,
+                  true
+                ],
+                [
+                  true,
+                  false
+                ],
+                [
+                  true,
+                  true
+                ]
+              ],
+              "premises": [
+                false,
+                false,
+                false,
+                true
+              ],
+              "conclusions": [
+                false,
+                true,
+                true,
+                true
+              ]
+            },
+            "assessments": [
+              {
+                "id": "a0",
+                "key": "req@dev-east",
+                "assessed": 1,
+                "recorded": 1,
+                "valid": [
+                  1,
+                  10
+                ],
+                "result": "pass",
+                "supersedes": [],
+                "authorised": true
+              }
+            ],
+            "applicable": true
+          },
+          {
+            "id": "ctl@dev-east",
+            "subject": "dev-east",
+            "context": "X",
+            "baseline": "B",
+            "warrant": {
+              "method": "finiteExhaustive",
+              "allowed": [
+                "finiteExhaustive"
+              ],
+              "bound": 4,
+              "assignments": [
+                [
+                  false,
+                  false
+                ],
+                [
+                  false,
+                  true
+                ],
+                [
+                  true,
+                  false
+                ],
+                [
+                  true,
+                  true
+                ]
+              ],
+              "premises": [
+                false,
+                false,
+                false,
+                true
+              ],
+              "conclusions": [
+                false,
+                true,
+                true,
+                true
+              ]
+            },
+            "assessments": [
+              {
+                "id": "a1",
+                "key": "ctl@dev-east",
+                "assessed": 1,
+                "recorded": 1,
+                "valid": [
+                  1,
+                  10
+                ],
+                "result": "pass",
+                "supersedes": [],
+                "authorised": true
+              }
+            ],
+            "applicable": true
+          },
+          {
+            "id": "ctl@dev-west",
+            "subject": "dev-west",
+            "context": "X",
+            "baseline": "B",
+            "warrant": {
+              "method": "finiteExhaustive",
+              "allowed": [
+                "finiteExhaustive"
+              ],
+              "bound": 4,
+              "assignments": [
+                [
+                  false,
+                  false
+                ],
+                [
+                  false,
+                  true
+                ],
+                [
+                  true,
+                  false
+                ],
+                [
+                  true,
+                  true
+                ]
+              ],
+              "premises": [
+                false,
+                false,
+                false,
+                true
+              ],
+              "conclusions": [
+                false,
+                true,
+                true,
+                true
+              ]
+            },
+            "assessments": [
+              {
+                "id": "a2",
+                "key": "ctl@dev-west",
+                "assessed": 1,
+                "recorded": 1,
+                "valid": [
+                  1,
+                  10
+                ],
+                "result": "pass",
+                "supersedes": [],
+                "authorised": true
+              }
+            ],
+            "applicable": true
+          }
+        ],
+        "nodes": [
+          "acceptance",
+          "coverage",
+          "completeness",
+          "evidence",
+          "observation",
+          "warrant",
+          "axiom"
+        ],
+        "deps": [
+          [
+            "acceptance",
+            "coverage"
+          ],
+          [
+            "coverage",
+            "completeness"
+          ],
+          [
+            "coverage",
+            "warrant"
+          ],
+          [
+            "completeness",
+            "evidence"
+          ],
+          [
+            "evidence",
+            "observation"
+          ],
+          [
+            "warrant",
+            "axiom"
+          ]
+        ],
+        "inputs": [
+          "source",
+          "tool"
+        ],
+        "ruleAtoms": [
+          "p+",
+          "p-",
+          "q+",
+          "q-",
+          "r+",
+          "r-"
+        ],
+        "facts": [
+          "p+"
+        ],
+        "rules": [
+          {
+            "head": "q+",
+            "body": [
+              "p+"
+            ]
+          },
+          {
+            "head": "r+",
+            "body": [
+              "q+"
+            ]
+          },
+          {
+            "head": "p-",
+            "body": [
+              "r+"
+            ]
+          }
+        ],
+        "budget": 6,
+        "life": {
+          "template": "ComplianceStatus",
+          "inputs": {
+            "notApplicable": "false",
+            "excepted": "false",
+            "noncompliant": "false",
+            "compliant": "true",
+            "unassessed": "false"
+          }
+        },
+        "quantity": {
+          "input": [
+            0,
+            1
+          ],
+          "output": [
+            32,
+            1
+          ]
+        }
+      }
+    }
+  },
+  "additionalChecks": [
+    {
+      "id": "D01",
+      "pass": true,
+      "detail": [
+        "Principal",
+        "Action",
+        "Scope",
+        "Scope",
+        "EvaluationFrame",
+        "TypedReference",
+        "ReferencePathSegment",
+        "DisclosureFacet"
+      ]
+    },
+    {
+      "id": "D02",
+      "pass": true,
+      "detail": [
+        "existence",
+        "identity",
+        "payload",
+        "status",
+        "cardinality",
+        "provenance",
+        "digest",
+        "relationship",
+        "derivedResult"
+      ]
+    },
+    {
+      "id": "D03",
+      "pass": true,
+      "detail": "DisclosureFrame exact product structure"
+    },
+    {
+      "id": "D04",
+      "pass": true,
+      "detail": "Known zero support explicitly distinct from incomplete evaluation"
+    },
+    {
+      "id": "D05",
+      "pass": true,
+      "detail": "Summary aligned with normative C38 priority"
+    },
+    {
+      "id": "D06",
+      "pass": true,
+      "detail": "Digest wording aligned with C49"
+    },
+    {
+      "id": "D07",
+      "pass": true,
+      "detail": "Feature signature and governing contract aligned"
+    },
+    {
+      "id": "D08",
+      "pass": true,
+      "detail": "Complete-range support quantifier contract aligned"
+    }
+  ],
+  "stats": {
+    "legacy": {
+      "checks": 67,
+      "passed": 67,
+      "cases": 16491,
+      "combinedCases": 4096,
+      "combinedAccepted": 1,
+      "lifecycleCases": 7424,
+      "failed": []
+    },
+    "structuralChecks": 8,
+    "structuralPass": 8
+  }
+}
