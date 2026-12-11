@@ -1,0 +1,427 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "inputEvidenceBlob": "919a2f8b8f198f5386ee4fb569917d0dd746dfb1",
+  "sourceCommit": "a80792e5b4d81d6b56d4280d0e0193b586e1739e",
+  "execution": "Isolated JavaScript; engine version unavailable",
+  "result": {
+    "scope": "Representation theorem for finite many-sorted first-order structures under fixed signature, exact finite sort populations and total function graphs. Executed example projects selected relations/functions of E32 witness, not complete UIF theory or actual external projection. Graph rows are internal unrestricted representation, not authorised disclosure. Arbitrary generated structures used to test representation need not satisfy normative axioms. No external serialization/byte canonicalization or independent machine-checked proof.",
+    "signature": {
+      "sorts": [
+        "Revision",
+        "Partition",
+        "Value",
+        "Claim",
+        "Criterion",
+        "AssessmentStatus",
+        "Bool"
+      ],
+      "relations": {
+        "Visible": [
+          "Revision"
+        ],
+        "Selected": [
+          "Partition",
+          "Revision"
+        ],
+        "Supersedes": [
+          "Revision",
+          "Revision"
+        ],
+        "Expected": [
+          "Claim",
+          "Criterion",
+          "Revision"
+        ],
+        "Submitted": [
+          "Claim",
+          "Criterion",
+          "Revision"
+        ],
+        "Pass": [],
+        "ObserverWithheld": []
+      },
+      "functions": {
+        "payload": {
+          "args": [
+            "Revision"
+          ],
+          "result": "Value"
+        },
+        "assessed": {
+          "args": [
+            "Criterion"
+          ],
+          "result": "AssessmentStatus"
+        },
+        "accepted": {
+          "args": [],
+          "result": "Bool"
+        }
+      },
+      "constants": {
+        "currentPartition": "Partition",
+        "requiredClaim": "Claim"
+      }
+    },
+    "model": {
+      "domains": {
+        "Revision": [
+          "r1",
+          "r2"
+        ],
+        "Partition": [
+          "P",
+          "Q"
+        ],
+        "Value": [
+          "0",
+          "1"
+        ],
+        "Claim": [
+          "quality"
+        ],
+        "Criterion": [
+          "scoreIsOne"
+        ],
+        "AssessmentStatus": [
+          "pass",
+          "fail",
+          "unknown",
+          "conflict"
+        ],
+        "Bool": [
+          "true",
+          "false"
+        ]
+      },
+      "relations": {
+        "Visible": [
+          [
+            "r1"
+          ],
+          [
+            "r2"
+          ]
+        ],
+        "Selected": [
+          [
+            "P",
+            "r2"
+          ]
+        ],
+        "Supersedes": [
+          [
+            "r2",
+            "r1"
+          ]
+        ],
+        "Expected": [
+          [
+            "quality",
+            "scoreIsOne",
+            "r2"
+          ]
+        ],
+        "Submitted": [
+          [
+            "quality",
+            "scoreIsOne",
+            "r2"
+          ]
+        ],
+        "Pass": [
+          []
+        ],
+        "ObserverWithheld": [
+          []
+        ]
+      },
+      "functions": {
+        "payload": [
+          [
+            "r1",
+            "0"
+          ],
+          [
+            "r2",
+            "1"
+          ]
+        ],
+        "assessed": [
+          [
+            "scoreIsOne",
+            "pass"
+          ]
+        ],
+        "accepted": [
+          [
+            "true"
+          ]
+        ]
+      },
+      "constants": {
+        "currentPartition": "P",
+        "requiredClaim": "quality"
+      }
+    },
+    "encoding": [
+      [
+        "element",
+        "Revision",
+        "r1"
+      ],
+      [
+        "element",
+        "Revision",
+        "r2"
+      ],
+      [
+        "element",
+        "Partition",
+        "P"
+      ],
+      [
+        "element",
+        "Partition",
+        "Q"
+      ],
+      [
+        "element",
+        "Value",
+        "0"
+      ],
+      [
+        "element",
+        "Value",
+        "1"
+      ],
+      [
+        "element",
+        "Claim",
+        "quality"
+      ],
+      [
+        "element",
+        "Criterion",
+        "scoreIsOne"
+      ],
+      [
+        "element",
+        "AssessmentStatus",
+        "pass"
+      ],
+      [
+        "element",
+        "AssessmentStatus",
+        "fail"
+      ],
+      [
+        "element",
+        "AssessmentStatus",
+        "unknown"
+      ],
+      [
+        "element",
+        "AssessmentStatus",
+        "conflict"
+      ],
+      [
+        "element",
+        "Bool",
+        "true"
+      ],
+      [
+        "element",
+        "Bool",
+        "false"
+      ],
+      [
+        "relation",
+        "Visible",
+        "r1"
+      ],
+      [
+        "relation",
+        "Visible",
+        "r2"
+      ],
+      [
+        "relation",
+        "Selected",
+        "P",
+        "r2"
+      ],
+      [
+        "relation",
+        "Supersedes",
+        "r2",
+        "r1"
+      ],
+      [
+        "relation",
+        "Expected",
+        "quality",
+        "scoreIsOne",
+        "r2"
+      ],
+      [
+        "relation",
+        "Submitted",
+        "quality",
+        "scoreIsOne",
+        "r2"
+      ],
+      [
+        "relation",
+        "Pass"
+      ],
+      [
+        "relation",
+        "ObserverWithheld"
+      ],
+      [
+        "function",
+        "payload",
+        "r1",
+        "0"
+      ],
+      [
+        "function",
+        "payload",
+        "r2",
+        "1"
+      ],
+      [
+        "function",
+        "assessed",
+        "scoreIsOne",
+        "pass"
+      ],
+      [
+        "function",
+        "accepted",
+        "true"
+      ],
+      [
+        "constant",
+        "currentPartition",
+        "P"
+      ],
+      [
+        "constant",
+        "requiredClaim",
+        "quality"
+      ]
+    ],
+    "stats": {
+      "checks": 12,
+      "passed": 12,
+      "countedCases": 203
+    },
+    "tests": [
+      {
+        "id": "P01",
+        "description": "Reconstruct common theory structure, retaining every declared sort, relation, function and constant",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P02",
+        "description": "Graph inverse law modulo row order",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P03",
+        "description": "Permutation does not affect reconstructed interpretation",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P4",
+        "description": "duplicate row",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P5",
+        "description": "unknown relation",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P6",
+        "description": "wrong arity",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P7",
+        "description": "ill-typed argument",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P8",
+        "description": "missing function result",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P9",
+        "description": "nonfunctional graph",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P10",
+        "description": "duplicate constant",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P11",
+        "description": "Exhaustive representation roundtrip across declared variable substructure; not all variations satisfy theory",
+        "actual": [],
+        "expected": [],
+        "cases": 192,
+        "pass": true
+      },
+      {
+        "id": "P12",
+        "description": "Sort-qualified local name collision remains distinct",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      }
+    ],
+    "proof": [
+      "For fixed finite signature Σ, encode every element as a sort-qualified element row, each relation tuple as a symbol-qualified ordered tuple row (including zero arity), each function graph tuple as a symbol-qualified argument/result row, and each constant as a symbol-qualified row.",
+      "Decoding partitions by row tag and symbol, reconstructs exactly the domains and interpretations; validation ensures no unknown symbols, malformed tuples, missing constants or nontotal/nonfunctional graphs. Distinct tags and symbol names prevent ambiguity. For each well-formed finite Σ-structure M, D(E(M))=M up to ordering of set-valued tables.",
+      "Conversely, for every valid graph G in this encoding domain, E(D(G))=G modulo row permutation. This is not a claim about arbitrary graphs outside the admitted domain.",
+      "For any many-sorted first-order formula φ and sort-respecting variable assignment α, satisfaction is preserved and reflected by E/D: induction on terms preserves constants and function application; atomic equality and relations are unchanged; Boolean connectives follow by induction; quantification ranges over the same typed domain. Hence every theorem of a theory T is preserved under this isomorphism, conditional on having an exact Σ-interpretation and valid encoding.",
+      "This gives a general representation lemma, not proof of translation adequacy of RC4.2's natural-language contracts, not full actual projection equivalence for any lossy external mapping, and not noninterference for unrestricted internal graphs."
+    ]
+  }
+}
