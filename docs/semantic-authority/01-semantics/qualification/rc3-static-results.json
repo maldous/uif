@@ -1,5 +1,5 @@
 {
-  "sourceBlob": "1ccf435c172fa8fad6e9f47795d5e851d8a40b31",
+  "sourceBlob": "a21a24abcce53f22d4f1b1544925cfa503cbdcff",
   "scope": "RC3 conceptual formal-review fragments only. Incidence graph is not a complete semantic model. Type predicate domains are finite abstractions; warrant checks use actual finite Boolean formula interpretation, not real proof artifacts or validated production evidence. No later-stage implementation or actual baseline admission. A04 full C01-C29 satisfiability and A08 complete logical warrants still require formal encoding beyond this checked fragment.",
   "checks": 125,
   "passed": 125,
@@ -14882,7 +14882,7 @@
     }
   ],
   "projection": {
-    "cases": 1543,
+    "cases": 1553,
     "loss": []
   },
   "requirements": {
