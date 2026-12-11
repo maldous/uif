@@ -1,0 +1,102 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "sourceCommit": "1b4347043bd3ebc01e482d5ba562f2c34c1dd3d4",
+  "execution": "Isolated JavaScript; exact engine version unavailable",
+  "result": {
+    "scope": "C51 finite mathematical release-dependency model, fixed independent authority and dependency graph, single fixed public query slot and 129 synthetic states. The dependency graph is an assumed finite profile, not a proof of actual semantic information entailment or an operational confidentiality claim. Explicit derived release is modeled independently; no dynamic query languages or channels. The greatest-closed-subset rule is a conservative proposed interpretation, not an amendment of normative candidate.",
+    "stats": {
+      "checks": 5,
+      "passed": 5,
+      "countedCases": 344578,
+      "facetMasks": 512,
+      "states": 129,
+      "observerClasses": 4200
+    },
+    "tests": [
+      {
+        "id": "L01",
+        "description": "Greatest dependency-closed subset of independently authorized facets; independent exhaustive subset oracle",
+        "actual": [],
+        "expected": [],
+        "cases": 262144,
+        "pass": true
+      },
+      {
+        "id": "L02",
+        "description": "Incomplete authority never releases any facet",
+        "actual": [],
+        "expected": [],
+        "cases": 16384,
+        "pass": true
+      },
+      {
+        "id": "L03",
+        "description": "Sensitive correlated outputs require prerequisites; explicit derived result separate",
+        "actual": [
+          "existence",
+          "derivedResult"
+        ],
+        "expected": [
+          "existence",
+          "derivedResult"
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "L04",
+        "description": "All prerequisites present admits exact facets",
+        "actual": [
+          "existence",
+          "payload",
+          "digest"
+        ],
+        "expected": [
+          "existence",
+          "payload",
+          "digest"
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "L05",
+        "description": "Observer equivalence with independently varying facet values and explicit release closure",
+        "actual": [],
+        "expected": [],
+        "cases": 66048,
+        "pass": true
+      }
+    ],
+    "prereq": {
+      "existence": [],
+      "identity": [
+        "existence"
+      ],
+      "payload": [
+        "existence"
+      ],
+      "status": [
+        "existence"
+      ],
+      "cardinality": [
+        "existence",
+        "payload"
+      ],
+      "provenance": [
+        "existence",
+        "identity"
+      ],
+      "digest": [
+        "existence",
+        "payload"
+      ],
+      "relationship": [
+        "existence",
+        "identity"
+      ],
+      "derivedResult": []
+    },
+    "derivation": "For a finite set of facets, repeatedly remove a facet whose prerequisites are missing. Every valid subset of the initial authorized set survives each removal by induction. The decreasing chain terminates after at most the number of facets in strict steps, is closed, and therefore is the greatest closed subset. Observer equivalence follows componentwise for the declared fixed interface; richer outputs need their own correspondence proof."
+  }
+}
