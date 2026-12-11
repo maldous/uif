@@ -144,6 +144,12 @@ Mixed batches retain the existing path for other projects. Native must
 read the independently published admission before dispatch: the transport
 acknowledgement is not a grant, claim or publication receipt.
 
+Bind Control's notification to the enrolled root publisher socket. The
+publisher inbox persists the exact locator before acknowledging receipt and
+drains it independently. It resumes pending locators on service start or a
+notification, without polling Linear or requesting another Control prepare.
+Only a completed protected publication marks the locator handled.
+
 The Git publisher remains a distinct enrolled role. It must use the
 accepted Review and the exact continuation/effect original, not a copied
 issue list. After changing the selected Control site, reverify the
