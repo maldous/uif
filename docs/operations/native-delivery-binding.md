@@ -300,3 +300,29 @@ Linear effects are local fixtures. A second case exercises the same-claim
 Control handoff through the local receiver and SQLite authority. Use the
 production issue and destination receipts separately when qualifying live
 operation.
+
+### Coordinated normal cutover on Foo
+
+The existing normal upgrade transaction commits the Native selector and unit
+drop-in while the unit is stopped. Its receipt proves the disk pair only. The
+in-place Assess overlay installer does not install the normal Control or
+admission Publisher. Do not use either receipt as proof of the full handoff.
+
+1. Pair the reviewed Native, Control and admission Publisher artifacts with
+   their effective predecessor and rollback files. Record the unchanged
+   authority, Review and Git Publisher peers. Use one protected writable-plan
+   selection and preserve existing retry and settlement journals. New normal
+   source records must come from the enrolled producer, not a canary copy.
+2. With intake quiesced, stage the complete successor and preserve the old
+   selection. Align Control and Publisher with the matching Native selection;
+   read back the actual Publisher-to-Control socket access after the Control
+   site changes. Verify independent Review and the native terminal receipt path
+   against that same selection before normal intake.
+3. Restore UIF first with its existing cap; leave the other projects paused.
+   Follow an eligible issue through acceptance, publish, the original Linear
+   receipt and slot release. Observe a separate eligible issue refill without
+   an explicit dispatch. Neither issue becomes part of runtime configuration.
+4. If the cutover fails before new work, retain the evidence and restore the
+   previous coordinated selection, not just the Native launcher. If a grant
+   or external send may already have happened, reconcile the original first;
+   a restart or rollback does not undo effects.
