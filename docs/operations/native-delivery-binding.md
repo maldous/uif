@@ -231,7 +231,10 @@ completion listener. It names the issue and expected receipt digest, not
 permission to publish. The selected site supplies its independently
 verified retired-result reader on Native's existing workspace-read
 listener. That callback reads the retired evidence without calling back
-into Control. Control checks the complete result against its exact
+into Control. The normal reader uses the enrolled policy, original journal,
+and destination readers to re-observe the exact Linear actor, marker and
+causal transition. It does not infer completion from the current state name
+or rely on a fixed issue list. Control checks the complete result against its exact
 continuation and refuses changed or unapplied receipts. Native checks the active Control process
 before and after the read, and Control reconciles only the original
 terminal attestation on retry. No Publisher peer can call this route.
