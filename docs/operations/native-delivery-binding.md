@@ -130,6 +130,13 @@ and invocation, then compares the returned approval pin to its own approved
 plan. A Control restart, changed plan or mismatched release refuses this
 read. This read cannot prepare a workspace or issue a grant.
 
+Use `mount_foo_normal_control_completion` on the selected base Control
+binding to mount those calls without replacing its Native completion or
+recovery component. Root may only use the publication-read schema on this
+mount. The enrolled Native peer keeps its existing completion route and the
+exact-original continuation route. Preserve any historical recovery
+service separately; it is not a fallback for a new publication request.
+
 The Git publisher remains a distinct enrolled role. It must use the
 accepted Review and the exact continuation/effect original, not a copied
 issue list. After changing the selected Control site, reverify the
