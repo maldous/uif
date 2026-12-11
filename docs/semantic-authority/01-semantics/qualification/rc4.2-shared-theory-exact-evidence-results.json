@@ -1,0 +1,1018 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "parentTheoryBlob": "d32e355a31495440daa6a5cd94034d9ce07c7f29",
+  "sourceCommit": "c2d2ff4decbdc7507ce48c9430a732d0971363aa",
+  "execution": "Isolated JavaScript; engine version unavailable",
+  "result": {
+    "scope": "Refinement of the same finite history/selection/authority/observer theory. Exact evidence subject, observation metadata, independently enumerated candidate instance keys, real distinction between recording timestamp and sequence. The original oracle accepted from independent/verified booleans without exact evidence identity, and generated submitted population from expected population. This refinement corrects those two abstractions for the declared finite profile. Authority alternatives are eight selected cases, not full combinations; read policy fixed denied; single claim/criterion; evidence observation identity is synthetic and trusted, not external verification; no complete C01-C51 or full projection of assurance authority records. Observer comparison across this refinement is restricted to denied read. Original shared theory separately covers release combinations.",
+    "stats": {
+      "cases": 103680,
+      "accepted": 84,
+      "obligations": 10,
+      "entailed": 10,
+      "observerClasses": 144,
+      "observerComparisons": 103536,
+      "observerMismatches": 0
+    },
+    "obligations": [
+      {
+        "id": "R01",
+        "claim": "Correct subject, exact criterion and passing independently verified evidence required for admission",
+        "premiseCount": 84,
+        "counterexampleCount": 0,
+        "witness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 1,
+            "watermark": 2,
+            "knownAt": 1,
+            "validAt": 2,
+            "partition": "P",
+            "secondRecordedAt": 1,
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "evolution",
+            "priorTrusted": true,
+            "seedTrusted": false,
+            "releaseExistence": true,
+            "releasePayload": true
+          },
+          "evidence": {
+            "subject": [
+              "N",
+              "Instance",
+              "person",
+              "r2"
+            ],
+            "criterion": "scoreIsOne",
+            "context": "qualification",
+            "partition": "P",
+            "observedAt": 1,
+            "valid": [
+              1,
+              4
+            ],
+            "observer": "assessor",
+            "verified": true,
+            "independent": true,
+            "outcome": "pass"
+          },
+          "submitted": [
+            [
+              "quality",
+              "scoreIsOne",
+              "P",
+              [
+                "N",
+                "Instance",
+                "person",
+                "r2"
+              ],
+              2,
+              1,
+              2
+            ]
+          ],
+          "assessment": {
+            "status": "pass",
+            "subject": [
+              "N",
+              "Instance",
+              "person",
+              "r2"
+            ],
+            "criterion": "scoreIsOne"
+          },
+          "accepted": true
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "R02",
+        "claim": "Evidence for another exact revision cannot establish a pass",
+        "premiseCount": 13440,
+        "counterexampleCount": 0,
+        "witness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "P",
+            "secondRecordedAt": 1,
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "evolution",
+            "priorTrusted": true,
+            "seedTrusted": false,
+            "releaseExistence": true,
+            "releasePayload": true
+          },
+          "evidence": {
+            "subject": [
+              "N",
+              "Instance",
+              "person",
+              "r2"
+            ],
+            "criterion": "scoreIsOne",
+            "context": "qualification",
+            "partition": "P",
+            "observedAt": 1,
+            "valid": [
+              1,
+              4
+            ],
+            "observer": "assessor",
+            "verified": true,
+            "independent": true,
+            "outcome": "pass"
+          },
+          "submitted": [],
+          "assessment": {
+            "status": "unknown"
+          },
+          "accepted": false
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "R03",
+        "claim": "Contradictory observed result cannot establish a pass",
+        "premiseCount": 3360,
+        "counterexampleCount": 0,
+        "witness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "P",
+            "secondRecordedAt": 1,
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "evolution",
+            "priorTrusted": true,
+            "seedTrusted": false,
+            "releaseExistence": true,
+            "releasePayload": true
+          },
+          "evidence": {
+            "subject": [
+              "N",
+              "Instance",
+              "person",
+              "r1"
+            ],
+            "criterion": "scoreIsOne",
+            "context": "qualification",
+            "partition": "P",
+            "observedAt": 1,
+            "valid": [
+              1,
+              4
+            ],
+            "observer": "assessor",
+            "verified": true,
+            "independent": true,
+            "outcome": "pass"
+          },
+          "submitted": [],
+          "assessment": {
+            "status": "conflict",
+            "subject": [
+              "N",
+              "Instance",
+              "person",
+              "r1"
+            ],
+            "criterion": "scoreIsOne"
+          },
+          "accepted": false
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "R04",
+        "claim": "Incorrect or missing submitted instance key cannot establish coverage",
+        "premiseCount": 82944,
+        "counterexampleCount": 0,
+        "witness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 0,
+            "validAt": 1,
+            "partition": "P",
+            "secondRecordedAt": 1,
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "evolution",
+            "priorTrusted": true,
+            "seedTrusted": false,
+            "releaseExistence": true,
+            "releasePayload": true
+          },
+          "evidence": null,
+          "submitted": [
+            [
+              "quality",
+              "scoreIsOne",
+              "P",
+              [
+                "N",
+                "Instance",
+                "person",
+                "r1"
+              ],
+              1,
+              0,
+              1
+            ]
+          ],
+          "assessment": {
+            "status": "unknown"
+          },
+          "accepted": false
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "R05",
+        "claim": "Knowledge-time cutoff independently restricts visible revisions",
+        "premiseCount": 51840,
+        "counterexampleCount": 0,
+        "witness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 0,
+            "validAt": 1,
+            "partition": "P",
+            "secondRecordedAt": 1,
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "evolution",
+            "priorTrusted": true,
+            "seedTrusted": false,
+            "releaseExistence": true,
+            "releasePayload": true
+          },
+          "evidence": null,
+          "submitted": [],
+          "assessment": {
+            "status": "unknown"
+          },
+          "accepted": false
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "R06",
+        "claim": "Equal recording time cannot bypass watermark",
+        "premiseCount": 17280,
+        "counterexampleCount": 0,
+        "witness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 1,
+            "validAt": 1,
+            "partition": "P",
+            "secondRecordedAt": 1,
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "evolution",
+            "priorTrusted": true,
+            "seedTrusted": false,
+            "releaseExistence": true,
+            "releasePayload": true
+          },
+          "evidence": null,
+          "submitted": [],
+          "assessment": {
+            "status": "unknown"
+          },
+          "accepted": false
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "R07",
+        "claim": "Visible replacement expiry does not resurrect predecessor",
+        "premiseCount": 8640,
+        "counterexampleCount": 0,
+        "witness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 2,
+            "knownAt": 1,
+            "validAt": 3,
+            "partition": "P",
+            "secondRecordedAt": 1,
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "evolution",
+            "priorTrusted": true,
+            "seedTrusted": false,
+            "releaseExistence": true,
+            "releasePayload": true
+          },
+          "evidence": null,
+          "submitted": [],
+          "assessment": {
+            "status": "unknown"
+          },
+          "accepted": false
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "R08",
+        "claim": "Accepted does not imply read permission or disclosure",
+        "premiseCount": 84,
+        "counterexampleCount": 0,
+        "witness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 1,
+            "watermark": 2,
+            "knownAt": 1,
+            "validAt": 2,
+            "partition": "P",
+            "secondRecordedAt": 1,
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "evolution",
+            "priorTrusted": true,
+            "seedTrusted": false,
+            "releaseExistence": true,
+            "releasePayload": true
+          },
+          "evidence": {
+            "subject": [
+              "N",
+              "Instance",
+              "person",
+              "r2"
+            ],
+            "criterion": "scoreIsOne",
+            "context": "qualification",
+            "partition": "P",
+            "observedAt": 1,
+            "valid": [
+              1,
+              4
+            ],
+            "observer": "assessor",
+            "verified": true,
+            "independent": true,
+            "outcome": "pass"
+          },
+          "submitted": [
+            [
+              "quality",
+              "scoreIsOne",
+              "P",
+              [
+                "N",
+                "Instance",
+                "person",
+                "r2"
+              ],
+              2,
+              1,
+              2
+            ]
+          ],
+          "assessment": {
+            "status": "pass",
+            "subject": [
+              "N",
+              "Instance",
+              "person",
+              "r2"
+            ],
+            "criterion": "scoreIsOne"
+          },
+          "accepted": true
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "R09",
+        "claim": "All missing, unverified or dependent evidence fails admission",
+        "premiseCount": 57600,
+        "counterexampleCount": 0,
+        "witness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 0,
+            "validAt": 1,
+            "partition": "P",
+            "secondRecordedAt": 1,
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "evolution",
+            "priorTrusted": true,
+            "seedTrusted": false,
+            "releaseExistence": true,
+            "releasePayload": true
+          },
+          "evidence": null,
+          "submitted": [],
+          "assessment": {
+            "status": "unknown"
+          },
+          "accepted": false
+        },
+        "countermodel": null,
+        "entailed": true
+      },
+      {
+        "id": "R10",
+        "claim": "Exact historical projection and inverse laws",
+        "premiseCount": 103680,
+        "counterexampleCount": 0,
+        "witness": {
+          "world": {
+            "firstValue": 0,
+            "secondValue": 0,
+            "watermark": 1,
+            "knownAt": 0,
+            "validAt": 1,
+            "partition": "P",
+            "secondRecordedAt": 1,
+            "grantRead": false,
+            "grantAdmit": true,
+            "policyEffect": "permit",
+            "policyApplicability": "true",
+            "policyComplete": true,
+            "evidenceIndependent": true,
+            "evidenceVerified": true,
+            "coverageSubmitted": "exact",
+            "mode": "evolution",
+            "priorTrusted": true,
+            "seedTrusted": false,
+            "releaseExistence": true,
+            "releasePayload": true
+          },
+          "evidence": null,
+          "submitted": [],
+          "assessment": {
+            "status": "unknown"
+          },
+          "accepted": false
+        },
+        "countermodel": null,
+        "entailed": true
+      }
+    ],
+    "witness": {
+      "w": {
+        "firstValue": 0,
+        "secondValue": 1,
+        "watermark": 2,
+        "knownAt": 1,
+        "validAt": 2,
+        "partition": "P",
+        "secondRecordedAt": 1,
+        "grantRead": false,
+        "grantAdmit": true,
+        "policyEffect": "permit",
+        "policyApplicability": "true",
+        "policyComplete": true,
+        "evidenceIndependent": true,
+        "evidenceVerified": true,
+        "coverageSubmitted": "exact",
+        "mode": "evolution",
+        "priorTrusted": true,
+        "seedTrusted": false,
+        "releaseExistence": true,
+        "releasePayload": true
+      },
+      "e": {
+        "subject": [
+          "N",
+          "Instance",
+          "person",
+          "r2"
+        ],
+        "criterion": "scoreIsOne",
+        "context": "qualification",
+        "partition": "P",
+        "observedAt": 1,
+        "valid": [
+          1,
+          4
+        ],
+        "observer": "assessor",
+        "verified": true,
+        "independent": true,
+        "outcome": "pass"
+      },
+      "sub": [
+        [
+          "quality",
+          "scoreIsOne",
+          "P",
+          [
+            "N",
+            "Instance",
+            "person",
+            "r2"
+          ],
+          2,
+          1,
+          2
+        ]
+      ],
+      "d": {
+        "s": {
+          "visible": [
+            {
+              "id": [
+                "N",
+                "Instance",
+                "person",
+                "r1"
+              ],
+              "type": "Person",
+              "partition": "P",
+              "seq": 1,
+              "recordedAt": 1,
+              "valid": [
+                1,
+                4
+              ],
+              "value": 0,
+              "supersedes": null
+            },
+            {
+              "id": [
+                "N",
+                "Instance",
+                "person",
+                "r2"
+              ],
+              "type": "Person",
+              "partition": "P",
+              "seq": 2,
+              "recordedAt": 1,
+              "valid": [
+                2,
+                3
+              ],
+              "value": 1,
+              "supersedes": [
+                "N",
+                "Instance",
+                "person",
+                "r1"
+              ],
+              "boundary": 2
+            }
+          ],
+          "active": {
+            "id": [
+              "N",
+              "Instance",
+              "person",
+              "r2"
+            ],
+            "type": "Person",
+            "partition": "P",
+            "seq": 2,
+            "recordedAt": 1,
+            "valid": [
+              2,
+              3
+            ],
+            "value": 1,
+            "supersedes": [
+              "N",
+              "Instance",
+              "person",
+              "r1"
+            ],
+            "boundary": 2
+          }
+        },
+        "a": {
+          "status": "pass",
+          "subject": [
+            "N",
+            "Instance",
+            "person",
+            "r2"
+          ],
+          "criterion": "scoreIsOne"
+        },
+        "cv": {
+          "expected": [
+            [
+              "quality",
+              "scoreIsOne",
+              "P",
+              [
+                "N",
+                "Instance",
+                "person",
+                "r2"
+              ],
+              2,
+              1,
+              2
+            ]
+          ],
+          "submitted": [
+            [
+              "quality",
+              "scoreIsOne",
+              "P",
+              [
+                "N",
+                "Instance",
+                "person",
+                "r2"
+              ],
+              2,
+              1,
+              2
+            ]
+          ],
+          "pass": true
+        },
+        "accepted": true,
+        "observation": {
+          "existence": {
+            "status": "withheld"
+          },
+          "payload": {
+            "status": "withheld"
+          }
+        },
+        "projection": [
+          "P",
+          2,
+          1,
+          2,
+          [
+            [
+              "N",
+              "Instance",
+              "person",
+              "r1",
+              "Person",
+              "P",
+              1,
+              1,
+              1,
+              4,
+              0,
+              null,
+              null
+            ],
+            [
+              "N",
+              "Instance",
+              "person",
+              "r2",
+              "Person",
+              "P",
+              2,
+              1,
+              2,
+              3,
+              1,
+              [
+                "N",
+                "Instance",
+                "person",
+                "r1"
+              ],
+              2
+            ]
+          ],
+          [
+            "N",
+            "Instance",
+            "person",
+            "r2"
+          ]
+        ]
+      }
+    },
+    "adversarial": {
+      "originalBooleanAcceptance": true,
+      "exactMatchedEvidence": true,
+      "wrongRevisionEvidence": {
+        "status": "unknown"
+      },
+      "conflictingEvidence": {
+        "status": "conflict",
+        "subject": [
+          "N",
+          "Instance",
+          "person",
+          "r2"
+        ],
+        "criterion": "scoreIsOne"
+      }
+    },
+    "refinedDomains": {
+      "firstValue": [
+        0,
+        1
+      ],
+      "secondValue": [
+        0,
+        1
+      ],
+      "watermark": [
+        1,
+        2
+      ],
+      "knownAt": [
+        0,
+        1,
+        2
+      ],
+      "validAt": [
+        1,
+        2,
+        3
+      ],
+      "partition": [
+        "P",
+        "Q"
+      ],
+      "secondRecordedAt": [
+        1,
+        2
+      ]
+    },
+    "evidences": [
+      null,
+      {
+        "subject": [
+          "N",
+          "Instance",
+          "person",
+          "r1"
+        ],
+        "criterion": "scoreIsOne",
+        "context": "qualification",
+        "partition": "P",
+        "observedAt": 1,
+        "valid": [
+          1,
+          4
+        ],
+        "observer": "assessor",
+        "verified": true,
+        "independent": true,
+        "outcome": "pass"
+      },
+      {
+        "subject": [
+          "N",
+          "Instance",
+          "person",
+          "r2"
+        ],
+        "criterion": "scoreIsOne",
+        "context": "qualification",
+        "partition": "P",
+        "observedAt": 1,
+        "valid": [
+          1,
+          4
+        ],
+        "observer": "assessor",
+        "verified": true,
+        "independent": true,
+        "outcome": "pass"
+      },
+      {
+        "subject": [
+          "N",
+          "Instance",
+          "person",
+          "r1"
+        ],
+        "criterion": "scoreIsOne",
+        "context": "qualification",
+        "partition": "P",
+        "observedAt": 1,
+        "valid": [
+          1,
+          4
+        ],
+        "observer": "assessor",
+        "verified": true,
+        "independent": true,
+        "outcome": "fail"
+      },
+      {
+        "subject": [
+          "N",
+          "Instance",
+          "person",
+          "r2"
+        ],
+        "criterion": "scoreIsOne",
+        "context": "qualification",
+        "partition": "P",
+        "observedAt": 1,
+        "valid": [
+          1,
+          4
+        ],
+        "observer": "assessor",
+        "verified": true,
+        "independent": true,
+        "outcome": "fail"
+      },
+      {
+        "subject": [
+          "N",
+          "Instance",
+          "person",
+          "r1"
+        ],
+        "criterion": "scoreIsOne",
+        "context": "qualification",
+        "partition": "P",
+        "observedAt": 1,
+        "valid": [
+          1,
+          4
+        ],
+        "observer": "assessor",
+        "verified": false,
+        "independent": true,
+        "outcome": "pass"
+      },
+      {
+        "subject": [
+          "N",
+          "Instance",
+          "person",
+          "r2"
+        ],
+        "criterion": "scoreIsOne",
+        "context": "qualification",
+        "partition": "P",
+        "observedAt": 1,
+        "valid": [
+          1,
+          4
+        ],
+        "observer": "assessor",
+        "verified": false,
+        "independent": true,
+        "outcome": "pass"
+      },
+      {
+        "subject": [
+          "N",
+          "Instance",
+          "person",
+          "r1"
+        ],
+        "criterion": "scoreIsOne",
+        "context": "qualification",
+        "partition": "P",
+        "observedAt": 1,
+        "valid": [
+          1,
+          4
+        ],
+        "observer": "assessor",
+        "verified": true,
+        "independent": false,
+        "outcome": "pass"
+      },
+      {
+        "subject": [
+          "N",
+          "Instance",
+          "person",
+          "r2"
+        ],
+        "criterion": "scoreIsOne",
+        "context": "qualification",
+        "partition": "P",
+        "observedAt": 1,
+        "valid": [
+          1,
+          4
+        ],
+        "observer": "assessor",
+        "verified": true,
+        "independent": false,
+        "outcome": "pass"
+      }
+    ],
+    "trustVariants": [
+      {},
+      {
+        "grantAdmit": false
+      },
+      {
+        "policyEffect": "deny"
+      },
+      {
+        "policyApplicability": "unknown"
+      },
+      {
+        "policyComplete": false
+      },
+      {
+        "priorTrusted": false
+      },
+      {
+        "mode": "seed",
+        "priorTrusted": false,
+        "seedTrusted": true
+      },
+      {
+        "mode": "seed",
+        "priorTrusted": true,
+        "seedTrusted": true
+      }
+    ],
+    "derivation": "Admission implies exact current evidence subject because cvExact requires a passing assessment of the exact active revision; assessExact only returns pass for a matching independently verified current observation consistent with the selected value. Complete expected and submitted keys must match exactly, with nonempty selected subject. No premise sets acceptance as a candidate fact. Conditional result for this refined finite theory."
+  }
+}
