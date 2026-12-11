@@ -195,8 +195,10 @@ the candidate commit contains the approved postimages, and rereads the
 checkpoint before returning. It does not prepare the checkpoint or rerun Author.
 Use `bind_foo_enrolled_normal_candidate_site` to mount the observer from
 the same Author sender and admission ports used by dispatch. The site
-still supplies the enrolled original receipt reader and provider proof
-verifier, not values derived from the current provider catalogue.
+uses Core's retained Author receipt and the enrolled route by default,
+not a later stage's receipt or a route inferred from the current catalogue.
+Stock Codex still has to supply its original turn proof. The candidate
+checkpoint is checked against the exact admitted assignment and paths.
 Control attaches the shared-plan handlers after constructing the existing
 binding, retaining its settled-result and recovery behavior. The admission
 publisher entry point reads the same pin and takes exactly one inherited

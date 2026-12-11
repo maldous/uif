@@ -25,7 +25,8 @@ class NormalCandidateReaderTest(TestCase):
                     'intent':{'invocation':'author-original'}}
         original = identity | {'disposition':'complete', 'receipt':provider}
         saved = {'binding':asdict(c.binding), 'provider':provider, 'intent':{
-            'original_sha256':digest(identity), 'provider_sha256':digest(provider)}}
+            'original_sha256':digest(identity), 'provider_sha256':digest(provider),
+            'assignment_sha256':digest(asdict(src))}}
         route = NS(roles=frozenset({'author'}), repository=src.source.repository,
                    project_id=src.scope.key.project_id, workspace_id=src.scope.key.workspace_id)
         fresh = Mock(side_effect=AssertionError('fresh head used'))
@@ -37,7 +38,9 @@ class NormalCandidateReaderTest(TestCase):
               patch.object(M, 'original_for_stage', return_value=original),
               patch.object(M, '_read_original', return_value=wire(saved)) as read,
               patch.object(M, 'restore_native_author_receipt',
-                           return_value=NS(workspace_directory=admission.workspace_directory)),
+                           return_value=NS(workspace_directory=admission.workspace_directory,
+                                           base_commit=src.source.head,
+                                           preimage=[NS(path=path) for path in admission.approved_paths])),
               patch.object(M, 'verify_author_candidate') as checkout):
             result = observe(hint)
             self.assertEqual(result.binding, c.binding)
@@ -77,3 +80,20 @@ class NormalCandidateReaderTest(TestCase):
                 M.bind_foo_enrolled_normal_candidate_site(publication=publication,
                     author_inputs={key: value for key, value in ports.items() if 'retained' not in key},
                     read_author_receipt=read, verify_provider=verify)
+
+    def test_existing_author_receipt_does_not_use_later_settlement(self):
+        f = fixture.NormalDeliveryControlTest()
+        f.setUp()
+        self.addCleanup(f.doCleanups)
+        admission = f.p.admission
+        reader = M.bind_existing_foo_author_receipt(Mock())
+        author = {'role':'author', 'invocation':'one'}
+        original = {'issue_id':f.p.hint.issue_id, 'identifier':admission.issue_identifier,
+                    'scope':f.p.hint.scope_sha256, 'workspace':str(admission.workspace),
+                    'intent':author, 'receipt':author, 'disposition':'complete'}
+        later = {'provider_receipt': {'role':'review', 'invocation':'two'}, 'state':'independent-review'}
+        with patch.object(M, 'read_settlement', return_value=later | {M.ORDINARY_FIELD: original}) as read:
+            self.assertIs(reader(admission), author)
+            read.return_value = later | {M.ORDINARY_FIELD: original | {'disposition':'unresolved'}}
+            with self.assertRaisesRegex(Hold, 'current_author_original'):
+                reader(admission)
