@@ -193,6 +193,10 @@ the enrolled Author owner for its original provider receipt and route.
 It authenticates the saved checkpoint against that original, verifies
 the candidate commit contains the approved postimages, and rereads the
 checkpoint before returning. It does not prepare the checkpoint or rerun Author.
+Use `bind_foo_enrolled_normal_candidate_site` to mount the observer from
+the same Author sender and admission ports used by dispatch. The site
+still supplies the enrolled original receipt reader and provider proof
+verifier, not values derived from the current provider catalogue.
 Control attaches the shared-plan handlers after constructing the existing
 binding, retaining its settled-result and recovery behavior. The admission
 publisher entry point reads the same pin and takes exactly one inherited

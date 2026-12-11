@@ -81,3 +81,25 @@ def bind_foo_normal_candidate_observer(*, publication, read_current_admission, r
                                              admission.workspace_directory)
 
     return observe
+
+def bind_foo_enrolled_normal_candidate_site(*, publication, author_inputs, read_author_receipt,
+                                            verify_provider):
+    """Return a pinned Native site using the same Author owners as dispatch."""
+    from .stokowski_cloudflare.ordinary_foo_native_site import get_inputs
+    from .stokowski_foo_author_roster_site import compose_foo_author_sender_ports
+
+    require(type(author_inputs) is dict and {'senders', 'read_control_decision',
+            'read_retained_control_decision'} <= author_inputs.keys(),
+            'foo_normal_candidate_site_author_inputs')
+    _, route_for = compose_foo_author_sender_ports(author_inputs['senders'])
+    observer = bind_foo_normal_candidate_observer(publication=publication,
+        read_current_admission=author_inputs['read_control_decision'],
+        read_retained_admission=author_inputs['read_retained_control_decision'],
+        read_author_receipt=read_author_receipt, resolve_terminal_route=route_for,
+        verify_provider=verify_provider)
+
+    def selected(*, assembly, stop, composition):
+        return get_inputs(assembly=assembly, stop=stop, composition=composition,
+                          observe_delivery_candidate=observer)
+
+    return selected

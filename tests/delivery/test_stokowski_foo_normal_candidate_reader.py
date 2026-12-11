@@ -49,3 +49,31 @@ class NormalCandidateReaderTest(TestCase):
                 observe(hint)
             self.assertEqual(read.call_count, 2)
         fresh.assert_not_called()
+
+    def test_selected_site_reuses_exact_enrolled_author_inputs(self):
+        from uif.stokowski_cloudflare import ordinary_foo_native_site as native
+        from uif import stokowski_foo_author_roster_site as roster
+
+        ports = {'senders': (Mock(),), 'read_control_decision': Mock(),
+                 'read_retained_control_decision': Mock()}
+        read = Mock()
+        verify = Mock()
+        publication = Mock()
+        identity, stop, composition, route, observer = (Mock() for _ in range(5))
+        with (patch.object(native, 'get_inputs') as prior,
+              patch.object(roster, 'compose_foo_author_sender_ports', return_value=(Mock(), route)) as compose,
+              patch.object(M, 'bind_foo_normal_candidate_observer', return_value=observer) as bind):
+            selected = M.bind_foo_enrolled_normal_candidate_site(publication=publication, author_inputs=ports,
+                                                                  read_author_receipt=read, verify_provider=verify)
+            self.assertIs(selected(assembly=identity, stop=stop, composition=composition), prior.return_value)
+            compose.assert_called_once_with(ports['senders'])
+            bind.assert_called_once_with(publication=publication,
+                 read_current_admission=ports['read_control_decision'],
+                 read_retained_admission=ports['read_retained_control_decision'],
+                 read_author_receipt=read, resolve_terminal_route=route, verify_provider=verify)
+            prior.assert_called_once_with(assembly=identity, stop=stop, composition=composition,
+                                          observe_delivery_candidate=observer)
+            with self.assertRaisesRegex(Hold, 'site_author_inputs'):
+                M.bind_foo_enrolled_normal_candidate_site(publication=publication,
+                    author_inputs={key: value for key, value in ports.items() if 'retained' not in key},
+                    read_author_receipt=read, verify_provider=verify)
