@@ -1,0 +1,39 @@
+{
+  "candidateBlob": "96cf63f8cf488f2014f8699e4748f4c480988cea",
+  "execution": "ChatGPT isolated JavaScript, 11 December 2026 Melbourne; initial extended author runner source not retained; raw full result unavailable; this is a contemporaneous summary, not a reproducible raw result",
+  "firstAttempt": {
+    "status": "aborted",
+    "reason": "TypeError: declaration removal preceded modification"
+  },
+  "secondAttempt": {
+    "checks": 34,
+    "passed": 32,
+    "failed": [
+      "J02",
+      "J03"
+    ],
+    "countedCases": 829,
+    "jointCases": 512,
+    "jointAccepted": 7,
+    "unexpectedAcceptedMasks": [
+      11,
+      15,
+      59,
+      63,
+      315,
+      319
+    ],
+    "mutationBits": [
+      "old watermark",
+      "manifest omission",
+      "representation change",
+      "declaration omission",
+      "wrong feature value",
+      "wrong inference input",
+      "same stratum",
+      "false monotone",
+      "zero budget"
+    ],
+    "interpretation": "Combined changes to watermark and member/declaration populations can select a different valid historical model; coordinated changes to feature and inference input can also preserve consistency. All nine individual mutations rejected. Targeted C41/C44/C48 regressions passed. A unique admitted witness requires an independently fixed target view and independently fixed expected input, not just internal consistency."
+  }
+}
