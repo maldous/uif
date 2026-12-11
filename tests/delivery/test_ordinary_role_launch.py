@@ -54,6 +54,48 @@ class RoleLaunchTest(unittest.TestCase):
         self.assertTrue(all(call.kwargs['read_native'] is read.return_value
                             for call in ingress.call_args_list))
 
+    def test_native_mounts_pinned_normal_workspace_pair_only(self):
+        from uif import stokowski_foo_normal_owner_configuration as normal
+        from uif.stokowski_cloudflare.ordinary_admission_evidence import OrdinaryAdmissionEvidence
+
+        roots = {'UIF': Path('/private/uif'), 'CIX': Path('/private/cix')}
+        evidence = OrdinaryAdmissionEvidence(authorization=Mock(), observe_issue=Mock(),
+                                             observe_source=Mock(), observe_workspace=Mock())
+        path, pin, source = Path('/private/site.json'), 'f' * 64, Mock()
+        prepare, observe, review, control = Mock(), Mock(), Mock(), Mock()
+        assembly, ingress = native_assembly(), Mock()
+        with (patch.object(normal, 'read_foo_normal_owner_configuration') as config,
+              patch.object(normal, 'build_foo_configured_native_workspace',
+                           return_value={'workspace': prepare, 'workspace-read': observe}) as mount,
+              patch.object(evidence, 'workspace_for_mount') as fallback,
+              patch.object(launch, 'bind_evidenced_workspace') as incumbent,
+              patch.object(launch, 'bind_native_completion_recovery_source'),
+              patch.object(launch, 'bind_native_completion_page_ingress',
+                           side_effect=[review, control])):
+            ports, tick = launch.build_native_role_ports(
+                assembly=assembly, evidence=evidence, journal_root=Path('/private/journal'),
+                workspace_roots=roots, projects=('UIF',), composition=Mock(), read_current=Mock(),
+                evidence_ingress=ingress, normal_workspace=(path, pin, source))
+            config.assert_called_once_with(path, pin)
+            bound = mount.call_args.kwargs
+            self.assertIs(bound['config'], config.return_value)
+            self.assertIs(bound['assembly'], assembly)
+            self.assertIs(bound['observe_source'], source)
+            self.assertIs(bound['evidence_ingress'], ingress)
+            self.assertIs(bound['ordinary_resolve']('ordinary'), fallback.return_value)
+            fallback.assert_called_once_with('ordinary', {'UIF': roots['UIF']})
+            incumbent.assert_not_called()
+        self.assertEqual(ports, {'workspace': prepare, 'workspace-read': observe,
+                                 'review-read': review, 'control-read': control})
+        self.assertIsNone(tick)
+
+    def test_native_normal_workspace_rejects_untyped_evidence(self):
+        with self.assertRaisesRegex(Hold, 'ordinary_native_normal_workspace_binding'):
+            launch.build_native_role_ports(
+                assembly=native_assembly(), evidence=Mock(), journal_root=Path('/private/journal'),
+                workspace_roots={'UIF': Path('/private/uif')}, projects=('UIF',),
+                composition=Mock(), normal_workspace=(Path('/private/site.json'), 'f' * 64, Mock()))
+
     def test_guarded_native_mounts_result_only_controller_source(self):
         roots = {'UIF': Path('/private/uif'), 'OffMenu': Path('/private/offmenu')}
         composition, result = Mock(), Mock()

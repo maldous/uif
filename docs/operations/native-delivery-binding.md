@@ -161,7 +161,11 @@ The three replacement entry points load the same independently pinned
 release, owner endpoints and disjoint plan, workspace, admission and journal
 roots, not issue IDs. Control and Native compare it with their enrolled role
 assemblies before binding. This record supplies no plan, workspace grant or
-provider enrollment; those remain owner inputs.
+provider enrollment; those remain owner inputs. The pinned Native site passes
+the record reference and enrolled source observer to the Native role launcher.
+Only the workspace prepare and read handlers change; ordinary fallback,
+Control and Review evidence, and existing settlement listeners are preserved.
+Without that reference the existing Native mounts remain selected.
 
 The Git publisher remains a distinct enrolled role. It must use the
 accepted Review and the exact continuation/effect original, not a copied

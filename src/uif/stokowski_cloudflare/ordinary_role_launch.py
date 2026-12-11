@@ -34,7 +34,7 @@ _ROLES = ('native', 'control', 'reviewer', 'writer')
 def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots,
                             projects, composition, read_current=None, read_result=None,
                             evidence_ingress=None, review_pool=None, historical_review=None,
-                            settlement_wake=None):
+                            settlement_wake=None, normal_workspace=None):
     """Mount Native's enrolled workspace and retained-completion interfaces."""
     peers = dict(assembly.peer_uids)
     control_uid = peers['control-read']
@@ -111,13 +111,33 @@ def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots
             return result if result is not None else historical_result(signal)
     else:
         read_result = normal_result
+    if normal_workspace is None:
+        workspace_ports = {
+            'workspace': bind_evidenced_workspace(
+                evidence=evidence, release_binding_sha256=assembly.release_sha256,
+                requesting_uid=control_uid, root=journal_root, workspace_roots=roots),
+            'workspace-read': bind_evidenced_native_workspace_read(
+                control_uid=control_uid, evidence=evidence, journal_root=journal_root,
+                workspace_roots=roots, evidence_ingress=evidence_ingress, **binding),
+        }
+    else:
+        # Only the already pinned Native site may supply this reference. Resolve
+        # it in the owner process, not from a request or the issue's metadata.
+        from .ordinary_admission_evidence import OrdinaryAdmissionEvidence
+        from ..stokowski_foo_normal_owner_configuration import (
+            build_foo_configured_native_workspace, read_foo_normal_owner_configuration,
+        )
+        require(type(normal_workspace) is tuple and len(normal_workspace) == 3
+                and callable(normal_workspace[2]) and type(evidence) is OrdinaryAdmissionEvidence,
+                'ordinary_native_normal_workspace_binding')
+        path, pin, observe_source = normal_workspace
+        config = read_foo_normal_owner_configuration(path, pin)
+        workspace_ports = build_foo_configured_native_workspace(
+            config=config, assembly=assembly, observe_source=observe_source,
+            journal_root=journal_root, workspace_roots=roots, evidence_ingress=evidence_ingress,
+            ordinary_resolve=lambda hint: evidence.workspace_for_mount(hint, roots))
     ports = {
-        'workspace': bind_evidenced_workspace(
-            evidence=evidence, release_binding_sha256=assembly.release_sha256,
-            requesting_uid=control_uid, root=journal_root, workspace_roots=roots),
-        'workspace-read': bind_evidenced_native_workspace_read(
-            control_uid=control_uid, evidence=evidence, journal_root=journal_root,
-            workspace_roots=roots, evidence_ingress=evidence_ingress, **binding),
+        **workspace_ports,
         'review-read': bind_native_completion_page_ingress(
             owner_uid=reviewer_uid, read_native=read, read_result=read_result, **binding),
         'control-read': bind_native_completion_page_ingress(
