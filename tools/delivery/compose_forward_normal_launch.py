@@ -105,12 +105,14 @@ def _bind_ordinary_ports(prefix, startup, stage, pin):
     if (prefix.count(_NATIVE_SINKS) != 1 or prefix.count(_NORMAL_OPTIONS) != 1
             or startup.count(_NORMAL_ENTRY) != 1):
         raise ValueError('unrecognized ordinary native startup wiring')
-    prefix = prefix.replace(_NATIVE_SINKS, """    _ordinary_admit, _ordinary_complete = _BuildOrdinaryPorts()
+    prefix = prefix.replace(_NATIVE_SINKS, """    _ordinary_admit, _ordinary_complete, _fresh_issue_selection = _BuildOrdinaryPorts(include_selection=True)
     _NativeSinks(orchestrator, _RemoteComposition, ordinary_completion_signal=_ordinary_complete)
 """)
     prefix = prefix.replace(_NORMAL_OPTIONS, _NORMAL_OPTIONS +
-                            '\n              ordinary_owner_admission=_ordinary_admit,')
-    startup = startup.replace(_NORMAL_ENTRY, f'''    def _BuildOrdinaryPorts():
+                            '\n              ordinary_owner_admission=_ordinary_admit,'
+                            '\n              **({} if _fresh_issue_selection is None else '
+                            '{"fresh_issue_selection": _fresh_issue_selection}),')
+    startup = startup.replace(_NORMAL_ENTRY, f'''    def _BuildOrdinaryPorts(*, include_selection=False):
         from inspect import iscoroutinefunction as _is_async
         _module_name = "uif.stokowski_cloudflare.ordinary_owner_ports"
         _port_path = _GuardedPath({str(Path(stage) / ORDINARY_PORTS_MEMBER)!r})
@@ -124,14 +126,24 @@ def _bind_ordinary_ports(prefix, startup, stage, pin):
             _StartupSys.modules[_module_name] = module
             try:
                 exec(compile(raw, str(_port_path), "exec"), module.__dict__)
-                admission, completion = module.build_ports(unit=_GuardedStartUnit,
-                                                            stage={Path(stage).name!r})
+                ports = module.build_ports(unit=_GuardedStartUnit, stage={Path(stage).name!r})
+                if type(ports) is not tuple or len(ports) not in (2, 3):
+                    raise ValueError("invalid ordinary owner ports")
+                admission, completion = ports[:2]
+                selection = None
+                if len(ports) == 3:
+                    from uif.stokowski_foo_issue_selection import FooFreshIssueSelection
+                    selection = ports[2]
+                    if type(selection) is not FooFreshIssueSelection or not include_selection:
+                        raise ValueError("invalid ordinary fresh issue selection")
                 def _async(port):
                     return _is_async(port) or _is_async(getattr(port, "__call__", None))
                 if not callable(admission) or not _async(admission):
                     raise ValueError("invalid ordinary admission client port")
                 if not callable(completion) or _async(completion):
                     raise ValueError("invalid ordinary completion client port")
+                if include_selection:
+                    return admission, completion, selection
                 return admission, completion
             except BaseException:
                 _StartupSys.modules.pop(_module_name, None)

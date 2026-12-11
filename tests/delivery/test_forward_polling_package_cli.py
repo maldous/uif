@@ -197,6 +197,35 @@ class ForwardPollingPackageCLITest(unittest.TestCase):
                 env['_BuildOrdinaryPorts']()
             self.assertEqual(client.call_count, 1)
 
+    def test_detached_launcher_loads_opt_in_fresh_selection_from_pinned_member(self):
+        from uif.stokowski_cloudflare.ordinary_owner_runtime import render_native_client_member
+        from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+        from uif.stokowski_foo_issue_selection import FooFreshIssueSelection
+
+        unit, stage = 'fixture.service', Path(workflow.STAGE).name
+        selection = FooFreshIssueSelection('UIF', ('Awaiting change',))
+        owner_bytes = render_native_client_member(unit=unit, stage=stage,
+            release_binding_sha256='4' * 64,
+            admission=OwnerEndpoint(Path('/run/fixture/admission.sock'), 0),
+            completion=OwnerEndpoint(Path('/run/fixture/completion.sock'), 0),
+            fresh_issue_selection=selection)
+        member = self.dir / 'dynamic-client.py'
+        member.write_bytes(owner_bytes)
+        package = self.dir / 'dynamic-ports'
+        self.cli(package, [*self.options, '--ordinary-owner-ports', str(member),
+                           '--ordinary-owner-ports-sha256', digest(owner_bytes)])
+        raw = (package / 'launch.py').read_text()
+        self.assertIn('"fresh_issue_selection": _fresh_issue_selection', raw)
+        loader = dedent(raw[raw.index('    def _BuildOrdinaryPorts'):raw.index(
+            '    guarded_staged_entry(**_StartupArgs)')])
+        env = {'_GuardedPath':Path, '_CRaw':lambda _p,_l: owner_bytes,
+               '_StartupHash':SimpleNamespace(sha256=sha256), '_StartupModule':ModuleType,
+               '_StartupSys':SimpleNamespace(modules={}, stderr=StringIO()), '_GuardedStartUnit':unit}
+        exec(loader, env)
+        admit, complete, mounted = env['_BuildOrdinaryPorts'](include_selection=True)
+        self.assertTrue(callable(admit) and callable(complete))
+        self.assertEqual(mounted, selection)
+
     def test_selected_native_wrapper_registers_after_conductor_initial_load_once(self):
         """The real normal owner start remains the sole initial workflow load."""
         prefix = '''async def _native_owner_start(owner):
