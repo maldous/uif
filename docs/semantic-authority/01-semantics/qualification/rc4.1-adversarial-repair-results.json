@@ -1,0 +1,2549 @@
+{
+  "candidateBlob": "96cf63f8cf488f2014f8699e4748f4c480988cea",
+  "priorWarrantsBlob": "ddd4d70b3347b00471e359a6dbc081065c78e13d",
+  "sourceCommit": "7d784881fe84b4742a71a504b76a54b5d3098d91",
+  "execution": "Isolated JavaScript; exact engine version unavailable",
+  "result": {
+    "scope": "Corrected bounded C45/C46/C47/C50 predicates and current 52 requirement carrier requalification. Policy and journal fixtures are independent mathematical inputs; typed map key role distinction is proposed fragment encoding and needs normative validation. No arbitrary typed equality, proof of external trust, complete semantic theory, all 52 parent warrants or full acceptance.",
+    "stats": {
+      "checks": 12,
+      "passed": 12,
+      "failed": [],
+      "countedCases": 207,
+      "requirements": 52,
+      "scopedCarrierPass": 51,
+      "carrierChecks": 265,
+      "unresolvedCarrierRequirements": [
+        "GOV-007"
+      ],
+      "parentWarrantsQualified": 0
+    },
+    "tests": [
+      {
+        "id": "45R1",
+        "description": "Correct independently selected applicability and exclusion",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "45R2",
+        "description": "Exact subject and applicability outcomes",
+        "actual": [],
+        "expected": [],
+        "cases": 36,
+        "pass": true
+      },
+      {
+        "id": "46R1",
+        "description": "Reference-valued map keys and values both traversed",
+        "actual": [
+          "r1",
+          "r2",
+          "r2",
+          "r2",
+          "r1"
+        ],
+        "expected": [
+          "r1",
+          "r2",
+          "r2",
+          "r2",
+          "r1"
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "46R2",
+        "description": "Distinct key/value occurrence paths",
+        "actual": 5,
+        "expected": 5,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "46R3",
+        "description": "Map permutation preserves occurrence set",
+        "actual": [
+          "{\"path\":[{\"key\":\"{\\\"tag\\\":\\\"ref\\\",\\\"target\\\":\\\"r1\\\"}\",\"kind\":\"mapKey\"},{\"kind\":\"field\",\"name\":\"key\"}],\"target\":\"r1\"}",
+          "{\"path\":[{\"key\":\"{\\\"tag\\\":\\\"ref\\\",\\\"target\\\":\\\"r1\\\"}\",\"kind\":\"mapKey\"},{\"kind\":\"field\",\"name\":\"value\"},{\"index\":0,\"kind\":\"listIndex\"}],\"target\":\"r2\"}",
+          "{\"path\":[{\"key\":\"{\\\"tag\\\":\\\"ref\\\",\\\"target\\\":\\\"r1\\\"}\",\"kind\":\"mapKey\"},{\"kind\":\"field\",\"name\":\"value\"},{\"index\":1,\"kind\":\"listIndex\"}],\"target\":\"r2\"}",
+          "{\"path\":[{\"key\":\"{\\\"tag\\\":\\\"ref\\\",\\\"target\\\":\\\"r2\\\"}\",\"kind\":\"mapKey\"},{\"kind\":\"field\",\"name\":\"key\"}],\"target\":\"r2\"}",
+          "{\"path\":[{\"key\":\"{\\\"tag\\\":\\\"ref\\\",\\\"target\\\":\\\"r2\\\"}\",\"kind\":\"mapKey\"},{\"kind\":\"field\",\"name\":\"value\"}],\"target\":\"r1\"}"
+        ],
+        "expected": [
+          "{\"path\":[{\"key\":\"{\\\"tag\\\":\\\"ref\\\",\\\"target\\\":\\\"r1\\\"}\",\"kind\":\"mapKey\"},{\"kind\":\"field\",\"name\":\"key\"}],\"target\":\"r1\"}",
+          "{\"path\":[{\"key\":\"{\\\"tag\\\":\\\"ref\\\",\\\"target\\\":\\\"r1\\\"}\",\"kind\":\"mapKey\"},{\"kind\":\"field\",\"name\":\"value\"},{\"index\":0,\"kind\":\"listIndex\"}],\"target\":\"r2\"}",
+          "{\"path\":[{\"key\":\"{\\\"tag\\\":\\\"ref\\\",\\\"target\\\":\\\"r1\\\"}\",\"kind\":\"mapKey\"},{\"kind\":\"field\",\"name\":\"value\"},{\"index\":1,\"kind\":\"listIndex\"}],\"target\":\"r2\"}",
+          "{\"path\":[{\"key\":\"{\\\"tag\\\":\\\"ref\\\",\\\"target\\\":\\\"r2\\\"}\",\"kind\":\"mapKey\"},{\"kind\":\"field\",\"name\":\"key\"}],\"target\":\"r2\"}",
+          "{\"path\":[{\"key\":\"{\\\"tag\\\":\\\"ref\\\",\\\"target\\\":\\\"r2\\\"}\",\"kind\":\"mapKey\"},{\"kind\":\"field\",\"name\":\"value\"}],\"target\":\"r1\"}"
+        ],
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "47R1",
+        "description": "Complete trusted policy denial",
+        "actual": {
+          "ok": false,
+          "decision": "deny"
+        },
+        "expected": {
+          "ok": false,
+          "decision": "deny"
+        },
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "47R2",
+        "description": "Immutable revision payload substitution rejected",
+        "actual": {
+          "ok": false,
+          "reason": "policy population/payload mismatch"
+        },
+        "expected": {
+          "ok": false,
+          "reason": "policy population/payload mismatch"
+        },
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "47R3",
+        "description": "Population omission rejected",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "50R1",
+        "description": "Candidate-controlled reduced manifest rejected",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "50R2",
+        "description": "Original view and correction and no resurrection",
+        "actual": [
+          "pass",
+          "fail",
+          "unknown"
+        ],
+        "expected": [
+          "pass",
+          "fail",
+          "unknown"
+        ],
+        "cases": 3,
+        "pass": true
+      },
+      {
+        "id": "50R3",
+        "description": "All bounded journal manifest combinations",
+        "actual": [],
+        "expected": [],
+        "cases": 108,
+        "pass": true
+      },
+      {
+        "id": "A08.1",
+        "description": "Exact 52 requirement identity population",
+        "actual": true,
+        "expected": true,
+        "cases": 52,
+        "pass": true
+      }
+    ],
+    "mappings": [
+      {
+        "id": "SEM-001",
+        "parentClaim": "Every record revision has stable logical identity, exact edition and declaring namespace; locators never substitute for identity.",
+        "negative": "Two distinct revisions of the same logical subject must not collapse; one logical identity cannot be independently assigned two meanings.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Envelope.logicalId",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "Envelope.revisionId",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "Envelope.namespace",
+            "expected": "Namespace",
+            "actual": "Namespace",
+            "pass": true
+          },
+          {
+            "key": "Revision.subjectId",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "Revision.edition",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "SEM-002",
+        "parentClaim": "Feature domains, applicability and both bounds are expressible; reference values identify their exact permitted type.",
+        "negative": "An absent mandatory attribute or out-of-domain value is rejected, not coerced.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "AttributeDefinition.domain",
+            "expected": "ValueDomain",
+            "actual": "ValueDomain",
+            "pass": true
+          },
+          {
+            "key": "AttributeDefinition.min",
+            "expected": "Integer",
+            "actual": "Integer",
+            "pass": true
+          },
+          {
+            "key": "AttributeDefinition.max",
+            "expected": "Bound",
+            "actual": "Bound",
+            "pass": true
+          },
+          {
+            "key": "AttributeDefinition.applicability",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "ReferenceContract.target",
+            "expected": "TypeDefinition",
+            "actual": "TypeDefinition",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "SEM-003",
+        "parentClaim": "Relation identity, role identity, participant type and order are preserved jointly.",
+        "negative": "Distinct ternary tuples with identical pairwise projections must remain distinct.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Relation.type",
+            "expected": "RelationType",
+            "actual": "RelationType",
+            "pass": true
+          },
+          {
+            "key": "RoleDefinition.owner",
+            "expected": "RelationType",
+            "actual": "RelationType",
+            "pass": true
+          },
+          {
+            "key": "RoleBinding.owner",
+            "expected": "Relation",
+            "actual": "Relation",
+            "pass": true
+          },
+          {
+            "key": "RoleBinding.role",
+            "expected": "RoleDefinition",
+            "actual": "RoleDefinition",
+            "pass": true
+          },
+          {
+            "key": "RoleBinding.participant",
+            "expected": "TypedReference",
+            "actual": "TypedReference",
+            "pass": true
+          },
+          {
+            "key": "RoleBinding.position",
+            "expected": "Integer",
+            "actual": "Integer",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "SEM-004",
+        "parentClaim": "Definition, assertion and observation are separately typed; provenance and contextual pinning prevent conflation.",
+        "negative": "A claim about a subject cannot by itself redefine the subject or constitute a measured observation.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Schema.rootType",
+            "expected": "TypeDefinition",
+            "actual": "TypeDefinition",
+            "pass": true
+          },
+          {
+            "key": "Assertion.proposition",
+            "expected": "Proposition",
+            "actual": "Proposition",
+            "pass": true
+          },
+          {
+            "key": "Assertion.polarity",
+            "expected": "Polarity",
+            "actual": "Polarity",
+            "pass": true
+          },
+          {
+            "key": "Assertion.context",
+            "expected": "Context",
+            "actual": "Context",
+            "pass": true
+          },
+          {
+            "key": "Observation.subject",
+            "expected": "TypedReference",
+            "actual": "TypedReference",
+            "pass": true
+          },
+          {
+            "key": "Observation.baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "SEM-005",
+        "parentClaim": "Absence, unknown, contradiction, invalid and inapplicability are separate; only supported uncontradicted truth can qualify.",
+        "negative": "No evidence does not become false; conflicting support does not qualify.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "ValueDomain.sort",
+            "expected": "ValueSort",
+            "actual": "ValueSort",
+            "pass": true
+          },
+          {
+            "key": "Assertion.polarity",
+            "expected": "Polarity",
+            "actual": "Polarity",
+            "pass": true
+          },
+          {
+            "key": "Criterion.applicability",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Assessment.disposition",
+            "expected": "AssessmentDisposition",
+            "actual": "AssessmentDisposition",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "SEM-006",
+        "parentClaim": "Package imports pin exact editions and compatibility/extension boundaries are explicit.",
+        "negative": "An extension may not change a prior term's meaning without qualified migration.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Import.target",
+            "expected": "Package",
+            "actual": "Package",
+            "pass": true
+          },
+          {
+            "key": "Package.version",
+            "expected": "Text",
+            "actual": "Text",
+            "pass": true
+          },
+          {
+            "key": "ExtensionProfile.imports",
+            "expected": "Import",
+            "actual": "Import",
+            "pass": true
+          },
+          {
+            "key": "Migration.from",
+            "expected": "Schema",
+            "actual": "Schema",
+            "pass": true
+          },
+          {
+            "key": "Migration.to",
+            "expected": "Schema",
+            "actual": "Schema",
+            "pass": true
+          },
+          {
+            "key": "Migration.compatibility",
+            "expected": "CompatibilityDisposition",
+            "actual": "CompatibilityDisposition",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "SEM-007",
+        "parentClaim": "Inputs, interpretation and package editions can be pinned; deterministic compilation requires same canonical output for equivalent inputs.",
+        "negative": "Equivalent input permutations must not change canonical identity; differing pinned inputs must be distinguished.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Package.version",
+            "expected": "Text",
+            "actual": "Text",
+            "pass": true
+          },
+          {
+            "key": "Schema.package",
+            "expected": "Package",
+            "actual": "Package",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.inputs",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "Artifact.digest",
+            "expected": "Digest",
+            "actual": "Digest",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "SEM-008",
+        "parentClaim": "Rules have typed interpretation, finite input/completeness scope, stratum and budget; inference is not mutation.",
+        "negative": "An incomplete dataset cannot justify negation by absence; cyclic unsupported conclusions must not qualify.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Rule.head",
+            "expected": "PropositionPattern",
+            "actual": "PropositionPattern",
+            "pass": true
+          },
+          {
+            "key": "Rule.body",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Rule.stratum",
+            "expected": "Integer",
+            "actual": "Integer",
+            "pass": true
+          },
+          {
+            "key": "Rule.completeness",
+            "expected": "Completeness",
+            "actual": "Completeness",
+            "pass": true
+          },
+          {
+            "key": "Rule.evaluationBudget",
+            "expected": "Integer",
+            "actual": "Integer",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "SEM-009",
+        "parentClaim": "Completeness is a scoped, time-bound attestation with explicit coverage and evidence.",
+        "negative": "Omitting a known conflicting assessment cannot turn a closed population into a pass.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Completeness.dataset",
+            "expected": "TypedReference",
+            "actual": "TypedReference",
+            "pass": true
+          },
+          {
+            "key": "Completeness.predicates",
+            "expected": "Predicate",
+            "actual": "Predicate",
+            "pass": true
+          },
+          {
+            "key": "Completeness.baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Completeness.scope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "Completeness.valid",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          },
+          {
+            "key": "Completeness.evidence",
+            "expected": "Evidence",
+            "actual": "Evidence",
+            "pass": true
+          },
+          {
+            "key": "Completeness.coverage",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "SEM-010",
+        "parentClaim": "Exact revision membership and context survive later changes or retirement.",
+        "negative": "A historical reference cannot resolve silently to the latest revision.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "BaselineMember.baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "BaselineMember.revision",
+            "expected": "Revision",
+            "actual": "Revision",
+            "pass": true
+          },
+          {
+            "key": "BaselineMember.partition",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "Revision.supersedes",
+            "expected": "Revision",
+            "actual": "Revision",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "MUT-001",
+        "parentClaim": "A transformation declares subject type, source, target, action and intended effect independently of a particular execution.",
+        "negative": "An undefined transformation cannot authorise a write.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Transformation.subjectType",
+            "expected": "TypeDefinition",
+            "actual": "TypeDefinition",
+            "pass": true
+          },
+          {
+            "key": "Transformation.sourcePredicate",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Transformation.targetPredicate",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Transformation.action",
+            "expected": "Action",
+            "actual": "Action",
+            "pass": true
+          },
+          {
+            "key": "Transformation.effect",
+            "expected": "EffectSpecification",
+            "actual": "EffectSpecification",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "MUT-002",
+        "parentClaim": "Preconditions, invariants and outcomes are explicit; state dimension membership constrains transitions.",
+        "negative": "A transition to a state in another dimension or a change violating an invariant cannot commit.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Transformation.preconditions",
+            "expected": "Constraint",
+            "actual": "Constraint",
+            "pass": true
+          },
+          {
+            "key": "Transformation.invariants",
+            "expected": "Constraint",
+            "actual": "Constraint",
+            "pass": true
+          },
+          {
+            "key": "Transformation.effect",
+            "expected": "EffectSpecification",
+            "actual": "EffectSpecification",
+            "pass": true
+          },
+          {
+            "key": "Transition.guard",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Transition.source",
+            "expected": "State",
+            "actual": "State",
+            "pass": true
+          },
+          {
+            "key": "Transition.target",
+            "expected": "State",
+            "actual": "State",
+            "pass": true
+          },
+          {
+            "key": "Transition.dimension",
+            "expected": "StateDimension",
+            "actual": "StateDimension",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "MUT-003",
+        "parentClaim": "After bootstrap an admission must bind prior authority, exact profile, independent assessor and trust root; seed scope is bounded.",
+        "negative": "A candidate grant or broadening of a seed grant cannot confer admission authority.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Acceptance.prior",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.trustRoot",
+            "expected": "TrustRoot",
+            "actual": "TrustRoot",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.assessor",
+            "expected": "Principal",
+            "actual": "Principal",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.profile",
+            "expected": "AdmissionProfile",
+            "actual": "AdmissionProfile",
+            "pass": true
+          },
+          {
+            "key": "Authority.valid",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "MUT-004",
+        "parentClaim": "Mutation has expected baseline, protected read sets/predicates, write intent, fencing and exact authority.",
+        "negative": "Concurrent stale or unauthorised write sets cannot both be admitted where they conflict.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Mutation.expectedBaseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Mutation.readSet",
+            "expected": "Revision",
+            "actual": "Revision",
+            "pass": true
+          },
+          {
+            "key": "Mutation.readPredicates",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Mutation.writeSet",
+            "expected": "WriteIntent",
+            "actual": "WriteIntent",
+            "pass": true
+          },
+          {
+            "key": "Mutation.authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Mutation.fencingToken",
+            "expected": "Integer",
+            "actual": "Integer",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "MUT-005",
+        "parentClaim": "Receipt identifies attempt, commit disposition, before/after baseline, admitted revisions and detached integrity.",
+        "negative": "A rejected or unsettled operation cannot manufacture a successful commit receipt.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Receipt.attempt",
+            "expected": "Attempt",
+            "actual": "Attempt",
+            "pass": true
+          },
+          {
+            "key": "Receipt.commitDisposition",
+            "expected": "CommitDisposition",
+            "actual": "CommitDisposition",
+            "pass": true
+          },
+          {
+            "key": "Receipt.previousBaseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Receipt.resultingBaseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Receipt.resultingRevisions",
+            "expected": "Revision",
+            "actual": "Revision",
+            "pass": true
+          },
+          {
+            "key": "Integrity.subject",
+            "expected": "TypedReference",
+            "actual": "TypedReference",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "MUT-006",
+        "parentClaim": "Semantic commitment and external effect outcome are distinct and independently recorded.",
+        "negative": "An unknown external effect cannot be equated with a successful semantic commit.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Operation.action",
+            "expected": "Action",
+            "actual": "Action",
+            "pass": true
+          },
+          {
+            "key": "Receipt.commitDisposition",
+            "expected": "CommitDisposition",
+            "actual": "CommitDisposition",
+            "pass": true
+          },
+          {
+            "key": "Receipt.effectDisposition",
+            "expected": "EffectDisposition",
+            "actual": "EffectDisposition",
+            "pass": true
+          },
+          {
+            "key": "Event.correlation",
+            "expected": "Operation",
+            "actual": "Operation",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "MUT-007",
+        "parentClaim": "Recovery retains original operation/attempt, bounded retry policy, compensation link and known accepted baseline.",
+        "negative": "Uncertain effect cannot be retried as if absent; compensation does not erase original outcome.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Operation.retryPolicy",
+            "expected": "Policy",
+            "actual": "Policy",
+            "pass": true
+          },
+          {
+            "key": "Operation.compensates",
+            "expected": "Operation",
+            "actual": "Operation",
+            "pass": true
+          },
+          {
+            "key": "Attempt.state",
+            "expected": "AttemptState",
+            "actual": "AttemptState",
+            "pass": true
+          },
+          {
+            "key": "RecoveryPlan.baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "RecoveryPlan.procedures",
+            "expected": "Procedure",
+            "actual": "Procedure",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "MUT-008",
+        "parentClaim": "No candidate chooses its own profile, trust root or authority; bootstrap exception is fixed outside the candidate.",
+        "negative": "Candidate-selected profile or delegated bootstrap authority is rejected.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Acceptance.profile",
+            "expected": "AdmissionProfile",
+            "actual": "AdmissionProfile",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.prior",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.bootstrapSeed",
+            "expected": "BootstrapSeed",
+            "actual": "BootstrapSeed",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.coverage",
+            "expected": "CoverageAttestation",
+            "actual": "CoverageAttestation",
+            "pass": true
+          },
+          {
+            "key": "AdmissionProfile.prior",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "WR-001",
+        "parentClaim": "A reconstruction pins baseline, environment profile, entrypoint and complete input set.",
+        "negative": "A required tool or configuration absent from the closed input set blocks acceptance.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "BootstrapManifest.baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.entrypoint",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.inputs",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.profile",
+            "expected": "DeploymentProfile",
+            "actual": "DeploymentProfile",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.completeness",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "WR-002",
+        "parentClaim": "Transitive mandatory artifact dependencies must be covered without undeclared deployed state.",
+        "negative": "A hidden pre-existing deployment dependency cannot count as a complete bootstrap.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "DependencyBinding.owner",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "DependencyBinding.dependency",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "DependencyBinding.required",
+            "expected": "Boolean",
+            "actual": "Boolean",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.inputs",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.completeness",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "WR-003",
+        "parentClaim": "Artifacts have immutable digest and exact dependency references; locators are not authority.",
+        "negative": "Changed content at same locator is not the same pinned artifact.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Artifact.digest",
+            "expected": "Digest",
+            "actual": "Digest",
+            "pass": true
+          },
+          {
+            "key": "Artifact.locator",
+            "expected": "URI",
+            "actual": "URI",
+            "pass": true
+          },
+          {
+            "key": "DependencyBinding.dependency",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "BaselineMember.revision",
+            "expected": "Revision",
+            "actual": "Revision",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "WR-004",
+        "parentClaim": "Environment and scope have explicit isolation and applicable cross-scope access contracts.",
+        "negative": "Scope overlap or containment alone does not permit access.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Environment.scope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "DeploymentProfile.isolation",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "ScopeAccess.source",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "ScopeAccess.target",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "ScopeAccess.authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "WR-005",
+        "parentClaim": "Data policies and authority express approved data use without storing raw secret values.",
+        "negative": "A synthetic environment cannot be qualified with disallowed production data or secret contents.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "DeploymentProfile.dataPolicy",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "DeploymentProfile.configuration",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "ExternalReference.subject",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "Authority.actions",
+            "expected": "Action",
+            "actual": "Action",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "WR-006",
+        "parentClaim": "Adapter capabilities and implementation mappings are explicit and provider-neutral.",
+        "negative": "A second conforming implementation must not require redefining the kernel.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Capability.input",
+            "expected": "Schema",
+            "actual": "Schema",
+            "pass": true
+          },
+          {
+            "key": "Capability.output",
+            "expected": "Schema",
+            "actual": "Schema",
+            "pass": true
+          },
+          {
+            "key": "Capability.conditions",
+            "expected": "Constraint",
+            "actual": "Constraint",
+            "pass": true
+          },
+          {
+            "key": "RealisationBinding.mapping",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Transformation.requiredCapability",
+            "expected": "Capability",
+            "actual": "Capability",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "WR-007",
+        "parentClaim": "Fidelity requires exact profile, preserved properties, deviations and applicable evidence.",
+        "negative": "A label or integrity alone cannot qualify fidelity.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "FidelityProfile.preserved",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "FidelityProfile.deviations",
+            "expected": "Text",
+            "actual": "Text",
+            "pass": true
+          },
+          {
+            "key": "Criterion.fidelity",
+            "expected": "FidelityProfile",
+            "actual": "FidelityProfile",
+            "pass": true
+          },
+          {
+            "key": "Evidence.environment",
+            "expected": "Environment",
+            "actual": "Environment",
+            "pass": true
+          },
+          {
+            "key": "EvidenceApplicability.criterion",
+            "expected": "Criterion",
+            "actual": "Criterion",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "WR-008",
+        "parentClaim": "Lease and capacity contract allows finite allocation and teardown without assuming a permanent worker.",
+        "negative": "Overlapping allocations beyond capacity or unbounded resource retention do not qualify.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Resource.capacity",
+            "expected": "Quantity",
+            "actual": "Quantity",
+            "pass": true
+          },
+          {
+            "key": "Lease.valid",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          },
+          {
+            "key": "Lease.quantity",
+            "expected": "Quantity",
+            "actual": "Quantity",
+            "pass": true
+          },
+          {
+            "key": "Lease.status",
+            "expected": "LeaseStatus",
+            "actual": "LeaseStatus",
+            "pass": true
+          },
+          {
+            "key": "DeploymentProfile.teardown",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "WR-009",
+        "parentClaim": "Teardown and historical retention are independently represented; evidence remains exact and verifiable.",
+        "negative": "Deleting an artifact must not silently leave a retained reference unresolved.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "DeploymentProfile.teardown",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Evidence.artifacts",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          },
+          {
+            "key": "Evidence.digest",
+            "expected": "Digest",
+            "actual": "Digest",
+            "pass": true
+          },
+          {
+            "key": "ReferenceContract.deletion",
+            "expected": "DeletionPolicy",
+            "actual": "DeletionPolicy",
+            "pass": true
+          },
+          {
+            "key": "Artifact.availability",
+            "expected": "ArtifactAvailability",
+            "actual": "ArtifactAvailability",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "WR-010",
+        "parentClaim": "UIF's own baseline can be the subject of reconstruction, acceptance and recovery without prior deployment.",
+        "negative": "A candidate cannot rely on its own unadmitted execution authority to bootstrap itself.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "BootstrapManifest.baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "BootstrapManifest.trustRoot",
+            "expected": "TrustRoot",
+            "actual": "TrustRoot",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.bootstrapSeed",
+            "expected": "BootstrapSeed",
+            "actual": "BootstrapSeed",
+            "pass": true
+          },
+          {
+            "key": "RecoveryPlan.manifest",
+            "expected": "BootstrapManifest",
+            "actual": "BootstrapManifest",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "DEL-001",
+        "parentClaim": "A derived obligation retains typed origin, target, baseline and stable key.",
+        "negative": "Duplicate or untraceable work cannot satisfy distinct normative obligations.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Obligation.subject",
+            "expected": "TypedReference",
+            "actual": "TypedReference",
+            "pass": true
+          },
+          {
+            "key": "Obligation.baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Obligation.stableKey",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "OriginBinding.obligation",
+            "expected": "Obligation",
+            "actual": "Obligation",
+            "pass": true
+          },
+          {
+            "key": "OriginBinding.origin",
+            "expected": "Requirement/Control/Observation/ModelGap",
+            "actual": "Requirement/Control/Observation/ModelGap",
+            "pass": true
+          },
+          {
+            "key": "Rule.head",
+            "expected": "PropositionPattern",
+            "actual": "PropositionPattern",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "DEL-002",
+        "parentClaim": "Criteria are typed predicates, owned by obligation and optionally exact reusable specification; procedure and applicability pinned.",
+        "negative": "A missing or incorrectly instantiated mandatory criterion prevents qualification.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Criterion.obligation",
+            "expected": "Obligation",
+            "actual": "Obligation",
+            "pass": true
+          },
+          {
+            "key": "Criterion.predicate",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Criterion.procedures",
+            "expected": "Procedure",
+            "actual": "Procedure",
+            "pass": true
+          },
+          {
+            "key": "Criterion.specification",
+            "expected": "CriterionSpecification",
+            "actual": "CriterionSpecification",
+            "pass": true
+          },
+          {
+            "key": "Criterion.mandatory",
+            "expected": "Boolean",
+            "actual": "Boolean",
+            "pass": true
+          },
+          {
+            "key": "Criterion.applicability",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "DEL-003",
+        "parentClaim": "Stable external projection key is scoped by exact target system and source revision; external ID may be initially absent.",
+        "negative": "Two unrelated sources cannot resolve to one external work identity by collision.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Projection.source",
+            "expected": "TypedReference",
+            "actual": "TypedReference",
+            "pass": true
+          },
+          {
+            "key": "Projection.stableKey",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "Projection.targetSystem",
+            "expected": "ExternalReference",
+            "actual": "ExternalReference",
+            "pass": true
+          },
+          {
+            "key": "Projection.sourceRevision",
+            "expected": "Revision",
+            "actual": "Revision",
+            "pass": true
+          },
+          {
+            "key": "Projection.target",
+            "expected": "ExternalReference",
+            "actual": "ExternalReference",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "DEL-004",
+        "parentClaim": "Logical operation idempotency and projection uniqueness retain input identity.",
+        "negative": "Same operation key with changed input is a conflict, not replay success.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Operation.idempotencyKey",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "Operation.inputDigest",
+            "expected": "Digest",
+            "actual": "Digest",
+            "pass": true
+          },
+          {
+            "key": "Operation.scope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "Projection.stableKey",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          },
+          {
+            "key": "Projection.targetSystem",
+            "expected": "ExternalReference",
+            "actual": "ExternalReference",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "DEL-005",
+        "parentClaim": "Evidence reuse requires exact applicable context, baseline, criterion, time, integrity and qualified determination.",
+        "negative": "A stale or conflicting result cannot be credited merely because its work item is closed.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "EvidenceApplicability.evidence",
+            "expected": "Evidence",
+            "actual": "Evidence",
+            "pass": true
+          },
+          {
+            "key": "EvidenceApplicability.baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "EvidenceApplicability.context",
+            "expected": "Context",
+            "actual": "Context",
+            "pass": true
+          },
+          {
+            "key": "EvidenceApplicability.valid",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          },
+          {
+            "key": "Assessment.evidence",
+            "expected": "Evidence",
+            "actual": "Evidence",
+            "pass": true
+          },
+          {
+            "key": "Assessment.supersedes",
+            "expected": "Assessment",
+            "actual": "Assessment",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "DEL-006",
+        "parentClaim": "Delivery baseline selects exact source editions and artifacts independently of mutable branch names.",
+        "negative": "Branch head movement cannot change the subject of previous qualification.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "BaselineMember.revision",
+            "expected": "Revision",
+            "actual": "Revision",
+            "pass": true
+          },
+          {
+            "key": "Revision.digest",
+            "expected": "Digest",
+            "actual": "Digest",
+            "pass": true
+          },
+          {
+            "key": "Artifact.digest",
+            "expected": "Digest",
+            "actual": "Digest",
+            "pass": true
+          },
+          {
+            "key": "RealisationBinding.baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "DEL-007",
+        "parentClaim": "Promotion is a new exact candidate admission under trusted prior authority, except the initial seed case.",
+        "negative": "Successful work without valid admission cannot promote candidate authority.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Acceptance.candidate",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.prior",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.coverage",
+            "expected": "CoverageAttestation",
+            "actual": "CoverageAttestation",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "DEL-008",
+        "parentClaim": "Execution harness has declared capability, transformation, logical operation and observation contracts; no provider grants inherent authority.",
+        "negative": "A harness capability does not grant permission to mutate or publish.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Capability.input",
+            "expected": "Schema",
+            "actual": "Schema",
+            "pass": true
+          },
+          {
+            "key": "Transformation.requiredCapability",
+            "expected": "Capability",
+            "actual": "Capability",
+            "pass": true
+          },
+          {
+            "key": "Operation.action",
+            "expected": "Action",
+            "actual": "Action",
+            "pass": true
+          },
+          {
+            "key": "Attempt.operation",
+            "expected": "Operation",
+            "actual": "Operation",
+            "pass": true
+          },
+          {
+            "key": "Receipt.attempt",
+            "expected": "Attempt",
+            "actual": "Attempt",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "GOV-001",
+        "parentClaim": "Assurance controls, requirements, specifications and admission claims are first-class typed subjects.",
+        "negative": "An applicable control cannot be omitted because no evidence was submitted.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Control.requirement",
+            "expected": "Requirement",
+            "actual": "Requirement",
+            "pass": true
+          },
+          {
+            "key": "CriterionSpecification.owner",
+            "expected": "Requirement/Control/Transformation/Package/FidelityProfile/DeploymentProfile/RecoveryPlan/BootstrapManifest",
+            "actual": "Requirement/Control/Transformation/Package/FidelityProfile/DeploymentProfile/RecoveryPlan/BootstrapManifest",
+            "pass": true
+          },
+          {
+            "key": "AdmissionClaim.requirement",
+            "expected": "Requirement",
+            "actual": "Requirement",
+            "pass": true
+          },
+          {
+            "key": "AdmissionClaim.criteria",
+            "expected": "CriterionSpecification",
+            "actual": "CriterionSpecification",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "GOV-002",
+        "parentClaim": "Control-origin relationship preserves traceable obligations and qualification specifications.",
+        "negative": "An unrelated criterion cannot substitute for a control's required condition.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "OriginBinding.origin",
+            "expected": "Requirement/Control/Observation/ModelGap",
+            "actual": "Requirement/Control/Observation/ModelGap",
+            "pass": true
+          },
+          {
+            "key": "OriginBinding.obligation",
+            "expected": "Obligation",
+            "actual": "Obligation",
+            "pass": true
+          },
+          {
+            "key": "Criterion.obligation",
+            "expected": "Obligation",
+            "actual": "Obligation",
+            "pass": true
+          },
+          {
+            "key": "Criterion.specification",
+            "expected": "CriterionSpecification",
+            "actual": "CriterionSpecification",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "GOV-003",
+        "parentClaim": "Evidence has provenance, executor, exact baseline, digest, validity and independent verification.",
+        "negative": "An artifact signature alone does not prove the evidence fits the required claim.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Evidence.provenance",
+            "expected": "Provenance",
+            "actual": "Provenance",
+            "pass": true
+          },
+          {
+            "key": "Evidence.executor",
+            "expected": "Principal",
+            "actual": "Principal",
+            "pass": true
+          },
+          {
+            "key": "Evidence.baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Evidence.digest",
+            "expected": "Digest",
+            "actual": "Digest",
+            "pass": true
+          },
+          {
+            "key": "Verification.integrity",
+            "expected": "Integrity",
+            "actual": "Integrity",
+            "pass": true
+          },
+          {
+            "key": "Verification.trustRoot",
+            "expected": "TrustRoot",
+            "actual": "TrustRoot",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "GOV-004",
+        "parentClaim": "Admission requires independently fixed claims, nonempty applicable criteria, effective assessments, justified warrant and complete coverage.",
+        "negative": "Missing, expired, conflicting or circular support cannot qualify.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "AdmissionClaim.criteria",
+            "expected": "CriterionSpecification",
+            "actual": "CriterionSpecification",
+            "pass": true
+          },
+          {
+            "key": "CoverageAttestation.assessmentPopulation",
+            "expected": "Completeness",
+            "actual": "Completeness",
+            "pass": true
+          },
+          {
+            "key": "CriterionCoverage.assessments",
+            "expected": "Assessment",
+            "actual": "Assessment",
+            "pass": true
+          },
+          {
+            "key": "ClaimCoverage.warrant",
+            "expected": "AssuranceWarrant",
+            "actual": "AssuranceWarrant",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.coverage",
+            "expected": "CoverageAttestation",
+            "actual": "CoverageAttestation",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "GOV-005",
+        "parentClaim": "Migration or changed baseline requires applicability review and requalification of affected criteria; old evidence retained.",
+        "negative": "A new baseline cannot silently inherit evidence qualified only for an old baseline.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Migration.requalification",
+            "expected": "Criterion",
+            "actual": "Criterion",
+            "pass": true
+          },
+          {
+            "key": "EvidenceApplicability.baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "EvidenceApplicability.disposition",
+            "expected": "ApplicabilityDisposition",
+            "actual": "ApplicabilityDisposition",
+            "pass": true
+          },
+          {
+            "key": "Assessment.valid",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "GOV-006",
+        "parentClaim": "Isolated qualification replica has explicit isolation, scoped authority and fidelity preservation/deviation conditions.",
+        "negative": "An isolated replica with inadequate representation or absent authority cannot qualify.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "DeploymentProfile.isolation",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "Authority.scope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "FidelityProfile.preserved",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "FidelityProfile.deviations",
+            "expected": "Text",
+            "actual": "Text",
+            "pass": true
+          },
+          {
+            "key": "Environment.profile",
+            "expected": "DeploymentProfile",
+            "actual": "DeploymentProfile",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "GOV-007",
+        "parentClaim": "Non-applicability and exception are distinct; exclusion needs evidence and authority, residual failure remains recorded.",
+        "negative": "Applicable failure cannot be relabelled non-applicable to make an admission pass.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Exception.subject",
+            "expected": "Requirement/Control/Criterion",
+            "actual": "Requirement/Control/Criterion",
+            "pass": true
+          },
+          {
+            "key": "Exception.valid",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          },
+          {
+            "key": "ExclusionDecision.subject",
+            "expected": "AdmissionClaim/CriterionSpecification/Criterion",
+            "actual": "AdmissionClaim/CriterionSpecification/Criterion/Control",
+            "pass": false
+          },
+          {
+            "key": "ExclusionDecision.evidence",
+            "expected": "Evidence",
+            "actual": "Evidence",
+            "pass": true
+          },
+          {
+            "key": "ExclusionDecision.authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Satisfaction.exception",
+            "expected": "Exception",
+            "actual": "Exception",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": false,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "GOV-008",
+        "parentClaim": "Governance artifacts are subject to the same baseline and acceptance mechanism as other realisations.",
+        "negative": "A governance package cannot approve itself merely because it defines an admission policy.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "RealisationBinding.subject",
+            "expected": "TypedReference",
+            "actual": "TypedReference",
+            "pass": true
+          },
+          {
+            "key": "RealisationBinding.baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.candidate",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "Acceptance.coverage",
+            "expected": "CoverageAttestation",
+            "actual": "CoverageAttestation",
+            "pass": true
+          },
+          {
+            "key": "AdmissionClaim.requirement",
+            "expected": "Requirement",
+            "actual": "Requirement",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "OPS-001",
+        "parentClaim": "Observations pin measured property, subject, observer, context, time and baseline; independence can be required.",
+        "negative": "A desired state or inferred claim cannot replace an independently required observation.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Observation.observer",
+            "expected": "Principal",
+            "actual": "Principal",
+            "pass": true
+          },
+          {
+            "key": "Observation.observedAt",
+            "expected": "Instant",
+            "actual": "Instant",
+            "pass": true
+          },
+          {
+            "key": "Observation.measurement",
+            "expected": "Term",
+            "actual": "Term",
+            "pass": true
+          },
+          {
+            "key": "Observation.domain",
+            "expected": "ValueDomain",
+            "actual": "ValueDomain",
+            "pass": true
+          },
+          {
+            "key": "Criterion.independence",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "OPS-002",
+        "parentClaim": "A gap distinguishes missing information, drift and missing capability and ties them to expected predicates and observations.",
+        "negative": "Unknown observed state cannot be classified as established drift or missing capability.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "ModelGap.classification",
+            "expected": "GapKind",
+            "actual": "GapKind",
+            "pass": true
+          },
+          {
+            "key": "ModelGap.expected",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "ModelGap.observations",
+            "expected": "Observation",
+            "actual": "Observation",
+            "pass": true
+          },
+          {
+            "key": "StateSnapshot.view",
+            "expected": "SnapshotView",
+            "actual": "SnapshotView",
+            "pass": true
+          },
+          {
+            "key": "Capability.conditions",
+            "expected": "Constraint",
+            "actual": "Constraint",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "OPS-003",
+        "parentClaim": "Remediation is an authorised transformation responding to a scoped obligation and bounded by conditions.",
+        "negative": "An out-of-scope change cannot be admitted even when the outcome is desirable.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Obligation.ownerScope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "Transformation.policy",
+            "expected": "Policy",
+            "actual": "Policy",
+            "pass": true
+          },
+          {
+            "key": "Authority.scope",
+            "expected": "Scope",
+            "actual": "Scope",
+            "pass": true
+          },
+          {
+            "key": "Mutation.authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Mutation.valid",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "OPS-004",
+        "parentClaim": "Exceptions have explicit subject, authority, rationale and validity; closure does not erase noncompliance.",
+        "negative": "Expired or out-of-scope exception cannot stand in for a valid pass.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Exception.subject",
+            "expected": "Requirement/Control/Criterion",
+            "actual": "Requirement/Control/Criterion",
+            "pass": true
+          },
+          {
+            "key": "Exception.authority",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Exception.valid",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          },
+          {
+            "key": "Exception.rationale",
+            "expected": "Text",
+            "actual": "Text",
+            "pass": true
+          },
+          {
+            "key": "Closure.exception",
+            "expected": "Exception",
+            "actual": "Exception",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "OPS-005",
+        "parentClaim": "Trust anchor is independently selected and recovery pins accepted baseline, manifest and qualification criteria.",
+        "negative": "Restoration from corrupted or unqualified inputs must not establish trusted authority.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "TrustRoot.anchor",
+            "expected": "Artifact/ExternalReference",
+            "actual": "Artifact/ExternalReference",
+            "pass": true
+          },
+          {
+            "key": "TrustRoot.custodian",
+            "expected": "Principal",
+            "actual": "Principal",
+            "pass": true
+          },
+          {
+            "key": "RecoveryPlan.baseline",
+            "expected": "Baseline",
+            "actual": "Baseline",
+            "pass": true
+          },
+          {
+            "key": "RecoveryPlan.manifest",
+            "expected": "BootstrapManifest",
+            "actual": "BootstrapManifest",
+            "pass": true
+          },
+          {
+            "key": "RecoveryPlan.criteria",
+            "expected": "CriterionSpecification",
+            "actual": "CriterionSpecification",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "OPS-006",
+        "parentClaim": "Provider/adapter capability explicitly declares input/output and conditions, with implementation binding and mapped properties.",
+        "negative": "A provider that cannot preserve required properties cannot be considered interchangeable.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Capability.input",
+            "expected": "Schema",
+            "actual": "Schema",
+            "pass": true
+          },
+          {
+            "key": "Capability.output",
+            "expected": "Schema",
+            "actual": "Schema",
+            "pass": true
+          },
+          {
+            "key": "Capability.conditions",
+            "expected": "Constraint",
+            "actual": "Constraint",
+            "pass": true
+          },
+          {
+            "key": "RealisationBinding.mapping",
+            "expected": "Expression",
+            "actual": "Expression",
+            "pass": true
+          },
+          {
+            "key": "RealisationBinding.implementation",
+            "expected": "Artifact",
+            "actual": "Artifact",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "OPS-007",
+        "parentClaim": "Delegation pins parent and child grant, actor, validity, subset restrictions and revocation.",
+        "negative": "A nondelegable or revoked grant cannot authorise a derived grant.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Delegation.parentGrant",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Delegation.childGrant",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Delegation.valid",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          },
+          {
+            "key": "Authority.delegable",
+            "expected": "Boolean",
+            "actual": "Boolean",
+            "pass": true
+          },
+          {
+            "key": "Revocation.target",
+            "expected": "Authority",
+            "actual": "Authority",
+            "pass": true
+          },
+          {
+            "key": "Revocation.effectiveAt",
+            "expected": "Instant",
+            "actual": "Instant",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      },
+      {
+        "id": "OPS-008",
+        "parentClaim": "Resource policies can express capacity and lifetime, with explicit units and scoped lease quantities; economic budgets require explicit value domain and contract.",
+        "negative": "Overcapacity or expired lifetime must fail; cost budget needs a qualified measurement and constraint, not a provider label.",
+        "scopedClaim": "All enumerated carrier field declarations exist with exact specified targets and referenced contract IDs exist.",
+        "checks": [
+          {
+            "key": "Resource.capacity",
+            "expected": "Quantity",
+            "actual": "Quantity",
+            "pass": true
+          },
+          {
+            "key": "Lease.quantity",
+            "expected": "Quantity",
+            "actual": "Quantity",
+            "pass": true
+          },
+          {
+            "key": "Lease.valid",
+            "expected": "Interval",
+            "actual": "Interval",
+            "pass": true
+          },
+          {
+            "key": "Lease.renewalPolicy",
+            "expected": "Policy",
+            "actual": "Policy",
+            "pass": true
+          },
+          {
+            "key": "ValueDomain.sort",
+            "expected": "ValueSort",
+            "actual": "ValueSort",
+            "pass": true
+          },
+          {
+            "key": "Unit.dimension",
+            "expected": "Identifier",
+            "actual": "Identifier",
+            "pass": true
+          }
+        ],
+        "unknownContracts": [],
+        "scopedPass": true,
+        "parentWarrant": "OPEN — scoped structural evidence does not entail parent claim; actual semantic interpretation and sufficient premises required."
+      }
+    ],
+    "witness": {
+      "fixed": [
+        {
+          "key": [
+            "REQ@1",
+            "a",
+            "P",
+            "B",
+            "X",
+            [
+              0,
+              10
+            ]
+          ],
+          "spec": "s1",
+          "criterion": "ca",
+          "applicable": true,
+          "evidence": "aa"
+        },
+        {
+          "key": [
+            "REQ@1",
+            "b",
+            "P",
+            "B",
+            "X",
+            [
+              0,
+              10
+            ]
+          ],
+          "spec": "s1",
+          "criterion": "cb",
+          "applicable": false,
+          "exclusion": "eB"
+        }
+      ],
+      "passes": {
+        "key": [
+          "REQ@1",
+          "a",
+          "P",
+          "B",
+          "X",
+          [
+            0,
+            10
+          ]
+        ],
+        "spec": "s1",
+        "criterion": "ca",
+        "kind": "pass",
+        "proof": "aa"
+      },
+      "excludes": {
+        "key": [
+          "REQ@1",
+          "b",
+          "P",
+          "B",
+          "X",
+          [
+            0,
+            10
+          ]
+        ],
+        "spec": "s1",
+        "criterion": "cb",
+        "kind": "excluded",
+        "proof": "eB"
+      },
+      "tree": {
+        "tag": "map",
+        "entries": [
+          [
+            {
+              "tag": "ref",
+              "target": "r1"
+            },
+            {
+              "tag": "list",
+              "items": [
+                {
+                  "tag": "ref",
+                  "target": "r2"
+                },
+                {
+                  "tag": "ref",
+                  "target": "r2"
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "tag": "ref",
+              "target": "r2"
+            },
+            {
+              "tag": "ref",
+              "target": "r1"
+            }
+          ]
+        ]
+      },
+      "occ": [
+        {
+          "path": [
+            {
+              "kind": "mapKey",
+              "key": "{\"tag\":\"ref\",\"target\":\"r1\"}"
+            },
+            {
+              "kind": "field",
+              "name": "key"
+            }
+          ],
+          "target": "r1"
+        },
+        {
+          "path": [
+            {
+              "kind": "mapKey",
+              "key": "{\"tag\":\"ref\",\"target\":\"r1\"}"
+            },
+            {
+              "kind": "field",
+              "name": "value"
+            },
+            {
+              "kind": "listIndex",
+              "index": 0
+            }
+          ],
+          "target": "r2"
+        },
+        {
+          "path": [
+            {
+              "kind": "mapKey",
+              "key": "{\"tag\":\"ref\",\"target\":\"r1\"}"
+            },
+            {
+              "kind": "field",
+              "name": "value"
+            },
+            {
+              "kind": "listIndex",
+              "index": 1
+            }
+          ],
+          "target": "r2"
+        },
+        {
+          "path": [
+            {
+              "kind": "mapKey",
+              "key": "{\"tag\":\"ref\",\"target\":\"r2\"}"
+            },
+            {
+              "kind": "field",
+              "name": "key"
+            }
+          ],
+          "target": "r2"
+        },
+        {
+          "path": [
+            {
+              "kind": "mapKey",
+              "key": "{\"tag\":\"ref\",\"target\":\"r2\"}"
+            },
+            {
+              "kind": "field",
+              "name": "value"
+            }
+          ],
+          "target": "r1"
+        }
+      ],
+      "policies": [
+        {
+          "revision": "p1@1",
+          "decision": "permit"
+        },
+        {
+          "revision": "p2@1",
+          "decision": "deny"
+        }
+      ],
+      "journal": [
+        {
+          "id": "d1",
+          "sequence": 1,
+          "recorded": 1,
+          "assessed": 1,
+          "valid": [
+            1,
+            10
+          ],
+          "status": "pass"
+        },
+        {
+          "id": "d2",
+          "sequence": 2,
+          "recorded": 6,
+          "assessed": 2,
+          "valid": [
+            2,
+            7
+          ],
+          "status": "fail",
+          "supersedes": "d1",
+          "boundary": 2
+        }
+      ]
+    },
+    "acceptance": {
+      "disposition": "HOLD",
+      "reason": "Parent warrants, complete theory, concrete type satisfiability and whole-model equivalence not established"
+    }
+  }
+}
