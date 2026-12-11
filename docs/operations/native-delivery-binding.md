@@ -108,6 +108,13 @@ must not depend on the current writable head. The first continuation still
 requires the existing current-source and live Author fence checks; if develop
 advances before the first reservation, validate that case against an
 authenticated Author-start receipt before adjusting that contract.
+Use the shared site's `normal_control` port to construct the Control
+continuation from the same fresh per-issue plan used by Native and the
+admission-leaf publisher. Retained plan, approval pin and source readers are
+separate protected inputs. The selected Native runtime supplies the retained
+admission reader for restart and later-stage re-entry; it must not derive
+that admission from the current fresh head.
+
 The Git publisher remains a distinct enrolled role. It must use the
 accepted Review and the exact continuation/effect original, not a copied
 issue list. After changing the selected Control site, reverify the

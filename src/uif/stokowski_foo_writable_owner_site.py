@@ -219,9 +219,31 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
             read_admission=read_admission,
         )
 
+    def normal_control(*, material, delivery_policy_root, resolve_delivery_policy_pin,
+                       admission_root, native_uid, observe_candidate, clock,
+                       read_retained_plan, pin_retained_plan, observe_retained_source):
+        from .stokowski_control_normal_delivery import bind_enrolled_foo_normal_delivery_control
+
+        require(issue_policies is not None and type(material) is FooControlMaterial
+                and material.installation_sha256 == installation
+                and material.workspace_roots.get("UIF") == workspace_root
+                and all(callable(port) for port in
+                        (read_retained_plan, pin_retained_plan, observe_retained_source)),
+                "writable_foo_site_normal_control_scope")
+        fresh, pin_fresh = continuation(delivery_policy_root=delivery_policy_root,
+                                        resolve_delivery_policy_pin=resolve_delivery_policy_pin,
+                                        admission_root=admission_root, native_uid=native_uid)
+
+        return bind_enrolled_foo_normal_delivery_control(
+            material=material, read_approved_plan=fresh, pin_approved_plan=pin_fresh,
+            observe_candidate=observe_candidate, observe_source=observe_source, clock=clock,
+            read_retained_plan=read_retained_plan, pin_retained_plan=pin_retained_plan,
+            observe_retained_source=observe_retained_source,
+        )
+
     return MappingProxyType({
         "control": control, "native": native, "installer": installer,
-        "publisher": installer, "continuation": continuation,
+        "publisher": installer, "continuation": continuation, "normal_control": normal_control,
         "read_issue_hint": policy.read_hint,
         "select_fresh_candidates": lambda hints: select_foo_writable_candidates(policy, hints),
     })

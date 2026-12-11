@@ -13,9 +13,13 @@ class NormalDeliveryRuntimeCallbacks:
     restore: object
 
 def bind_normal_delivery_runtime(*, composition, installation_sha256, control_identity,
-        read_approved_plan, review_owner_ready, publisher_owner_ready, read_control, read_admission, scope_for):
+        read_approved_plan, review_owner_ready, publisher_owner_ready, read_control, read_admission, scope_for,
+        read_retained_admission=None):
     require(all(callable(p) for p in (read_approved_plan,review_owner_ready,publisher_owner_ready,
-        read_control,read_admission,scope_for)), 'normal_delivery_runtime_binding')
+        read_control,read_admission,scope_for))
+        and (read_retained_admission is None or callable(read_retained_admission)),
+        'normal_delivery_runtime_binding')
+    retained_admission = read_admission if read_retained_admission is None else read_retained_admission
     def ready(project,issue_id,scope_sha256):
         try:
             if project != 'UIF': return False
@@ -26,7 +30,7 @@ def bind_normal_delivery_runtime(*, composition, installation_sha256, control_id
         except (Hold,OSError,ValueError,TypeError,KeyError): return False
     def restore(owner,issue,scope_sha256):
         hint=OrdinaryAdmissionCandidate(owner.project_name,issue.id,scope_sha256)
-        admission=read_admission(hint.project,hint.issue_id,hint.scope_sha256)
+        admission=retained_admission(hint.project,hint.issue_id,hint.scope_sha256)
         proof=read_control(hint,action='read')
         verify_normal_delivery_continuation(proof,admission=admission,remote=composition.remote,
             control_identity=control_identity,installation_sha256=installation_sha256,allow_stage_progression=True)
@@ -34,10 +38,11 @@ def bind_normal_delivery_runtime(*, composition, installation_sha256, control_id
         return proof
     async def continue_dispatch(owner,issue,attempt,admission,resume_native):
         hint=OrdinaryAdmissionCandidate(owner.project_name,issue.id,scope_for(issue))
-        if admission is None:
-            admission=await asyncio.to_thread(read_admission,hint.project,hint.issue_id,hint.scope_sha256)
-        require(type(admission) is WritableNativeAuthorAdmission,'normal_delivery_original_admission_absent')
         action='advance' if attempt.state_name=='investigate' else 'read'
+        if admission is None:
+            resolve = retained_admission if action == 'read' else read_admission
+            admission=await asyncio.to_thread(resolve,hint.project,hint.issue_id,hint.scope_sha256)
+        require(type(admission) is WritableNativeAuthorAdmission,'normal_delivery_original_admission_absent')
         proof=await asyncio.to_thread(read_control,hint,action=action)
         await asyncio.to_thread(verify_normal_delivery_continuation,proof,admission=admission,
             remote=composition.remote,control_identity=control_identity,installation_sha256=installation_sha256,

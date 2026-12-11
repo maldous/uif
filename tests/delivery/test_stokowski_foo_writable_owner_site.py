@@ -222,6 +222,38 @@ class FooWritableSitePolicyCompositionTest(unittest.TestCase):
             original.assert_not_called()
             placement.assert_not_called()
 
+    def test_normal_control_uses_the_same_fresh_policy_and_distinct_retained_inputs(self):
+        roots = WritableIssuePolicyDirectories(Path("/etc/uif/control/heads"),
+                                               Path("/etc/uif/control/policies"))
+        site = bind_foo_writable_site_policy(
+            policy_path=None, policy_sha256=None, installation_sha256=self.installation,
+            workspace_root=self.root, observe_source=self.source, issue_policies=roots,
+        )
+        fresh, pin, retained, retained_pin, retained_source = (Mock() for _ in range(5))
+        prefix = "uif.stokowski_control_normal_delivery."
+        with patch(_OWNER + ".bind_enrolled_foo_writable_control") as control, patch(
+                _OWNER + ".bind_foo_writable_admission_reader") as admission, patch(
+                prefix + "bind_per_issue_normal_delivery_plan_reader", return_value=(fresh, pin)) as reader, patch(
+                prefix + "bind_enrolled_foo_normal_delivery_control") as normal:
+            site["control"](material=self.material, observe_issue=Mock())
+            result = site["normal_control"](material=self.material,
+                delivery_policy_root=Path("/etc/uif/control/stage-policies"),
+                resolve_delivery_policy_pin=Mock(), admission_root=Path("/var/lib/native/admissions"),
+                native_uid=1000, observe_candidate=Mock(), clock=Mock(),
+                read_retained_plan=retained, pin_retained_plan=retained_pin,
+                observe_retained_source=retained_source)
+            self.assertIs(result, normal.return_value)
+            self.assertIs(reader.call_args.kwargs["read_writable_plan"],
+                          control.call_args.kwargs["read_approved_plan"])
+            self.assertIs(reader.call_args.kwargs["read_admission"], admission.return_value)
+            self.assertIs(normal.call_args.kwargs["read_approved_plan"], fresh)
+            self.assertIs(normal.call_args.kwargs["pin_approved_plan"], pin)
+            self.assertIs(normal.call_args.kwargs["read_retained_plan"], retained)
+            self.assertIs(normal.call_args.kwargs["pin_retained_plan"], retained_pin)
+            self.assertIs(normal.call_args.kwargs["observe_retained_source"], retained_source)
+            retained.assert_not_called()
+            fresh.assert_not_called()
+
     def test_owner_cannot_attach_another_installation_or_workspace(self):
         object.__setattr__(self.material, "installation_sha256", "d" * 64)
         with patch(_OWNER + ".bind_enrolled_foo_writable_control") as control:
