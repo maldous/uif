@@ -1,0 +1,152 @@
+{
+  "engine": "SymPy dpll2",
+  "version": "1.14.0",
+  "python": "3.13.5",
+  "scope": "Finite propositional encoding of selected proposed semantic properties, not full RC4.1 or RC4.2 theory. Boolean observations omit richer statuses, metadata, and operational channels. No independent translation proof.",
+  "checks": [
+    {
+      "name": "observer equivalence implies identical finite public observations",
+      "premises": "(Implies(rv, re)) & (Equivalent(oe1, e1 & re)) & (Equivalent(oe2, e2 & re)) & (Implies(re, Equivalent(e1, e2))) & (Equivalent(ov1, e1 & rv & s1)) & (Equivalent(ov2, e2 & rv & s2)) & (Implies(e1 & e2 & rv, Equivalent(s1, s2)))",
+      "conclusion": "(Equivalent(oe1, oe2)) & (Equivalent(ov1, ov2))",
+      "premise_witness": {
+        "e1": false,
+        "e2": false,
+        "oe1": false,
+        "oe2": false,
+        "ov1": false,
+        "ov2": false,
+        "re": false,
+        "rv": false,
+        "s1": false,
+        "s2": false
+      },
+      "countermodel": false,
+      "entailed": true
+    },
+    {
+      "name": "existence not released implies no existence observation",
+      "premises": "~re & (Implies(rv, re)) & (Equivalent(oe1, e1 & re)) & (Equivalent(oe2, e2 & re)) & (Equivalent(ov1, e1 & rv & s1)) & (Equivalent(ov2, e2 & rv & s2))",
+      "conclusion": "~oe1 & ~oe2",
+      "premise_witness": {
+        "e1": false,
+        "e2": false,
+        "oe1": false,
+        "oe2": false,
+        "ov1": false,
+        "ov2": false,
+        "re": false,
+        "rv": false,
+        "s1": false,
+        "s2": false
+      },
+      "countermodel": false,
+      "entailed": true
+    },
+    {
+      "name": "value not released implies no value observation",
+      "premises": "~rv & (Implies(rv, re)) & (Equivalent(oe1, e1 & re)) & (Equivalent(oe2, e2 & re)) & (Equivalent(ov1, e1 & rv & s1)) & (Equivalent(ov2, e2 & rv & s2))",
+      "conclusion": "~ov1 & ~ov2",
+      "premise_witness": {
+        "e1": false,
+        "e2": false,
+        "oe1": false,
+        "oe2": false,
+        "ov1": false,
+        "ov2": false,
+        "re": true,
+        "rv": false,
+        "s1": false,
+        "s2": false
+      },
+      "countermodel": false,
+      "entailed": true
+    },
+    {
+      "name": "complete evaluation with neither support is known and not qualified",
+      "premises": "evaluated & ~n & ~p & (Equivalent(evaluated, result_known)) & (Equivalent(result_qualifies, evaluated & p & ~n))",
+      "conclusion": "result_known & ~result_qualifies",
+      "premise_witness": {
+        "evaluated": true,
+        "n": false,
+        "p": false,
+        "result_known": true,
+        "result_qualifies": false
+      },
+      "countermodel": false,
+      "entailed": true
+    },
+    {
+      "name": "incomplete evaluation never qualifies",
+      "premises": "~evaluated & (Equivalent(evaluated, result_known)) & (Equivalent(result_qualifies, evaluated & p & ~n))",
+      "conclusion": "~result_known & ~result_qualifies",
+      "premise_witness": {
+        "evaluated": false,
+        "n": false,
+        "p": false,
+        "result_known": false,
+        "result_qualifies": false
+      },
+      "countermodel": false,
+      "entailed": true
+    },
+    {
+      "name": "conflicting support never qualifies",
+      "premises": "evaluated & n & p & (Equivalent(evaluated, result_known)) & (Equivalent(result_qualifies, evaluated & p & ~n))",
+      "conclusion": "~result_qualifies",
+      "premise_witness": {
+        "evaluated": true,
+        "n": true,
+        "p": true,
+        "result_known": true,
+        "result_qualifies": false
+      },
+      "countermodel": false,
+      "entailed": true
+    },
+    {
+      "name": "admission requires complete selection and competent grant",
+      "premises": "authorised & (Equivalent(authorised, complete & grant & permit & ~deny & ~indeterminate))",
+      "conclusion": "complete & grant",
+      "premise_witness": {
+        "authorised": true,
+        "complete": true,
+        "deny": false,
+        "grant": true,
+        "indeterminate": false,
+        "permit": true
+      },
+      "countermodel": false,
+      "entailed": true
+    },
+    {
+      "name": "indeterminate policy cannot authorise",
+      "premises": "indeterminate & (Equivalent(authorised, complete & grant & permit & ~deny & ~indeterminate))",
+      "conclusion": "~authorised",
+      "premise_witness": {
+        "authorised": false,
+        "complete": false,
+        "deny": false,
+        "grant": false,
+        "indeterminate": true,
+        "permit": false
+      },
+      "countermodel": false,
+      "entailed": true
+    },
+    {
+      "name": "denial cannot authorise",
+      "premises": "deny & (Equivalent(authorised, complete & grant & permit & ~deny & ~indeterminate))",
+      "conclusion": "~authorised",
+      "premise_witness": {
+        "authorised": false,
+        "complete": false,
+        "deny": true,
+        "grant": false,
+        "indeterminate": false,
+        "permit": false
+      },
+      "countermodel": false,
+      "entailed": true
+    }
+  ]
+}
