@@ -176,6 +176,14 @@ binding, retaining its settled-result and recovery behavior. The admission
 publisher entry point reads the same pin and takes exactly one inherited
 systemd listener. Its enrolled source observer must be supplied by its
 protected startup source; the publisher must not execute checkout Git as root.
+Use `tools/delivery/render_foo_admission_publisher_units.py` to render the
+detached socket, service and entry script. The socket admits the enrolled
+Control UID and the service checks notification identity again. The entry
+script pins both the shared record and the protected startup source.
+Rendering does not install or activate the socket. When selecting a new
+Control site, verify the recreated Control completion socket from the
+Publisher process, not merely from an administrative shell; the incumbent
+recovery required reenrolling that access after the site hash changed.
 
 The Git publisher remains a distinct enrolled role. It must use the
 accepted Review and the exact continuation/effect original, not a copied
