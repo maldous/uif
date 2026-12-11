@@ -1,3 +1,145 @@
-# Program
+# UIF semantic authority — program and qualification register
 
-Programme-wide objectives, requirements, roadmap, qualification policy and architectural decisions.
+**Disposition:** Phase 1 active; acceptance HOLD. **Branch:** `feature/semantic-authority`. **Reporting date:** 11 December 2026.
+
+**Current candidate:** [v1.0-rc4.1](../01-semantics/specification/rc4-catalogue.json), Git blob `96cf63f8cf488f2014f8699e4748f4c480988cea`. Results are pinned to the exact tested artifact, not inherited automatically by later candidates.
+
+## Programme and delivery chain
+
+Phase 1 establishes the normative conceptual authority. Potential later deliverables compose its accepted artifacts rather than introduce silent changes to their meaning. Greenfield bootstrap is author-qualified under explicitly selected external trust; no legacy artifacts, ledgers or receipts are prerequisites. Subsequent evolution requires independently governed acceptance. No implementation, merge or production promotion is authorised by this register.
+
+| Stage | Purpose | Status |
+|---|---|---|
+| [00-program](README.md) | Requirements, qualification governance and evidence index | Active |
+| [01-semantics](../01-semantics/README.md) | Foundational conceptual and mathematical authority | RC4.1 candidate; freeze HOLD |
+| [02-schemas](../02-schemas/README.md) | Potential representation and structural qualification | Not commenced |
+| [03-execution](../03-execution/README.md) | Potential executable semantic refinement | Not commenced |
+| [04-ontology](../04-ontology/README.md) | Potential enterprise domain packages | Conceptual direction |
+| [05-bootstrap](../05-bootstrap/README.md) | Potential white-room reconstruction | Requirements defined |
+| [06-realisation](../06-realisation/README.md) | Potential recursive realisation | Architectural direction |
+
+## Regular reporting contract
+
+Every phase report uses the same six fields: **status and exact candidate; composed inputs and outputs; claims and criteria; evidence and scope; ancillary support/configuration/metadata; outstanding obligations and disposition.** Update on every material qualification run, finding, candidate revision or admission decision; preserve superseded results. No autonomous reporting schedule is implied.
+
+Evidence kinds: P mathematical proof (state whether machine-checked), B bounded exhaustive/model-check evidence, T executed test, S structural check, R author review, O observed operational evidence, N not executed. Record result, exact inputs, proof scope/bounds, assumptions, counterexamples and provenance. A solver result proves only the encoded proposition under its assumptions. Structural coverage is not logical entailment; a bounded witness is not an unbounded proof. Do not combine these into an unsupported assurance percentage.
+
+## Stage reports
+
+### 00-program — governance
+
+- **Status/candidate:** active; this document is an evidence index, not an acceptance receipt.
+- **Inputs/outputs:** 52 known requirements (SEM-001–010, MUT-001–008, WR-001–010, DEL-001–008, GOV-001–008, OPS-001–008); programme delivery chain, qualification policy and decision register.
+- **Claims:** PRG-01 known requirements indexed and traceable; PRG-02 evidence scope explicit; PRG-03 later artifacts compose accepted semantics; PRG-04 bootstrap independent of legacy artifacts.
+- **Evidence:** S/R — [requirement decompositions](../01-semantics/qualification/a08-requirement-warrants.json), 52/52 proposed decompositions, 265/265 RC2 carrier checks; not 52 logical proofs.
+- **Ancillary support:** stable requirement IDs, dependency mapping, scope, evidence kinds, reporting format, exact candidate pins, acceptance policy.
+- **Open/disposition:** actual scoped requirement warrants outstanding; no programme-wide acceptance.
+
+### 01-semantics — foundations
+
+- **Status/candidate:** v1.0-rc4.1; 97 families, 656 fields, 58 structures, 203 nested components, 367 direct reference policies, 50 contracts. Not frozen.
+- **Inputs/outputs:** programme requirements; conceptual type, identity, value, reference, temporal, inference, mutation, authority and assurance semantics; abstract structures and interpretation profiles; proof obligations and qualification evidence.
+- **Claims:** A01–A12 below; nonvacuous joint satisfiability, adequate ontology, full assurance population, logically sufficient warrants, critical theorems, preservation of meaning.
+- **Evidence:** § Evidence ledger; RC4 67/67 tests, 16443 counted cases, 4096 joint mutation combinations, 1 accepted; RC4.1 eight structural checks. RC4 evidence applies to blob `3f2d11345f056703858093314b61af9ac8f0c319` only.
+- **Ancillary support:** normative catalogue, structure register, operator signatures, lifecycle classifiers, justification rules, reference policies, mathematical model inputs, witness and counterexample data, review scripts, toolchain assumptions, interpretation parameters and revision metadata. Node.js is a qualification runner, not a required semantic implementation language.
+- **Open/disposition:** R301–R316 and R401–R410 corrective contracts incorporated, requalification incomplete. R317/R411 full many-sorted theory, actual 52 scoped warrants, critical machine-checked proof obligations and whole-model equivalence outstanding. HOLD.
+
+### 02-schemas — potential representation
+
+- **Status/candidate:** not commenced; no accepted schema.
+- **Inputs/outputs:** accepted Phase 1 type, identity, field, reference and equality contracts; potential machine-readable schemas, canonical encoding, versioned extension and migration contracts, valid/invalid fixtures.
+- **Claims:** SCH-01 complete representation; SCH-02 equality-preserving canonical encoding; SCH-03 exact reference and extension resolution; SCH-04 rejection of malformed variants; SCH-05 qualified round-trip/migration equivalence.
+- **Evidence:** N — no schema implementation or conformance run. Phase 1 JSON catalogue is not a validation schema.
+- **Ancillary support:** potential dialect and validator versions, encoding/Unicode/numeric profiles, manifests and locks, schema mappings, fixture data, exact input digests and test outputs.
+- **Open/disposition:** await accepted foundation; prove representation correctness and structural conformance.
+
+### 03-execution — potential semantic refinement
+
+- **Status/candidate:** not commenced; no evaluator.
+- **Inputs/outputs:** accepted semantic and representation contracts; potential typed evaluator, inference, mutation/commit and reconciliation engines.
+- **Claims:** EXE-01 denotational refinement; EXE-02 finite scoped sound inference; EXE-03 invariant preservation and authority; EXE-04 atomicity, idempotency, fencing and recovery; EXE-05 evidence-backed outcome qualification.
+- **Evidence:** N — Phase 1 finite review oracles are not a runtime, concurrent execution proof or integration test.
+- **Ancillary support:** potential transition models, proof/checker versions, bounds, fairness assumptions, policy/configuration pins, deterministic seeds, fixture and event traces, fault/recovery inputs and output receipts.
+- **Open/disposition:** qualify actual executable refinement and operational safety against the accepted semantics.
+
+### 04-ontology — potential enterprise packages
+
+- **Status/candidate:** conceptual direction only.
+- **Inputs/outputs:** accepted foundational type, role, relationship, context and assurance contracts; potential business, application, data, infrastructure, operations and governance domain packages and qualified standards mappings.
+- **Claims:** ONT-01 vocabulary/import closure; ONT-02 identity, rigidity, unity and dependence correctness; ONT-03 concrete type satisfiability; ONT-04 competency questions; ONT-05 meaning-preserving mappings; ONT-06 domain assurance coverage.
+- **Evidence:** N/R — 96-family Phase 1 identity/dependence review is not an enterprise ontology or DL reasoner qualification.
+- **Ancillary support:** potential namespace/identity mappings, package manifests, selected standards editions/clauses, reasoning profiles, datasets, competency question/answer fixtures, disjointness and completeness declarations, countermodels.
+- **Open/disposition:** qualify actual domain packages; no standards compliance claim.
+
+### 05-bootstrap — potential white-room reconstruction
+
+- **Status/candidate:** requirements defined; no clean-host witness.
+- **Inputs/outputs:** accepted baseline, seed, dependencies, environment/fidelity, resource, evidence and recovery semantics; potential pinned reconstruction manifest, isolated representative environment, qualification and teardown.
+- **Claims:** BOO-01 clean reconstruction from pinned inputs only; BOO-02 no undeclared or prohibited deployment/data dependency; BOO-03 exact material and resource identity; BOO-04 fidelity and operational acceptance; BOO-05 evidence retained after teardown; BOO-06 trusted recovery.
+- **Evidence:** N — symbolic dependency closure is not clean-host execution.
+- **Ancillary support:** potential OS/toolchain/adapter pins, lockfiles, image and artifact digests, entrypoint and infrastructure configuration, synthetic data provenance, resource/fidelity profiles, scoped secret references (not secret contents), observations and logs.
+- **Open/disposition:** demonstrate actual reconstruction, isolation, recovery and retention.
+
+### 06-realisation — potential recursive realisation
+
+- **Status/candidate:** architectural direction only.
+- **Inputs/outputs:** accepted upstream semantic, representation, execution, domain and bootstrap artifacts; potential self-description, migration, independently governed successor qualification and recovery.
+- **Claims:** REA-01 self-description; REA-02 reconstruct successor from accepted inputs; REA-03 candidate cannot establish own authority; REA-04 migration preserves or qualifies semantic changes; REA-05 recursive delivery and trusted recovery.
+- **Evidence:** N — abstract bootstrap/evolution separation is not actual successor replacement or self-hosted operation.
+- **Ancillary support:** potential prior/candidate pins, trust selections, migration/compatibility manifests, qualification artifacts, acceptance receipts, recovery manifests, event history and reproducible comparison data.
+- **Open/disposition:** qualify real successor admission and operation; no automatic promotion.
+
+## Evidence ledger — Phase 1
+
+| ID | Artifact and pin | Actual evidence | Limitation |
+|---|---|---|---|
+| E01 | [RC2 catalogue](../01-semantics/specification/rc2-catalogue.json) | S — conceptual register | Historical source |
+| E02 | [Mathematical audit](../01-semantics/qualification/mathematical-audit-rc1.html) | B — 299 local reference witnesses | Individual multiplicities, not global satisfiability |
+| E03 | [Maximum assurance](../01-semantics/qualification/maximum-assurance.html) | B/R — 484-node, 1,347-edge joint incidence skeleton | Structural projection |
+| E04 | [A01–A12 source](../01-semantics/qualification/a01-a12-review.mjs), [results](../01-semantics/qualification/a01-a12-results.json) | T/B — 41/41, 256 temporal graphs, 48 projection cases | Bounded fragment |
+| E05 | [Ontological review](../01-semantics/qualification/a05-ontological-review.json) | R — 96 family profiles | Not formal OntoClean/DL qualification |
+| E06 | [Requirement warrants](../01-semantics/qualification/a08-requirement-warrants.json) | S/R — 52 decompositions, 265 carrier checks | Actual warrants open |
+| E07 | [Foundational proofs](../01-semantics/qualification/a10-foundational-proofs.md) | P — five conditional author derivations | Not machine-checked whole-theory proofs |
+| E08 | [RC3 static source](../01-semantics/qualification/rc3-static-review.mjs), [results](../01-semantics/qualification/rc3-static-results.json); blob `a21a24abcce53f22d4f1b1544925cfa503cbdcff` | B/T — 125/125 | Finite abstractions |
+| E09 | [RC3 adversarial source](../01-semantics/qualification/rc3-adversarial-review.mjs), [results](../01-semantics/qualification/rc3-adversarial-results.json); blob `1ccf435c172fa8fad6e9f47795d5e851d8a40b31` | B/S — 57/58, 96,683 counted assignments | Original V02 failure retained; 17 findings |
+| E10 | [Value reconciliation](../01-semantics/qualification/rc3-value-oracle-reconciliation.json) | B — 3/3 targeted checks, 2,254 combinations | Stale oracle mapping; not full rerun |
+| E11 | [RC4 finite source](../01-semantics/qualification/rc4-finite-review.mjs), [results](../01-semantics/qualification/rc4-finite-results.json); source blob `3f2d11345f056703858093314b61af9ac8f0c319`, result blob `fe1853c872e2c9ba5941965e2cea2abf8532948e` | B/T/S — 67/67, 16443 counted cases, 4096 selected joint combinations, one accepted, 7424 classifier inputs | Linked finite projection, not full theory |
+| E12 | [RC4.1 catalogue](../01-semantics/specification/rc4-catalogue.json); blob `96cf63f8cf488f2014f8699e4748f4c480988cea` | S/R — eight structural checks; ten post-review refinements | Current candidate; mathematical requalification not yet complete |
+
+Reproduce E11 by extracting the exact catalogue blob via Git and invoking `node ../01-semantics/qualification/rc4-finite-review.mjs <pinned-catalogue-file>` from this directory (Node.js 18+ as declared by the script). A new candidate requires a new evidence run. Record actual tool/version/environment when known; do not fabricate missing execution metadata.
+
+## A01–A12 current gate register
+
+| Gate | Property | Disposition |
+|---|---|---|
+| A01 | Vocabulary and type closure | Structural pass; current semantic requalification open |
+| A02 | References including nested paths | Direct policy coverage; full typed traversal open |
+| A03 | Nonempty joint reference structure | Prior structural witness; requalify current candidate |
+| A04 | Combined semantic satisfiability | Bounded joint RC4 fragment passed; full theory open |
+| A05 | Ontological correctness | Corrections incorporated; complete type axioms/witnesses open |
+| A06 | Logical consistency | Bounded support and inference checks; RC4.1 monotonicity refinement to qualify |
+| A07 | Assurance completeness | Bounded admission model; exact instance coverage and justification graph requalification open |
+| A08 | Requirement-specific warrants | Carrier checks only; actual warrants open |
+| A09 | Adversarial qualification | Selected mutations passed; RC4.1 requalification open |
+| A10 | Foundational theorems | Conditional derivations; critical machine checking open |
+| A11 | Projection equivalence | Bounded fragments; whole-model preservation open |
+| A12 | Initial adversarial author acceptance | HOLD |
+
+## Ancillary artifact inventory and reproducibility policy
+
+| Artifact class | Language-neutral required content | Current location / status |
+|---|---|---|
+| Normative catalogue | Canonical identities, definitions, fields, references, enum meanings, structures, constraints, operator signatures | RC4.1 catalogue |
+| Interpretation/configuration | Meta axioms, value/domain/equality parameters, unit/time profile, finite frame, policy and classifier definitions | Catalogue structures and contracts; concrete configuration not implemented |
+| Model/fixture data | Exact finite witness, independently fixed population, assumptions, bounds, counterexamples and mutations | Qualification result JSON and review sources |
+| Proof obligation and warrants | Claim, exact premises, conclusion, method, scope, proof artifacts and result | A08/A10 files; complete warrants open |
+| Source/version metadata | Git blob, commit, revision, upstream pins, artifact digests | Evidence ledger and source references |
+| Qualification invocation | Runner, tool edition, arguments, input path/digest, environment, actual results | Review scripts; actual toolchain/environment pins not uniformly recorded; improve in next run |
+| Provenance and acceptance | Author/verifier, recorded time, applicable view, authority, independence, limitations and disposition | Conceptual contracts; no accepted Phase 1 receipt |
+| Later stage configuration | Language-independent semantic parameters plus selected toolchain-specific configuration, locks and manifests | Planned only |
+
+Use a stable evidence ID and immutable exact source pin for each new result. Store machine-readable evidence in the owning phase directory and link here; preserve raw outputs and failed runs. Tools, languages and formats are replaceable qualified projections, not normative semantics. Configuration must be sufficient to reproduce the declared qualification scope. Missing ancillary artifacts are reported as missing, not inferred from a test pass.
+
+## Next qualification and reporting
+
+Requalify RC4.1, resolve any new adversarial findings, establish a jointly satisfiable formal static model with non-vacuous concrete-type witnesses, qualify actual foundational requirement warrants and semantic projection equivalence. Update this register after each material result. R317/R411 remain open. No Phase 2 or subsequent implementation has begun.
