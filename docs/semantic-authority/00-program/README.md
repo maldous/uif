@@ -40,9 +40,9 @@ Evidence kinds: P mathematical proof (state whether machine-checked), B bounded 
 - **Status/candidate:** v1.0-rc4.1; 97 families, 656 fields, 58 structures, 203 nested components, 367 direct reference policies, 50 contracts. Not frozen.
 - **Inputs/outputs:** programme requirements; conceptual type, identity, value, reference, temporal, inference, mutation, authority and assurance semantics; abstract structures and interpretation profiles; proof obligations and qualification evidence.
 - **Claims:** A01–A12 below; nonvacuous joint satisfiability, adequate ontology, full assurance population, logically sufficient warrants, critical theorems, preservation of meaning.
-- **Evidence:** § Evidence ledger; RC4 67/67 tests, 16443 counted cases, 4096 joint mutation combinations, 1 accepted; RC4.1 eight structural checks. RC4 evidence applies to blob `3f2d11345f056703858093314b61af9ac8f0c319` only.
+- **Evidence:** § Evidence ledger; RC4 67/67 tests, 16443 counted cases, 4096 joint mutation combinations, 1 accepted; RC4.1 eight structural checks; E13–E15 new bounded execution, direct-reference witness and adversarial oracle findings. RC4 evidence applies to blob `3f2d11345f056703858093314b61af9ac8f0c319` only.
 - **Ancillary support:** normative catalogue, structure register, operator signatures, lifecycle classifiers, justification rules, reference policies, mathematical model inputs, witness and counterexample data, review scripts, toolchain assumptions, interpretation parameters and revision metadata. Node.js is a qualification runner, not a required semantic implementation language.
-- **Open/disposition:** R301–R316 and R401–R410 corrective contracts incorporated, requalification incomplete. R317/R411 full many-sorted theory, actual 52 scoped warrants, critical machine-checked proof obligations and whole-model equivalence outstanding. HOLD.
+- **Open/disposition:** R301–R316 and R401–R410 corrective contracts incorporated; E13 finite regression passed, E14 direct incidence satisfiable, E15 identifies three prior-oracle coverage gaps; full requalification incomplete. R317/R411 full many-sorted theory, actual 52 scoped warrants, critical machine-checked proof obligations and whole-model equivalence outstanding. HOLD.
 
 ### 02-schemas — potential representation
 
@@ -105,6 +105,9 @@ Evidence kinds: P mathematical proof (state whether machine-checked), B bounded 
 | E10 | [Value reconciliation](../01-semantics/qualification/rc3-value-oracle-reconciliation.json) | B — 3/3 targeted checks, 2,254 combinations | Stale oracle mapping; not full rerun |
 | E11 | [RC4 finite source](../01-semantics/qualification/rc4-finite-review.mjs), [results](../01-semantics/qualification/rc4-finite-results.json); source blob `3f2d11345f056703858093314b61af9ac8f0c319`, result blob `fe1853c872e2c9ba5941965e2cea2abf8532948e` | B/T/S — 67/67, 16443 counted cases, 4096 selected joint combinations, one accepted, 7424 classifier inputs | Linked finite projection, not full theory |
 | E12 | [RC4.1 catalogue](../01-semantics/specification/rc4-catalogue.json); blob `96cf63f8cf488f2014f8699e4748f4c480988cea` | S/R — eight structural checks; ten post-review refinements | Current candidate; mathematical requalification not yet complete |
+| E13 | [RC4.1 finite results](../01-semantics/qualification/rc4.1-finite-results.json), result blob `5e343c3abeefba2b9398898afdf330d283398411`; original runner blob `07f5c44d2304fc227d4a2a64a09e7fca8fe105d0` | B/T/S — 67/67, 16,483 counted cases; 4,096 selected joint combinations, one accepted; 7,424 lifecycle inputs | Exact RC4.1 re-execution of prior bounded oracle, not coverage of C41–C50 or full theory |
+| E14 | [Incidence solver](../01-semantics/qualification/rc4.1-incidence-solver.mjs), blob `c7185e8ab15c0a70b4d5f8b4064207eee415eaea`; [results](../01-semantics/qualification/rc4.1-incidence-results.json), blob `7f6b0481ddaf1973fa883d18238e55ef14362d02` | B/P — 97 family sorts nonempty, 100 nodes including opaque TypedReference, 253 edges, 367 relations checked; all 253 mandatory edge deletions and 100 node deletions rejected; incidence round-trip and conditional inverse derivation | Simple direct-reference incidence only; not 97 semantically valid concrete types, nested occurrences or full ontology |
+| E15 | [Adversarial probes](../01-semantics/qualification/rc4.1-oracle-adversarial.mjs), blob `98f4ce6a085807b4268a8005f5297ed8cd3b23e6`; [results](../01-semantics/qualification/rc4.1-oracle-adversarial-results.json), blob `05500891556e35aba7ad1db553523f44a8e69080` | T/B — 3 stale-oracle gaps (C41 stable representation, C44 watermark, C48 nonmonotone dependencies); one negative control passed | Original result's negative control is labelled C49, but actually concerns C47 policy selection; no authenticity test. Normative RC4.1 not disproved. |
 
 Reproduce E11 by extracting the exact catalogue blob via Git and invoking `node ../01-semantics/qualification/rc4-finite-review.mjs <pinned-catalogue-file>` from this directory (Node.js 18+ as declared by the script). A new candidate requires a new evidence run. Record actual tool/version/environment when known; do not fabricate missing execution metadata.
 
@@ -114,15 +117,15 @@ Reproduce E11 by extracting the exact catalogue blob via Git and invoking `node 
 |---|---|---|
 | A01 | Vocabulary and type closure | Structural pass; current semantic requalification open |
 | A02 | References including nested paths | Direct policy coverage; full typed traversal open |
-| A03 | Nonempty joint reference structure | Prior structural witness; requalify current candidate |
-| A04 | Combined semantic satisfiability | Bounded joint RC4 fragment passed; full theory open |
+| A03 | Nonempty joint reference structure | E14 current direct incidence witness; nested and semantic validity open |
+| A04 | Combined semantic satisfiability | E13 bounded joint RC4.1 fragment passed; E14 direct incidence SAT; full theory open |
 | A05 | Ontological correctness | Corrections incorporated; complete type axioms/witnesses open |
 | A06 | Logical consistency | Bounded support and inference checks; RC4.1 monotonicity refinement to qualify |
 | A07 | Assurance completeness | Bounded admission model; exact instance coverage and justification graph requalification open |
 | A08 | Requirement-specific warrants | Carrier checks only; actual warrants open |
-| A09 | Adversarial qualification | Selected mutations passed; RC4.1 requalification open |
+| A09 | Adversarial qualification | E13/E14 selected mutations rejected; E15 three prior-oracle coverage gaps; full adversarial qualification open |
 | A10 | Foundational theorems | Conditional derivations; critical machine checking open |
-| A11 | Projection equivalence | Bounded fragments; whole-model preservation open |
+| A11 | Projection equivalence | E14 direct incidence round-trip and conditional inverse derivation; whole-model preservation open |
 | A12 | Initial adversarial author acceptance | HOLD |
 
 ## Ancillary artifact inventory and reproducibility policy
@@ -142,4 +145,8 @@ Use a stable evidence ID and immutable exact source pin for each new result. Sto
 
 ## Next qualification and reporting
 
-Requalify RC4.1, resolve any new adversarial findings, establish a jointly satisfiable formal static model with non-vacuous concrete-type witnesses, qualify actual foundational requirement warrants and semantic projection equivalence. Update this register after each material result. R317/R411 remain open. No Phase 2 or subsequent implementation has begun.
+Extend E13–E15: replace or refine stale bounded oracles for C41/C44/C48, explicitly qualify C42–C50, establish a jointly satisfiable full static theory with non-vacuous concrete-type witnesses, qualify actual foundational requirement warrants and whole-model semantic projection equivalence. Update this register after each material result. R317/R411 remain open. No Phase 2 or subsequent implementation has begun.
+
+### Reproduction notes for E13–E15
+
+All three runs used exact candidate blob `96cf63f8cf488f2014f8699e4748f4c480988cea` in isolated JavaScript execution; exact engine version not exposed. E13 invoked the original unchanged qualification function without its Node filesystem/CLI wrapper. E14 used the persisted solver function; reproduce with `node ../01-semantics/qualification/rc4.1-incidence-solver.mjs <pinned-catalogue-file>`. E15 used targeted calls injected into the pinned previous qualification function; reproduce with `node ../01-semantics/qualification/rc4.1-oracle-adversarial.mjs <pinned-runner-file> <pinned-catalogue-file>`. These are author-side results, not independent acceptance receipts. R317/R411 and A12 remain HOLD. No Phase 2 implementation, merge or promotion authorised.
