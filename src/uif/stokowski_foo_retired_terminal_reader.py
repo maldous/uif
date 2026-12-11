@@ -95,6 +95,19 @@ def bind_foo_retired_terminal_reader(*, publication, resolve_policy, read_journa
     return read
 
 
+
+def bind_foo_retired_owner_inputs(*, publication, query_owner, project_id, team_id,
+                                 resolve_policy, read_journal, read_deployed_acceptance):
+    """Share the same selected policy between original and destination checks."""
+    from .stokowski_foo_linear_terminal_destination import bind_foo_linear_terminal_destination
+
+    observe = bind_foo_linear_terminal_destination(query_owner=query_owner,
+        project_id=project_id, team_id=team_id, resolve_policy=resolve_policy)
+    return bind_foo_retired_terminal_reader(publication=publication, resolve_policy=resolve_policy,
+        read_journal=read_journal, observe_destination=observe,
+        read_deployed_acceptance=read_deployed_acceptance)
+
+
 def bind_foo_retired_terminal_observer(*, composition, publication, owner, owner_loop, read_retired_terminal):
     """Bridge the synchronous Native listener to its already-enrolled owner loop."""
     from .stokowski_normal_terminal_completion import build_native_normal_terminal_completion

@@ -234,7 +234,10 @@ listener. That callback reads the retired evidence without calling back
 into Control. The normal reader uses the enrolled policy, original journal,
 and destination readers to re-observe the exact Linear actor, marker and
 causal transition. It does not infer completion from the current state name
-or rely on a fixed issue list. Control checks the complete result against its exact
+or rely on a fixed issue list. The selected Native owner supplies the
+authenticated read transport and enrolled project/team. The destination
+adapter issues only the fixed viewer, scoped issue-history and exact marker
+queries, and rejects changed pagination or a changed policy. Control checks the complete result against its exact
 continuation and refuses changed or unapplied receipts. Native checks the active Control process
 before and after the read, and Control reconciles only the original
 terminal attestation on retry. No Publisher peer can call this route.
