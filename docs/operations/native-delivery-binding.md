@@ -246,7 +246,12 @@ installation, repository, Linear project and team. For new work the pinned
 site supplies the selected policy digest. Retired readback uses the policy
 digest retained in the exact operation's journal, even after the current
 policy changes. Legacy canary policy records remain on the historical
-reader; this does not rewrite them. Control checks the complete result against its exact
+reader; this does not rewrite them. For normal delivery, the deployment
+evidence reader joins the exact merged PR identity to the verified release
+and its existing qualified probe receipt. The probe is bound to that
+release, must have zero model calls and no live effects, and is not rerun
+during readback. The enrolled effect owner and retired reader must use the
+same witness definition for the new release. Control checks the complete result against its exact
 continuation and refuses changed or unapplied receipts. Native checks the active Control process
 before and after the read, and Control reconciles only the original
 terminal attestation on retry. No Publisher peer can call this route.
