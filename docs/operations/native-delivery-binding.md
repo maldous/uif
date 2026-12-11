@@ -153,6 +153,14 @@ pending notice. The consumer still verifies release and source readback.
 If the release is already recorded locally but retirement is incomplete,
 re-observe that release and resume retirement without sending it again.
 
+Bind the source owner's `bind_foo_source_refresh_owner` callbacks to the
+refill site. The approved source reader, publisher and independent published
+operation reader retain their existing owner privileges. The adapter journals
+the selected source before submission and verifies the current standing
+source against that exact published original on readback. A lost reply is
+observation-only; a different or later source is not that operation's
+receipt. This does not authorize publication or enroll an owner.
+
 ### Reproducing the joined qualification
 
 From the UIF checkout on Foo, run the following with the project's Python
