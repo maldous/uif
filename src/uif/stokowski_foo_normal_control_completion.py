@@ -15,6 +15,8 @@ from .stokowski_foo_admission_publication_transport import SCHEMA as PUBLICATION
 from .stokowski_foo_normal_owner_package import FooControlIntakePorts, bind_foo_normal_control_publisher_ingress
 from .stokowski_normal_delivery_transport import SCHEMA as CONTINUATION_SCHEMA, bind_control_normal_delivery_ingress
 
+from .stokowski_foo_normal_terminal_transport import SCHEMA as TERMINAL_SCHEMA, bind_foo_normal_terminal_ingress
+
 _LIMIT = 65536
 
 
@@ -38,7 +40,7 @@ class _ReadOnceConnection:
         return result
 
 
-def mount_foo_normal_control_completion(*, binding, material, site, control, timeout=10):
+def mount_foo_normal_control_completion(*, binding, material, site, control, timeout=10, attest_terminal=None):
     """Return the selected Control binding with exact, separate owner routes."""
     require(type(binding) is ControlLaunchBinding and type(material) is FooControlMaterial
             and type(control) is FooControlIntakePorts and callable(binding.completion_ingress)
@@ -58,6 +60,10 @@ def mount_foo_normal_control_completion(*, binding, material, site, control, tim
         native_uid=material.native_uid, release_sha256=material.release_binding_sha256,
         advance=advance, timeout=timeout)
 
+    terminal = (bind_foo_normal_terminal_ingress(native_uid=material.native_uid,
+                    control_uid=material.control_uid, release_sha256=material.release_binding_sha256,
+                    attest=attest_terminal) if attest_terminal is not None else None)
+
     def serve(connection):
         with connection:
             require(os.geteuid() == material.control_uid and connection.family == socket.AF_UNIX
@@ -75,6 +81,8 @@ def mount_foo_normal_control_completion(*, binding, material, site, control, tim
             require(schema != PUBLICATION_SCHEMA, "foo_normal_completion_native_scope")
             if schema == CONTINUATION_SCHEMA:
                 return continuation(_ReadOnceConnection(connection, raw))
+            if terminal is not None and schema == TERMINAL_SCHEMA:
+                return terminal(connection, raw, packet)
             if schema == approved_plan._SCHEMA:
                 release = material.release_binding_sha256
                 require(set(packet) == {'schema', 'release_sha256', 'hint'}

@@ -323,7 +323,7 @@ def get_inputs(*, assembly, stop, normal_owner=None):
         )
         # Provided by the pinned site wrapper, never by host JSON or RPC.
         require(type(normal_owner) is dict and set(normal_owner) - {
-            'observe_issue', 'resolve_delivery_policy_pin', 'observe_candidate'} == {
+            'observe_issue', 'resolve_delivery_policy_pin', 'observe_candidate', 'read_terminal'} == {
             'path', 'sha256', 'clock', 'read_retained_plan',
             'pin_retained_plan', 'observe_retained_source',
         } and all(callable(normal_owner[key]) for key in normal_owner.keys() - {'path', 'sha256'}),

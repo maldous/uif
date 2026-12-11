@@ -95,3 +95,62 @@ class FooNormalControlCompletionTest(TestCase):
         self.assertEqual(self.deliver(1000, raw), (raw, b''))
         with self.assertRaisesRegex(Hold, 'publisher_scope'):
             self.deliver(0, raw)
+
+    def test_terminal_attestation_is_native_only_and_bound_to_expected_original(self):
+        from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+        from uif import stokowski_foo_normal_terminal_transport as terminal
+
+        hint = OrdinaryAdmissionCandidate('UIF', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'b'*64)
+        expected = 'c'*64
+        release = self.material.release_binding_sha256
+        raw = terminal._request(release, hint, expected)
+        result = {'completion':{'fence':{}, 'accepted':True, 'receipt_sha256':expected}}
+        attest = Mock(return_value=result)
+        self.mounted = mount_foo_normal_control_completion(binding=self.binding, material=self.material,
+                                                          site={"read_writable_plan": Mock()}, control=self.control, attest_terminal=attest)
+        with self.assertRaisesRegex(Hold, 'publisher_scope'):
+            self.deliver(0, raw)
+        attest.assert_not_called()
+        client, server = socket.socketpair()
+        with (client, server, patch(MODULE + '.os', NS(geteuid=lambda: 983)),
+              patch(MODULE + '.struct', NS(unpack=lambda *_: (1, 1000, 0), calcsize=lambda _: 12)),
+              patch.object(terminal.os, 'geteuid', return_value=983),
+              patch.object(terminal, '_peer_equals') as peer):
+            client.sendall(raw)
+            client.shutdown(socket.SHUT_WR)
+            self.mounted.completion_ingress(server)
+            returned = client.recv(65536)
+            peer.assert_called_once_with(server, 1000)
+        self.assertEqual(returned, terminal._reply(raw, result, expected))
+        attest.assert_called_once_with(hint, expected)
+        self.original.assert_not_called()
+        with self.assertRaisesRegex(Hold, 'terminal_receipt'):
+            terminal._reply(raw, result, 'd'*64)
+
+    def test_terminal_client_checks_active_control_incarnation(self):
+        from pathlib import Path
+        import struct
+        from uif import stokowski_foo_normal_terminal_transport as terminal
+        from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
+        from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+        from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+
+        hint = OrdinaryAdmissionCandidate('UIF', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'b'*64)
+        expected, release = 'c'*64, self.material.release_binding_sha256
+        selected = ControlProcessIdentity(112, 'd'*32)
+        incarnation = Mock(return_value=selected)
+        result = {'completion':{'fence':{}, 'accepted':True, 'receipt_sha256':expected}}
+        raw = terminal._request(release, hint, expected)
+        read = terminal.bind_foo_native_normal_terminal_client(
+            endpoint=OwnerEndpoint(Path('/run/control/completion.sock'), 983),
+            release_sha256=release, native_uid=1000, observe_control_process=incarnation)
+        with (patch.object(terminal.os, 'geteuid', return_value=1000),
+              patch.object(terminal.socket, 'socket') as factory,
+              patch.object(terminal, '_read_deadline', return_value=terminal._reply(raw, result, expected))):
+            peer = factory.return_value.__enter__.return_value
+            peer.getsockopt.return_value = struct.pack('iII', selected.pid, 983, 983)
+            self.assertEqual(read(hint, expected), result)
+            peer.sendall.assert_called_once_with(raw)
+            incarnation.side_effect = [selected, ControlProcessIdentity(113, 'e'*32)]
+            with self.assertRaisesRegex(Hold, 'control_changed'):
+                read(hint, expected)

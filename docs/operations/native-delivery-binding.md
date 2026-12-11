@@ -226,6 +226,13 @@ enrolled role manifest and retained startup, and includes the unchanged
 predecessor for rollback. This is a detached normal release artifact,
 not input to the existing Assess-only installer.
 
+The normal terminal request is a separate Native-only schema on Control's
+completion listener. It names the issue and expected receipt digest, not
+permission to publish. The selected site supplies its independently
+verified retired-result reader. Native checks the active Control process
+before and after the read, and Control reconciles only the original
+terminal attestation on retry. No Publisher peer can call this route.
+
 The Git publisher remains a distinct enrolled role. It must use the
 accepted Review and the exact continuation/effect original, not a copied
 issue list. After changing the selected Control site, reverify the

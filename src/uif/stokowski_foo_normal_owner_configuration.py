@@ -86,7 +86,7 @@ def _site(config, observe_source):
 
 def build_foo_configured_normal_control(*, config, assembly, material, binding, observe_issue, observe_source,
         resolve_delivery_policy_pin, observe_candidate, clock, read_retained_plan, pin_retained_plan,
-        observe_retained_source):
+        observe_retained_source, read_terminal=None):
     require(type(config) is FooNormalOwnerConfiguration and type(assembly) is EnrolledAssembly
             and type(material) is FooControlMaterial and assembly.role == "control"
             and assembly.uid == material.control_uid == config.control_endpoint.uid
@@ -105,7 +105,15 @@ def build_foo_configured_normal_control(*, config, assembly, material, binding, 
                         "observe_candidate": observe_candidate, "clock": clock,
                         "read_retained_plan": read_retained_plan, "pin_retained_plan": pin_retained_plan,
                         "observe_retained_source": observe_retained_source})
-    completion = mount_foo_normal_control_completion(binding=binding, material=material, site=site, control=control)
+    terminal = None
+    if read_terminal is not None:
+        from .stokowski_control_normal_terminal import bind_normal_terminal_completion
+        terminal = bind_normal_terminal_completion(read_continuation=control.read_continuation,
+            read_terminal=read_terminal, transport=binding.transport, journal_root=material.decision_root,
+            control_identity=material.control_identity, installation_sha256=config.installation_sha256,
+            control_uid=material.control_uid)
+    completion = mount_foo_normal_control_completion(binding=binding, material=material, site=site, control=control,
+                                                     attest_terminal=terminal)
     notify = bind_foo_publisher_notify(publisher_endpoint=config.publisher_endpoint,
         control_uid=config.control_endpoint.uid, release_sha256=config.release_sha256)
     return mount_foo_normal_control_admission(binding=completion, control=control, notify_publisher=notify)
