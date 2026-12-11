@@ -169,6 +169,13 @@ this only under the existing source owner. Qualify the reader with both
 standing-source formats before selecting the operation-bearing writer; the
 old reader does not accept that format.
 
+`bind_foo_enrolled_source_refresh` joins these callbacks in the protected
+checkout-owner process. It accepts the enrolled owner's operation-bound
+proposal and uses the existing Native source-record verifier to stream-check
+the bundle and read the current Git ref. Source records, the selected pointer,
+and both journals are separate roots. Only this role writes the pointer;
+Native consumes its authenticated observation, not the publisher's reply.
+
 ### Reproducing the joined qualification
 
 From the UIF checkout on Foo, run the following with the project's Python
