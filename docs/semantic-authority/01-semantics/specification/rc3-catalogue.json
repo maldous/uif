@@ -709,6 +709,42 @@
     {
       "name": "InterpretationProfile",
       "meaning": "Finite declared semantic parameters: text equality/normalisation; integer bounds; decimal precision/rounding; unit dimension and conversion identities; time precision; ordered versus unordered collection equality; digest algorithm identity; qualified operator domain signatures. Profiles pin interpretation versions and may not implicitly change accepted meanings."
+    },
+    {
+      "name": "IntervalEnd",
+      "meaning": "Finite or unbounded upper endpoint."
+    },
+    {
+      "name": "MapEntry",
+      "meaning": "Typed map key and value."
+    },
+    {
+      "name": "RecordPayload",
+      "meaning": "Nonidentity-bearing value record."
+    },
+    {
+      "name": "ValueSequence",
+      "meaning": "List or set value payload; element domain pinned in containing ValueDomain."
+    },
+    {
+      "name": "ValueMap",
+      "meaning": "Finite map payload."
+    },
+    {
+      "name": "VariableBinding",
+      "meaning": "Lexical variable declaration."
+    },
+    {
+      "name": "EffectClause",
+      "meaning": "Declarative intended effect, not action execution."
+    },
+    {
+      "name": "LifecycleQualifier",
+      "meaning": "A typed qualifier of lifecycle subject identity."
+    },
+    {
+      "name": "LifecycleQualifierDomain",
+      "meaning": "Typed qualifier signature."
     }
   ],
   "operators": [
@@ -1226,12 +1262,12 @@
       "inverse": "—",
       "ownership": "value",
       "resolution": "—",
-      "meaning": "optional typed default used on initial omitted feature only when applicable; never substitutes for unknown, invalid or withheld",
+      "meaning": "one typed default occurrence, permitted only when omitted initial feature, applicable, and one occurrence satisfies bounds; never substitutes for explicitly unknown, invalid or withheld",
       "collection": "single",
       "mutability": "immutable edition; new revision for changes",
       "scope": "declared value domain",
       "time": "applicable record valid-time; exact historical interpretation",
-      "contracts": "C01,C02,C03,C04,C05"
+      "contracts": "C03,C05,C28"
     },
     {
       "record": "AttributeDefinition",
@@ -2126,12 +2162,12 @@
       "inverse": "—",
       "ownership": "value",
       "resolution": "—",
-      "meaning": "unique declared attribute bindings, keyed by attribute identity",
+      "meaning": "unique feature bindings keyed by exact AttributeDefinition; each binding declares complete occurrence population or explicit unresolved status; feature occurrence cardinality separate from a value's nested collection length",
       "collection": "set",
       "mutability": "immutable edition; new revision for changes",
       "scope": "declared value domain",
       "time": "applicable record valid-time; exact historical interpretation",
-      "contracts": "C03,C04,C05,C06,C15"
+      "contracts": "C03,C05,C28"
     },
     {
       "record": "Instance",
@@ -2171,12 +2207,12 @@
       "inverse": "—",
       "ownership": "value",
       "resolution": "—",
-      "meaning": "unique declared relationship attribute bindings",
+      "meaning": "unique applicable relation feature bindings with explicit occurrence population; same interpretation as Instance.attributes",
       "collection": "set",
       "mutability": "immutable edition; new revision for changes",
       "scope": "declared value domain",
       "time": "applicable record valid-time; exact historical interpretation",
-      "contracts": "C03,C04,C05,C06,C15"
+      "contracts": "C03,C06,C28"
     },
     {
       "record": "RoleBinding",
@@ -2321,12 +2357,12 @@
       "inverse": "—",
       "ownership": "value",
       "resolution": "—",
-      "meaning": "typed qualifier bindings admitted by predicate",
+      "meaning": "unique predicate-declared typed qualifier feature bindings; complete, known structural identity required for a proposition used as canonical truth subject",
       "collection": "set",
       "mutability": "immutable edition; new revision for changes",
       "scope": "declared value domain",
       "time": "applicable record valid-time; exact historical interpretation",
-      "contracts": "C03,C04,C05,C06,C15"
+      "contracts": "C06,C18,C26,C28"
     },
     {
       "record": "Assertion",
@@ -6506,12 +6542,12 @@
       "inverse": "0..*",
       "ownership": "shared",
       "resolution": "exact revision",
-      "meaning": "record sort requires concrete nonidentity-bearing value type; reference sort permits entity/relation/interface target subject to actual concrete conformance; absent for scalar/collection sorts unless nested element domain",
+      "meaning": "record sort requires concrete value type; reference sort requires entity/relation/interface target; all other sorts forbid direct recordType (nested collection element domain may supply it)",
       "collection": "single",
       "mutability": "immutable edition; new revision for changes",
       "scope": "same scope or explicit permitted cross-scope reference",
       "time": "applicable record valid-time; exact historical interpretation",
-      "contracts": "C03,C21"
+      "contracts": "C03,C21,C28"
     },
     {
       "record": "ValueDomain",
@@ -9566,12 +9602,12 @@
       "inverse": "—",
       "ownership": "value",
       "resolution": "—",
-      "meaning": "declared identity criterion and whether identity is intrinsic, contextual, structural or absent; inherited schemes compatible",
+      "meaning": "intrinsic/contextual identity-bearing types inherit the exact same scheme identity and interpretation; a narrower membership predicate cannot replace identity; structural value types and identity-neutral abstract interfaces separately classified",
       "collection": "single",
       "mutability": "immutable edition; new revision for changes",
       "scope": "declared value domain",
       "time": "applicable valid-time; preserve exact historical interpretation",
-      "contracts": "C01,C21"
+      "contracts": "C21,C28"
     },
     {
       "record": "TypeDefinition",
@@ -9596,12 +9632,12 @@
       "inverse": "0..*",
       "ownership": "shared",
       "resolution": "exact revision",
-      "meaning": "symmetric declared disjointness; no subject can conform to both types under applicable context; inherited by subtypes",
+      "meaning": "canonical disjoint declaration stored only from lesser stable type identity to greater; symmetric closure derived, inherited; self-disjoint concrete type infeasible",
       "collection": "set",
       "mutability": "immutable edition; new revision for changes",
       "scope": "same scope or explicitly qualified cross-scope reference",
       "time": "applicable valid-time; preserve exact historical interpretation",
-      "contracts": "C21"
+      "contracts": "C21,C28"
     },
     {
       "record": "TypeDefinition",
@@ -9962,6 +9998,51 @@
       "scope": "declared value domain",
       "time": "applicable valid-time; preserve exact historical interpretation",
       "contracts": "C01,C03,C27"
+    },
+    {
+      "record": "AttributeDefinition",
+      "field": "ordered",
+      "target": "Boolean",
+      "forward": "1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "whether feature occurrence ordering is semantically significant; if false no ordinal meaning",
+      "collection": "single",
+      "mutability": "immutable edition; new revision for changes",
+      "scope": "declared value domain",
+      "time": "applicable valid-time; preserve exact historical interpretation",
+      "contracts": "C03,C05,C27,C28"
+    },
+    {
+      "record": "AttributeDefinition",
+      "field": "distinct",
+      "target": "Boolean",
+      "forward": "1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "whether multiple occurrences may have the same typed value; known duplicate values forbidden if true; unresolved equality cannot establish distinctness",
+      "collection": "single",
+      "mutability": "immutable edition; new revision for changes",
+      "scope": "declared value domain",
+      "time": "applicable valid-time; preserve exact historical interpretation",
+      "contracts": "C03,C05,C27,C28"
+    },
+    {
+      "record": "TypeDefinition",
+      "field": "unityPredicate",
+      "target": "Expression",
+      "forward": "0..1",
+      "inverse": "—",
+      "ownership": "value",
+      "resolution": "—",
+      "meaning": "mandatory for integral/aggregate unity; defines whole or membership criterion; absent if none or unresolved",
+      "collection": "single",
+      "mutability": "immutable edition; new revision for changes",
+      "scope": "declared value domain",
+      "time": "applicable valid-time; preserve exact historical interpretation",
+      "contracts": "C21,C28"
     }
   ],
   "enumerations": [
@@ -11824,6 +11905,348 @@
       "value": "none",
       "meaning": "no independent identity criterion",
       "binding": "IdentityScheme.mode"
+    },
+    {
+      "name": "ValueSort",
+      "value": "logicalSupport",
+      "meaning": "pair of independent positive/negative support bits",
+      "binding": "ValueDomain.sort"
+    },
+    {
+      "name": "ExpressionNodeKind",
+      "value": "literal",
+      "meaning": "typed literal",
+      "binding": "Expression.kind"
+    },
+    {
+      "name": "ExpressionNodeKind",
+      "value": "variable",
+      "meaning": "lexically bound variable",
+      "binding": "Expression.kind"
+    },
+    {
+      "name": "ExpressionNodeKind",
+      "value": "apply",
+      "meaning": "declared operator application",
+      "binding": "Expression.kind"
+    },
+    {
+      "name": "ExpressionNodeKind",
+      "value": "quantify",
+      "meaning": "explicit finite-domain binder",
+      "binding": "Expression.kind"
+    },
+    {
+      "name": "WriteKind",
+      "value": "create",
+      "meaning": "new logical subject and proposed revision; no expected predecessor",
+      "binding": "WriteIntent.kind"
+    },
+    {
+      "name": "WriteKind",
+      "value": "replace",
+      "meaning": "existing logical subject, expected revision and new proposed revision",
+      "binding": "WriteIntent.kind"
+    },
+    {
+      "name": "WriteKind",
+      "value": "retire",
+      "meaning": "existing subject expected revision; no new active proposed revision",
+      "binding": "WriteIntent.kind"
+    },
+    {
+      "name": "EffectKind",
+      "value": "semantic",
+      "meaning": "authorised intended semantic commitment",
+      "binding": "EffectClause.kind"
+    },
+    {
+      "name": "EffectKind",
+      "value": "external",
+      "meaning": "intended separately reconciled external effect",
+      "binding": "EffectClause.kind"
+    },
+    {
+      "name": "EndpointKind",
+      "value": "finite",
+      "meaning": "finite instant",
+      "binding": "IntervalEnd.kind"
+    },
+    {
+      "name": "EndpointKind",
+      "value": "unbounded",
+      "meaning": "no finite end",
+      "binding": "IntervalEnd.kind"
+    },
+    {
+      "name": "ProofResult",
+      "value": "proved",
+      "meaning": "qualified proof or refutation of counterexample",
+      "binding": "WarrantProofBinding.result"
+    },
+    {
+      "name": "ProofResult",
+      "value": "counterexample",
+      "meaning": "counterexample observed",
+      "binding": "WarrantProofBinding.result"
+    },
+    {
+      "name": "ProofResult",
+      "value": "unknown",
+      "meaning": "not established, including timeout",
+      "binding": "WarrantProofBinding.result"
+    },
+    {
+      "name": "ProofResult",
+      "value": "reviewed",
+      "meaning": "scoped empirical/author assessment, not formal proof",
+      "binding": "WarrantProofBinding.result"
+    },
+    {
+      "name": "RoundingMode",
+      "value": "exact",
+      "meaning": "reject nonrepresentable result",
+      "binding": "InterpretationProfile.rounding"
+    },
+    {
+      "name": "RoundingMode",
+      "value": "towardZero",
+      "meaning": "round toward zero",
+      "binding": "InterpretationProfile.rounding"
+    },
+    {
+      "name": "RoundingMode",
+      "value": "floor",
+      "meaning": "toward negative infinity",
+      "binding": "InterpretationProfile.rounding"
+    },
+    {
+      "name": "RoundingMode",
+      "value": "ceiling",
+      "meaning": "toward positive infinity",
+      "binding": "InterpretationProfile.rounding"
+    },
+    {
+      "name": "RoundingMode",
+      "value": "halfEven",
+      "meaning": "nearest, ties to even",
+      "binding": "InterpretationProfile.rounding"
+    },
+    {
+      "name": "TextEquality",
+      "value": "scalarExact",
+      "meaning": "exact Unicode scalar sequence",
+      "binding": "InterpretationProfile.textEquality"
+    },
+    {
+      "name": "TextEquality",
+      "value": "nfc",
+      "meaning": "explicit Unicode NFC normalisation under pinned Unicode edition",
+      "binding": "InterpretationProfile.textEquality"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "literal",
+      "meaning": "Exact declared operator literal in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "variable",
+      "meaning": "Exact declared operator variable in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "feature",
+      "meaning": "Exact declared operator feature in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "eq",
+      "meaning": "Exact declared operator eq in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "neq",
+      "meaning": "Exact declared operator neq in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "lt",
+      "meaning": "Exact declared operator lt in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "le",
+      "meaning": "Exact declared operator le in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "gt",
+      "meaning": "Exact declared operator gt in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "ge",
+      "meaning": "Exact declared operator ge in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "member",
+      "meaning": "Exact declared operator member in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "count",
+      "meaning": "Exact declared operator count in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "add",
+      "meaning": "Exact declared operator add in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "sub",
+      "meaning": "Exact declared operator sub in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "mul",
+      "meaning": "Exact declared operator mul in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "div",
+      "meaning": "Exact declared operator div in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "if",
+      "meaning": "Exact declared operator if in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "exists",
+      "meaning": "Exact declared operator exists in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "forall",
+      "meaning": "Exact declared operator forall in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "lookup",
+      "meaning": "Exact declared operator lookup in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "supports",
+      "meaning": "Exact declared operator supports in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "status",
+      "meaning": "Exact declared operator status in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "hasCapability",
+      "meaning": "Exact declared operator hasCapability in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "isApplicable",
+      "meaning": "Exact declared operator isApplicable in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "policyDecision",
+      "meaning": "Exact declared operator policyDecision in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "boolNot",
+      "meaning": "Exact declared operator boolNot in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "boolAnd",
+      "meaning": "Exact declared operator boolAnd in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "boolOr",
+      "meaning": "Exact declared operator boolOr in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "supportNot",
+      "meaning": "Exact declared operator supportNot in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "supportAnd",
+      "meaning": "Exact declared operator supportAnd in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "supportOr",
+      "meaning": "Exact declared operator supportOr in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "supportExists",
+      "meaning": "Exact declared operator supportExists in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "supportForall",
+      "meaning": "Exact declared operator supportForall in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "qualifies",
+      "meaning": "Exact declared operator qualifies in pinned language profile",
+      "binding": "Expression.operator"
+    },
+    {
+      "name": "OperatorCode",
+      "value": "liftKnown",
+      "meaning": "Exact declared operator liftKnown in pinned language profile",
+      "binding": "Expression.operator"
     }
   ],
   "templates": [
@@ -11962,7 +12385,7 @@
     {
       "id": "C21",
       "subject": "Type ontology, identity and admissible instantiation",
-      "contract": "TypeKind is representation kind, TypeClassification is ontological category. Proper parent relation is irreflexive and acyclic; reflexive transitive closure is a partial order. Recursive feature/value declarations are separate and require finite values, never justify subtype cycles. Equivalent types may be proven mutually extensionally equivalent in a qualified mapping, but no implicit identity collapse, parent cycle or canonical alias; use explicit identity-preserving migration/alias where same meaning is intended. Child entity/relation/value may inherit same representation kind or abstract interface; interface inherits interface only. Interface is abstract, never directly instantiated. Instance.type admits concrete entity; RelationType.type relation; realised relation concrete; value record domain concrete value type; reference targets resolve concrete entity/relation subtype or qualified interface conformance. No implicit coercion or cross-kind inheritance. Every inherited identity scheme must be identical or explicitly qualified compatible refinement; nonidentity-bearing value types use structural identity; abstract identity-neutral interface may impose none. Multiple inheritance conjoins all applicable inherited constraints, features, role restrictions, dependence and unity, with no weakening. Inherited disjointness forbids common conforming subject; intentional concrete type requires feasible witness. Rigid type cannot specialise anti-rigid type; anti-rigid role/phase does not supply new identity; unknown rigidity or unity blocks claims that depend on it, not silent acceptance. Principal.kind is representation label, not essential category or permission; contingent roles/capabilities represented through declared typed relations. Subject identity stable across lifecycle, role and capability changes."
+      "contract": "TypeKind is representation kind, TypeClassification is ontological category. Proper parent relation is irreflexive and acyclic; reflexive transitive closure is a partial order. Recursive feature/value declarations are separate and require finite values, never justify subtype cycles. Equivalent types may be proven mutually extensionally equivalent in a qualified mapping, but no implicit identity collapse, parent cycle or canonical alias; use explicit identity-preserving migration/alias where same meaning is intended. Child entity/relation/value may inherit same representation kind or abstract interface; interface inherits interface only. Interface is abstract, never directly instantiated. Instance.type admits concrete entity; RelationType.type relation; realised relation concrete; value record domain concrete value type; reference targets resolve concrete entity/relation subtype or qualified interface conformance. No implicit coercion or cross-kind inheritance. Every inherited identity scheme must be identical or explicitly qualified compatible refinement; nonidentity-bearing value types use structural identity; abstract identity-neutral interface may impose none. Multiple inheritance conjoins all applicable inherited constraints, features, role restrictions, dependence and unity, with no weakening. Inherited disjointness forbids common conforming subject; intentional concrete type requires feasible witness. Rigid type cannot specialise anti-rigid type; anti-rigid role/phase does not supply new identity; unknown rigidity or unity blocks claims that depend on it, not silent acceptance. Principal.kind is representation label, not essential category or permission; contingent roles/capabilities represented through declared typed relations. Subject identity stable across lifecycle, role and capability changes. C28 fixes identity compatibility (same scheme), canonical disjoint declaration, explicit unity predicate and representation of attribute occurrence populations."
     },
     {
       "id": "C22",
@@ -11992,7 +12415,17 @@
     {
       "id": "C27",
       "subject": "Interpretation closure and semantic projection",
-      "contract": "All accepted package interpretations pin equality and domain parameters, not implicit host defaults. Identifiers opaque exact scoped identities; text Unicode scalar equality by declared profile, no implicit normalization or case folding; integers mathematical within declared bounds; decimals finite exact base ten with declared precision and rounding for operations, no float coercion; units need explicit compatible dimension/conversion. Intervals half-open at declared precision, unbounded end explicit. Known values carry valid typed payload; other statuses no usable payload. Collections set equality independent of order, list equality ordered, maps unique declared keys, records exact declared feature identity; equivalence preserves type, identity, context, valid time, polarity, value status, role binding and authority. Projection equivalence requires qualified forward/inverse meaning preservation on declared domain; lossy mapping explicitly rejected or scoped and authorised, never silent. Canonical byte encoding remains a potential later deliverable composed from these semantic equality contracts."
+      "contract": "All accepted package interpretations pin equality and domain parameters, not implicit host defaults. Identifiers opaque exact scoped identities; text Unicode scalar equality by declared profile, no implicit normalization or case folding; integers mathematical within declared bounds; decimals finite exact base ten with declared precision and rounding for operations, no float coercion; units need explicit compatible dimension/conversion. Intervals half-open at declared precision, unbounded end explicit. Known values carry valid typed payload; other statuses no usable payload. Collections set equality independent of order, list equality ordered, maps unique declared keys, records exact declared feature identity; equivalence preserves type, identity, context, valid time, polarity, value status, role binding and authority. Projection equivalence requires qualified forward/inverse meaning preservation on declared domain; lossy mapping explicitly rejected or scoped and authorised, never silent. Canonical byte encoding remains a potential later deliverable composed from these semantic equality contracts. C28 and the complete abstract structure register bind each composite and nested reference; primitive interpretation and operator overloads must not rely on implementation defaults."
+    },
+    {
+      "id": "C28",
+      "subject": "Nested structural semantics and instantiation closure",
+      "contract": "The complete abstract structure register is normative, including tagged alternatives, components, finite recursive value/AST interpretation, typed nested references and conditions. Every embedded reference is resolved under its declared exact or qualified mode; never treat nested values as opaque JSON. The containing record scope, temporal applicability, integrity and historical reference policy apply recursively. Identity-bearing nested references do not create exclusive ownership absent an explicit reference contract. Attribute feature bindings distinguish population status, occurrences and value status; count declared occurrences, not collection elements; mandatory applicable counts require established complete population. Ordered and distinct flags are independent. For unknown equality, no distinctness claim. Predicate/role and type instantiation constraints apply recursively. Unity predicates required for integral/aggregate; rigidity quantified over declared admissible existence contexts. Canonical disjoint declaration stored once; symmetric inference derived. Identity-bearing supertypes share the identical declared identity scheme unless explicitly migrated; narrower membership conditions preserve identity. All composite recursion is finite at value level. C28 refines C03/C21/C27; schema syntax and executable evaluation are potential later compositions, not new semantic interpretation."
+    },
+    {
+      "id": "C29",
+      "subject": "Operator and proof obligation closure",
+      "contract": "Exact OperatorCode and signature register is normative. Expressions are typed finite syntax; evaluation may be potential later delivery but denotational interpretation, arity, domain compatibility, status and invalidity behavior fixed here. No implicit coercion, default sort, floating-point behavior or permission from absence. For Boolean and/or use strict known inputs in core; short-circuit result on nonknown inputs only if separately qualified language profile states equivalent truth condition; unresolved otherwise. Quantifiers use explicitly closed finite domain, empty identities do not grant admission. Arithmetic overflow/precision/domain errors invalid; unknown operands unknown except explicit established result rule. Every applicable Constraint, Rule, Criterion, PolicyRule, Warrant and value domain predicate must resolve exact LanguageProfile and input context; unsupported operator/domain blocks qualification. Meta-proof claims bind exact axioms and scope via WarrantProofBinding. Actual runtime refinement is a potential later deliverable, not an unresolved foundational definition."
     }
   ],
   "referencePolicies": [
@@ -16788,6 +17221,42 @@
     ],
     [
       "trace",
+      "PASS"
+    ],
+    [
+      "C28-C29.allPrimitiveStructures",
+      "PASS"
+    ],
+    [
+      "C28-C29.uniqueStructures",
+      "PASS"
+    ],
+    [
+      "C28-C29.nestedTargets",
+      "PASS"
+    ],
+    [
+      "C28-C29.uniqueComponentKeys",
+      "PASS"
+    ],
+    [
+      "C28-C29.operatorSignatures",
+      "PASS"
+    ],
+    [
+      "C28-C29.recordFieldsUnique",
+      "PASS"
+    ],
+    [
+      "C28-C29.recordTargets",
+      "PASS"
+    ],
+    [
+      "C28-C29.referenceCoverage",
+      "PASS"
+    ],
+    [
+      "C28-C29.enumUnique",
       "PASS"
     ]
   ],
@@ -22346,6 +22815,12 @@
       "contracts": "C02,C27",
       "decision": "baseline/profile selection digest and interpretation closure",
       "status": "incorporated as normative candidate; qualification results separate"
+    },
+    {
+      "id": "N01",
+      "contracts": "C28,C29",
+      "decision": "explicit nested abstract tuple fields, composite variant constraints, operator signatures, feature occurrence populations and identity/unity refinements",
+      "status": "incorporated; finite qualification separate"
     }
   ],
   "deliveryChain": [
@@ -22385,5 +22860,1499 @@
       "composition": "Compose Phase 1 acceptance, migration, trust, recovery and realisation contracts into independently governed evolution"
     }
   ],
-  "qualificationNotice": "RC3 incorporates O01–O12 and additional closure corrections. It is not author-admitted. Full joint satisfiability and proof adequacy require qualification; historic results refer to exact RC2 parent. No later deliverable implemented."
+  "qualificationNotice": "RC3 incorporates O01–O12 and additional closure corrections. It is not author-admitted. Full joint satisfiability and proof adequacy require qualification; historic results refer to exact RC2 parent. No later deliverable implemented.",
+  "structures": [
+    {
+      "name": "Identifier",
+      "kind": "atomic",
+      "meaning": "Nonempty opaque designation under exact declared namespace; never locator or mutable label.",
+      "components": [],
+      "invariants": [
+        "Equality is exact scoped identity; revision IDs distinct from logical IDs."
+      ]
+    },
+    {
+      "name": "Text",
+      "kind": "atomic",
+      "meaning": "Finite Unicode scalar sequence; explicit equality profile.",
+      "components": [],
+      "invariants": [
+        "No implicit host case folding, normalization or locale collation."
+      ]
+    },
+    {
+      "name": "Boolean",
+      "kind": "atomic",
+      "meaning": "Exactly true or false.",
+      "components": [],
+      "invariants": []
+    },
+    {
+      "name": "Integer",
+      "kind": "atomic",
+      "meaning": "Mathematical integer with finite profile bounds; no host-language overflow semantics.",
+      "components": [],
+      "invariants": []
+    },
+    {
+      "name": "Decimal",
+      "kind": "atomic",
+      "meaning": "Finite exact base-ten number; equality mathematical, precision/rounding explicit; negative zero equals zero, representation does not define identity.",
+      "components": [],
+      "invariants": []
+    },
+    {
+      "name": "Instant",
+      "kind": "atomic",
+      "meaning": "UTC point in declared time precision; comparison mathematical timeline; leap/time-scale interpretation pinned.",
+      "components": [],
+      "invariants": []
+    },
+    {
+      "name": "URI",
+      "kind": "atomic",
+      "meaning": "Qualified locator or external identifier by declaring field purpose; equality does not grant authority.",
+      "components": [],
+      "invariants": []
+    },
+    {
+      "name": "RecordKind",
+      "kind": "atomic",
+      "meaning": "Exact declared canonical record-family identity; not TypeKind or a record reference.",
+      "components": [],
+      "invariants": []
+    },
+    {
+      "name": "IntervalEnd",
+      "kind": "tagged",
+      "meaning": "Finite or unbounded upper endpoint.",
+      "components": [
+        {
+          "field": "kind",
+          "target": "EndpointKind",
+          "multiplicity": "1",
+          "meaning": "endpoint variant",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "instant",
+          "target": "Instant",
+          "multiplicity": "0..1",
+          "meaning": "present iff finite",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": []
+    },
+    {
+      "name": "Interval",
+      "kind": "product",
+      "meaning": "Half-open effective interval.",
+      "components": [
+        {
+          "field": "start",
+          "target": "Instant",
+          "multiplicity": "1",
+          "meaning": "inclusive lower boundary",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "end",
+          "target": "IntervalEnd",
+          "multiplicity": "1",
+          "meaning": "exclusive finite end or unbounded",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Finite end strictly after start; no implicit unbounded by omission."
+      ]
+    },
+    {
+      "name": "Digest",
+      "kind": "product",
+      "meaning": "Content fingerprint (computational integrity evidence, not proof of byte equality).",
+      "components": [
+        {
+          "field": "algorithm",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "exact declared digest algorithm edition",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "bytes",
+          "target": "Text",
+          "multiplicity": "1",
+          "meaning": "finite byte sequence denoted abstractly; length and alphabet governed by algorithm; byte encoding later",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Equal digest is a verified fingerprint under algorithm assumption; observed collision blocks aliasing, not silent content identity."
+      ]
+    },
+    {
+      "name": "Bound",
+      "kind": "tagged",
+      "meaning": "Finite maximum or unbounded.",
+      "components": [
+        {
+          "field": "kind",
+          "target": "BoundKind",
+          "multiplicity": "1",
+          "meaning": "finite or unbounded",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "maximum",
+          "target": "Integer",
+          "multiplicity": "0..1",
+          "meaning": "nonnegative, present iff finite",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": []
+    },
+    {
+      "name": "TypedReference",
+      "kind": "tagged",
+      "meaning": "Reference mode and target identity; no bare arbitrary object or locator.",
+      "components": [
+        {
+          "field": "mode",
+          "target": "ReferenceMode",
+          "multiplicity": "1",
+          "meaning": "resolution contract",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "kind",
+          "target": "RecordKind",
+          "multiplicity": "0..1",
+          "meaning": "internal target kind for exact/logical",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "logicalId",
+          "target": "Identifier",
+          "multiplicity": "0..1",
+          "meaning": "internal subject identity for exact/logical",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "revisionId",
+          "target": "Identifier",
+          "multiplicity": "0..1",
+          "meaning": "present for exactRevision only",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "baseline",
+          "target": "Baseline",
+          "multiplicity": "0..1",
+          "meaning": "present for logicalAtBaseline only",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "validAt",
+          "target": "Instant",
+          "multiplicity": "0..1",
+          "meaning": "explicit logical resolution time",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "external",
+          "target": "ExternalReference",
+          "multiplicity": "0..1",
+          "meaning": "present for externalQualified only",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        }
+      ],
+      "invariants": [
+        "Exact: kind+logicalId+revisionId, no baseline/time/external. Logical: kind+logicalId+baseline+validAt, no revisionId/external. External: external only. Field or role policy may restrict admissible modes. Internal reference tuple resolves exactly one subject revision; kind/type must conform. No implicit latest."
+      ]
+    },
+    {
+      "name": "Quantity",
+      "kind": "product",
+      "meaning": "Exact decimal amount in unit.",
+      "components": [
+        {
+          "field": "amount",
+          "target": "Decimal",
+          "multiplicity": "1",
+          "meaning": "numeric quantity",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "unit",
+          "target": "Unit",
+          "multiplicity": "1",
+          "meaning": "measurement reference",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        }
+      ],
+      "invariants": [
+        "Unit conversion only via explicitly qualified compatible dimensions; no implicit rounding."
+      ]
+    },
+    {
+      "name": "Duration",
+      "kind": "product",
+      "meaning": "Nonnegative elapsed time; not calendar-relative months.",
+      "components": [
+        {
+          "field": "quantity",
+          "target": "Quantity",
+          "multiplicity": "1",
+          "meaning": "time-dimension quantity",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Nonnegative, unit has elapsed-time dimension."
+      ]
+    },
+    {
+      "name": "LogicalSupport",
+      "kind": "product",
+      "meaning": "Independent positive and negative support.",
+      "components": [
+        {
+          "field": "positive",
+          "target": "Boolean",
+          "multiplicity": "1",
+          "meaning": "positive support",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "negative",
+          "target": "Boolean",
+          "multiplicity": "1",
+          "meaning": "negative support",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "TruthSupport enum is notation, not Boolean equality."
+      ]
+    },
+    {
+      "name": "EnumMember",
+      "kind": "product",
+      "meaning": "One exact code and normative meaning.",
+      "components": [
+        {
+          "field": "code",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "unique within enumeration edition",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "meaning",
+          "target": "Text",
+          "multiplicity": "1",
+          "meaning": "normative member meaning",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": []
+    },
+    {
+      "name": "MapEntry",
+      "kind": "product",
+      "meaning": "Typed map key and value.",
+      "components": [
+        {
+          "field": "key",
+          "target": "Value",
+          "multiplicity": "1",
+          "meaning": "known equality-comparable key",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "value",
+          "target": "Value",
+          "multiplicity": "1",
+          "meaning": "typed value",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Map keys unique by declared equality; key status known."
+      ]
+    },
+    {
+      "name": "RecordPayload",
+      "kind": "product",
+      "meaning": "Nonidentity-bearing value record.",
+      "components": [
+        {
+          "field": "type",
+          "target": "TypeDefinition",
+          "multiplicity": "1",
+          "meaning": "exact concrete value type",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "features",
+          "target": "FeatureValue",
+          "multiplicity": "0..*",
+          "meaning": "unique feature binding per exact attribute",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": []
+    },
+    {
+      "name": "Value",
+      "kind": "tagged",
+      "meaning": "Typed value disposition; known carries exactly one payload variant matching domain.",
+      "components": [
+        {
+          "field": "domain",
+          "target": "ValueDomain",
+          "multiplicity": "1",
+          "meaning": "exact declared value domain",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "status",
+          "target": "ValueStatus",
+          "multiplicity": "1",
+          "meaning": "known/unknown/absent/withheld/notApplicable/invalid",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "payload",
+          "target": "Boolean/Integer/Decimal/Text/Identifier/Instant/Interval/Digest/URI/Quantity/Duration/LogicalSupport/TypedReference/EnumMember/RecordPayload/ValueSequence/ValueMap",
+          "multiplicity": "0..1",
+          "meaning": "exact domain-sort payload; absent unless known",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Known only with exactly one valid payload variant; non-known has none. Enumeration payload is member code/meaning resolved in exact declared enum; canonical equality by code, no duplicate meaning source. Recursive values finite; domain may recursively describe finite values."
+      ]
+    },
+    {
+      "name": "ValueSequence",
+      "kind": "product",
+      "meaning": "List or set value payload; element domain pinned in containing ValueDomain.",
+      "components": [
+        {
+          "field": "kind",
+          "target": "CollectionKind",
+          "multiplicity": "1",
+          "meaning": "list or set only",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "items",
+          "target": "Value",
+          "multiplicity": "0..*",
+          "meaning": "ordered occurrences if list; distinct elements if set",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Map forbidden here; set equality disregards order; list equality preserves order."
+      ]
+    },
+    {
+      "name": "ValueMap",
+      "kind": "product",
+      "meaning": "Finite map payload.",
+      "components": [
+        {
+          "field": "entries",
+          "target": "MapEntry",
+          "multiplicity": "0..*",
+          "meaning": "unique keys; map order semantically irrelevant",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": []
+    },
+    {
+      "name": "FeatureValue",
+      "kind": "product",
+      "meaning": "One feature binding with explicit occurrence population.",
+      "components": [
+        {
+          "field": "feature",
+          "target": "AttributeDefinition",
+          "multiplicity": "1",
+          "meaning": "exact declared feature",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "populationStatus",
+          "target": "ValueStatus",
+          "multiplicity": "1",
+          "meaning": "known population or explicit unresolved/inapplicable status",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "occurrences",
+          "target": "Value",
+          "multiplicity": "0..*",
+          "meaning": "finite typed occurrences when population known",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Unknown/incomplete population cannot establish applicable minimum or maximum. Known population count is occurrences, not nested collection length. Zero known occurrences distinct from one known empty list. Occurrence order/distinctness governed by feature declaration; unknown value equality does not establish distinctness. A known slot may be unknown-valued: structural participation count alone does not establish admissible known value."
+      ]
+    },
+    {
+      "name": "VariableBinding",
+      "kind": "product",
+      "meaning": "Lexical variable declaration.",
+      "components": [
+        {
+          "field": "name",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "lexical binder identity",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "domain",
+          "target": "ValueDomain",
+          "multiplicity": "1",
+          "meaning": "exact admissible variable domain",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        }
+      ],
+      "invariants": [
+        "No undeclared free variables in accepted closed expression; shadowing explicit lexical identity."
+      ]
+    },
+    {
+      "name": "Expression",
+      "kind": "tagged",
+      "meaning": "Finite typed declarative AST, no executable host string.",
+      "components": [
+        {
+          "field": "kind",
+          "target": "ExpressionNodeKind",
+          "multiplicity": "1",
+          "meaning": "literal, variable, apply, quantify",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "resultDomain",
+          "target": "ValueDomain",
+          "multiplicity": "1",
+          "meaning": "exact result domain",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "literal",
+          "target": "Value",
+          "multiplicity": "0..1",
+          "meaning": "only literal node",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "variable",
+          "target": "Identifier",
+          "multiplicity": "0..1",
+          "meaning": "only variable node; lexically bound",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "operator",
+          "target": "OperatorCode",
+          "multiplicity": "0..1",
+          "meaning": "apply or quantify only",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "operands",
+          "target": "Expression",
+          "multiplicity": "0..*",
+          "meaning": "ordered argument nodes for apply",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "binder",
+          "target": "VariableBinding",
+          "multiplicity": "0..1",
+          "meaning": "quantify only",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "range",
+          "target": "Expression",
+          "multiplicity": "0..1",
+          "meaning": "finite typed collection expression for quantify",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "body",
+          "target": "Expression",
+          "multiplicity": "0..1",
+          "meaning": "quantified predicate",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "countUnit",
+          "target": "CountUnit",
+          "multiplicity": "0..1",
+          "meaning": "required only for count operator where identity counting is declared",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "feature",
+          "target": "AttributeDefinition",
+          "multiplicity": "0..1",
+          "meaning": "required for feature operator",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        }
+      ],
+      "invariants": [
+        "Tagged exclusivity; type-check every operand/result against pinned operator signature, literal domain matches result, variables resolved in lexical environment, finite quantifier range explicitly complete where required. No opaque code, nondeterminism, side effects or implicit coercion."
+      ]
+    },
+    {
+      "name": "PropositionPattern",
+      "kind": "product",
+      "meaning": "Typed rule head or pattern.",
+      "components": [
+        {
+          "field": "predicate",
+          "target": "Predicate",
+          "multiplicity": "1",
+          "meaning": "exact predicate signature",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "arguments",
+          "target": "Expression",
+          "multiplicity": "0..*",
+          "meaning": "ordered typed terms; variables bound by declared rule environment",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "qualifiers",
+          "target": "FeatureValue",
+          "multiplicity": "0..*",
+          "meaning": "typed qualifier binding population",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "polarity",
+          "target": "Polarity",
+          "multiplicity": "1",
+          "meaning": "support direction",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Arity and domains match exact predicate; no write semantics."
+      ]
+    },
+    {
+      "name": "LanguageProfile",
+      "kind": "product",
+      "meaning": "Pinned declarative interpretation.",
+      "components": [
+        {
+          "field": "id",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "canonical language identity",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "edition",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "immutable interpretation edition",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "contractDigest",
+          "target": "Digest",
+          "multiplicity": "1",
+          "meaning": "digest of exact operator/type contract set",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": []
+    },
+    {
+      "name": "EffectClause",
+      "kind": "product",
+      "meaning": "Declarative intended effect, not action execution.",
+      "components": [
+        {
+          "field": "id",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "unique effect identity within specification",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "kind",
+          "target": "EffectKind",
+          "multiplicity": "1",
+          "meaning": "semantic or external",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "target",
+          "target": "TypedReference",
+          "multiplicity": "1",
+          "meaning": "declared target",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "action",
+          "target": "Action",
+          "multiplicity": "1",
+          "meaning": "action contract",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "outcome",
+          "target": "Expression",
+          "multiplicity": "1",
+          "meaning": "expected outcome predicate",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "reconciliation",
+          "target": "CriterionSpecification",
+          "multiplicity": "1",
+          "meaning": "exact observation/qualification specification",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "dependsOn",
+          "target": "Identifier",
+          "multiplicity": "0..*",
+          "meaning": "prior clause identities in same specification",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Dependency graph acyclic; no undeclared clause identity. External effect does not constitute semantic commit."
+      ]
+    },
+    {
+      "name": "EffectSpecification",
+      "kind": "product",
+      "meaning": "Finite effect clauses with explicit dependency ordering.",
+      "components": [
+        {
+          "field": "clauses",
+          "target": "EffectClause",
+          "multiplicity": "1..*",
+          "meaning": "unique clause IDs; dependency graph defines partial order",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": []
+    },
+    {
+      "name": "WriteIntent",
+      "kind": "tagged",
+      "meaning": "Logical create/replace/retire proposal.",
+      "components": [
+        {
+          "field": "kind",
+          "target": "WriteKind",
+          "multiplicity": "1",
+          "meaning": "write variant",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "logicalId",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "target subject identity",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "expected",
+          "target": "Revision",
+          "multiplicity": "0..1",
+          "meaning": "required for replace/retire, absent for create",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "proposed",
+          "target": "Revision",
+          "multiplicity": "0..1",
+          "meaning": "required for create/replace, absent for retire",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "valid",
+          "target": "Interval",
+          "multiplicity": "1",
+          "meaning": "effective interval",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Expected/proposed revision describes exact logical ID; replace distinct editions; retirement preserves history. Mutation not a runtime action."
+      ]
+    },
+    {
+      "name": "IdentityScheme",
+      "kind": "product",
+      "meaning": "Declared identity criterion.",
+      "components": [
+        {
+          "field": "mode",
+          "target": "IdentityMode",
+          "multiplicity": "1",
+          "meaning": "intrinsic/contextual/structural/none",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "schemeId",
+          "target": "Identifier",
+          "multiplicity": "0..1",
+          "meaning": "required except none",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "keyPredicate",
+          "target": "Expression",
+          "multiplicity": "0..1",
+          "meaning": "required except none; typed identity criterion",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Identity-bearing inheritance pins identical scheme; value types structural; identity-neutral interface none; no implicit identity replacement."
+      ]
+    },
+    {
+      "name": "LifecycleSubjectKey",
+      "kind": "product",
+      "meaning": "Exact contextual lifecycle subject tuple.",
+      "components": [
+        {
+          "field": "template",
+          "target": "LifecycleDimensionTemplate",
+          "multiplicity": "1",
+          "meaning": "exact template",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "anchor",
+          "target": "TypedReference",
+          "multiplicity": "1",
+          "meaning": "same as snapshot subject",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "qualifiers",
+          "target": "LifecycleQualifier",
+          "multiplicity": "0..*",
+          "meaning": "one per exact required qualifier name",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Standard resource key includes allocationDomain; compliance includes evaluatedSubject. Template and qualifiers exact; context/baseline/validity separately on snapshot."
+      ]
+    },
+    {
+      "name": "LifecycleQualifier",
+      "kind": "product",
+      "meaning": "A typed qualifier of lifecycle subject identity.",
+      "components": [
+        {
+          "field": "name",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "declared qualifier name",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "value",
+          "target": "Identifier/TypedReference/Value",
+          "multiplicity": "1",
+          "meaning": "exact value matching key domain",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": []
+    },
+    {
+      "name": "LifecycleQualifierDomain",
+      "kind": "product",
+      "meaning": "Typed qualifier signature.",
+      "components": [
+        {
+          "field": "name",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "unique qualifier name",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "domain",
+          "target": "ValueDomain",
+          "multiplicity": "1",
+          "meaning": "exact permitted value domain",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        }
+      ],
+      "invariants": []
+    },
+    {
+      "name": "LifecycleKeyContract",
+      "kind": "product",
+      "meaning": "Permitted anchor kinds and closed qualifier signature.",
+      "components": [
+        {
+          "field": "anchorKinds",
+          "target": "RecordKind",
+          "multiplicity": "1..*",
+          "meaning": "permitted anchor kind set",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "qualifiers",
+          "target": "LifecycleQualifierDomain",
+          "multiplicity": "0..*",
+          "meaning": "closed unique qualifier domains",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Standard anchor/qualifier requirements from C23; custom signature cannot weaken applicable standard template."
+      ]
+    },
+    {
+      "name": "WarrantProofBinding",
+      "kind": "product",
+      "meaning": "Exact argument and verification binding.",
+      "components": [
+        {
+          "field": "method",
+          "target": "WarrantKind",
+          "multiplicity": "1",
+          "meaning": "method matches owning AssuranceWarrant",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "theory",
+          "target": "Artifact",
+          "multiplicity": "1",
+          "meaning": "formal theory or explicit empirical/review protocol",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "theoryDigest",
+          "target": "Digest",
+          "multiplicity": "1",
+          "meaning": "must match theory artifact digest",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "premises",
+          "target": "Expression",
+          "multiplicity": "1",
+          "meaning": "exact closed assumptions and decomposition",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "premisesDigest",
+          "target": "Digest",
+          "multiplicity": "1",
+          "meaning": "fingerprint of declared premise representation",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "conclusion",
+          "target": "Expression",
+          "multiplicity": "1",
+          "meaning": "exact required claim/control predicate",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "conclusionDigest",
+          "target": "Digest",
+          "multiplicity": "1",
+          "meaning": "fingerprint of declared conclusion representation",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "scope",
+          "target": "Text",
+          "multiplicity": "1",
+          "meaning": "explicit model scope, bounds and assumptions",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "tool",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "verifier or proof/check tool identity",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "toolEdition",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "exact method/tool edition",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "resultArtifact",
+          "target": "Artifact",
+          "multiplicity": "1",
+          "meaning": "exact proof/check/result material",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "resultDigest",
+          "target": "Digest",
+          "multiplicity": "1",
+          "meaning": "matches result artifact",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "result",
+          "target": "ProofResult",
+          "multiplicity": "1",
+          "meaning": "proved/counterexample/unknown/reviewed",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "nonVacuous",
+          "target": "Boolean",
+          "multiplicity": "1",
+          "meaning": "established feasible premises; evidence required",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "limitations",
+          "target": "Text",
+          "multiplicity": "0..*",
+          "meaning": "explicit scope limitations",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Result cannot be asserted from flags alone; verify artifacts and method. Deductive proved requires actual proof or qualified UNSAT counterexample query and SAT premises. Reviewed only empirical/authorReview; never proof."
+      ]
+    },
+    {
+      "name": "InterpretationProfile",
+      "kind": "product",
+      "meaning": "Explicit semantic parameters.",
+      "components": [
+        {
+          "field": "textEquality",
+          "target": "TextEquality",
+          "multiplicity": "1",
+          "meaning": "exact scalar or declared NFC",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "unicodeEdition",
+          "target": "Text",
+          "multiplicity": "1",
+          "meaning": "versioned Unicode interpretation if normalization used",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "integerMin",
+          "target": "Integer",
+          "multiplicity": "1",
+          "meaning": "inclusive mathematical minimum",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "integerMax",
+          "target": "Integer",
+          "multiplicity": "1",
+          "meaning": "inclusive mathematical maximum",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "decimalPrecision",
+          "target": "Integer",
+          "multiplicity": "1",
+          "meaning": "positive decimal significant digits or profile-defined exact finite bound",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "rounding",
+          "target": "RoundingMode",
+          "multiplicity": "1",
+          "meaning": "explicit numeric rounding",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "timePrecision",
+          "target": "Duration",
+          "multiplicity": "1",
+          "meaning": "positive elapsed precision",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "timeScale",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "pinned UTC/time-scale interpretation",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "digestAlgorithm",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "exact algorithm edition",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "language",
+          "target": "LanguageProfile",
+          "multiplicity": "1",
+          "meaning": "pinned operator contract",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "All integer ranges nonempty; positive precision; parameters are semantic, not implementation host defaults. Unit conversion declared via qualified expression/profile, no hidden global conversion."
+      ]
+    },
+    {
+      "name": "BootstrapSeed",
+      "kind": "product",
+      "meaning": "Finite external bootstrap trust tuple; not ordinary recursive record.",
+      "components": [
+        {
+          "field": "author",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "exact initial author identity",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "namespace",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "initial declaring namespace identity",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "scope",
+          "target": "Identifier",
+          "multiplicity": "1",
+          "meaning": "initial scope identity",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "interpretation",
+          "target": "InterpretationProfile",
+          "multiplicity": "1",
+          "meaning": "pinned primitive semantics",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "packages",
+          "target": "Package",
+          "multiplicity": "1..*",
+          "meaning": "exact initial package pins",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "trustAnchor",
+          "target": "Artifact/ExternalReference",
+          "multiplicity": "1",
+          "meaning": "externally selected trust material",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "profile",
+          "target": "AdmissionProfile",
+          "multiplicity": "1",
+          "meaning": "exact independently fixed profile",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "populationManifest",
+          "target": "Digest",
+          "multiplicity": "1",
+          "meaning": "commits exact trusted claim/control/spec populations",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "candidate",
+          "target": "Baseline",
+          "multiplicity": "1",
+          "meaning": "exact candidate selection",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "selectionDigest",
+          "target": "Digest",
+          "multiplicity": "1",
+          "meaning": "exact selection manifest digest",
+          "resolution": "value",
+          "retention": "not a reference"
+        },
+        {
+          "field": "grant",
+          "target": "Authority",
+          "multiplicity": "1",
+          "meaning": "materialised bounded initial author grant identity",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "actions",
+          "target": "Action",
+          "multiplicity": "1..*",
+          "meaning": "only exact initial qualification/admission actions",
+          "resolution": "exact revision",
+          "retention": "exact historical resolution or explicitly qualified logical/external target; no implicit purge"
+        },
+        {
+          "field": "valid",
+          "target": "Interval",
+          "multiplicity": "1",
+          "meaning": "bounded finite validity",
+          "resolution": "value",
+          "retention": "not a reference"
+        }
+      ],
+      "invariants": [
+        "Outside candidate payload hash; seed not derived by candidate. No prior baseline, nondelegable grant, exact candidate/profile/author/scope/actions/time. No authority reuse for evolution."
+      ]
+    }
+  ],
+  "operatorSignatures": [
+    {
+      "code": "literal",
+      "operands": "node.literal:Value",
+      "result": "same exact declared domain",
+      "interpretation": "literal payload/status; no evaluation coercion"
+    },
+    {
+      "code": "variable",
+      "operands": "node.variable:lexically bound Identifier",
+      "result": "binder domain",
+      "interpretation": "must resolve bound declaration, no free variables"
+    },
+    {
+      "code": "feature",
+      "operands": "record or internal reference; node.feature exact AttributeDefinition",
+      "result": "declared feature occurrence domain",
+      "interpretation": "return declared occurrence collection or single value according to bounds/profile; unknown population stays unknown; never flatten nested collection"
+    },
+    {
+      "code": "eq",
+      "operands": "two known same-domain equality-comparable values",
+      "result": "Boolean",
+      "interpretation": "declared equality; unknown/nonknown operand yields nonknown result"
+    },
+    {
+      "code": "neq",
+      "operands": "two known same-domain equality-comparable values",
+      "result": "Boolean",
+      "interpretation": "Boolean complement of eq; nonknown not negated into true"
+    },
+    {
+      "code": "lt",
+      "operands": "two known same-domain ordered values",
+      "result": "Boolean",
+      "interpretation": "declared strict order; units compatible"
+    },
+    {
+      "code": "le",
+      "operands": "two known same-domain ordered values",
+      "result": "Boolean",
+      "interpretation": "lt or eq; units compatible"
+    },
+    {
+      "code": "gt",
+      "operands": "two known same-domain ordered values",
+      "result": "Boolean",
+      "interpretation": "reverse lt"
+    },
+    {
+      "code": "ge",
+      "operands": "two known same-domain ordered values",
+      "result": "Boolean",
+      "interpretation": "reverse le"
+    },
+    {
+      "code": "member",
+      "operands": "known value and known complete finite collection of same element domain",
+      "result": "Boolean",
+      "interpretation": "declared element/key equality; map membership means key membership only"
+    },
+    {
+      "code": "count",
+      "operands": "known complete finite collection; explicit CountUnit where identity semantics apply",
+      "result": "Integer",
+      "interpretation": "distinct count under declared identity/equality; no incomplete collection cardinality"
+    },
+    {
+      "code": "add",
+      "operands": "two numeric same-domain or same-dimension quantities with qualified conversion",
+      "result": "same numeric/quantity domain",
+      "interpretation": "exact arithmetic then declared bounds/rounding; incompatible units invalid"
+    },
+    {
+      "code": "sub",
+      "operands": "two numeric same-domain or same-dimension quantities with qualified conversion",
+      "result": "same numeric/quantity domain",
+      "interpretation": "exact arithmetic then declared bounds/rounding"
+    },
+    {
+      "code": "mul",
+      "operands": "two declared numeric/quantity domains",
+      "result": "explicit numeric/derived-dimension domain",
+      "interpretation": "dimension product; no undeclared derived unit"
+    },
+    {
+      "code": "div",
+      "operands": "two declared numeric/quantity domains",
+      "result": "explicit numeric/derived-dimension domain",
+      "interpretation": "nonzero divisor; dimension quotient; exact or declared rounding; invalid otherwise"
+    },
+    {
+      "code": "if",
+      "operands": "known Boolean condition; same-domain branches",
+      "result": "branch domain",
+      "interpretation": "select true/false branch; nonknown condition unresolved unless both branches established equal; no side effect"
+    },
+    {
+      "code": "exists",
+      "operands": "quantify binder over complete finite collection, known Boolean predicate",
+      "result": "Boolean",
+      "interpretation": "classical finite fold; empty false; unresolved inputs cannot establish opposite claim"
+    },
+    {
+      "code": "forall",
+      "operands": "quantify binder over complete finite collection, known Boolean predicate",
+      "result": "Boolean",
+      "interpretation": "classical finite fold; empty true; admission non-vacuity separate"
+    },
+    {
+      "code": "lookup",
+      "operands": "TypedReference, explicit Baseline, Instant",
+      "result": "declared concrete target domain",
+      "interpretation": "exact/logical mode agreement; unresolved not false; external not internal lookup"
+    },
+    {
+      "code": "supports",
+      "operands": "typed proposition identity, Context, Baseline, Instant",
+      "result": "LogicalSupport",
+      "interpretation": "separate positive/negative established support; missing both unknown"
+    },
+    {
+      "code": "status",
+      "operands": "Value",
+      "result": "ValueStatus",
+      "interpretation": "return explicit value disposition; no implicit truth conversion"
+    },
+    {
+      "code": "hasCapability",
+      "operands": "typed subject, exact Capability",
+      "result": "Boolean",
+      "interpretation": "established capability relation; absent without completeness unknown; never permission"
+    },
+    {
+      "code": "isApplicable",
+      "operands": "typed subject, declared applicable contract, Context",
+      "result": "Boolean",
+      "interpretation": "known only on established typed predicate; unknown blocks acceptance"
+    },
+    {
+      "code": "policyDecision",
+      "operands": "exact Action, subject, Principal, Context",
+      "result": "PolicyDecision",
+      "interpretation": "core denyOverrides; no applicable permit or indeterminate cannot authorize"
+    },
+    {
+      "code": "boolNot",
+      "operands": "known Boolean",
+      "result": "Boolean",
+      "interpretation": "classical complement; nonknown propagated"
+    },
+    {
+      "code": "boolAnd",
+      "operands": "finite known Boolean operands",
+      "result": "Boolean",
+      "interpretation": "conjunction; empty true; nonknown propagates unless logical outcome established by a known false under explicit profile"
+    },
+    {
+      "code": "boolOr",
+      "operands": "finite known Boolean operands",
+      "result": "Boolean",
+      "interpretation": "disjunction; empty false; nonknown propagates unless outcome established by known true under explicit profile"
+    },
+    {
+      "code": "supportNot",
+      "operands": "LogicalSupport",
+      "result": "LogicalSupport",
+      "interpretation": "swap bits"
+    },
+    {
+      "code": "supportAnd",
+      "operands": "finite LogicalSupport operands",
+      "result": "LogicalSupport",
+      "interpretation": "positive all, negative any; empty=(1,0)"
+    },
+    {
+      "code": "supportOr",
+      "operands": "finite LogicalSupport operands",
+      "result": "LogicalSupport",
+      "interpretation": "positive any, negative all; empty=(0,1)"
+    },
+    {
+      "code": "supportExists",
+      "operands": "finite complete collection and support predicate bound to variable",
+      "result": "LogicalSupport",
+      "interpretation": "fold supportOr; incomplete range cannot establish negative universal absence"
+    },
+    {
+      "code": "supportForall",
+      "operands": "finite complete collection and support predicate bound to variable",
+      "result": "LogicalSupport",
+      "interpretation": "fold supportAnd; incomplete range cannot establish positive universal coverage"
+    },
+    {
+      "code": "qualifies",
+      "operands": "LogicalSupport",
+      "result": "Boolean",
+      "interpretation": "true iff positive && !negative; evidence/authority gates separate"
+    },
+    {
+      "code": "liftKnown",
+      "operands": "known Boolean",
+      "result": "LogicalSupport",
+      "interpretation": "true=(1,0), false=(0,1); no lifting nonknown status"
+    }
+  ]
 }
