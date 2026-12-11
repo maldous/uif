@@ -19,7 +19,7 @@ from uif.stokowski_foo_writable_policy import (
     bind_foo_writable_policy_reader, bind_foo_writable_admission_leaves,
     bind_retained_foo_writable_policy_reader, bind_retained_foo_writable_admission_reader,
     bind_foo_writable_admission_reader, select_foo_writable_candidates,
-    select_foo_writable_policy, WritableIssuePolicyDirectories,
+    render_foo_control_writable_plan_head, select_foo_writable_policy, WritableIssuePolicyDirectories,
 )
 from uif.stokowski_writable_native_admission import WritableNativeAuthorAdmission
 
@@ -186,7 +186,8 @@ class FooWritablePolicyTest(unittest.TestCase):
     def issue_head(self):
         roots = WritableIssuePolicyDirectories(Path("/var/lib/ui/heads"), Path("/var/lib/ui/policies"))
         pin = digest(self.envelope)
-        head = {"schema": "uif.canary-writable-policy-head/1", "issue_id": self.hint.issue_id,
+        head = {"schema": "uif.foo-control-writable-plan-head/1", "installation_sha256": self.installation,
+                "issue_id": self.hint.issue_id,
                 "scope_sha256": self.hint.scope_sha256, "policy_sha256": pin,
                 "policy_path": str(roots.policies / ("policy-" + pin + ".json"))}
         lookup = select_foo_writable_policy(policy_path=None, policy_sha256=None,
@@ -210,6 +211,8 @@ class FooWritablePolicyTest(unittest.TestCase):
         for changes, expected in (
             ({"issue_id": "00000000-0000-4000-8000-000000000098"}, "policy_head"),
             ({"scope_sha256": "7" * 64}, "policy_head"),
+            ({"schema": "uif.canary-writable-policy-head/1"}, "policy_head"),
+            ({"installation_sha256": "7" * 64}, "policy_head"),
             ({"policy_path": "/var/lib/other/policy.json"}, "policy_location"),
         ):
             with patch(_MOD + "._protected_directory", return_value=nullcontext(10)), \
@@ -312,3 +315,19 @@ class FooWritablePolicyTest(unittest.TestCase):
             self.assertEqual((result.ready, result.held), ((second_hint,), (self.hint,)))
             self.assertEqual(lookup.read_plan(second_hint), approved)
             self.assertEqual(lookup.read_hint("UIF", second_hint.issue_id), second_hint)
+
+    def test_render_head_verifies_independent_plan_pin_without_any_publication(self):
+        head, _ = self.issue_head()
+        args = dict(hint=self.hint, policy_sha256=head["policy_sha256"],
+                    installation_sha256=self.installation, workspace_root=self.root, observe_source=self.source,
+                    issue_policies=WritableIssuePolicyDirectories(
+                        Path("/var/lib/ui/heads"), Path("/var/lib/ui/policies")))
+        with patch(_MOD + ".protected_record", return_value=self.envelope), \
+             patch(_MOD + "._publish_at") as publish:
+            self.assertEqual(render_foo_control_writable_plan_head(**args), wire(head))
+            with self.assertRaisesRegex(Hold, "policy_pin"):
+                render_foo_control_writable_plan_head(**(args | {"policy_sha256": "2" * 64}))
+            self.source.return_value = replace(self.source.return_value, current_develop="3" * 40)
+            with self.assertRaisesRegex(Hold, "policy_source"):
+                render_foo_control_writable_plan_head(**args)
+            publish.assert_not_called()

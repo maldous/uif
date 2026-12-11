@@ -77,7 +77,18 @@ head. This selection does not create approved plans, publish a head, or mount
 a protected owner service.
 
 Publish the authoritative approved policy and head under the protected
-Control-side owner before admission. Do not point Control at a head produced
+Control-side owner before admission. Its root-owned per-issue head uses
+`uif.foo-control-writable-plan-head/1`, binds the installation, issue and
+scope, and references `policy-<sha256>.json` under the upstream policy
+directory. `render_foo_control_writable_plan_head` renders that reference
+from the enrolled owner's independently approved digest and readback; it
+does not issue a decision, grant or write the reference. The digest selects
+the independently approved policy; the live
+source observer must also verify its exact current `develop`. Keep the
+head and policy directories distinct from each other, the workspace root and
+the downstream admission-leaf directory. A legacy
+`uif.canary-writable-policy-head/1` mirror is not an upstream Control head.
+Do not point Control at a head produced
 only by the downstream admission-leaf writer: that writer already needs
 Control's authenticated original, so such a mount cannot admit a fresh
 issue. The source/leaf publisher may observe or mirror an approved record;

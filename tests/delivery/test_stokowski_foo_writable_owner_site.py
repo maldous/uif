@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from uif.effect_authority import AuthorityIdentity
-from uif.handoff_store import Hold, digest
+from uif.handoff_store import Hold, digest, wire
 from uif.stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial
 from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
@@ -12,6 +12,7 @@ from uif.stokowski_foo_writable_owner_site import (
     bind_enrolled_foo_writable_control, bind_enrolled_foo_writable_workspace_ports,
     bind_foo_writable_site_policy,
 )
+from uif.stokowski_foo_writable_policy import WritableIssuePolicyDirectories
 from test_stokowski_control_writable_provision import ControlWritableProvisionTest
 
 _MOD = "uif.stokowski_foo_writable_owner_site"
@@ -178,6 +179,48 @@ class FooWritableSitePolicyCompositionTest(unittest.TestCase):
                 policy.read_plan(self.hint)
         self.source.assert_not_called()
         issue.assert_not_called()
+
+
+    def test_dynamic_site_reads_control_head_before_any_publisher_output_exists(self):
+        roots = WritableIssuePolicyDirectories(Path("/etc/uif/control/heads"),
+                                               Path("/etc/uif/control/policies"))
+        self.site = bind_foo_writable_site_policy(
+            policy_path=None, policy_sha256=None, installation_sha256=self.installation,
+            workspace_root=self.root, observe_source=self.source, issue_policies=roots,
+        )
+        pin = digest(self.envelope)
+        head = {"schema": "uif.foo-control-writable-plan-head/1",
+                "installation_sha256": self.installation, "issue_id": self.hint.issue_id,
+                "scope_sha256": self.hint.scope_sha256, "policy_sha256": pin,
+                "policy_path": str(roots.policies / ("policy-" + pin + ".json"))}
+        original, placement = Mock(), Mock()
+        with patch(_OWNER + ".bind_enrolled_foo_writable_control") as control, \
+             patch(_OWNER + ".bind_enrolled_foo_writable_workspace_ports") as native, \
+             patch(_OWNER + ".bind_foo_writable_admission_leaves") as publisher, \
+             patch(_POLICY + "._protected_directory", return_value=nullcontext(10)) as directory, \
+             patch(_POLICY + "._read_record_at", return_value=wire(head)) as read, \
+             patch(_POLICY + ".protected_record", return_value=self.envelope) as record:
+            self.site["control"](material=self.material, observe_issue=Mock())
+            self.native({"UIF": self.root})
+            control_reader = control.call_args.kwargs["read_approved_plan"]
+            self.assertIs(native.call_args.kwargs["read_author_plan"], control_reader)
+            # An empty approved policy is not a grant, but exercising the
+            # bound lookup must not consult a downstream admission sink.
+            self.assertIsNone(control_reader(self.hint))
+            directory.assert_called_once_with(roots.heads, 0)
+            read.assert_called_with(10, self.hint.issue_id + ".json", 0)
+            record.assert_called_once_with(Path(head["policy_path"]))
+            publisher.assert_not_called()
+            self.site["publisher"](root=Path("/var/lib/native/admissions"), native_uid=1000,
+                read_control_original=original, observe_native_placement=placement)
+            self.assertIs(publisher.call_args.kwargs["policy"].read_plan, control_reader)
+            for output in (roots.heads, roots.heads.parent, roots.policies / "leaves"):
+                with self.assertRaisesRegex(Hold, "policy_output"):
+                    self.site["publisher"](root=output, native_uid=1000,
+                        read_control_original=original, observe_native_placement=placement)
+            publisher.assert_called_once()
+            original.assert_not_called()
+            placement.assert_not_called()
 
     def test_owner_cannot_attach_another_installation_or_workspace(self):
         object.__setattr__(self.material, "installation_sha256", "d" * 64)

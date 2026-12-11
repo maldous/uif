@@ -24,6 +24,7 @@ from .stokowski_control_writable_provision import (
 from .stokowski_foo_writable_policy import (
     bind_foo_writable_admission_leaves, bind_foo_writable_admission_reader,
     select_foo_writable_candidates, select_foo_writable_policy,
+    validate_foo_writable_output_root,
 )
 
 _PROJECT = "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
@@ -159,7 +160,7 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
     policy = select_foo_writable_policy(
         policy_path=policy_path, policy_sha256=policy_sha256,
         installation_sha256=installation, workspace_root=workspace_root,
-        observe_source=observe_source,
+        observe_source=observe_source, issue_policies=issue_policies,
     )
 
     def control(*, material, observe_issue, observe_only=False, normal_delivery=False):
@@ -186,6 +187,7 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
         )
 
     def installer(*, root, native_uid, read_control_original, observe_native_placement):
+        validate_foo_writable_output_root(issue_policies, root)
         return bind_foo_writable_admission_leaves(
             root=root, installation_sha256=installation, workspace_root=workspace_root,
             native_uid=native_uid, policy=policy, read_control_original=read_control_original,
@@ -195,6 +197,7 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
     def continuation(*, delivery_policy_path, delivery_policy_sha256, admission_root, native_uid):
         from .stokowski_control_normal_delivery import bind_normal_delivery_plan_reader
 
+        validate_foo_writable_output_root(issue_policies, admission_root)
         read_admission = bind_foo_writable_admission_reader(
             root=admission_root, installation_sha256=installation,
             workspace_root=workspace_root, native_uid=native_uid, policy=policy,

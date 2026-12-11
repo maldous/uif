@@ -22,6 +22,7 @@ from .stokowski_native_author_receipt import _approved_paths
 from .stokowski_writable_native_admission import WritableNativeAuthorAdmission, _placement
 
 _POLICY = "uif.foo-writable-author-policy/1"
+_CONTROL_HEAD = "uif.foo-control-writable-plan-head/1"
 _LEAF = "uif.foo-writable-native-admission/1"
 _PROJECT = "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
 _REPOSITORY = "1447590493"
@@ -58,9 +59,65 @@ def bind_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_
 
 @dataclass(frozen=True)
 class WritableIssuePolicyDirectories:
-    """Fixed roots installed by the owner; issues cannot select a root."""
+    """Fixed upstream inputs, not the downstream publisher's mirrored heads."""
     heads: Path
     policies: Path
+
+
+def _disjoint_roots(first, second):
+    return (first.anchor == second.anchor == "/" and first != second
+            and first not in second.parents and second not in first.parents)
+
+
+def validate_foo_writable_output_root(issue_policies, output):
+    """Reject a publication sink that can also hold the inputs authorizing it."""
+    if issue_policies is not None:
+        require(isinstance(output, Path), "foo_writable_issue_policy_output")
+        _absolute(str(output))
+        require(all(_disjoint_roots(root, output) for root in
+                    (issue_policies.heads, issue_policies.policies)),
+                "foo_writable_issue_policy_output")
+
+
+def render_foo_control_writable_plan_head(*, hint, policy_sha256, installation_sha256,
+                                          workspace_root, observe_source, issue_policies):
+    """Render a reference to already approved Control bytes, never approve or install.
+
+    The caller must supply the trusted approval digest independently of
+    the policy being read. Verify it against the enrolled source before
+    handing the rendered reference to the existing owner maintenance path.
+    """
+    require(type(hint) is OrdinaryAdmissionCandidate and hint.project == "UIF",
+            "foo_writable_issue_policy_hint")
+    _control_issue_roots(issue_policies, workspace_root, observe_source)
+    pin, installation = pinned_sha(policy_sha256), pinned_sha(installation_sha256)
+    path = issue_policies.policies / ("policy-" + pin + ".json")
+    policy = bind_foo_writable_policy_reader(
+        policy_path=path, policy_sha256=pin, installation_sha256=installation,
+        workspace_root=workspace_root, observe_source=observe_source,
+    )
+    require(type(policy.read_plan(hint)) is ReviewedWritableControlPlan,
+            "foo_writable_issue_policy_plan_absent")
+    return wire({
+        "schema": _CONTROL_HEAD, "installation_sha256": installation,
+        "issue_id": hint.issue_id, "scope_sha256": hint.scope_sha256,
+        "policy_path": str(path), "policy_sha256": pin,
+    })
+
+
+def _control_issue_roots(issue_policies, workspace_root, observe_source):
+    require(type(issue_policies) is WritableIssuePolicyDirectories
+            and isinstance(issue_policies.heads, Path)
+            and isinstance(issue_policies.policies, Path)
+            and isinstance(workspace_root, Path)
+            and callable(observe_source), "foo_writable_issue_policy_bind")
+    _absolute(str(issue_policies.heads))
+    _absolute(str(issue_policies.policies))
+    _absolute(str(workspace_root))
+    require(_disjoint_roots(issue_policies.heads, issue_policies.policies)
+            and all(_disjoint_roots(root, workspace_root)
+                    for root in (issue_policies.heads, issue_policies.policies)),
+            "foo_writable_issue_policy_roots")
 
 
 def select_foo_writable_policy(*, policy_path, policy_sha256, installation_sha256,
@@ -77,14 +134,7 @@ def select_foo_writable_policy(*, policy_path, policy_sha256, installation_sha25
             installation_sha256=installation_sha256,
             workspace_root=workspace_root, observe_source=observe_source,
         )
-    require(type(issue_policies) is WritableIssuePolicyDirectories
-            and isinstance(issue_policies.heads, Path)
-            and isinstance(issue_policies.policies, Path)
-            and isinstance(workspace_root, Path)
-            and callable(observe_source), "foo_writable_issue_policy_bind")
-    _absolute(str(issue_policies.heads))
-    _absolute(str(issue_policies.policies))
-    _absolute(str(workspace_root))
+    _control_issue_roots(issue_policies, workspace_root, observe_source)
     installation = pinned_sha(installation_sha256)
 
     def read_head(fd, issue_id):
@@ -96,8 +146,9 @@ def select_foo_writable_policy(*, policy_path, policy_sha256, installation_sha25
             return None
         head = decode(raw)
         require(type(head) is dict and set(head) == {
-            "schema", "issue_id", "scope_sha256", "policy_path", "policy_sha256"
-        } and head["schema"] == "uif.canary-writable-policy-head/1"
+            "schema", "installation_sha256", "issue_id", "scope_sha256",
+            "policy_path", "policy_sha256",
+        } and head["schema"] == _CONTROL_HEAD and head["installation_sha256"] == installation
                 and head["issue_id"] == issue_id, "foo_writable_issue_policy_head")
         hint = OrdinaryAdmissionCandidate("UIF", issue_id, pinned_sha(head["scope_sha256"]))
         pin = pinned_sha(head["policy_sha256"])

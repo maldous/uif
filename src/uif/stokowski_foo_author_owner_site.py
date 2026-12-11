@@ -14,6 +14,7 @@ from .stokowski_control_writable_provision import ReviewedWritableControlPlan
 from .stokowski_foo_author_roster_site import compose_foo_author_sender_ports
 from .stokowski_foo_writable_policy import (
     bind_foo_writable_admission_reader, select_foo_writable_policy,
+    validate_foo_writable_output_root,
 )
 from .stokowski_writable_native_admission import WritableNativeAuthorAdmission
 
@@ -41,6 +42,7 @@ def build_foo_author_attempt_inputs(*, policy_path, policy_sha256, installation_
         installation_sha256=installation_sha256, workspace_root=workspace_root,
         observe_source=observe_source, issue_policies=issue_policies,
     )
+    validate_foo_writable_output_root(issue_policies, admission_root)
     read = bind_foo_writable_admission_reader(
         root=admission_root, installation_sha256=installation_sha256,
         workspace_root=workspace_root, native_uid=native_uid, policy=policy,
