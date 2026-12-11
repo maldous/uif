@@ -137,6 +137,13 @@ mount. The enrolled Native peer keeps its existing completion route and the
 exact-original continuation route. Preserve any historical recovery
 service separately; it is not a fallback for a new publication request.
 
+`mount_foo_normal_control_admission` binds the selected Control package
+to the existing authenticated Native admission inlet. It sends only a locator
+to the enrolled publisher after the exact writable admission is prepared.
+Mixed batches retain the existing path for other projects. Native must
+read the independently published admission before dispatch: the transport
+acknowledgement is not a grant, claim or publication receipt.
+
 The Git publisher remains a distinct enrolled role. It must use the
 accepted Review and the exact continuation/effect original, not a copied
 issue list. After changing the selected Control site, reverify the

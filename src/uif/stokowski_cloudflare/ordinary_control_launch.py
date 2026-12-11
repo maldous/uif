@@ -155,6 +155,7 @@ class ControlLaunchBinding:
     prepare_candidates: object = None
     assess_wake_ingress: object = None
     author_settlement_ingress: object = None
+    normal_admission_mount: object = None
 
     def __post_init__(self):
         release = pinned_sha(self.release_binding_sha256)
@@ -369,6 +370,10 @@ def build_control_role_ports(*, assembly, binding):
         # Do not make that non-served callable a new startup requirement.
         require(peers == old, 'ordinary_control_launch_assembly')
     admission = build_control_admission(binding, mount_assess_admin=assess_wake)
+    if binding.normal_admission_mount is not None:
+        require(callable(binding.normal_admission_mount), 'ordinary_control_normal_admission_mount')
+        admission = binding.normal_admission_mount(admission)
+        require(callable(admission), 'ordinary_control_normal_admission_ingress')
     ports = {'admission': admission, 'completion': binding.completion_ingress}
     if review_ready:
         ports['review-ready'] = binding.review_ready_ingress
