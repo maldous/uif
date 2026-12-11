@@ -237,7 +237,10 @@ causal transition. It does not infer completion from the current state name
 or rely on a fixed issue list. The selected Native owner supplies the
 authenticated read transport and enrolled project/team. The destination
 adapter issues only the fixed viewer, scoped issue-history and exact marker
-queries, and rejects changed pagination or a changed policy. Control checks the complete result against its exact
+queries, and rejects changed pagination or a changed policy. The pinned
+terminal site uses the existing enrolled Linear client and reads the owner
+journal in place without creating it. It wraps the candidate listener
+rather than replacing unrelated Native evidence handlers. Control checks the complete result against its exact
 continuation and refuses changed or unapplied receipts. Native checks the active Control process
 before and after the read, and Control reconciles only the original
 terminal attestation on retry. No Publisher peer can call this route.
