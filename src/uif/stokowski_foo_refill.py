@@ -8,7 +8,7 @@ must supply its custody and source refresh; nothing here issues admission.
 import asyncio
 from dataclasses import asdict, dataclass
 
-from .effect_authority import SourcePin, pinned_sha
+from .effect_authority import Completion, ReleaseReceipt, SourcePin, pinned_sha, transition_request_sha256
 from .handoff_store import digest, require
 from .stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinarySource
 from .stokowski_native_terminal_settlement import NativeTerminalOriginal, NativeTerminalReceipt
@@ -33,6 +33,50 @@ class RefillSourceReceipt:
     operation: str
     source: SourcePin
     release_sha256: str
+
+
+def bind_normal_release_observer(*, remote, repository, read_retained):
+    """Build a read-only refill witness from the retained continuation and release.
+
+    The enrolled retired reader resolves the exact terminal operation, not
+    the current issue head. The authority is asked for the existing release
+    in the retained installation; this observer never submits a release.
+    """
+    from .stokowski_control_normal_delivery import NormalDeliveryContinuation
+    from .stokowski_normal_terminal_completion import (
+        normal_terminal_completion_sha256, validate_normal_terminal_completion,
+    )
+
+    require(callable(read_retained) and callable(getattr(remote, "historical_release_request", None))
+            and callable(getattr(remote, "observe_release_in_realm", None)),
+            "foo_refill_release_binding")
+
+    async def observe(operation):
+        pinned_sha(operation)
+        retained = await read_retained(operation)
+        if retained is None:
+            return None
+        require(type(retained) is tuple and len(retained) == 2, "foo_refill_release_retained")
+        capture, proof = retained
+        require(type(proof) is NormalDeliveryContinuation
+                and proof.assignment.source.repository == repository, "foo_refill_release_scope")
+        validate_normal_terminal_completion(capture, proof)
+        original = NativeTerminalOriginal(**capture["terminal_original"])
+        terminal = NativeTerminalReceipt(**capture["terminal_receipt"])
+        require(original.operation == operation, "foo_refill_release_operation")
+        realm = pinned_sha(proof.installation_sha256)
+        completion = Completion(proof.claim.lease.fence, True, normal_terminal_completion_sha256(capture))
+        request = remote.historical_release_request(completion)
+        released = await asyncio.to_thread(remote.observe_release_in_realm, request, realm)
+        if released is None:
+            return None
+        require(type(released) is ReleaseReceipt
+                and released.request_id == request.request_id
+                and released.request_sha256 == transition_request_sha256(request)
+                and released.completion == completion, "foo_refill_release_original")
+        return ReleasedTerminal(original, terminal, digest(asdict(released)))
+
+    return observe
 
 
 def bind_foo_refill(*, project, repository, observe_released, observe_refresh,

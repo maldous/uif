@@ -116,6 +116,21 @@ reviewer's exact-candidate binding, and the terminal Linear effect and
 same-original reader. A running process or a matching file hash alone is
 not proof of any of those connections.
 
+### Retained terminal completion and refill
+
+Use the independently observed retired terminal original to attest completion
+and retain the Control request before transmitting it. A lost reply is
+reconciled through the same transition original. This does not issue a second
+terminal effect or select a successor.
+
+For refill, bind the retained terminal reader to the terminal operation
+digest, not to fresh issue discovery. The release observer reads the exact
+authority original in the retained installation and joins it to the terminal
+receipt. An absent release is not completion of the handoff. Feed the
+authenticated witness to the existing refill handler and the enrolled source
+owner; do not carry forward the old static issue list or tick wrapper. The
+observer does not release a claim, publish a plan, or call a model.
+
 ### Reproducing the joined qualification
 
 From the UIF checkout on Foo, run the following with the project's Python

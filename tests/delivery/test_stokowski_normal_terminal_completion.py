@@ -1,0 +1,94 @@
+"""Source-only final completion/release; external custody/authority are fixture ports."""
+from dataclasses import asdict,replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import Mock
+import test_stokowski_control_normal_delivery as fixtures
+from uif.handoff_store import Hold,digest
+from uif.stokowski_normal_terminal_completion import (SCHEMA,continuation_fingerprint,normal_terminal_completion_sha256)
+from uif.stokowski_control_normal_terminal import bind_normal_terminal_completion
+from uif.stokowski_native_terminal_settlement import NativeTerminalOriginal,NativeTerminalReceipt
+
+class Fixture:
+ def setup(self,test):
+  f=self.f=fixtures.NormalDeliveryControlTest();f.addCleanup=test.addCleanup;f.setUp()
+  authored = f.action(f.p.hint)
+  f.claim = replace(f.claim, attempt_id=dict(f.grant.stage_attempts)['publish'])
+  self.proof = replace(authored, claim=f.claim)
+  p=self.proof;binding=p.candidate.binding
+  original=NativeTerminalOriginal('UIF',binding.issue_id,binding.issue,binding.run,binding.scope_sha256,
+   binding.repo,binding.candidate,'publication-original','a'*64,'b'*64,'report-comment','Done')
+  receipt=NativeTerminalReceipt(original.operation,digest(asdict(original)),'applied','c'*64)
+  self.capture={'schema':SCHEMA,'current':{'project':'UIF','attempt_id':f.claim.attempt_id,'fence':asdict(f.claim.lease.fence)},
+   'stage_attempts':[list(x) for x in p.stage_attempts],'continuation_sha256':continuation_fingerprint(p),
+   'candidate_sha256':p.candidate_sha256,'terminal_original':asdict(original),'terminal_receipt':asdict(receipt),
+   'settlement_sha256':'d'*64,'linear_assignment_sha256':'e'*64,'canonical_sha256':'f'*64,
+   'acceptance':{'issue_id':binding.issue_id,'candidate':binding.candidate,'accepted':True,'witness_sha256':'1'*64}}
+
+class ControlCompletionTests(unittest.TestCase):
+ def setUp(self):
+  self.x=Fixture();self.x.setup(self);self.f=self.x.f
+  self.root=Path(self.enterContext(TemporaryDirectory()));self.root.chmod(0o700)
+  self.originals={};self.mutations=0;self.lost=False
+  def request(path,body,**kw):
+   if path=='/v1/attest':
+    self.mutations+=1;reply={'fact_sha256':digest(body['fact'])};self.originals[body['request_id']]=reply
+    if self.lost:raise OSError('lost ack')
+    return reply
+   if path=='/v1/transition/original':return self.originals.get(body['request_id'])
+   raise AssertionError(path)
+  self.read=Mock(return_value=self.x.capture)
+  self.issue=bind_normal_terminal_completion(read_continuation=lambda _: self.x.proof,read_terminal=self.read,
+   transport=NS(request=request),journal_root=self.root,control_identity=self.f.control,
+   installation_sha256=self.x.proof.installation_sha256,control_uid=__import__('os').geteuid())
+ def test_independent_completion_once_and_lost_ack_reconciles_same_original(self):
+  sha=normal_terminal_completion_sha256(self.x.capture);self.lost=True
+  with self.assertRaises(OSError):self.issue(self.f.p.hint,sha)
+  self.lost=False;reply=self.issue(self.f.p.hint,sha)
+  self.assertTrue(reply['completion']['accepted']);self.assertEqual(reply['completion']['receipt_sha256'],sha)
+  self.assertEqual(self.mutations,1);self.read.assert_called_once()
+ def test_wrong_digest_or_nonapplied_terminal_never_registers_completion(self):
+  with self.assertRaises(Hold):self.issue(self.f.p.hint,'0'*64)
+  self.assertEqual(self.mutations,0)
+  bad={**self.x.capture,'terminal_receipt':{**self.x.capture['terminal_receipt'],'outcome':'refused'}}
+  self.read.return_value=bad
+  with self.assertRaises(Hold):self.issue(self.f.p.hint,normal_terminal_completion_sha256(bad))
+  self.assertEqual(self.mutations,0)
+
+
+class RefillReleaseObservationTests(unittest.IsolatedAsyncioTestCase):
+ def setUp(self):
+  self.x = Fixture()
+  self.x.setup(self)
+  self.original = NativeTerminalOriginal(**self.x.capture["terminal_original"])
+  self.proof = self.x.proof
+
+ async def test_refill_waits_for_exact_authenticated_release(self):
+  from unittest.mock import AsyncMock
+  from uif.effect_authority import ReleaseRequest, ReleaseReceipt, transition_request_sha256
+  from uif.stokowski_foo_refill import bind_normal_release_observer
+
+  retained = AsyncMock(return_value=(self.x.capture, self.proof))
+  def release_request(completion):
+   return ReleaseRequest(self.x.f.native, completion, digest({"release": asdict(completion)}))
+  observe = Mock(return_value=None)
+  remote = NS(historical_release_request=release_request, observe_release_in_realm=observe)
+  read = bind_normal_release_observer(remote=remote, repository="maldous/uif", read_retained=retained)
+
+  self.assertIsNone(await read(self.original.operation))
+  request, realm = observe.call_args.args
+  self.assertEqual(realm, self.proof.installation_sha256)
+  observe.return_value = ReleaseReceipt(request.kind, request.request_id,
+                                        transition_request_sha256(request), request.completion)
+  result = await read(self.original.operation)
+  self.assertEqual(result.original, self.original)
+  self.assertEqual(result.release_sha256, digest(asdict(observe.return_value)))
+  observe.return_value = replace(observe.return_value, request_sha256="e"*64)
+  with self.assertRaises(Hold):
+   await read(self.original.operation)
+  observe.reset_mock()
+  with self.assertRaises(Hold):
+   await read("f"*64)
+  observe.assert_not_called()
