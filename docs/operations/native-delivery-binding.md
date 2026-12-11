@@ -161,6 +161,14 @@ source against that exact published original on readback. A lost reply is
 observation-only; a different or later source is not that operation's
 receipt. This does not authorize publication or enroll an owner.
 
+The protected standing-source publisher compares the current record to the
+approved predecessor, verifies the current Git source and bundle, then
+atomically selects the new source with its operation identity. It can recover
+the publication receipt from that exact selection after a lost reply. Bind
+this only under the existing source owner. Qualify the reader with both
+standing-source formats before selecting the operation-bearing writer; the
+old reader does not accept that format.
+
 ### Reproducing the joined qualification
 
 From the UIF checkout on Foo, run the following with the project's Python
