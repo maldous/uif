@@ -1,0 +1,525 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "priorSourceBlob": "b07c4a53b61e4434850d1f761bac38bc8c82fc59",
+  "probeCommit": "88d216c1e504216fbe480d30d47c178734c46d7c",
+  "correctedSourceCommit": "a0e12c9465b793b076dae3338dd14400d29274dd",
+  "execution": "Isolated JavaScript execution; engine version unavailable",
+  "priorProbes": [
+    {
+      "id": "U1",
+      "contract": "C27",
+      "description": "Distinct Unicode scalar sequences remain distinct and set permutation invariant",
+      "actual": false,
+      "expected": true,
+      "cases": 1,
+      "pass": false
+    },
+    {
+      "id": "U2",
+      "contract": "C03/C27",
+      "description": "Unpaired surrogate rejected",
+      "actual": false,
+      "expected": true,
+      "cases": 1,
+      "pass": false
+    },
+    {
+      "id": "U3",
+      "contract": "C27",
+      "description": "Case and normalization remain distinct",
+      "actual": false,
+      "expected": false,
+      "cases": 1,
+      "pass": true
+    }
+  ],
+  "result": {
+    "scope": "Bounded ontology, value algebra and observer semantics. Five concrete declared fixture types, not arbitrary TypeDefinitions or 97 record families. Value profiles omit full catalogue domains, reference resolution and semantic constraints; no whole-model equivalence. Text profile exact simple strings, integers safe finite values. Canonical ordering uses exact deterministic string ordering, not locale collation; unrestricted catalogue-wide canonicalization not established. Observer state uses two public slots and a single synthetic bit per subject; release policy externally fixed; no implementation channels or external authority proof. Findings are author findings, not independent review.",
+    "stats": {
+      "checks": 21,
+      "passed": 21,
+      "failed": [],
+      "countedCases": 271982,
+      "concreteFixtureTypes": 5,
+      "values": 651,
+      "valuePairs": 212226,
+      "observerStates": 9,
+      "policyConfigurations": 1024,
+      "observerEquivalentPairs": 58386,
+      "deniedEquivalentPairs": 41472
+    },
+    "tests": [
+      {
+        "id": "O1",
+        "contract": "C21",
+        "description": "Joint nonvacuous witness for five declared concrete types; abstract interface not directly instantiated",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "O2",
+        "contract": "C21",
+        "description": "parent cycle",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "O3",
+        "contract": "C21",
+        "description": "kind mismatch",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "O4",
+        "contract": "C21",
+        "description": "identity replacement",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "O5",
+        "contract": "C21",
+        "description": "abstract interface instance",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "O6",
+        "contract": "C21",
+        "description": "missing dependent relation",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "O7",
+        "contract": "C21",
+        "description": "absent concrete value witness",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "O8",
+        "contract": "C21",
+        "description": "new role subject",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "O9",
+        "contract": "C21",
+        "description": "incompatible inherited identity",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "O10",
+        "contract": "C21",
+        "description": "invalid relation role target",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "P1",
+        "contract": "C27",
+        "description": "Both inverse laws on generated values",
+        "actual": [],
+        "expected": [],
+        "cases": 1302,
+        "pass": true
+      },
+      {
+        "id": "P2",
+        "contract": "C27",
+        "description": "Independent semantic equality iff projected equality across generated pairs",
+        "actual": [],
+        "expected": [],
+        "cases": 212226,
+        "pass": true
+      },
+      {
+        "id": "P3",
+        "contract": "C03/C28/C31",
+        "description": "Malformed and ambiguous values rejected",
+        "actual": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "expected": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "cases": 7,
+        "pass": true
+      },
+      {
+        "id": "P4",
+        "contract": "C26/C34",
+        "description": "Exact distinct revisions remain distinct",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "D1",
+        "contract": "C51",
+        "description": "Two-run observer equivalence across all finite states and facet subsets, grant permitted or denied",
+        "actual": [],
+        "expected": [],
+        "cases": 58386,
+        "pass": true
+      },
+      {
+        "id": "D2",
+        "contract": "C51",
+        "description": "Missing authority prerequisite withholds every facet",
+        "actual": true,
+        "expected": true,
+        "cases": 45,
+        "pass": true
+      },
+      {
+        "id": "D3",
+        "contract": "C51",
+        "description": "Public slots do not reveal hidden existence or count",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "D4",
+        "contract": "C51",
+        "description": "Known absence distinguishable only under explicit existence release",
+        "actual": {
+          "status": "known",
+          "value": false
+        },
+        "expected": {
+          "status": "known",
+          "value": false
+        },
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "U1",
+        "contract": "C27",
+        "description": "Distinct Unicode scalar sequences remain distinct and set permutation invariant",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "U2",
+        "contract": "C03/C27",
+        "description": "Unpaired surrogate rejected",
+        "actual": true,
+        "expected": true,
+        "cases": 1,
+        "pass": true
+      },
+      {
+        "id": "U3",
+        "contract": "C27",
+        "description": "Case and normalization remain distinct",
+        "actual": false,
+        "expected": false,
+        "cases": 1,
+        "pass": true
+      }
+    ],
+    "witness": {
+      "ontology": {
+        "types": [
+          {
+            "id": "Interface",
+            "kind": "interface",
+            "abstract": true,
+            "identity": "none",
+            "rigidity": "nonRigid",
+            "parents": [],
+            "disjoint": []
+          },
+          {
+            "id": "Person",
+            "kind": "entity",
+            "abstract": false,
+            "identity": "person-key",
+            "rigidity": "rigid",
+            "parents": [
+              "Interface"
+            ],
+            "disjoint": [
+              "Project"
+            ]
+          },
+          {
+            "id": "Project",
+            "kind": "entity",
+            "abstract": false,
+            "identity": "project-key",
+            "rigidity": "rigid",
+            "parents": [
+              "Interface"
+            ],
+            "disjoint": []
+          },
+          {
+            "id": "Member",
+            "kind": "entity",
+            "abstract": false,
+            "identity": "person-key",
+            "rigidity": "antiRigid",
+            "parents": [
+              "Person"
+            ],
+            "disjoint": [],
+            "classification": "role"
+          },
+          {
+            "id": "Membership",
+            "kind": "relation",
+            "abstract": false,
+            "identity": "membership-key",
+            "rigidity": "nonRigid",
+            "parents": [
+              "Interface"
+            ],
+            "disjoint": []
+          },
+          {
+            "id": "Count",
+            "kind": "value",
+            "abstract": false,
+            "identity": "structural",
+            "rigidity": "rigid",
+            "parents": [],
+            "disjoint": []
+          }
+        ],
+        "subjects": [
+          {
+            "id": "person:1",
+            "type": "Person",
+            "roles": [
+              {
+                "type": "Member",
+                "context": "work"
+              }
+            ]
+          },
+          {
+            "id": "project:1",
+            "type": "Project",
+            "roles": []
+          }
+        ],
+        "relations": [
+          {
+            "id": "membership:1",
+            "type": "Membership",
+            "person": "person:1",
+            "project": "project:1",
+            "context": "work"
+          }
+        ],
+        "values": [
+          {
+            "type": "Count",
+            "value": 1
+          }
+        ],
+        "contexts": [
+          "work",
+          "home"
+        ]
+      },
+      "nestedValue": {
+        "domain": "li",
+        "status": "known",
+        "payload": [
+          {
+            "domain": "se",
+            "status": "known",
+            "payload": [
+              {
+                "domain": "i",
+                "status": "known",
+                "payload": 0
+              },
+              {
+                "domain": "i",
+                "status": "known",
+                "payload": 1
+              }
+            ]
+          },
+          {
+            "domain": "ma",
+            "status": "known",
+            "payload": [
+              [
+                {
+                  "domain": "s",
+                  "status": "known",
+                  "payload": "A"
+                },
+                {
+                  "domain": "support",
+                  "status": "known",
+                  "payload": {
+                    "positive": true,
+                    "negative": true
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      "projection": [
+        "li",
+        "known",
+        [
+          [
+            "se",
+            "known",
+            [
+              [
+                "i",
+                "known",
+                0
+              ],
+              [
+                "i",
+                "known",
+                1
+              ]
+            ]
+          ],
+          [
+            "ma",
+            "known",
+            [
+              [
+                [
+                  "s",
+                  "known",
+                  "A"
+                ],
+                [
+                  "support",
+                  "known",
+                  [
+                    true,
+                    true
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ],
+      "inverse": {
+        "domain": "li",
+        "status": "known",
+        "payload": [
+          {
+            "domain": "se",
+            "status": "known",
+            "payload": [
+              {
+                "domain": "i",
+                "status": "known",
+                "payload": 0
+              },
+              {
+                "domain": "i",
+                "status": "known",
+                "payload": 1
+              }
+            ]
+          },
+          {
+            "domain": "ma",
+            "status": "known",
+            "payload": [
+              [
+                {
+                  "domain": "s",
+                  "status": "known",
+                  "payload": "A"
+                },
+                {
+                  "domain": "support",
+                  "status": "known",
+                  "payload": {
+                    "positive": true,
+                    "negative": true
+                  }
+                }
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "derivations": [
+      "Value inverse on admitted finite inductive grammar follows by structural induction: primitives preserve payload; list elementwise; set/bag match bijections after ordering, map unique keys and matched values. Requires canonical ordering consistent with equality; the finite execution does not prove unrestricted host collation adequacy.",
+      "Disclosure equality on fixed slots follows from equality of each released facet and the constant withheld observations. Counts depend only on observable existence; derived outputs either explicitly released or determined by released payload and existence. This is a conditional proof for the finite chosen observation interface only."
+    ],
+    "findings": [
+      {
+        "id": "R506",
+        "classification": "declaration-level ambiguity",
+        "detail": "PolicyDecision enumeration bindings still associate derived notApplicable/indeterminate with PolicyRule.decision despite C38 and field meaning restricting declared effects. Clarify binding or introduce constrained effect domain; review all usages.",
+        "status": "OPEN"
+      },
+      {
+        "id": "R507",
+        "classification": "stale field summary",
+        "detail": "ValueDomain.collection meaning omits bag although ValueSort and C27/C28/C41 include it. Reconcile normative field summary and ensure collection constraints include bag.",
+        "status": "OPEN"
+      },
+      {
+        "id": "R508",
+        "classification": "formalization obligation",
+        "detail": "C51 defines release and observation abstractly, but exact observation carrier, facet dependency closure, authorised derived release interpretation and external trust binding remain unspecified as a complete typed theory. Do not equate finite fixture with complete contract.",
+        "status": "OPEN"
+      }
+    ]
+  }
+}
