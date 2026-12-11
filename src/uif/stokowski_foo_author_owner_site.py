@@ -13,7 +13,7 @@ from .stokowski_cloudflare.ordinary_owner_dispatch import mount_workspace_observ
 from .stokowski_control_writable_provision import ReviewedWritableControlPlan
 from .stokowski_foo_author_roster_site import compose_foo_author_sender_ports
 from .stokowski_foo_writable_policy import (
-    bind_foo_writable_admission_reader, bind_foo_writable_policy_reader,
+    bind_foo_writable_admission_reader, select_foo_writable_policy,
 )
 from .stokowski_writable_native_admission import WritableNativeAuthorAdmission
 
@@ -22,7 +22,7 @@ def build_foo_author_attempt_inputs(*, policy_path, policy_sha256, installation_
                                    admission_root, workspace_root, journal_root,
                                    native_uid, observe_source, senders, prepared_author=None,
                                    continue_dispatch=None, normal_delivery_ready=None, normal_delivery_restore=None,
-                                   observe_retained_source=None):
+                                   observe_retained_source=None, issue_policies=None):
     """Return the actual inputs expected by render_foo_author_site.
 
     Control first provisions the exact reviewed writable plan through its
@@ -36,10 +36,10 @@ def build_foo_author_attempt_inputs(*, policy_path, policy_sha256, installation_
     """
     # Validate complete sender ownership before creating any runtime readers.
     compose_foo_author_sender_ports(senders)
-    policy = bind_foo_writable_policy_reader(
+    policy = select_foo_writable_policy(
         policy_path=policy_path, policy_sha256=policy_sha256,
         installation_sha256=installation_sha256, workspace_root=workspace_root,
-        observe_source=observe_source,
+        observe_source=observe_source, issue_policies=issue_policies,
     )
     read = bind_foo_writable_admission_reader(
         root=admission_root, installation_sha256=installation_sha256,

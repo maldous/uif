@@ -53,6 +53,17 @@ Native Linear supplies work. The Foo Control and Native roles own admission
 and settlement through the local authority. Apply the following cross-host
 coordination rules only to work selected for that edition.
 
+Keep production behavior in reviewed, versioned code. Do not modify or
+redeploy code just to admit a particular Linear issue, generation, provider
+account, model ID or source revision. Supply those through the existing
+protected per-issue records, authenticated roster and release configuration.
+The runtime must read and verify them under its enrolled owners. Fixtures and
+scoped recovery originals are not standing runtime defaults. Keep immutable
+release digests, accepted attempt/candidate identities and effect originals
+pinned for their own operation; dynamic discovery must not repin or replay
+in-flight work. Change code only to fix behavior or a contract, not to advance
+one instance.
+
 The [business-as-usual service contract](docs/operations/business-as-usual.md)
 defines unattended continuous delivery without this chat and the required live
 acceptance evidence.

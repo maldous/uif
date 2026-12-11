@@ -18,7 +18,7 @@ from uif.stokowski_control_writable_provision import ReviewedWritableControlPlan
 from uif.stokowski_foo_writable_policy import (
     bind_foo_writable_policy_reader, bind_foo_writable_admission_leaves,
     bind_retained_foo_writable_policy_reader, bind_retained_foo_writable_admission_reader,
-    bind_foo_writable_admission_reader,
+    bind_foo_writable_admission_reader, select_foo_writable_policy, WritableIssuePolicyDirectories,
 )
 from uif.stokowski_writable_native_admission import WritableNativeAuthorAdmission
 
@@ -181,3 +181,66 @@ class FooWritablePolicyTest(unittest.TestCase):
                                         "workspace_receipt_sha256": digest(receipt)}
                 self.assertIsNone(read("UIF", self.hint.issue_id, self.hint.scope_sha256))
                 publish.assert_not_called()
+
+    def issue_head(self):
+        roots = WritableIssuePolicyDirectories(Path("/var/lib/ui/heads"), Path("/var/lib/ui/policies"))
+        pin = digest(self.envelope)
+        head = {"schema": "uif.canary-writable-policy-head/1", "issue_id": self.hint.issue_id,
+                "scope_sha256": self.hint.scope_sha256, "policy_sha256": pin,
+                "policy_path": str(roots.policies / ("policy-" + pin + ".json"))}
+        lookup = select_foo_writable_policy(policy_path=None, policy_sha256=None,
+            installation_sha256=self.installation, workspace_root=self.root,
+            observe_source=self.source, issue_policies=roots)
+        return head, lookup
+
+    def test_issue_head_selects_current_approved_plan_for_each_consumer(self):
+        head, lookup = self.issue_head()
+        with patch(_MOD + "._protected_directory", return_value=nullcontext(10)), \
+             patch(_MOD + "._read_record_at", return_value=wire(head)) as read, \
+             patch(_MOD + ".protected_record", return_value=self.envelope) as record:
+            self.assertEqual(lookup.read_plan(self.hint), self.approved)
+            self.assertEqual(lookup.read_pin(self.hint), digest(self.approved.proof()))
+            self.assertEqual(read.call_count, 4)
+            read.assert_called_with(10, self.hint.issue_id + ".json", 0)
+            record.assert_called_with(Path(head["policy_path"]))
+
+    def test_issue_head_cannot_borrow_another_scope_or_read_arbitrary_path(self):
+        head, lookup = self.issue_head()
+        for changes, expected in (
+            ({"issue_id": "00000000-0000-4000-8000-000000000098"}, "policy_head"),
+            ({"scope_sha256": "7" * 64}, "policy_head"),
+            ({"policy_path": "/var/lib/other/policy.json"}, "policy_location"),
+        ):
+            with patch(_MOD + "._protected_directory", return_value=nullcontext(10)), \
+                 patch(_MOD + "._read_record_at", return_value=wire(head | changes)), \
+                 patch(_MOD + ".protected_record") as record:
+                with self.assertRaisesRegex(Hold, expected):
+                    lookup.read_plan(self.hint)
+                record.assert_not_called()
+
+    def test_issue_head_missing_or_replaced_does_not_fall_back(self):
+        head, lookup = self.issue_head()
+        with patch(_MOD + "._protected_directory", return_value=nullcontext(10)), \
+             patch(_MOD + "._read_record_at", return_value=None), \
+             patch(_MOD + ".protected_record") as record:
+            self.assertIsNone(lookup.read_plan(self.hint))
+            record.assert_not_called()
+        with patch(_MOD + "._protected_directory", return_value=nullcontext(10)), \
+             patch(_MOD + "._read_record_at", side_effect=[wire(head), None]), \
+             patch(_MOD + ".protected_record", return_value=self.envelope):
+            with self.assertRaisesRegex(Hold, "policy_changed"):
+                lookup.read_pin(self.hint)
+
+    def test_issue_head_does_not_accept_stale_develop_or_changed_policy(self):
+        head, lookup = self.issue_head()
+        self.source.return_value = replace(self.source.return_value, current_develop="9" * 40)
+        with patch(_MOD + "._protected_directory", return_value=nullcontext(10)), \
+             patch(_MOD + "._read_record_at", return_value=wire(head)), \
+             patch(_MOD + ".protected_record", return_value=self.envelope):
+            with self.assertRaisesRegex(Hold, "policy_source"):
+                lookup.read_plan(self.hint)
+        with patch(_MOD + "._protected_directory", return_value=nullcontext(10)), \
+             patch(_MOD + "._read_record_at", return_value=wire(head)), \
+             patch(_MOD + ".protected_record", return_value=self.envelope | {"entries": []}):
+            with self.assertRaisesRegex(Hold, "policy_pin"):
+                lookup.read_plan(self.hint)

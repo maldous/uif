@@ -16,7 +16,7 @@ class AuthorAttemptInputsTest(FooWritablePolicyTest):
     def build(self):
         self.observer = Mock(return_value={"retained": "receipt"})
         with patch(_MOD + ".compose_foo_author_sender_ports") as senders, \
-             patch(_MOD + ".bind_foo_writable_policy_reader", return_value=self.policy), \
+             patch(_MOD + ".select_foo_writable_policy", return_value=self.policy), \
              patch(_MOD + ".mount_workspace_observer", return_value=self.observer) as observer:
             ports = build_foo_author_attempt_inputs(
                 policy_path=Path("/etc/uif/writable.json"), policy_sha256="a" * 64,

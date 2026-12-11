@@ -22,7 +22,8 @@ from .stokowski_control_writable_provision import (
     ReviewedWritableControlPlan, bind_control_writable_provision,
 )
 from .stokowski_foo_writable_policy import (
-    bind_foo_writable_admission_leaves, bind_foo_writable_policy_reader,
+    bind_foo_writable_admission_leaves, bind_foo_writable_admission_reader,
+    select_foo_writable_policy,
 )
 
 _PROJECT = "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
@@ -146,7 +147,7 @@ def bind_enrolled_foo_writable_workspace_ports(*, native_uid, control_uid, relea
 
 
 def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sha256,
-                                  workspace_root, observe_source):
+                                  workspace_root, observe_source, issue_policies=None):
     """Compose one pinned policy into the existing Control, Native and installer ports.
 
     Call this separately in each enrolled process with the same installation,
@@ -155,7 +156,7 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
     an issue operation; callers explicitly select the port for their role.
     """
     installation = pinned_sha(installation_sha256)
-    policy = bind_foo_writable_policy_reader(
+    policy = select_foo_writable_policy(
         policy_path=policy_path, policy_sha256=policy_sha256,
         installation_sha256=installation, workspace_root=workspace_root,
         observe_source=observe_source,
@@ -191,4 +192,20 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
             observe_native_placement=observe_native_placement,
         )
 
-    return MappingProxyType({"control": control, "native": native, "installer": installer})
+    def continuation(*, delivery_policy_path, delivery_policy_sha256, admission_root, native_uid):
+        from .stokowski_control_normal_delivery import bind_normal_delivery_plan_reader
+
+        read_admission = bind_foo_writable_admission_reader(
+            root=admission_root, installation_sha256=installation,
+            workspace_root=workspace_root, native_uid=native_uid, policy=policy,
+        )
+        return bind_normal_delivery_plan_reader(
+            policy_path=delivery_policy_path, policy_sha256=delivery_policy_sha256,
+            installation_sha256=installation, read_writable_plan=policy.read_plan,
+            read_admission=read_admission,
+        )
+
+    return MappingProxyType({
+        "control": control, "native": native, "installer": installer,
+        "publisher": installer, "continuation": continuation,
+    })

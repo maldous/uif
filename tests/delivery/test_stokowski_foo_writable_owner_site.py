@@ -150,14 +150,23 @@ class FooWritableSitePolicyCompositionTest(unittest.TestCase):
         with patch(_OWNER + ".bind_enrolled_foo_writable_control") as control, \
              patch(_OWNER + ".bind_enrolled_foo_writable_workspace_ports") as native, \
              patch(_OWNER + ".bind_foo_writable_admission_leaves") as installer, \
+             patch(_OWNER + ".bind_foo_writable_admission_reader") as admission, \
+             patch("uif.stokowski_control_normal_delivery.bind_normal_delivery_plan_reader") as continuation, \
              patch(_POLICY + ".protected_record", return_value=self.envelope) as record:
             self.site["control"](material=self.material, observe_issue=issue)
             self.native({"UIF": self.root})
-            self.site["installer"](root=Path("/var/lib/native/admissions"), native_uid=1000,
+            self.assertIs(self.site["publisher"], self.site["installer"])
+            self.site["publisher"](root=Path("/var/lib/native/admissions"), native_uid=1000,
                 read_control_original=Mock(), observe_native_placement=Mock())
+            self.site["continuation"](delivery_policy_path=Path("/etc/uif/delivery.json"),
+                delivery_policy_sha256="d" * 64,
+                admission_root=Path("/var/lib/native/admissions"), native_uid=1000)
             record.assert_not_called()
             kwargs = control.call_args.kwargs
             policy = installer.call_args.kwargs["policy"]
+            self.assertIs(admission.call_args.kwargs["policy"], policy)
+            self.assertIs(continuation.call_args.kwargs["read_writable_plan"], policy.read_plan)
+            self.assertIs(continuation.call_args.kwargs["read_admission"], admission.return_value)
             self.assertIs(kwargs["read_approved_plan"], policy.read_plan)
             self.assertIs(native.call_args.kwargs["read_author_plan"], policy.read_plan)
             self.assertIs(kwargs["pin_approved_plan"], policy.read_pin)

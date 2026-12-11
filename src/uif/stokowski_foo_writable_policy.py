@@ -55,6 +55,70 @@ def bind_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_
     )
 
 
+@dataclass(frozen=True)
+class WritableIssuePolicyDirectories:
+    """Fixed roots installed by the owner; issues cannot select a root."""
+    heads: Path
+    policies: Path
+
+
+def select_foo_writable_policy(*, policy_path, policy_sha256, installation_sha256,
+                               workspace_root, observe_source, issue_policies=None):
+    """Share one fresh-plan lookup between Control, Native and the leaf writer.
+
+    Only reads already approved records. The enrolled owner, not the tracker,
+    creates and selects a per-issue head. Historical readers keep their own
+    retained pins and do not use this selector.
+    """
+    if issue_policies is None:
+        return bind_foo_writable_policy_reader(
+            policy_path=policy_path, policy_sha256=policy_sha256,
+            installation_sha256=installation_sha256,
+            workspace_root=workspace_root, observe_source=observe_source,
+        )
+    require(type(issue_policies) is WritableIssuePolicyDirectories
+            and isinstance(issue_policies.heads, Path)
+            and isinstance(issue_policies.policies, Path)
+            and isinstance(workspace_root, Path)
+            and callable(observe_source), "foo_writable_issue_policy_bind")
+    _absolute(str(issue_policies.heads))
+    _absolute(str(issue_policies.policies))
+    _absolute(str(workspace_root))
+    installation = pinned_sha(installation_sha256)
+
+    def get(hint, operation):
+        require(type(hint) is OrdinaryAdmissionCandidate, "foo_writable_policy_hint")
+        if hint.project != "UIF":
+            return None
+        name = hint.issue_id + ".json"
+        with _protected_directory(issue_policies.heads, 0) as fd:
+            raw = _read_record_at(fd, name, 0)
+            if raw is None:
+                return None
+            head = decode(raw)
+            require(type(head) is dict and set(head) == {
+                "schema", "issue_id", "scope_sha256", "policy_path", "policy_sha256"
+            } and head["schema"] == "uif.canary-writable-policy-head/1"
+                    and head["issue_id"] == hint.issue_id
+                    and head["scope_sha256"] == hint.scope_sha256,
+                    "foo_writable_issue_policy_head")
+            pin = pinned_sha(head["policy_sha256"])
+            path = issue_policies.policies / ("policy-" + pin + ".json")
+            require(head["policy_path"] == str(path), "foo_writable_issue_policy_location")
+            policy = bind_foo_writable_policy_reader(
+                policy_path=path, policy_sha256=pin, installation_sha256=installation,
+                workspace_root=workspace_root, observe_source=observe_source,
+            )
+            value = operation(policy, hint)
+            require(_read_record_at(fd, name, 0) == raw, "foo_writable_issue_policy_changed")
+            return value
+
+    return WritablePolicyLookup(
+        lambda hint: get(hint, lambda policy, key: policy.read_plan(key)),
+        lambda hint: get(hint, lambda policy, key: policy.read_pin(key)),
+    )
+
+
 def bind_retained_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_sha256,
                                              workspace_root, observe_retained_source):
     """Observe the pinned original policy against its protected historical source.

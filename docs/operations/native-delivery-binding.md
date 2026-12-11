@@ -64,6 +64,29 @@ update remain refused without that supported binding. Use the dedicated
 [native terminal settlement contract](native-terminal-settlement.md), preserving
 the same original across restart and independently reading the destination.
 
+### Select one writable-plan source for all Foo roles
+
+For fresh work, the protected owner configuration can supply
+`WritableIssuePolicyDirectories` to `bind_foo_writable_site_policy` and to
+`build_foo_author_attempt_inputs`. Use the same roots and installation pin
+for Control, Native and the admission-leaf publisher. The head selects only
+its exact immutable issue and scope and points to a digest-addressed approved
+policy under the configured root. An absent or changed head is not a grant.
+Keep historical reads on the original retained pins rather than the fresh
+head. This selection does not create approved plans, publish a head, or mount
+a protected owner service.
+
+The shared site binds Control and Native workspace ports, the admission-leaf
+publisher and the existing continuation policy reader. The latter still
+checks the selected stage permissions and the exact admission and Author
+grant. The Git publisher remains a distinct enrolled role. It must use the
+accepted Review and the exact continuation/effect original, not a copied
+issue list. After changing the selected Control site, reverify the
+publisher's Control socket using its own service identity, the independent
+reviewer's exact-candidate binding, and the terminal Linear effect and
+same-original reader. A running process or a matching file hash alone is
+not proof of any of those connections.
+
 ### Reproducing the joined qualification
 
 From the UIF checkout on Foo, run the following with the project's Python
