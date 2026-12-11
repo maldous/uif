@@ -150,6 +150,12 @@ drains it independently. It resumes pending locators on service start or a
 notification, without polling Linear or requesting another Control prepare.
 Only a completed protected publication marks the locator handled.
 
+The normal publisher service uses its pre-opened enrolled Unix listener.
+Its Native placement lookup is read-only and carries the exact approved
+checkout pin. The selected Native owner enables the root placement reader
+only for approved UIF plans; it does not expose the ordinary Control evidence
+routes or allow root to prepare a workspace on that listener.
+
 The Git publisher remains a distinct enrolled role. It must use the
 accepted Review and the exact continuation/effect original, not a copied
 issue list. After changing the selected Control site, reverify the
