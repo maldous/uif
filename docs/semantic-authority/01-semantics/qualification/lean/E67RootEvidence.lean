@@ -78,8 +78,8 @@ theorem seedCannotParent (c : Context) (s : Seed) (g child : Grant)
     ¬ Link g child d := by
   intro hl
   have hf := seedNondelegable c s g h
-  have ht := hl.canDelegate
-  rw [hf] at ht
+  have ht : false = true := hf.symm.trans hl.canDelegate
+  cases ht
 
 theorem priorCandidateDistinct (c : Context) (a : Admission) (g : Grant)
     (h : priorMatches c a g) : a.candidate ≠ c.candidate := h.2.1
