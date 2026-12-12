@@ -22,7 +22,8 @@ class FooNormalStartup:
 def bind_foo_normal_native_startup(*, config, composition, publication, mounted_author_site,
         observe_author_original, observe_delivery_candidate, publisher, reviewers=(), reviewer_sources=(),
         deployment_endpoint, deployment_unit, custody_unit, journal_root, event_root, evidence_root,
-        observe_refresh, refresh_source, select_standing_source, can_refill, request_refill):
+        observe_refresh, refresh_source, select_standing_source, can_refill, request_refill,
+        normal_workspace_reference=None):
     """Bind every ordinary delivery owner before a Native runtime selects the site.
 
     This binds existing Author and independent Review ports. It does not invent
@@ -46,6 +47,11 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
             and len({journal_root,event_root,evidence_root}) == 3,
             "foo_normal_native_startup")
     from .stokowski_cloudflare.ordinary_foo_native_site import get_inputs
+    if normal_workspace_reference is not None:
+        from .stokowski_foo_normal_owner_configuration import read_foo_normal_owner_configuration
+        require(type(normal_workspace_reference) is tuple and len(normal_workspace_reference) == 2
+                and read_foo_normal_owner_configuration(*normal_workspace_reference) == config,
+                "foo_normal_native_startup_config_reference")
     from .stokowski_foo_normal_git_custody_evidence import bind_native_publication_custody_observer
 
     verify_live = bind_bounded_foo_deployment_verifier(endpoint=deployment_endpoint,
@@ -63,7 +69,8 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         inputs = get_inputs(assembly=assembly,stop=stop,composition=composition,
             observe_delivery_candidate=observe_delivery_candidate,
             observe_publication_completion=observe_publication_completion,
-            custody_evidence=(custody_process,custody))
+            custody_evidence=(custody_process,custody),
+            selected_normal_workspace=normal_workspace_reference)
         require(inputs.get("normal_workspace") is not None,
                 "foo_normal_native_startup_writable_plan")
         # The enrolled Author site composes its exact sender and retained
@@ -124,7 +131,8 @@ class FooNormalLauncherHooks:
 def bind_foo_normal_selected_delivery(*, config, composition, publication, author, release,
         publisher, review_configuration, review_configuration_sha256, mounted_author_site,
         deployment_endpoint, deployment_unit, custody_unit, journal_root, event_root, evidence_root,
-        observe_refresh, refresh_source, select_standing_source, can_refill, request_refill):
+        observe_refresh, refresh_source, select_standing_source, can_refill, request_refill,
+        normal_workspace_reference=None):
     """Use the very same Author original for Review, custody and candidate readback."""
     from .stokowski_foo_normal_author_startup import FooNormalAuthorStartup
     from .stokowski_foo_normal_review_owner import build_review_sources
@@ -140,4 +148,5 @@ def bind_foo_normal_selected_delivery(*, config, composition, publication, autho
         reviewer_sources=sources, deployment_endpoint=deployment_endpoint, deployment_unit=deployment_unit,
         custody_unit=custody_unit, journal_root=journal_root, event_root=event_root, evidence_root=evidence_root,
         observe_refresh=observe_refresh, refresh_source=refresh_source,
-        select_standing_source=select_standing_source, can_refill=can_refill, request_refill=request_refill)
+        select_standing_source=select_standing_source, can_refill=can_refill, request_refill=request_refill,
+        normal_workspace_reference=normal_workspace_reference)

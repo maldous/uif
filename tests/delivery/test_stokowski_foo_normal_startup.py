@@ -74,3 +74,36 @@ class Startup(unittest.TestCase):
         site.assert_called_once_with(assembly=assembly, stop=stop, composition=compose)
         with self.assertRaisesRegex(Hold, 'original'):
             hooks.get_inputs(assembly=assembly, stop=stop, composition=object())
+
+    def test_native_site_accepts_the_same_reviewed_workspace_without_rewriting_host(self):
+        from types import SimpleNamespace
+        from uif.stokowski_cloudflare.ordinary_foo_native_site import get_inputs
+
+        root=Path('/selected')
+        config=FooNormalOwnerConfiguration('1'*64,'2'*64,
+            *(root/name for name in ('work','heads','records','stages','leaves','publisher')),
+            OwnerEndpoint(root/'publisher.sock',0),OwnerEndpoint(root/'control.sock',983),
+            OwnerEndpoint(root/'native.sock',1000),'control.service')
+        reference=(root/'normal.json','3'*64)
+        assembly=SimpleNamespace(role='native',schema='uif.ordinary-role-assembly/3',
+            release_sha256=config.release_sha256,installation_sha256=config.installation_sha256,
+            endpoints=(('workspace-read', config.native_workspace_endpoint),))
+        original={}
+        source=Mock()
+        with (patch('uif.stokowski_cloudflare.ordinary_foo_native_host_binding._config',return_value=original),
+              patch('uif.stokowski_cloudflare.ordinary_foo_native_host_binding.load_native_host_binding',
+                    return_value=(Mock(),SimpleNamespace(observe_source=source))) as host,
+              patch('uif.stokowski_foo_normal_owner_configuration.read_foo_normal_owner_configuration',
+                    return_value=config),
+              patch('uif.stokowski_cloudflare.ordinary_foo_native_site.build_native_inputs',return_value={})):
+            result=get_inputs(assembly=assembly,stop=Mock(),composition=Mock(),
+                              selected_normal_workspace=reference)
+            self.assertEqual(result['normal_workspace'],(*reference,source))
+            self.assertEqual(original,{})
+            self.assertIs(host.call_args.kwargs['config'],original)
+            assembly.release_sha256='9'*64
+            with self.assertRaisesRegex(Hold,'selected_scope'):
+                get_inputs(assembly=assembly,stop=Mock(),composition=Mock(),
+                           selected_normal_workspace=reference)
+            host.assert_called_once()
+        source.assert_not_called()

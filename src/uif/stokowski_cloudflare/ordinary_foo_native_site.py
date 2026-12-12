@@ -184,7 +184,7 @@ def bind_foo_historical_review(*, historical, installation_sha256, profile_sha25
 
 def get_inputs(*, assembly, stop, composition=None, observe_delivery_candidate=None,
                observe_retired_terminal=None, observe_publication_completion=None,
-               custody_evidence=None):
+               custody_evidence=None, selected_normal_workspace=None):
     """Load only fixed, root-pinned Native host material for this assembly."""
     del stop
     require(composition is not None, 'ordinary_foo_native_site_composition')
@@ -194,6 +194,22 @@ def get_inputs(*, assembly, stop, composition=None, observe_delivery_candidate=N
 
     config = _config()
     normal_workspace = normal_workspace_reference(config)
+    if selected_normal_workspace is not None:
+        from ..stokowski_foo_normal_owner_configuration import read_foo_normal_owner_configuration
+
+        require(type(selected_normal_workspace) is tuple and len(selected_normal_workspace) == 2
+                and _path(selected_normal_workspace[0]) and
+                pinned_sha(selected_normal_workspace[1])
+                and normal_workspace in (None, selected_normal_workspace),
+                'ordinary_native_normal_workspace_selected_reference')
+        path, pin = selected_normal_workspace
+        selected = read_foo_normal_owner_configuration(path, pin)
+        require(assembly.role == 'native'
+                and (selected.installation_sha256, selected.release_sha256) ==
+                    (assembly.installation_sha256, assembly.release_sha256)
+                and dict(assembly.endpoints).get('workspace-read') == selected.native_workspace_endpoint,
+                'ordinary_native_normal_workspace_selected_scope')
+        normal_workspace = selected_normal_workspace
     material, sources = load_native_host_binding(assembly=assembly, config=config)
     inputs = build_native_inputs(material=material, sources=sources, composition=composition)
     if normal_workspace is not None:
