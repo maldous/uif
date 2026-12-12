@@ -139,6 +139,7 @@ class InstallerPorts:
     # Read the effect owner's durable activation original for this exact intent.
     # Host process status alone does not prove which operation installed it.
     observe_activation_original: Callable[[Intent], Active | None] | None = None
+    seal_publish: Callable[[Intent, NormalDeliveryContinuation], None] | None = None
 
 
 class OutcomeUnknown(RuntimeError):
@@ -277,6 +278,13 @@ def bind_foo_normal_install_handoff(*, enrollment_sha256, ports):
                 prepared.source_commit==target and ports.verify_protected_prepared(locator,prepared) is True,
                 'install_candidate_preparation_changed')
             intent=Intent(locator,prepared)
+            if ports.seal_publish is not None:
+                check_owner()
+                check_canonical()
+                current = ports.read_current(locator)
+                check_claim(current)
+                require(ports.observe_active() == prior, 'install_candidate_prior_changed')
+                ports.seal_publish(intent, current)
             require(ports.verify_effect_fence(intent) is True,'install_candidate_effect_fence')
             check_canonical()
             check_claim(ports.read_current(locator))
@@ -291,6 +299,9 @@ def bind_foo_normal_install_handoff(*, enrollment_sha256, ports):
                 require(ports.verify_effect_fence(intent) is True and ports.observe_active() == prior,
                         'install_candidate_effect_fence')
                 selected=ports.activate(intent)
+                if ports.observe_activation_original is not None:
+                    require(ports.observe_activation_original(intent) == selected,
+                            'install_candidate_activation_original')
             except Exception as failure:
                 raise OutcomeUnknown('activation outcome unknown; reconcile existing intent') from failure
             try:
@@ -321,6 +332,10 @@ def bind_foo_normal_install_handoff(*, enrollment_sha256, ports):
                     check_claim(ports.read_current(locator))
                     journal.record_rollback(intent,restored)
                 raise OutcomeUnknown('successor not qualified; preserve and reconcile intent') from failure
+            if ports.observe_activation_original is not None:
+                require(ports.observe_activation_original(intent) == selected
+                        and ports.observe_active() == selected, 'install_candidate_activation_changed')
+                check_claim(ports.read_current(locator))
             return retain_success(intent,selected)
 
     return install

@@ -28,6 +28,7 @@ class InstalledSourceObservation:
     source_commit: str
     release_sha256: str
     entry_sha256: str
+    install_original_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +104,18 @@ def bind_foo_no_effect_probe_original(*, destination, install_enrollment_sha256,
         require(source.selected == install.selected and source.entry_sha256 == install.entry_sha256
                 and owner.pid not in (install.previous.pid, install.selected.pid),
                 "foo_independent_probe_source_identity")
+        if source.install_original_sha256 is not None:
+            # The production source observer pins the exact original, including
+            # operation and continuation, rather than another similar install.
+            expected_original = {"schema": "uif.foo-enrolled-install-original/1",
+                "enrollment_sha256": install_id, "operation": operation,
+                "continuation_sha256": continuation_fingerprint(proof),
+                "formation": install.formation, "previous": asdict(install.previous),
+                "selected": asdict(install.selected),
+                "previous_selection_sha256": install.previous_selection_sha256,
+                "argv_sha256": install.argv_sha256, "entry_sha256": install.entry_sha256}
+            require(pinned_sha(source.install_original_sha256) == digest(expected_original),
+                    "foo_independent_probe_exact_install_original")
         live = (install.selected, install.argv_sha256, install.entry_sha256)
         require(observe_live(destination) == live, "foo_independent_probe_live")
         install_receipt = {"schema": "uif.foo-destination-install-receipt/1",
@@ -118,10 +131,14 @@ def bind_foo_no_effect_probe_original(*, destination, install_enrollment_sha256,
                 and type(health.model_calls) is int and health.model_calls == 0
                 and health.live_effects is False, "foo_independent_probe_health")
         pinned_sha(health.trace_sha256)
+        source_record = asdict(source)
+        if source.install_original_sha256 is None:
+            # Preserve retained originals made before the production pin field.
+            source_record.pop("install_original_sha256")
         health_original = wire({"schema": "uif.foo-independent-probe-observation/1",
             "owner": asdict(owner), "enrollment_sha256": probe_id,
             "continuation_sha256": continuation_fingerprint(proof), "operation": operation,
-            "source": asdict(source), "health": asdict(health)})
+            "source": source_record, "health": asdict(health)})
         probe = {"schema": "uif.native-issue-readback/1", "issue_id": b.issue_id,
                  "candidate": b.candidate, "source_commit": source_commit,
                  "outcome": health.outcome, "model_calls": health.model_calls,

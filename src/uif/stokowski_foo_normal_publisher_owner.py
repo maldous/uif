@@ -23,7 +23,7 @@ from .stokowski_normal_delivery_native import current_verified_delivery
 
 def bind_foo_normal_git_publisher(*, composition, configuration, execution, identity_path,
                                   requirements, observe_native_process, custody_endpoint,
-                                  socket_unit, service_unit, native_gid, clock=time.time):
+                                  socket_unit, service_unit, native_gid, clock=time.time, publish_fence=None):
     """Resolve the release-scoped Git principal without an issue allowlist.
 
     The installed adapter can observe repository permission, but it may only
@@ -115,5 +115,5 @@ def bind_foo_normal_git_publisher(*, composition, configuration, execution, iden
     transfer = bind_normal_git_custody_client(endpoint=custody_endpoint,native_uid=execution.uid,
         native_gid=native_gid,socket_unit=socket_unit,service_unit=service_unit,
         release_sha256=configuration.release_sha256)
-    port = FooGitPublisher(Adapter(route,read,project),execution,requirements,transfer)
+    port = FooGitPublisher(Adapter(route,read,project),execution,requirements,transfer,publish_fence)
     return bind_foo_control_scoped_git_publisher(composition=composition,port=port)

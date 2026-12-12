@@ -38,6 +38,20 @@ class Startup(unittest.TestCase):
                                                observe_publication_completion=Mock()),{'normal':'native'})
             self.assertEqual(len(site.call_args.kwargs['custody_evidence']),2)
             author.assert_called_once()
+        with (patch(m+'bind_bounded_foo_deployment_verifier'),
+              patch(m+'bind_foo_publication_runtime',return_value=('settlement','refill',lambda x:x)),
+              patch('uif.stokowski_cloudflare.ordinary_foo_native_site.get_inputs',
+                    return_value={'normal_workspace':('path','pin',source := Mock())}),
+              patch('uif.stokowski_foo_plan_ready_binding.bind_foo_enrolled_plan_ready_native') as replay):
+            outbox, ack = Mock(), Path('/acks')
+            result = bind_foo_normal_native_startup(**args, plan_ready_outbox=outbox,
+                                                   plan_ready_ack_root=ack)
+            for _ in range(2):
+                result.native_site(assembly=Mock(),stop=Mock(),composition=args['composition'],
+                                   observe_publication_completion=Mock())
+            replay.assert_called_once_with(composition=args['composition'],config=config,
+                observe_source=source,ports='refill',project='UIF',repository='maldous/uif',
+                outbox=outbox,ack_root=ack)
         with self.assertRaisesRegex(Hold,'normal_native_startup'):
             bind_foo_normal_native_startup(**(args|{'reviewers':()}))
 

@@ -1,8 +1,7 @@
 """Join the Native readback listener to the registered owner and saved original.
 
-No restoration, authority change, or scheduler wake is performed here. The
-installer/Native owner must separately restore the exact original while new
-intake is fenced before this observer can report success.
+The default route remains read-only. Only the separately selected restore
+route can reopen a sealed original on paused Native.
 """
 import asyncio
 from hashlib import sha256
@@ -61,9 +60,13 @@ def read_restarted_publish_settlement(workspace, directory_identity, native_uid)
 
 
 def bind_foo_restarted_publish_owner(*, composition, native_uid, installation_sha256,
-                                     installer_uid, observe_native, observe_installer, timeout=4):
+                                     installer_uid, observe_native, observe_installer, timeout=4,
+                                     restore=None):
     """Return an unmounted ingress using Native's actual owner registration."""
     require(type(timeout) is int and 1 <= timeout <= 4, "restarted_publish_owner_timeout")
+
+    require(restore is None or asyncio.iscoroutinefunction(restore), "restarted_publish_restore_binding")
+    restoring = set()
 
     def owner_for():
         return composition.ordinary_native_broker()._owner("UIF")
@@ -71,6 +74,13 @@ def bind_foo_restarted_publish_owner(*, composition, native_uid, installation_sh
     async def capture(expected, owner, loop):
         require(asyncio.get_running_loop() is loop and owner_for() == (owner, loop)
                 and owner.project_name == "UIF", "restarted_publish_owner_registration")
+        if restore is not None:
+            require(not restoring, "restarted_publish_restore_busy")
+            restoring.add(expected.issue_id)
+            try:
+                await restore(expected, owner, loop)
+            finally:
+                restoring.discard(expected.issue_id)
         attempt = owner.running.get(expected.issue_id)
         record = getattr(attempt, "settlement_record", None)
         require(type(record) is dict and attempt.state_name == "publish"
@@ -124,4 +134,112 @@ def bind_foo_restarted_publish_owner(*, composition, native_uid, installation_sh
 
     return bind_restarted_publish_ingress(installation_sha256=installation_sha256,
         native_uid=native_uid, installer_uid=installer_uid, observe_native=observe_native,
-        observe_installer=observe_installer, read_verified=verify, timeout=timeout)
+        observe_installer=observe_installer, read_verified=verify, timeout=timeout,
+        restore=restore is not None)
+
+
+def bind_paused_publish_restore(*, composition, publication, fence, native_uid, observe_native):
+    """Restore an authenticated retained Control decision and Core settlement.
+
+    Called only by the separate installer-authenticated restore ingress.
+    Native's ordinary admission, dispatch, and unpause paths are never invoked.
+    """
+    from .stokowski_foo_publish_fence import PublishFence
+
+    require(type(fence) is PublishFence, "restarted_publish_fence")
+
+    async def restore(expected, owner, loop):
+        def paused():
+            require(asyncio.get_running_loop() is loop
+                    and composition.ordinary_native_broker()._owner("UIF") == (owner, loop)
+                    and owner.project_name == "UIF" and owner.pool.is_paused("UIF") is True,
+                    "restarted_publish_intake_open")
+
+        paused()
+        key = expected.issue_id
+        issue = await owner._ensure_linear_client().fetch_issue(key, owner.cfg.tracker.project_slug)
+        paused()
+        require(issue is not None and issue.id == key and publication.scope(issue) == expected.scope_sha256
+                and key not in owner._pending_gates, "restarted_publish_live_issue")
+        comments = await owner._publication_comments(key)
+        paused()
+
+        def validate(proof):
+            binding = proof.candidate.binding
+            require((binding.issue, binding.issue_id, binding.scope_sha256, binding.run)
+                    == (issue.identifier, key, expected.scope_sha256, expected.run)
+                    and fence.permits_restore(expected, proof), "restarted_publish_unsealed")
+
+            def current(_):
+                claim = composition.remote.read_claim("UIF", key, False)
+                require(claim is not None and composition.remote.verify_claim(
+                    composition.remote.identity, claim) is True, "restarted_publish_claim")
+                return proof, claim
+
+            def settlement(_):
+                return read_restarted_publish_settlement(proof.workspace, proof.workspace_directory, native_uid)
+
+            bind_restarted_publish_readback(observe_native=observe_native, read_settlement=settlement,
+                read_current_delivery=current, now=lambda: composition.remote.clock().timestamp())(expected)
+            raw = settlement(key)
+            record = decode(raw, limit=_LIMIT)
+            require(sha256(raw).hexdigest() == expected.checkpoint_sha256
+                    and record.get("kind") == "worker" and record.get("identifier") == issue.identifier
+                    and not record.get("attempted") and "native_terminal_original" not in record,
+                    "restarted_publish_unqualified_checkpoint")
+            return True
+
+        def reopen():
+            pair = current_verified_delivery(composition, key)
+            if pair is None:
+                reader = composition._normal_delivery_reader
+                require(callable(reader), "restarted_publish_control_unavailable")
+                reader(owner, issue, expected.scope_sha256, before_restore=validate)
+                pair = current_verified_delivery(composition, key)
+            require(pair is not None and validate(pair[0]), "restarted_publish_restore_unconfirmed")
+            return pair[0]
+
+        # Control and checkout verification must not block the owner loop.
+        proof = await asyncio.to_thread(reopen)
+        paused()
+        require(owner._settlement_path(issue) == proof.workspace, "restarted_publish_core_workspace")
+        if key not in owner.running:
+            require(key not in owner.claimed and key not in owner._tasks
+                    and key not in owner._issue_current_state and key not in owner._issue_state_runs,
+                    "restarted_publish_core_conflict")
+            # Core reconstructs its own RunAttempt. The paused publication
+            # settlement adapter holds this task until ordinary resumption.
+            await owner._resolve_current_state(issue, comments=comments)
+        paused()
+        attempt = owner.running.get(key)
+        require(attempt is not None and attempt.status == "settling"
+                and key in owner.claimed and owner._issue_current_state.get(key) == "publish"
+                and owner._issue_state_runs.get(key) == expected.run,
+                "restarted_publish_core_original")
+
+    return restore
+
+
+def bind_foo_publish_restart_routes(*, composition, publication, config, fence, native_unit, installer_unit):
+    """Mount both messages on the enrolled Native root evidence listener."""
+    from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+    from .stokowski_foo_restarted_publish_transport import _SCHEMA, _RESTORE
+
+    native = bind_control_systemd_identity(native_unit)
+    uid = config.native_workspace_endpoint.uid
+    restore = bind_paused_publish_restore(composition=composition, publication=publication,
+        native_uid=uid, fence=fence, observe_native=native)
+    require(fence.installation_sha256 == config.installation_sha256, "restarted_publish_installation")
+    args = dict(composition=composition, native_uid=uid, installation_sha256=config.installation_sha256,
+                installer_uid=0, observe_native=native, observe_installer=bind_control_systemd_identity(installer_unit))
+    routes = {_SCHEMA: bind_foo_restarted_publish_owner(**args),
+              _RESTORE: bind_foo_restarted_publish_owner(**args, restore=restore)}
+
+    def receive(peer, raw, record, previous, fallback):
+        route = routes.get(record.get("schema")) if type(record) is dict and type(record.get("schema")) is str else None
+        if route is None:
+            return previous(peer, raw, record, fallback)
+        route(peer, raw)
+        return True
+
+    return receive

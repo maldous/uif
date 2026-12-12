@@ -39,12 +39,14 @@ def bind_normal_delivery_runtime(*, composition, installation_sha256, control_id
             plan.assignment()
             return review_owner_ready(plan) is True and publisher_owner_ready(plan) is True
         except (Hold,OSError,ValueError,TypeError,KeyError): return False
-    def restore(owner,issue,scope_sha256):
+    def restore(owner,issue,scope_sha256, *, before_restore=None):
         hint=OrdinaryAdmissionCandidate(owner.project_name,issue.id,scope_sha256)
         admission=retained_admission(hint.project,hint.issue_id,hint.scope_sha256)
         proof=read_control(hint,action='read')
         verify_normal_delivery_continuation(proof,admission=admission,remote=composition.remote,
             control_identity=control_identity,installation_sha256=installation_sha256,allow_stage_progression=True)
+        if before_restore is not None:
+            require(before_restore(proof) is True, "normal_delivery_restart_preimage")
         composition.restore_normal_delivery(owner,issue,proof)
         return proof
     async def continue_dispatch(owner,issue,attempt,admission,resume_native):

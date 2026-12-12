@@ -130,3 +130,18 @@ class IndependentProbe(unittest.TestCase):
             original['enrollment_sha256']='9'*64
             with self.assertRaisesRegex(Hold,'original_install'):
                 bound(self.proof,self.operation)
+
+    def test_production_source_pin_requires_exact_operation_original(self):
+        from uif.stokowski_normal_terminal_completion import continuation_fingerprint
+        install = self.install.return_value
+        original = dict(schema="uif.foo-enrolled-install-original/1", enrollment_sha256="8"*64,
+            operation=self.operation, continuation_sha256=continuation_fingerprint(self.proof),
+            formation=install.formation, previous=asdict(install.previous), selected=asdict(install.selected),
+            previous_selection_sha256=install.previous_selection_sha256,
+            argv_sha256=install.argv_sha256, entry_sha256=install.entry_sha256)
+        self.source.return_value = replace(self.source.return_value, install_original_sha256=digest(original))
+        self.assertTrue(self.run_probe().raw)
+        original['operation'] = 'f'*32
+        self.source.return_value = replace(self.source.return_value, install_original_sha256=digest(original))
+        with self.assertRaisesRegex(Hold, 'exact_install_original'):
+            self.run_probe()

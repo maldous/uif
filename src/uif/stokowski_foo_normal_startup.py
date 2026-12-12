@@ -23,7 +23,8 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         observe_author_original, observe_delivery_candidate, publisher, reviewers=(), reviewer_sources=(),
         deployment_endpoint, deployment_unit, custody_unit, journal_root, event_root, evidence_root,
         observe_refresh, refresh_source, select_standing_source, can_refill, request_refill,
-        normal_workspace_reference=None, source_owner_unit=None):
+        normal_workspace_reference=None, source_owner_unit=None,
+        plan_ready_outbox=None, plan_ready_ack_root=None, restart_units=None):
     """Bind every ordinary delivery owner before a Native runtime selects the site.
 
     This binds existing Author and independent Review ports. It does not invent
@@ -60,11 +61,24 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         publication=publication,journal_root=journal_root,event_root=event_root,evidence_root=evidence_root,
         verify_live_deployment=verify_live,observe_refresh=observe_refresh,refresh_source=refresh_source,
         select_standing_source=select_standing_source,can_refill=can_refill,request_refill=request_refill)
+    require((plan_ready_outbox is None) == (plan_ready_ack_root is None),
+            "foo_normal_plan_ready_enrollment")
+    plan_ready_bound = False
     custody = bind_native_publication_custody_observer(composition=composition,publication=publication,
         owner_for=lambda issue_id:composition.ordinary_native_broker()._owner("UIF"),
         read_author_original=observe_author_original)
     custody_process = bind_control_systemd_identity(custody_unit)
 
+    restart_ingress = None
+    if restart_units is not None:
+        from .stokowski_foo_restarted_publish_owner import bind_foo_publish_restart_routes
+        require(type(restart_units) is tuple and len(restart_units) == 2
+                and restart_units[0] != restart_units[1], "foo_normal_restart_units")
+        restart_ingress = bind_foo_publish_restart_routes(
+            composition=composition, publication=publication, config=config,
+            fence=publisher.publish_fence, native_unit=restart_units[0], installer_unit=restart_units[1])
+    require((restart_units is None) == (publisher.publish_fence is None),
+            "foo_normal_restart_enrollment")
     root_source_release = None
     if source_owner_unit is not None:
         from .stokowski_foo_normal_source_transport import bind_foo_native_source_release_ingress
@@ -87,6 +101,7 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
                 observe_released=lambda key: asyncio.run(observe_release(key))))
 
     def site(*, assembly, stop, composition, observe_publication_completion):
+        nonlocal plan_ready_bound
         inputs = get_inputs(assembly=assembly,stop=stop,composition=composition,
             observe_delivery_candidate=observe_delivery_candidate,
             observe_publication_completion=observe_publication_completion,
@@ -94,12 +109,26 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
             selected_normal_workspace=normal_workspace_reference)
         require(inputs.get("normal_workspace") is not None,
                 "foo_normal_native_startup_writable_plan")
+        if plan_ready_outbox is not None and not plan_ready_bound:
+            from .stokowski_foo_plan_ready_binding import bind_foo_enrolled_plan_ready_native
+            workspace = inputs["normal_workspace"]
+            require(type(workspace) is tuple and len(workspace) == 3 and callable(workspace[2]),
+                    "foo_normal_plan_ready_source")
+            bind_foo_enrolled_plan_ready_native(composition=composition, config=config,
+                observe_source=workspace[2], ports=refill, project="UIF", repository="maldous/uif",
+                outbox=plan_ready_outbox, ack_root=plan_ready_ack_root)
+            plan_ready_bound = True
         if root_source_release is not None:
             prior_root = inputs['root_publisher_evidence']
             def root_evidence(peer, raw, record, fallback):
                 return root_source_release(peer, raw, record,
                     lambda p, r, d: prior_root(p, r, d, fallback))
             inputs['root_publisher_evidence'] = root_evidence
+        if restart_ingress is not None:
+            prior_evidence = inputs["root_publisher_evidence"]
+            def with_restart(peer, raw, record, fallback):
+                return restart_ingress(peer, raw, record, prior_evidence, fallback)
+            inputs["root_publisher_evidence"] = with_restart
         # The enrolled Author site composes its exact sender and retained
         # attempts around the ordinary workspace ingress, not around a canary.
         return mounted_author_site(assembly=assembly,stop=stop,composition=composition,inputs=inputs)
@@ -177,7 +206,8 @@ def bind_foo_normal_selected_delivery(*, config, composition, publication, autho
         publisher, review_configuration, review_configuration_sha256, mounted_author_site,
         deployment_endpoint, deployment_unit, custody_unit, journal_root, event_root, evidence_root,
         observe_refresh, refresh_source, select_standing_source, can_refill, request_refill,
-        normal_workspace_reference=None, source_owner_unit=None):
+        normal_workspace_reference=None, source_owner_unit=None,
+        plan_ready_outbox=None, plan_ready_ack_root=None, restart_units=None):
     """Use the very same Author original for Review, custody and candidate readback."""
     from .stokowski_foo_normal_author_startup import FooNormalAuthorStartup
     from .stokowski_foo_normal_review_owner import build_review_sources
@@ -194,4 +224,6 @@ def bind_foo_normal_selected_delivery(*, config, composition, publication, autho
         custody_unit=custody_unit, journal_root=journal_root, event_root=event_root, evidence_root=evidence_root,
         observe_refresh=observe_refresh, refresh_source=refresh_source,
         select_standing_source=select_standing_source, can_refill=can_refill, request_refill=request_refill,
-        normal_workspace_reference=normal_workspace_reference, source_owner_unit=source_owner_unit)
+        normal_workspace_reference=normal_workspace_reference, source_owner_unit=source_owner_unit,
+        plan_ready_outbox=plan_ready_outbox, plan_ready_ack_root=plan_ready_ack_root,
+        restart_units=restart_units)

@@ -182,3 +182,50 @@ def bind_active_publish_effect_fence(*, read_current, read_frozen_current):
         return True
 
     return verify
+
+
+def bind_enrolled_publish_installer(*, config, fence, installer_unit, native_unit,
+                                    enrollment_sha256, originals, read_current, read_canonical,
+                                    prepare, verify_protected_prepared, observe_active,
+                                    activate, observe_activation_original, authorize_rollback,
+                                    rollback, clock):
+    """Bind the enrolled effect owner to the Native startup's two IPC routes.
+
+    The selected owner supplies the existing release transaction and its
+    independent original reader. No fallback to the stopped-service installer.
+    """
+    from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+    from .stokowski_foo_normal_install_handoff import (
+        DeploymentOwnerIdentity, InstallerPorts, bind_foo_normal_install_handoff,
+    )
+    from .stokowski_foo_publish_fence import PublishFence
+    from .stokowski_foo_restarted_publish_transport import bind_restarted_publish_client
+
+    require(type(fence) is PublishFence and fence.installation_sha256 == config.installation_sha256
+            and installer_unit != native_unit and type(originals) is ProtectedInstallOriginals
+            and all(callable(x) for x in (read_current, read_canonical, prepare, verify_protected_prepared,
+                observe_active, activate, observe_activation_original, authorize_rollback, rollback, clock)),
+            "foo_publish_installer_enrollment")
+    installer = bind_control_systemd_identity(installer_unit)
+    native = bind_control_systemd_identity(native_unit)
+
+    def owner():
+        process = installer()
+        require(os.getresuid() == (0, 0, 0) and process.pid == os.getpid(), "foo_publish_installer_owner")
+        return DeploymentOwnerIdentity(enrollment_sha256, process)
+
+    client = dict(installation_sha256=config.installation_sha256, endpoint=config.native_workspace_endpoint,
+                  installer_uid=0, observe_installer=installer, observe_native=native)
+    restore = bind_restarted_publish_client(**client, restore=True)
+    observe = bind_restarted_publish_client(**client)
+    readers = dict(read_current=read_current, read_frozen_current=fence.frozen)
+    rehydrate = bind_bounded_started_native_readback(originals=originals,
+        verify_restarted_publish=lambda expected: restore(expected) is True and observe(expected) is True,
+        **readers)
+    ports = InstallerPorts(originals=originals, observe_owner=owner, read_canonical=read_canonical,
+        read_current=read_current, prepare=prepare, verify_protected_prepared=verify_protected_prepared,
+        observe_active=observe_active, activate=activate, rehydrate=rehydrate,
+        authorize_rollback=authorize_rollback, rollback=rollback,
+        verify_effect_fence=bind_active_publish_effect_fence(**readers), clock=clock,
+        observe_activation_original=observe_activation_original, seal_publish=fence.seal)
+    return bind_foo_normal_install_handoff(enrollment_sha256=enrollment_sha256, ports=ports)

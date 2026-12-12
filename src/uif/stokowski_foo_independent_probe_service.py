@@ -185,3 +185,36 @@ def run_foo_probe_owner_entry(*, profile_path, profile_sha256, callbacks, check_
                     connection.sendall(result)
                 except (Hold, OSError, SubprocessError):
                     pass
+
+
+def bind_foo_probe_observation_callbacks(*, enrollment_path, enrollment_sha256, destination,
+        expected_status, observe_status, observe_listener, observe_canonical, observe_current_claim):
+    """Installed launcher wiring for the existing probe service callbacks.
+
+    The protected enrollment is independently pinned by the launcher, and its
+    digest is the site's callback enrollment. Native status/listener and
+    canonical/claim readers retain their existing owner enrollments. This binds
+    concrete source and accounting readers without activating a service.
+    """
+    from .stokowski_foo_independent_observers import (
+        bind_foo_accounted_read_trace, bind_foo_installed_source_observer,
+    )
+    enrollment_path = _path(str(enrollment_path))
+    pin = pinned_sha(enrollment_sha256)
+    row = protected_record(enrollment_path)
+    require(type(row) is dict and set(row) == {'schema', 'source_path', 'source_sha256',
+            'accounting_path', 'accounting_sha256'}
+            and row['schema'] == 'uif.foo-probe-observation-enrollment/1'
+            and digest(row) == pin
+            and len({pin, pinned_sha(row['source_sha256']), pinned_sha(row['accounting_sha256'])}) == 3
+            and all(callable(x) for x in (observe_status, observe_listener, observe_canonical,
+                                         observe_current_claim)), 'foo_probe_observation_enrollment')
+    source_path, accounting_path = _path(row['source_path']), _path(row['accounting_path'])
+    require(len({enrollment_path, source_path, accounting_path, destination.selection_path}) == 4,
+            'foo_probe_observation_separation')
+    return ProbeServiceCallbacks(pin, expected_status, observe_status,
+        bind_foo_installed_source_observer(destination=destination, source_path=source_path,
+                                           source_sha256=row['source_sha256']),
+        observe_listener, bind_foo_accounted_read_trace(enrollment_path=accounting_path,
+            enrollment_sha256=row['accounting_sha256'], destination=destination),
+        observe_canonical, observe_current_claim)
