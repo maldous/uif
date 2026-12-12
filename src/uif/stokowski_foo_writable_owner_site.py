@@ -18,11 +18,14 @@ from .stokowski_cloudflare.ordinary_owner_dispatch import mount_workspace_intake
 from .stokowski_cloudflare.ordinary_owner_transport import _ADMISSION, owner_ingress
 from .stokowski_cloudflare.ordinary_provisioning_caller import ReviewedOrdinaryWorkspace
 from .stokowski_cloudflare.ordinary_workspace_transport import bind_native_workspace_read_ingress
+from .stokowski_cloudflare.ordinary_native_evidence_transport import bind_native_publisher_source_ingress
 from .stokowski_control_writable_provision import (
     ReviewedWritableControlPlan, bind_control_writable_provision,
 )
 from .stokowski_foo_writable_policy import (
-    bind_foo_writable_admission_leaves, bind_foo_writable_policy_reader,
+    bind_foo_writable_admission_leaves, bind_foo_writable_admission_reader,
+    select_foo_writable_candidates, select_foo_writable_policy,
+    validate_foo_writable_output_root,
 )
 
 _PROJECT = "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
@@ -93,7 +96,8 @@ def bind_enrolled_foo_writable_control(*, material, read_approved_plan, pin_appr
 
 def bind_enrolled_foo_writable_workspace_ports(*, native_uid, control_uid, release_sha256,
                                                journal_root, workspace_roots, read_author_plan,
-                                               pin_author_plan, ordinary_resolve, evidence_ingress=None):
+                                               pin_author_plan, ordinary_resolve, evidence_ingress=None,
+                                               root_publisher_read=False, publisher_source=None, root_publisher_evidence=None):
     """Use the existing Native prepare/read protocol and preserve ordinary callers.
 
     The launcher replaces only its workspace and workspace-read handlers with
@@ -104,13 +108,18 @@ def bind_enrolled_foo_writable_workspace_ports(*, native_uid, control_uid, relea
     roots = dict(workspace_roots)
     require(
         "UIF" in roots and isinstance(journal_root, Path) and journal_root.is_absolute()
+        and type(root_publisher_read) is bool
+        and (publisher_source is None or root_publisher_read and callable(publisher_source))
+        and (root_publisher_evidence is None or root_publisher_read and callable(publisher_source)
+             and callable(root_publisher_evidence))
         and all(callable(port) for port in (read_author_plan, pin_author_plan, ordinary_resolve)),
         "writable_foo_workspace_mount",
     )
 
-    def resolve_reviewed(hint):
+    def resolve_reviewed(hint, *, ordinary_fallback=True):
         approved = read_author_plan(hint) if hint.project == "UIF" else None
         if approved is None:
+            require(ordinary_fallback, "foo_publisher_workspace_approved_plan")
             return ordinary_resolve(hint)
         require(type(approved) is ReviewedWritableControlPlan
                 and type(approved.checkout) is ReviewedOrdinaryWorkspace
@@ -136,17 +145,45 @@ def bind_enrolled_foo_writable_workspace_ports(*, native_uid, control_uid, relea
                   resolve_reviewed=resolve_reviewed)
     observe = mount_workspace_observer(root=journal_root, workspace_roots=roots, classify_absence=True,
                   resolve_reviewed=resolve_reviewed)
+    control_read = bind_native_workspace_read_ingress(
+        native_uid=native_uid, control_uid=control_uid, release_sha256=release_sha256,
+        resolve_reviewed=resolve_reviewed, observe_native=observe, evidence_ingress=evidence_ingress)
+    read = control_read
+    if root_publisher_read:
+        import socket
+        import struct
+
+        def publisher_resolve(hint):
+            require(hint.project == "UIF" and read_author_plan(hint) is not None,
+                    "foo_publisher_workspace_approved_plan")
+            return resolve_reviewed(hint, ordinary_fallback=False)
+
+        publisher_observe = mount_workspace_observer(root=journal_root, workspace_roots=roots,
+            classify_absence=True, resolve_reviewed=publisher_resolve)
+        def read_root_evidence(connection, raw, record):
+            if root_publisher_evidence is not None:
+                return root_publisher_evidence(connection, raw, record, publisher_source)
+            return publisher_source(connection, raw, record)
+        publisher_read = bind_native_workspace_read_ingress(
+            native_uid=native_uid, control_uid=0, release_sha256=release_sha256,
+            resolve_reviewed=publisher_resolve, observe_native=publisher_observe,
+            evidence_ingress=read_root_evidence if publisher_source is not None else None)
+
+        def read(connection):
+            with connection:
+                _, uid, _ = struct.unpack("iII", connection.getsockopt(socket.SOL_SOCKET,
+                    socket.SO_PEERCRED, struct.calcsize("iII")))
+                return (publisher_read if uid == 0 else control_read)(connection)
+
     return MappingProxyType({
         "workspace": owner_ingress(kind=_ADMISSION, native_uid=control_uid,
             release_sha256=release_sha256, receive=prepare),
-        "workspace-read": bind_native_workspace_read_ingress(
-            native_uid=native_uid, control_uid=control_uid, release_sha256=release_sha256,
-            resolve_reviewed=resolve_reviewed, observe_native=observe, evidence_ingress=evidence_ingress),
+        "workspace-read": read,
     })
 
 
 def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sha256,
-                                  workspace_root, observe_source):
+                                  workspace_root, observe_source, issue_policies=None):
     """Compose one pinned policy into the existing Control, Native and installer ports.
 
     Call this separately in each enrolled process with the same installation,
@@ -155,10 +192,10 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
     an issue operation; callers explicitly select the port for their role.
     """
     installation = pinned_sha(installation_sha256)
-    policy = bind_foo_writable_policy_reader(
+    policy = select_foo_writable_policy(
         policy_path=policy_path, policy_sha256=policy_sha256,
         installation_sha256=installation, workspace_root=workspace_root,
-        observe_source=observe_source,
+        observe_source=observe_source, issue_policies=issue_policies,
     )
 
     def control(*, material, observe_issue, observe_only=False, normal_delivery=False):
@@ -174,21 +211,80 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
         )
 
     def native(*, native_uid, control_uid, release_sha256, journal_root,
-               workspace_roots, ordinary_resolve, evidence_ingress=None):
-        require(workspace_roots.get("UIF") == workspace_root,
+               workspace_roots, ordinary_resolve, evidence_ingress=None, root_publisher_read=False,
+               root_publisher_evidence=None):
+        require(workspace_roots.get("UIF") == workspace_root and type(root_publisher_read) is bool,
                 "writable_foo_site_native_scope")
         return bind_enrolled_foo_writable_workspace_ports(
             native_uid=native_uid, control_uid=control_uid, release_sha256=release_sha256,
             journal_root=journal_root, workspace_roots=workspace_roots,
             read_author_plan=policy.read_plan, pin_author_plan=policy.read_pin,
             ordinary_resolve=ordinary_resolve, evidence_ingress=evidence_ingress,
+            **({"root_publisher_read": True, "root_publisher_evidence":root_publisher_evidence, "publisher_source":
+                bind_native_publisher_source_ingress(native_uid=native_uid,
+                    release_sha256=release_sha256, observe_source=observe_source)}
+               if root_publisher_read else {}),
         )
 
     def installer(*, root, native_uid, read_control_original, observe_native_placement):
+        validate_foo_writable_output_root(issue_policies, root)
         return bind_foo_writable_admission_leaves(
             root=root, installation_sha256=installation, workspace_root=workspace_root,
             native_uid=native_uid, policy=policy, read_control_original=read_control_original,
             observe_native_placement=observe_native_placement,
         )
 
-    return MappingProxyType({"control": control, "native": native, "installer": installer})
+    def continuation(*, delivery_policy_path=None, delivery_policy_sha256=None, admission_root, native_uid,
+                     delivery_policy_root=None, resolve_delivery_policy_pin=None):
+        from .stokowski_control_normal_delivery import (
+            bind_normal_delivery_plan_reader, bind_per_issue_normal_delivery_plan_reader,
+        )
+
+        validate_foo_writable_output_root(issue_policies, admission_root)
+        read_admission = bind_foo_writable_admission_reader(
+            root=admission_root, installation_sha256=installation,
+            workspace_root=workspace_root, native_uid=native_uid, policy=policy,
+        )
+        if delivery_policy_root is not None or resolve_delivery_policy_pin is not None:
+            require(delivery_policy_path is None and delivery_policy_sha256 is None,
+                    "writable_foo_site_delivery_policy_scope")
+            return bind_per_issue_normal_delivery_plan_reader(
+                policy_root=delivery_policy_root, resolve_policy_pin=resolve_delivery_policy_pin,
+                installation_sha256=installation, read_writable_plan=policy.read_plan,
+                read_admission=read_admission,
+            )
+        return bind_normal_delivery_plan_reader(
+            policy_path=delivery_policy_path, policy_sha256=delivery_policy_sha256,
+            installation_sha256=installation, read_writable_plan=policy.read_plan,
+            read_admission=read_admission,
+        )
+
+    def normal_control(*, material, delivery_policy_root, resolve_delivery_policy_pin,
+                       admission_root, native_uid, observe_candidate, clock,
+                       read_retained_plan, pin_retained_plan, observe_retained_source):
+        from .stokowski_control_normal_delivery import bind_enrolled_foo_normal_delivery_control
+
+        require(issue_policies is not None and type(material) is FooControlMaterial
+                and material.installation_sha256 == installation
+                and material.workspace_roots.get("UIF") == workspace_root
+                and all(callable(port) for port in
+                        (read_retained_plan, pin_retained_plan, observe_retained_source)),
+                "writable_foo_site_normal_control_scope")
+        fresh, pin_fresh = continuation(delivery_policy_root=delivery_policy_root,
+                                        resolve_delivery_policy_pin=resolve_delivery_policy_pin,
+                                        admission_root=admission_root, native_uid=native_uid)
+
+        return bind_enrolled_foo_normal_delivery_control(
+            material=material, read_approved_plan=fresh, pin_approved_plan=pin_fresh,
+            observe_candidate=observe_candidate, observe_source=observe_source, clock=clock,
+            read_retained_plan=read_retained_plan, pin_retained_plan=pin_retained_plan,
+            observe_retained_source=observe_retained_source,
+        )
+
+    return MappingProxyType({
+        "control": control, "native": native, "installer": installer,
+        "publisher": installer, "continuation": continuation, "normal_control": normal_control,
+        "read_issue_hint": policy.read_hint,
+        "read_writable_plan": policy.read_plan,
+        "select_fresh_candidates": lambda hints: select_foo_writable_candidates(policy, hints),
+    })

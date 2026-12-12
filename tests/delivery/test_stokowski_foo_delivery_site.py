@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from uif.native_model_adapter import Unavailable
 from uif.provider_discovery import Adapter, NormalProviderDiscovery
@@ -64,6 +64,40 @@ class FooDeliverySiteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.base.observe_owner.routes, ())
         publish.assert_not_awaited()
 
+    async def test_selected_delivery_registers_refill_after_terminal_install_only(self):
+        from uif.stokowski_foo_refill import FooReleaseRefill
+        from uif.stokowski_native_terminal_settlement import ProtectedNativeTerminalPort
+
+        callbacks = []
+        terminal = ProtectedNativeTerminalPort("UIF", "maldous/uif", AsyncMock(), AsyncMock())
+        ports = FooReleaseRefill(
+            remote=SimpleNamespace(historical_release_request=Mock(), observe_release_in_realm=Mock()),
+            read_retained=AsyncMock(return_value=None), observe_refresh=AsyncMock(),
+            refresh_source=AsyncMock(), select_standing_source=AsyncMock(), can_refill=lambda: True,
+            request_refill=Mock(), subscribe_release=callbacks.append,
+        )
+        base = replace(self.base, native_managed_projects=frozenset({"UIF"}),
+                       native_stage_policies={"publish": NativeStagePolicy("publish")})
+        with self.assertRaisesRegex(ValueError, "terminal owner"):
+            bind_mixed_routing(replace(base, delivery_ports=FooDeliveryPorts(refill=ports)))
+        self.assertEqual(callbacks, [])
+        bound = bind_mixed_routing(replace(base, delivery_ports=FooDeliveryPorts(terminal=terminal, refill=ports)))
+        self.assertEqual(callbacks, [])
+        targets = 'uif.stokowski_native_terminal_settlement.install_native_terminal_settlement'
+        with patch('uif.stokowski_mixed_routing.install_provider_roster'), patch(
+                'uif.stokowski_mixed_routing.install_prepared_author'), patch(targets) as install:
+            install.side_effect = ValueError("terminal mount failed")
+            with self.assertRaisesRegex(ValueError, "terminal mount failed"):
+                bound(SimpleNamespace(Orchestrator=object()), object())
+            self.assertEqual(callbacks, [])
+            install.side_effect = None
+            bound(SimpleNamespace(Orchestrator=object()), object())
+        self.assertEqual(len(callbacks), 1)
+        self.assertFalse(await callbacks[0]("c"*64))
+        ports.read_retained.assert_awaited_once_with("c"*64)
+        ports.refresh_source.assert_not_called()
+        ports.request_refill.assert_not_called()
+
     async def test_conflicting_or_foreign_route_cannot_replace_existing_routing(self):
         for base, port in [
             (replace(self.base, observe_owner=replace(self.owner, routes=(self.route,))), self.publisher),
@@ -100,6 +134,41 @@ class FooDeliverySiteTests(unittest.IsolatedAsyncioTestCase):
         # review, even when the role is mapped by the enclosing release.
         self.assertIsNone(await reserve(stage, self.choice(stage=stage)))
         sender.assert_not_awaited()
+
+    async def test_hosted_reviewer_preserves_exact_core_reservation(self):
+        route = replace(self.route, route_id='review', roles=frozenset({'review'}))
+        self.route = route
+        stage = replace(self.stage, stage='review-alias', role='review')
+        choice = self.choice(stage=stage)
+        review = NativeReviewReservation(stage,
+            NativeIssueObservation(stage.issue_id, 'UIF-1', 'Active', 'Title', None),
+            b'{}', b'[]', b'{}', b'{}', 'a'*64, AsyncMock())
+
+        class Recipient:
+            pass
+
+        recipient = Recipient()
+        recipient.route = replace(route, route_id='wrong-review')
+        sender, author = AsyncMock(), AsyncMock(return_value=object())
+        port = FooIndependentReviewer(replace(self.adapter, route=route), sender, author,
+                                      read_hosted_reviewer=lambda *_: recipient)
+        publication = object()
+        reserve = bind_foo_independent_reviewer(publication, port)
+        module = 'uif.stokowski_ordinary_hosted_ports'
+        with patch(module + '.OrdinaryStockReviewerPort', Recipient), patch(
+            module + '.reserve_ordinary_stock_openrouter_review', new_callable=AsyncMock,
+        ) as register:
+            self.assertIsNone(await reserve(stage, choice, review))
+            register.assert_not_awaited()
+            author.assert_not_awaited()
+
+            recipient.route = route
+            register.return_value = None
+            self.assertIsNone(await reserve(stage, choice, review))
+            register.assert_awaited_once_with(stage, choice, review,
+                publication=publication, author_port=author.return_value, reviewer=recipient)
+            author.assert_awaited_once_with(stage, review)
+            sender.assert_not_awaited()
 
     async def test_release_mount_passes_explicit_stage_policy_to_existing_runner(self):
         policy = {'publish':NativeStagePolicy('publish')}

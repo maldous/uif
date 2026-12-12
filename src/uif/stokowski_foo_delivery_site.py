@@ -26,6 +26,7 @@ from .stokowski_native_git_publisher import NativeGitPublisherSender, register_n
 from .stokowski_native_provider_runner import NativeReviewReservation, NativeStage, ReservedSender
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
 from .stokowski_native_terminal_settlement import ProtectedNativeTerminalPort
+from .stokowski_foo_refill import FooReleaseRefill
 from .stokowski_uif1359_composition import native_review_context
 from .stokowski_dynamic_roster import EnrolledModelSource, ProviderEnrollment, QualifiedModel, QualifiedModelRoster
 from .quota_handoff import FRESH_SECONDS, SHA
@@ -41,6 +42,7 @@ class FooIndependentReviewer:
     # authors no longer offered by the current provider catalogue.
     read_author: Callable
     max_prompt_bytes: int = 65536
+    read_hosted_reviewer: Callable | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +63,7 @@ class FooDynamicReviewer:
     read_author: Callable
     capabilities: Callable | None = None
     max_prompt_bytes: int = 65536
+    read_hosted_reviewer: Callable | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,8 @@ class FooDeliveryPorts:
     publisher: FooGitPublisher | None = None
     terminal: ProtectedNativeTerminalPort | None = None
     reviewer_sources: tuple[FooDynamicReviewer, ...] = ()
+    refill: FooReleaseRefill | None = None
+    publication_only: object | None = None
 
 
 def _selected(stage, choice, route):
@@ -80,6 +85,47 @@ def _selected(stage, choice, route):
         and choice.observation.request.key.issue_id == stage.issue_id
         and choice.observation.request.scope_sha256 == stage.scope_sha256
     )
+
+
+def bind_foo_control_scoped_git_publisher(*, composition, port):
+    """Bind custody to the issue's verified Control continuation.
+
+    This preserves the enrolled execution identity and custody callback.
+    It neither implements a transfer nor grants repository access.
+    """
+    import asyncio
+
+    from .handoff_store import require
+    from .stokowski_native_git_publisher import ProtectedGitPublicationRequest
+    from .stokowski_normal_delivery_native import current_verified_delivery
+
+    require(type(port) is FooGitPublisher and callable(port.transfer_custody),
+            "foo_git_publisher_owner")
+
+    async def transfer(request):
+        require(type(request) is ProtectedGitPublicationRequest and callable(request.assert_current),
+                "foo_git_publisher_request")
+
+        async def assert_current():
+            await request.assert_current()
+            pair = await asyncio.to_thread(current_verified_delivery, composition, request.binding.issue_id)
+            require(pair is not None, "foo_git_publisher_control_original_absent")
+            proof, claim = pair
+            require(request.binding == proof.candidate.binding
+                    and request.workspace == proof.workspace
+                    and request.binding.issue_id == proof.assignment.scope.key.issue_id
+                    and request.binding.scope_sha256 == proof.assignment.scope_sha256
+                    and request.binding.repo == proof.assignment.source.repository
+                    and claim.project == proof.claim.project == "UIF"
+                    and claim.attempt_id == dict(proof.stage_attempts)["publish"],
+                    "foo_git_publisher_control_original_changed")
+
+        await assert_current()
+        receipt = await port.transfer_custody(replace(request, assert_current=assert_current))
+        await assert_current()
+        return receipt
+
+    return replace(port, transfer_custody=transfer)
 
 
 def bind_foo_git_publisher(publication, port):
@@ -118,6 +164,7 @@ def bind_foo_independent_reviewer(publication, port):
             or type(port.adapter.route) is not ProviderRoute
             or port.adapter.route.roles != frozenset({"review"})
             or not callable(port.read_sender) or not callable(port.read_author)
+            or port.read_hosted_reviewer is not None and not callable(port.read_hosted_reviewer)
             or type(port.max_prompt_bytes) is not int or not 0 < port.max_prompt_bytes <= 65536):
         raise ValueError("Expected the enrolled isolated Foo reviewer")
     route = port.adapter.route
@@ -127,6 +174,18 @@ def bind_foo_independent_reviewer(publication, port):
                 or (stage.role, stage.permission_mode) != ("review", "plan")
                 or type(review) is not NativeReviewReservation or review.stage != stage):
             return None
+        if port.read_hosted_reviewer is not None:
+            # The protected owner supplies its actual typed recipient. Reuse
+            # Native's existing registration/recovery path before any send.
+            from .stokowski_ordinary_hosted_ports import (
+                OrdinaryStockReviewerPort, reserve_ordinary_stock_openrouter_review)
+            recipient = port.read_hosted_reviewer(stage, choice)
+            if type(recipient) is not OrdinaryStockReviewerPort or recipient.route != route:
+                return None
+            author = await port.read_author(stage, review)
+            reserved = await reserve_ordinary_stock_openrouter_review(stage, choice, review,
+                publication=publication, author_port=author, reviewer=recipient)
+            return replace(reserved, selected_route=route) if reserved is not None else None
         sender = await port.read_sender(stage, choice)
         if not _review_sender_matches(sender, route):
             return None
@@ -185,6 +244,7 @@ def enroll_foo_dynamic_reviewer(base, publication, owner):
             or not all(callable(fn) for fn in (owner.read_qualified, owner.project,
                                               owner.read_sender, owner.read_author))
             or owner.capabilities is not None and not callable(owner.capabilities)
+            or owner.read_hosted_reviewer is not None and not callable(owner.read_hosted_reviewer)
             or type(owner.max_prompt_bytes) is not int or not 0 < owner.max_prompt_bytes <= 65536):
         raise ValueError("Expected an enrolled dynamic isolated reviewer")
     enrollment, roster = owner.enrollment, base.model_roster
@@ -216,7 +276,7 @@ def enroll_foo_dynamic_reviewer(base, publication, owner):
                 or choice.route.roles != frozenset({"review"})):
             return None
         port = FooIndependentReviewer(Adapter(choice.route, owner.read_qualified, owner.project),
-                                      owner.read_sender, owner.read_author, owner.max_prompt_bytes)
+                                      owner.read_sender, owner.read_author, owner.max_prompt_bytes, owner.read_hosted_reviewer)
         return await bind_foo_independent_reviewer(publication, port)(stage, choice, review)
 
     accept = roster.bind_source(EnrolledModelSource(enrollment, owner.project, owner.capabilities, reserve))
@@ -285,6 +345,7 @@ def compose_foo_delivery_release(base, publication, ports):
         base, observe_owner=enrolled, stock_assessment=assessment,
         protected_publisher=publisher,
         native_terminal_port=terminal if terminal is not None else base.native_terminal_port,
+        publication_settlement=ports.publication_only,
         hosted=(*base.hosted, *((adapter.route, reserve) for adapter, reserve in bindings)),
         discovery=NormalProviderDiscovery(
             (*discovery.adapters, *adapters), clock=discovery.clock,
@@ -298,3 +359,16 @@ def compose_foo_delivery_release(base, publication, ports):
             for source in ports.reviewer_sources:
                 prepared = enroll_foo_dynamic_reviewer(prepared, publication, source)
     return prepared
+
+
+def bind_foo_control_scoped_delivery_ports(*, composition, ports):
+    """Adapt protected normal effect owners; retain Review and refill as supplied."""
+    from .handoff_store import require
+    from .stokowski_foo_terminal_owner_site import bind_foo_control_scoped_terminal
+
+    require(type(ports) is FooDeliveryPorts, "foo_control_scoped_delivery_ports")
+    return replace(ports,
+        publisher=(bind_foo_control_scoped_git_publisher(composition=composition, port=ports.publisher)
+                   if ports.publisher is not None else None),
+        terminal=(bind_foo_control_scoped_terminal(composition=composition, port=ports.terminal)
+                  if ports.terminal is not None else None))

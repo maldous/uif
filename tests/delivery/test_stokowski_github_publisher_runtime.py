@@ -375,6 +375,33 @@ class GitHubPublisherRuntimeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "do not bind"):
             await requirements(self._request(workspace, baseline="d" * 40))
 
+    async def test_enrolled_successor_keeps_exact_revision_and_required_checks(self):
+        _root, workspace, _binding = self._fixture()
+        revision = "d" * 40
+        successor = self._source(revision=revision)
+        resolve = AsyncMock(return_value=successor)
+        select = revision_bound_uif_requirements(replace(self._source(), read_revision=resolve))
+        incumbent = await select(self._request(workspace))
+        resolve.assert_not_awaited()
+
+        current = AsyncMock()
+        request = replace(self._request(workspace, baseline=revision), assert_current=current)
+        self.assertEqual(await select(request), incumbent)
+        resolve.assert_awaited_once_with(request)
+        self.assertEqual(current.await_count, 2)
+
+        resolve.return_value = replace(successor, read_revision=resolve)
+        with self.assertRaisesRegex(ValueError, "changed or unbound"):
+            await select(request)
+        resolve.return_value = self._source(revision="e" * 40)
+        with self.assertRaisesRegex(ValueError, "changed or unbound"):
+            await select(request)
+        resolve.return_value = self._source(revision=revision, checks=[
+            {"name": check.name, "app_slug": check.app_slug} for check in incumbent.checks
+        ] + [{"name": "different-check-set", "app_slug": "github-actions"}])
+        with self.assertRaisesRegex(ValueError, "changed or unbound"):
+            await select(request)
+
     async def test_native_handoff_checks_exact_operation_and_live_repository(self):
         _root, workspace, binding = self._fixture()
         current = AsyncMock()

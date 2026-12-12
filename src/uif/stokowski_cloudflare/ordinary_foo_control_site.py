@@ -296,7 +296,7 @@ def verify_control_startup(material):
             'approved_entries': len(envelope['entries'])}
 
 
-def get_inputs(*, assembly, stop):
+def get_inputs(*, assembly, stop, normal_owner=None):
     """Return Control launch inputs from the fixed enrolled Foo host adapter.
 
     The adapter is fixed in the installed package rather than selected by a
@@ -317,4 +317,51 @@ def get_inputs(*, assembly, stop):
         from .author_terminal_lifecycle import build_foo_author_settlement_lane
         binding = replace(binding, author_settlement_ingress=build_foo_author_settlement_lane(
             material=material, transport=binding.transport))
+    if normal_owner is not None:
+        from ..stokowski_foo_normal_owner_configuration import (
+            build_foo_configured_normal_control, read_foo_normal_owner_configuration,
+        )
+        # Provided by the pinned site wrapper, never by host JSON or RPC.
+        optional = {'observe_issue', 'resolve_delivery_policy_pin', 'observe_candidate', 'read_terminal'}
+        retained = {'read_retained_plan', 'pin_retained_plan', 'observe_retained_source'}
+        metadata = {'path', 'sha256', 'clock'}
+        mode = normal_owner.get('publication_only', False) if type(normal_owner) is dict else None
+        require(type(normal_owner) is dict and type(mode) is bool
+                and set(normal_owner) - optional - {'publication_only'} in (
+                    metadata | retained, metadata | {'retained_source_records'})
+                and all(callable(normal_owner[key]) for key in normal_owner.keys() - {
+                    'path', 'sha256', 'retained_source_records', 'publication_only'}),
+                'ordinary_foo_control_normal_owner')
+        config = read_foo_normal_owner_configuration(normal_owner['path'], normal_owner['sha256'])
+        from ..stokowski_foo_normal_control_readers import (
+            bind_fresh_control_issue_reader, bind_foo_stage_policy_head,
+            bind_foo_normal_control_retained_ports,
+        )
+        from ..stokowski_foo_normal_owner_configuration import _site
+        ports = {key: value for key, value in normal_owner.items()
+                 if key not in {'path', 'sha256', 'retained_source_records', 'publication_only'}}
+        if 'retained_source_records' in normal_owner:
+            ports.update(bind_foo_normal_control_retained_ports(
+                material=material, source_records=normal_owner['retained_source_records']))
+        if 'observe_issue' not in ports:
+            ports['observe_issue'] = bind_fresh_control_issue_reader(material=material,
+                read_writable_plan=_site(config, sources.observe_source)['read_writable_plan'])
+        if 'resolve_delivery_policy_pin' not in ports:
+            ports['resolve_delivery_policy_pin'] = bind_foo_stage_policy_head(
+                directory=config.stage_policies, installation_sha256=config.installation_sha256)
+        if 'observe_candidate' not in ports:
+            from ..stokowski_foo_normal_candidate_transport import bind_foo_control_normal_candidate_reader
+            ports['observe_candidate'] = bind_foo_control_normal_candidate_reader(
+                endpoint=material.native_workspace_endpoint, control_uid=material.control_uid,
+                release_sha256=material.release_binding_sha256)
+        if 'read_terminal' not in ports:
+            from ..stokowski_foo_normal_terminal_transport import bind_foo_control_retired_terminal_reader
+            ports['read_terminal'] = bind_foo_control_retired_terminal_reader(
+                endpoint=material.native_workspace_endpoint, control_uid=material.control_uid,
+                release_sha256=material.release_binding_sha256, publication_only=mode)
+        binding = build_foo_configured_normal_control(
+            config=config, assembly=assembly, material=material, binding=binding,
+            observe_source=sources.observe_source, publication_only=mode,
+            **ports,
+        )
     return {'binding': binding}

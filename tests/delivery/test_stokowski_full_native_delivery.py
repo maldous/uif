@@ -537,8 +537,11 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
             project_id=engine_config['project_id'],
             clock=lambda:datetime.now(timezone.utc))
         original_claim=remote.acquire(assignment,first.attempt_id,project='UIF')
+        config_sha=sha256((root/'.git/config').read_bytes()).hexdigest()
+        placement_sha=digest({'path':str(root),'device':info.st_dev,'inode':info.st_ino,
+            'git_config_sha256':config_sha,'prepared_tree_sha256':source.tree})
         admission=WritableNativeAuthorAdmission('UIF',issue.identifier,assignment,root,
-            (info.st_dev,info.st_ino),('proof.md',),'f'*64)
+            (info.st_dev,info.st_ino),('proof.md',),placement_sha)
         delivery=NormalDeliveryGrant(first,'delivery-original',(
             ('investigate',first.attempt_id),('independent-review','review-original'),('publish','publish-original')),
             True,False)
@@ -589,7 +592,6 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
             control_identity=control,installation_sha256=installation)
         self.assertEqual(remote.read_claim('UIF',issue.id,False).lease,original_claim.lease)
         composition=NativeComposition(remote,'/fixture/selected-native')
-        config_sha=sha256((root/'.git/config').read_bytes()).hexdigest()
         template={'project':'UIF','grant_sha256':proof.predecessor_grant_sha256,'assignment':{
             'attempts':[first.attempt_id],'scope_sha256':scope_sha,'source':asdict(source),
             'reconstruction_sha256':assignment.reconstruction_sha256,'git_config_sha256':config_sha,

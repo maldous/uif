@@ -182,15 +182,70 @@ def bind_foo_historical_review(*, historical, installation_sha256, profile_sha25
         prepare=prepare, profile_sha256=profile_sha256)
 
 
-def get_inputs(*, assembly, stop, composition=None):
+def get_inputs(*, assembly, stop, composition=None, observe_delivery_candidate=None,
+               observe_retired_terminal=None, observe_publication_completion=None,
+               custody_evidence=None, selected_normal_workspace=None):
     """Load only fixed, root-pinned Native host material for this assembly."""
     del stop
     require(composition is not None, 'ordinary_foo_native_site_composition')
-    from .ordinary_foo_native_host_binding import _config, load_native_host_binding
+    from .ordinary_foo_native_host_binding import (
+        _config, load_native_host_binding, normal_workspace_reference,
+    )
 
     config = _config()
+    normal_workspace = normal_workspace_reference(config)
+    if selected_normal_workspace is not None:
+        from ..stokowski_foo_normal_owner_configuration import read_foo_normal_owner_configuration
+
+        require(type(selected_normal_workspace) is tuple and len(selected_normal_workspace) == 2
+                and _path(selected_normal_workspace[0]) and
+                pinned_sha(selected_normal_workspace[1])
+                and normal_workspace in (None, selected_normal_workspace),
+                'ordinary_native_normal_workspace_selected_reference')
+        path, pin = selected_normal_workspace
+        selected = read_foo_normal_owner_configuration(path, pin)
+        require(assembly.role == 'native'
+                and (selected.installation_sha256, selected.release_sha256) ==
+                    (assembly.installation_sha256, assembly.release_sha256)
+                and dict(assembly.endpoints).get('workspace-read') == selected.native_workspace_endpoint,
+                'ordinary_native_normal_workspace_selected_scope')
+        normal_workspace = selected_normal_workspace
     material, sources = load_native_host_binding(assembly=assembly, config=config)
     inputs = build_native_inputs(material=material, sources=sources, composition=composition)
+    if normal_workspace is not None:
+        inputs['normal_workspace'] = (*normal_workspace, sources.observe_source)
+    if observe_delivery_candidate is not None:
+        from ..stokowski_foo_normal_candidate_transport import bind_foo_native_normal_candidate_ingress
+        inputs['evidence_ingress'] = bind_foo_native_normal_candidate_ingress(
+            native_uid=material.native_uid, control_uid=material.control_uid,
+            release_sha256=material.release_binding_sha256, observe=observe_delivery_candidate,
+            prior=inputs['evidence_ingress'])
+    if observe_retired_terminal is not None:
+        from ..stokowski_foo_normal_terminal_transport import bind_foo_native_retired_terminal_ingress
+        inputs['evidence_ingress'] = bind_foo_native_retired_terminal_ingress(
+            native_uid=material.native_uid, control_uid=material.control_uid,
+            release_sha256=material.release_binding_sha256, observe=observe_retired_terminal,
+            prior=inputs['evidence_ingress'])
+    if observe_publication_completion is not None:
+        from ..stokowski_foo_normal_terminal_transport import bind_foo_native_retired_terminal_ingress
+        inputs['evidence_ingress'] = bind_foo_native_retired_terminal_ingress(
+            native_uid=material.native_uid, control_uid=material.control_uid,
+            release_sha256=material.release_binding_sha256, observe=observe_publication_completion,
+            prior=inputs['evidence_ingress'], publication_only=True)
+    if custody_evidence is not None:
+        from ..stokowski_foo_normal_git_custody_evidence import bind_native_custody_evidence
+        require(type(custody_evidence) is tuple and len(custody_evidence) == 2
+                and all(callable(port) for port in custody_evidence) and normal_workspace is not None,
+                'ordinary_foo_native_custody_evidence')
+        observe_root, observe_custody = custody_evidence
+        # Custody originates at the enrolled root service, not Control. It
+        # must traverse the root lane, whose fallback is the bounded source
+        # and placement reader, never Control's more privileged evidence API.
+        def root_evidence(peer, raw, record, prior):
+            return bind_native_custody_evidence(
+                native_uid=material.native_uid, release_sha256=material.release_binding_sha256,
+                observe_root_process=observe_root, observe=observe_custody, prior=prior)(peer, raw, record)
+        inputs['root_publisher_evidence'] = root_evidence
     if assembly.schema in ('uif.ordinary-role-assembly/5',
                            'uif.ordinary-role-assembly/6'):
         from .ordinary_foo_native_pool import bind_foo_native_pool

@@ -75,7 +75,8 @@ class ControlAuthorLaneTest(unittest.TestCase):
         binding = SimpleNamespace(
             control_uid=983, native_uid=1000, reviewer_uid=883, release_binding_sha256="a" * 64,
             installation_sha256="b" * 64, assess_wake_ingress=Mock(), review_ready_ingress=Mock(),
-            author_settlement_ingress=Mock(), completion_ingress=Mock(), recovery_tick=Mock())
+            author_settlement_ingress=Mock(), completion_ingress=Mock(), recovery_tick=Mock(),
+            normal_admission_mount=None)
         assembly = EnrolledAssembly("control", 983, 975, "a" * 64, "b" * 64, paths,
                                     AUTHOR_SETTLEMENT_SCHEMA, tuple(ports.items()))
         with patch.object(control, "build_control_admission", return_value=Mock()) as build:

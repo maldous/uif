@@ -49,6 +49,130 @@ def selected_site(launcher):
     return found[0]
 
 
+def rebind_selected_author_site(text, *, predecessor, predecessor_sha256,
+                                successor, successor_sha256):
+    """Select one pinned Author site without changing incumbent bytes."""
+    pattern = r"ordinary_author_runtime_site[.][a-z0-9_-]+[.]py"
+    if (not all(type(v) is str and re.fullmatch(pattern, v) for v in (predecessor, successor))
+            or predecessor == successor
+            or not all(type(v) is str and re.fullmatch(r"[0-9a-f]{64}", v)
+                       for v in (predecessor_sha256, successor_sha256))):
+        raise ValueError("Expected distinct pinned Author site basenames")
+    tree = ast.parse(text)
+    def assigned(name):
+        return [node.value for node in ast.walk(tree) if isinstance(node, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id == name for t in node.targets)]
+    pins = assigned("_author_site_pin")
+    sites = assigned("_author_site")
+    if (len(pins) != 1 or not isinstance(pins[0], ast.Constant) or pins[0].value != predecessor_sha256
+            or len(sites) != 1 or not isinstance(sites[0], ast.Call)):
+        raise ValueError("Selected Author owner does not match the recorded predecessor")
+    site = sites[0]
+    if (not isinstance(site.func, ast.Name) or site.func.id != "_module_bytes"
+            or site.keywords or len(site.args) != 2
+            or not isinstance(site.args[0], ast.Constant) or site.args[0].value != predecessor
+            or not isinstance(site.args[1], ast.Name) or site.args[1].id != "_author_site_pin"):
+        raise ValueError("Unknown selected Author module load")
+    load_span = ast.get_source_segment(text, site)
+    text = once(text, "_author_site_pin = " + ast.get_source_segment(text, pins[0]),
+                "_author_site_pin = " + repr(successor_sha256))
+    return once(text, load_span,
+                "_module_bytes(" + repr(successor) + ", _author_site_pin)")
+
+
+def rebind_selected_native_role(text, *, predecessor, predecessor_sha256,
+                                successor, successor_sha256):
+    """Swap the independently reviewed Native site while preserving its role manifest."""
+    for path, pin in ((predecessor, predecessor_sha256), (successor, successor_sha256)):
+        if (type(path) is not str or not re.fullmatch(r'/[A-Za-z0-9_./-]+[.]py', path)
+                or '..' in Path(path).parts or type(pin) is not str
+                or not re.fullmatch(r'[0-9a-f]{64}', pin)):
+            raise ValueError('Expected exact Native site path and pin')
+    if predecessor == successor:
+        raise ValueError('Successor Native site must not overwrite its predecessor')
+    calls = [node for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Call)
+             and isinstance(node.func, ast.Name) and node.func.id == 'serve_selected_native_role']
+    if len(calls) != 1:
+        raise ValueError('Expected one selected Native role call')
+    call = calls[0]
+    packed = [kv.value for kv in call.keywords if kv.arg is None]
+    if call.args or len(packed) != 1 or len(call.keywords) != 2 or not isinstance(packed[0], ast.Dict):
+        raise ValueError('Unknown selected Native role call')
+    data = ast.literal_eval(packed[0])
+    if (type(data) is not dict or set(data) != {
+            'manifest', 'manifest_sha256', 'site', 'site_sha256', 'recovery_interval'}
+            or len(packed[0].keys) != len(data)
+            or (data['site'], data['site_sha256']) != (predecessor, predecessor_sha256)):
+        raise ValueError('Selected Native owner does not match the recorded predecessor')
+    span = ast.get_source_segment(text, packed[0])
+    data.update(site=successor, site_sha256=successor_sha256)
+    return once(text, span, repr(data))
+
+
+def replace_selected_canary_filter(text, *, project, ready_aliases, selection_module_sha256):
+    """Replace only the known outer tracker filter in the pinned predecessor."""
+    from uuid import UUID
+    if (not re.fullmatch(r'[a-f0-9]{64}', selection_module_sha256)
+            or project != 'UIF' or type(ready_aliases) is not tuple
+            or any(type(alias) is not str or not alias or alias != alias.strip() for alias in ready_aliases)):
+        raise ValueError("Expected commissioned normal intake selection")
+    tree = ast.parse(text)
+    def known(nodes):
+        if len(nodes) != 5:
+            return False
+        a, b, c, d, _ = map(ast.unparse, nodes)
+        return (a == "import stokowski.linear as _CanaryLinear"
+            and re.fullmatch(r"_scope_path = Path\('/[a-zA-Z0-9_./-]+/stokowski_native_intake_scope[.]py'\)", b)
+            and re.fullmatch(r"if _CHash[.]sha256\(_CRaw\(_scope_path, 131072\)\)[.]hexdigest\(\) != '[a-f0-9]{64}':\n    raise ValueError\('Canary Native stage-scope module differs'\)", c)
+            and d == "from uif.stokowski_native_intake_scope import install_native_intake_scope as _CanaryScope"
+            and isinstance(nodes[-1], ast.Expr) and isinstance(nodes[-1].value, ast.Call)
+            and isinstance(nodes[-1].value.func, ast.Name) and nodes[-1].value.func.id == "_CanaryScope")
+    blocks = [node.body[i:i+5] for node in ast.walk(tree) if isinstance(node, ast.With)
+              for i in range(len(node.body)) if known(node.body[i:i+5])]
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+             and isinstance(node.func, ast.Name) and node.func.id == "_CanaryScope"]
+    if len(blocks) != 1 or len(calls) != 1:
+        raise ValueError("Expected exactly one known selected canary intake block")
+    call = calls[0]
+    details = {kw.arg: ast.literal_eval(kw.value) for kw in call.keywords}
+    if ([ast.unparse(arg) for arg in call.args] != ["orchestrator", "_CanaryLinear"]
+            or len(call.keywords) != 2 or set(details) != {"project", "issues"}
+            or details["project"] != project or type(details["issues"]) is not tuple
+            or not details["issues"] or any(type(k) is not str or str(UUID(k)) != k for k in details["issues"])):
+        raise ValueError("Unexpected selected canary intake arguments")
+    first, last = blocks[0][0], blocks[0][-1]
+    lines = text.splitlines(keepends=True)
+    indent = " " * first.col_offset
+    lines[first.lineno - 1:last.end_lineno] = [
+        indent + "from uif.stokowski_foo_issue_selection import preserve_foo_startup_custody\n",
+        indent + f"preserve_foo_startup_custody(orchestrator, {project!r})\n",
+    ]
+    text = "".join(lines)
+    config = [node for node in ast.walk(ast.parse(text)) if isinstance(node, ast.Call)
+              and isinstance(node.func, ast.Name) and node.func.id == "configure"
+              and any(kw.arg == "ordinary_owner_admission" for kw in node.keywords)]
+    if len(config) != 1 or any(kw.arg == "fresh_issue_selection" for kw in config[0].keywords):
+        raise ValueError("Unknown selected Native admission configure call")
+    node = config[0]
+    before = ast.get_source_segment(text, node)
+    source_path = ast.literal_eval(blocks[0][1].value.args[0])
+    source_path = str(Path(source_path).with_name("stokowski_foo_issue_selection.py"))
+    pad = " " * node.col_offset
+    preface = (
+        f"_fresh_intake_source = Path({source_path!r})\n{pad}"
+        f"if _CHash.sha256(_CRaw(_fresh_intake_source, 131072)).hexdigest() != {selection_module_sha256!r}:\n"
+        f"{pad}    raise ValueError('Selected Native intake module differs')\n{pad}"
+        "from uif.stokowski_foo_issue_selection import FooFreshIssueSelection\n"
+        f"{pad}"
+    )
+    after = before[:-1].rstrip().rstrip(',') + (
+        f", fresh_issue_selection=FooFreshIssueSelection({project!r}, {ready_aliases!r}))"
+    )
+    result = once(text, before, preface + after)
+    compile(result, '<normal native intake selection>', 'exec')
+    return result
+
+
 def _rebind_adapter(text, relative, prior, successor):
     """Update only recognized explicit adapter assertions, never arbitrary literals."""
     name = Path(relative).stem
@@ -58,6 +182,9 @@ def _rebind_adapter(text, relative, prior, successor):
         text = once(text, anchor, f'("{name}", {successor!r})')
         if name == 'launcher':
             text = once(text, f'!= "{prior}"):', f'!= "{successor}"):')
+    if relative == 'stokowski_foo_author_runtime.py' and prior in text:
+        anchor = f'if _CHash.sha256(_CRaw(_bridge_path, 131072)).hexdigest() != {prior!r}:'
+        text = once(text, anchor, anchor.replace(prior, successor))
     # Refuse a remaining known preimage rather than silently bypass its assertion.
     if prior != successor and prior in text:
         raise ValueError('Unresolved launcher protection pin for ' + relative)
@@ -156,9 +283,80 @@ def metadata(path):
     return {'uid':info.st_uid,'gid':info.st_gid,'mode':stat.S_IMODE(info.st_mode),'acl':acl}
 
 
+def _delivery_owner_loader(owner):
+    return f'''    # Selected independent delivery owner; no account/credential is invented.
+    from hashlib import sha256 as _DeliveryHash
+    from uif.stokowski_foo_delivery_site import FooDeliveryPorts as _FooDeliveryPorts
+    _delivery_source = {owner!r}
+    if _DeliveryHash(_delivery_source).hexdigest() != {digest(owner)!r}:
+        raise ValueError("Enrolled delivery owner source pin changed")
+    _delivery_owner = {{"__name__": "_uif_enrolled_delivery_owner"}}
+    exec(compile(_delivery_source, "<enrolled Foo delivery owner>", "exec"), _delivery_owner)
+    _delivery_ports = _delivery_owner["build_foo_delivery_ports"](
+        composition=composition, orchestration=orchestrator, publication=publication, release=release)
+    if type(_delivery_ports) is not _FooDeliveryPorts:
+        raise ValueError("Enrolled delivery owner returned invalid typed ports")
+    release = replace(release, delivery_ports=_delivery_ports)
+'''
+
+
+def bind_delivery_owner(site, owner):
+    """Replace the exact previous generated loader instead of running two owners."""
+    source = site.decode()
+    assignments = [node for node in ast.walk(ast.parse(source))
+                   if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)
+                   and node.id == "_delivery_source"]
+    anchor = '    if author_runtime is None:\n'
+    replacement = _delivery_owner_loader(owner)
+    if not assignments:
+        return once(source, anchor, replacement + anchor).encode()
+    match = re.findall(r"^    _delivery_source = (.+)$", source, re.MULTILINE)
+    if len(assignments) != 1 or len(match) != 1:
+        raise ValueError("Unknown incumbent delivery owner loader")
+    old_owner = ast.literal_eval(match[0])
+    if type(old_owner) is not bytes:
+        raise ValueError("Unknown incumbent delivery owner loader")
+    return once(source, _delivery_owner_loader(old_owner) + anchor,
+                replacement + anchor).encode()
+
+
+def replace_selected_delivery_mount_guard(text):
+    """Replace the known selected guard, not the underlying owner checks."""
+    name = "_require_normal_canary_mounts"
+    selected = [node for node in ast.walk(ast.parse(text)) if isinstance(node, ast.FunctionDef)
+                and node.name == name]
+    if not selected:
+        return text
+    if len(selected) != 1:
+        raise ValueError("Ambiguous selected delivery mount guard")
+    node = selected[0]
+    body = ast.get_source_segment(text, node)
+    if ('"_uif_canary_delivery_mount"' not in body or 'ProtectedNativeTerminalPort' not in body
+            or '"_roster_mounted"' not in body or 'normal_delivery_ready' not in body):
+        raise ValueError("Unknown selected delivery mount guard")
+    old = ("    " + body + "\n    " + name + "()\n"
+           '    print("UIF normal canary required Author and delivery hooks registered; provider admission still uses live observations", flush=True)')
+    new = (
+        '    from uif.stokowski_foo_normal_startup import FooNormalLauncherHooks\n'
+        '    if _author_runtime is None or getattr(_author_runtime, "_roster_mounted", False) is not True:\n'
+        '        raise ValueError("Required normal Author roster did not mount; intake is closed")\n'
+        '    for _required in ("author_admission", "bind_author_dispatch", "settle_author_dispatch",\n'
+        '                      "continue_author_dispatch", "normal_delivery_ready"):\n'
+        '        if not callable(_author_options.get(_required)):\n'
+        '            raise ValueError("Required normal Author hook is absent; intake is closed")\n'
+        '    _normal_launcher = getattr(_RemoteComposition, "_foo_configured_normal_launcher", None)\n'
+        '    if type(_normal_launcher) is not FooNormalLauncherHooks:\n'
+        '        raise ValueError("Required normal delivery owner did not mount; intake is closed")\n'
+        '    _normal_launcher.verify_startup_hooks(_RemoteComposition)\n'
+        '    print("UIF normal Author, Review, Publish and refill hooks registered", flush=True)'
+    )
+    return once(text, old, new)
+
+
 def render(launcher, selection, predecessor_site, successor_site, *, site_name,
            modules=None, stock_scope=None, policies=None, metadata_by_target=None, normal_with_assess=False,
-           delivery_owner_source=None, delivery_owner_sha256=None, project_scope=None, preconfigured=False):
+           delivery_owner_source=None, delivery_owner_sha256=None, project_scope=None, preconfigured=False,
+           shared_openrouter_review_owner=False, normal_intake=None, native_site=None, author_site=None):
     """Return immutable forward/rollback members plus per-effect hashes.
 
     modules maps package-relative filenames to (installed bytes or None, successor).
@@ -185,8 +383,19 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
                           + repr(digest(successor_site)) + ")", text)
     if count != 1:
         raise ValueError('Unknown selected Assess expression')
-    if type(preconfigured) is not bool:
+    if (type(preconfigured) is not bool or type(shared_openrouter_review_owner) is not bool
+            or shared_openrouter_review_owner and not preconfigured):
         raise ValueError('Explicit selected-site mode required')
+    if shared_openrouter_review_owner:
+        from uif.stokowski_assessment_site_release import bind_shared_openrouter_review_owner
+        previous_site_pin = digest(successor_site)
+        successor_site = bind_shared_openrouter_review_owner(successor_site)
+        text = once(text, repr(previous_site_pin), repr(digest(successor_site)))
+        # Reuse the already authenticated lineage module, rather than another
+        # pinned descriptor literal or a digest derived from the read bytes.
+        before = '        _enrolled = _site["install_assessment"](\n'
+        text = once(text, before, '        _assessment_options["review_owner"] = (\n'
+                    '            _lineage["REVIEW_CONFIG"], _lineage["REVIEW_CONFIG_DIGEST"])\n' + before)
     identity=project_scope if project_scope is not None else stock_scope
     if preconfigured:
         selected_identity=selected_scopes(text)
@@ -221,8 +430,15 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
     if type(normal_with_assess) is not bool:
         raise ValueError('Explicit normal lifecycle selection required')
     if normal_with_assess:
-        text=once(text,'**_launch_options, assess_only=True, **_author_options,',
-                  '**_launch_options, assess_only=False, allow_assess_admission=True, **_author_options,')
+        assess_anchor = '**_launch_options, assess_only=True, **_author_options,'
+        normal_anchor = '**_launch_options, assess_only=False, allow_assess_admission=True, **_author_options,'
+        anchors = (text.count(assess_anchor), text.count(normal_anchor))
+        if anchors == (1, 0):
+            text = once(text, assess_anchor, normal_anchor)
+        elif not (preconfigured and anchors == (0, 1)):
+            raise ValueError('Selected launcher has an unknown or ambiguous release anchor')
+        # The selected layout may already use the normal lifecycle. Preserve
+        # it verbatim; this does not replace an incumbent canary intake scope.
     if policies is not None:
         declarations=stage_declarations(policies)
         before='        _enrolled = _site["install_assessment"](\n'
@@ -230,6 +446,16 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
                           for name,p in sorted(declarations.items()))
         text=once(text,before,'        from uif.stokowski_native_provider_runner import NativeStagePolicy as _StagePolicy\n'
                   +'        _assessment_options["native_stage_policies"] = {'+mapping+'}\n'+before)
+    if normal_intake is not None:
+        if (not preconfigured or not normal_with_assess or delivery_owner_source is None
+                or type(normal_intake) is not dict or set(normal_intake) != {"project", "ready_aliases"}
+                or type(normal_intake["ready_aliases"]) is not list
+                or not {"stokowski_cloudflare/launcher.py", "stokowski_foo_issue_selection.py"} <= modules.keys()):
+            raise ValueError("Normal intake requires reviewed delivery owner and paired Native source")
+        text = replace_selected_canary_filter(text, project=normal_intake["project"],
+                                              ready_aliases=tuple(normal_intake["ready_aliases"]),
+                                              selection_module_sha256=digest(modules["stokowski_foo_issue_selection.py"][1]))
+        text = replace_selected_delivery_mount_guard(text)
     output = {}
     effects = []
     stage = record['stage']
@@ -241,8 +467,8 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
         if before is not None:
             output['rollback/' + key] = before
         prior_meta=metadata_by_target.get(target) if before is not None else None
-        next_meta=prior_meta if before is not None else {'uid':0,'gid':1000 if key.startswith('assess/') else 0,
-                                                       'mode':0o440 if key.startswith('assess/') else 0o444,'acl':None}
+        next_meta=prior_meta if before is not None else {'uid':0,'gid':1000 if key.startswith(('assess/', 'author/')) else 0,
+                                                       'mode':0o440 if key.startswith(('assess/', 'author/')) else 0o444,'acl':None}
         effects.append({'member': key, 'target': target, 'before_metadata':prior_meta,'after_metadata':next_meta,
                         'before_sha256': digest(before) if before is not None else None,
                         'after_sha256': digest(after), 'rollback': 'restore-preimage' if before is not None else 'restore-verified-absence'})
@@ -255,6 +481,33 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
         if before is not None and before != after:
             text = _rebind_adapter(text, relative, digest(before), digest(after))
         member('package/' + relative, stage + '/venv/lib/python3.12/site-packages/uif/' + relative, before, after)
+    if native_site is not None:
+        if (not preconfigured or not normal_with_assess or type(native_site) is not dict
+                or set(native_site) != {'predecessor', 'predecessor_bytes', 'successor', 'successor_bytes'}
+                or type(native_site['predecessor_bytes']) is not bytes
+                or type(native_site['successor_bytes']) is not bytes):
+            raise ValueError('Expected paired Native site artifacts')
+        prior, next_site = native_site['predecessor_bytes'], native_site['successor_bytes']
+        compile(next_site, native_site['successor'], 'exec')
+        text = rebind_selected_native_role(text,
+            predecessor=native_site['predecessor'], predecessor_sha256=digest(prior),
+            successor=native_site['successor'], successor_sha256=digest(next_site))
+        member('native/selected-site.py', native_site['successor'], None, next_site)
+        output['rollback/selected-native-predecessor.py'] = prior
+    if author_site is not None:
+        if (not preconfigured or not normal_with_assess or type(author_site) is not dict
+                or set(author_site) != {'predecessor', 'predecessor_bytes', 'successor', 'successor_bytes'}
+                or not all(type(author_site[key]) is bytes and 0 < len(author_site[key]) <= 131072
+                           for key in ('predecessor_bytes', 'successor_bytes'))):
+            raise ValueError('Expected paired Author site artifacts')
+        previous, following = (author_site[key] for key in ('predecessor_bytes','successor_bytes'))
+        basename = author_site['successor']
+        text = rebind_selected_author_site(text, predecessor=author_site['predecessor'],
+            predecessor_sha256=digest(previous), successor=basename, successor_sha256=digest(following))
+        compile(following, basename, 'exec')
+        member('author/' + basename, '/opt/uif-stokowski/uif1359-local-maintenance-7d054c2/' + basename,
+               None, following)
+        output['rollback/selected-author-predecessor.py'] = previous
     compile(text, 'launch.py', 'exec')
     if (delivery_owner_source is None)!=(delivery_owner_sha256 is None):
         raise ValueError('Both independent delivery owner source and pin required')
@@ -268,23 +521,10 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
         if len(factories)!=1:
             raise ValueError('Expected one enrolled delivery owner factory')
         before='    if author_runtime is None:\n'
-        loader=f'''    # Selected independent delivery owner; no account/credential is invented.
-    from hashlib import sha256 as _DeliveryHash
-    from uif.stokowski_foo_delivery_site import FooDeliveryPorts as _FooDeliveryPorts
-    _delivery_source = {delivery_owner_source!r}
-    if _DeliveryHash(_delivery_source).hexdigest() != {delivery_owner_sha256!r}:
-        raise ValueError("Enrolled delivery owner source pin changed")
-    _delivery_owner = {{"__name__": "_uif_enrolled_delivery_owner"}}
-    exec(compile(_delivery_source, "<enrolled Foo delivery owner>", "exec"), _delivery_owner)
-    _delivery_ports = _delivery_owner["build_foo_delivery_ports"](
-        composition=composition, orchestration=orchestrator, publication=publication, release=release)
-    if type(_delivery_ports) is not _FooDeliveryPorts:
-        raise ValueError("Enrolled delivery owner returned invalid typed ports")
-    release = replace(release, delivery_ports=_delivery_ports)
-'''
-        successor_site=once(successor_site.decode(),before,loader+before).encode()
+        previous_site_pin = digest(successor_site)
+        successor_site = bind_delivery_owner(successor_site, delivery_owner_source)
         # The outer selected load is bound to the final complete owner site.
-        text=once(text,repr(digest(successor_site.replace(loader.encode(),b'',1))),repr(digest(successor_site)))
+        text = once(text, repr(previous_site_pin), repr(digest(successor_site)))
     compile(successor_site, site_name, 'exec')
     result = text.encode()
     selected = dict(record, launcher_sha256=digest(result))
@@ -298,12 +538,16 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
                 'selected_site_predecessor': {'name': prior_name, 'sha256': prior_pin},
                 'stock_scope': ('preserved-selected-scope' if preconfigured else 'existing-pinned-scope' if stock_scope is not None else 'route-held-missing-independent-scope'),
                 'preconfigured_selected_site':preconfigured,
+                'shared_openrouter_review_owner':shared_openrouter_review_owner,
                 'normal_with_assess':normal_with_assess,
                 'release_kind':'normal-target' if normal_with_assess else 'paused-assess-incremental',
                 'full_delivery_ready':False,
+                 'normal_intake_configured': normal_intake is not None,
                 'missing_legitimate_owners':((['writable-author-owner-site'] if '_author_site_pin = None' in text else [])
                     + (['independent-delivery-owner-package'] if delivery_owner_source is None else [])) if normal_with_assess else [],
                 'delivery_owner_sha256':delivery_owner_sha256,
+                'native_site_sha256': digest(native_site['successor_bytes']) if native_site else None,
+                'author_site_sha256': digest(author_site['successor_bytes']) if author_site else None,
                 'stage_declarations_sha256': digest(json.dumps(policies,sort_keys=True,separators=(',', ':')).encode()) if policies is not None else None,
                 'project_scope_sha256': digest(json.dumps(identity, sort_keys=True, separators=(',', ':')).encode()) if identity is not None else None,
                 'stock_scope_sha256': digest(json.dumps(stock_scope, sort_keys=True, separators=(',', ':')).encode()) if stock_scope is not None else None,
@@ -349,10 +593,30 @@ def main():
     target_paths=[Path(cfg['launcher']['path']),Path(cfg['selection']['path'])]
     target_paths.extend(Path(e['target']) for e in cfg.get('modules',[]) if e.get('installed') is not None)
     metadata_by_target={str(p):metadata(p) for p in target_paths}
+    native_site = None
+    if 'native_site' in cfg:
+        prior_native, next_native = (cfg['native_site'][key] for key in ('predecessor', 'successor'))
+        target = Path(cfg['native_site']['target'])
+        if target.exists() or target.is_symlink():
+            raise ValueError('Native site successor target already exists')
+        native_site = dict(predecessor=prior_native['path'], predecessor_bytes=pinned(**prior_native),
+                           successor=str(target), successor_bytes=pinned(**next_native))
+    author_site = None
+    if 'author_site' in cfg:
+        previous, following = (cfg['author_site'][key] for key in ('predecessor', 'successor'))
+        target = Path(cfg['author_site']['target'])
+        maintenance = Path('/opt/uif-stokowski/uif1359-local-maintenance-7d054c2')
+        if (target.parent != maintenance or Path(previous['path']).parent != maintenance
+                or target.exists() or target.is_symlink()):
+            raise ValueError('Author successor must be absent in the selected maintenance directory')
+        author_site = dict(predecessor=Path(previous['path']).name, predecessor_bytes=pinned(**previous),
+                           successor=target.name, successor_bytes=pinned(**following))
     out = render(inputs['launcher'], inputs['selection'], inputs['assess_predecessor'], successor_site,
                  site_name=cfg.get('site_name', 'ordinary_assessment_site.normal-v10.py' if preconfigured else 'ordinary_assessment_site.optional-v9.py'), modules=modules, stock_scope=scope,
                  policies=policies,metadata_by_target=metadata_by_target,normal_with_assess=cfg.get('normal_with_assess',False),
-                 delivery_owner_source=delivery_source,delivery_owner_sha256=digest(delivery_source) if delivery_source is not None else None,project_scope=project_scope,preconfigured=preconfigured)
+                 delivery_owner_source=delivery_source,delivery_owner_sha256=digest(delivery_source) if delivery_source is not None else None,project_scope=project_scope,preconfigured=preconfigured,
+                 shared_openrouter_review_owner=cfg.get('shared_openrouter_review_owner',False),
+                 normal_intake=cfg.get('normal_intake'),native_site=native_site,author_site=author_site)
     # Create-only private stage, never writes the source/target paths.
     args.output.mkdir(mode=0o700)
     for relative, raw in out.items():

@@ -7,6 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .native_model_adapter import Unavailable
+from .handoff_store import digest
 
 _FIELD = "uif1359_trial_original"
 ORDINARY_FIELD = "uif1359_ordinary_author_original"
@@ -38,12 +39,42 @@ def retain_trial_original(orchestrator, publication, *, issue_id, workspace, sco
                             field=ORDINARY_FIELD if ordinary else _FIELD)
 
 
-def retain_dynamic_ordinary_original(orchestrator, publication, binding):
+def retain_dynamic_ordinary_original(orchestrator, publication, binding, *, read_retired_original=None):
     """Consume only the scoped selection inherited by the Native worker."""
-    _retain_author_original(orchestrator, publication, binding, field=ORDINARY_FIELD, dynamic=True)
+    # Several independently enrolled author types share the same Core record.
+    # Compose their selectors once, rather than nesting writers for one field.
+    current = orchestrator.Orchestrator._save_settlement
+    selectors = getattr(current, '_uif_ordinary_original_selectors', None)
+    if read_retired_original is not None and not callable(read_retired_original):
+        raise ValueError('Expected an enrolled ordinary predecessor reader')
+    if selectors is not None:
+        selectors.append(binding)
+        readers = getattr(current, '_uif_ordinary_retirement_readers', None)
+        if read_retired_original is not None:
+            if readers is None:raise ValueError('Ordinary original wrapper edition differs')
+            readers.append(read_retired_original)
+        return
+    selectors = [binding]
+    readers = [] if read_retired_original is None else [read_retired_original]
+    def selected(owner, issue, record):
+        rows = [row for reader in selectors if (row := reader(owner, issue, record)) is not None]
+        exact = [row for row in rows if row[2] is not None and row[3] is not None]
+        if exact:
+            if any(row != exact[0] for row in exact):
+                raise Unavailable('Ordinary author original has conflicting enrolled owners')
+            return exact[0]
+        return rows[0] if rows else None
+    def retired(owner, issue, record):
+        rows = [row for reader in readers if (row := reader(owner, issue, record)) is not None]
+        if rows and any(row != rows[0] for row in rows):
+            raise Unavailable('Ordinary predecessor has conflicting enrolled readback')
+        return rows[0] if rows else None
+    _retain_author_original(orchestrator, publication, selected, field=ORDINARY_FIELD, dynamic=True, read_retired_original=retired)
+    orchestrator.Orchestrator._save_settlement._uif_ordinary_original_selectors = selectors
+    orchestrator.Orchestrator._save_settlement._uif_ordinary_retirement_readers = readers
 
 
-def _retain_author_original(orchestrator, publication, binding, *, field, dynamic=False):
+def _retain_author_original(orchestrator, publication, binding, *, field, dynamic=False, read_retired_original=None):
     native_save = orchestrator.Orchestrator._save_settlement
 
     @wraps(native_save)
@@ -63,6 +94,12 @@ def _retain_author_original(orchestrator, publication, binding, *, field, dynami
         elif field in record:
             raise Unavailable("Native trial original lacks its owning preimage")
 
+        history_key = 'uif1359_ordinary_author_handoffs'
+        history = prior.get(history_key, [])
+        if history:
+            if field != ORDINARY_FIELD or type(history) is not list or record.get(history_key, history) != history:
+                raise Unavailable('Ordinary predecessor history changed')
+            record[history_key] = history
         intent = record.get("provider_intent")
         if (
             record.get("state") == "investigate"
@@ -82,17 +119,36 @@ def _retain_author_original(orchestrator, publication, binding, *, field, dynami
             if original is None:
                 original = {**identity, "disposition": "unresolved"}
             elif any(original.get(key) != value for key, value in identity.items()):
-                if (
-                    any(original.get(key) != identity[key] for key in
-                        ("issue_id", "identifier", "workspace", "scope"))
-                    or not permits_author_retry(original, identity["run"], identity["attempt"],
-                                                intent.get("invocation"))
-                ):
+                if any(original.get(key) != identity[key] for key in
+                       ("issue_id", "identifier", "workspace", "scope")):
                     raise Unavailable("Native trial author original differs")
-                prior_attempts = original.get("not_invoked", [])
-                previous = {key: value for key, value in original.items() if key != "not_invoked"}
-                original = {**identity, "disposition": "unresolved",
-                            "not_invoked": [*prior_attempts, previous]}
+                if permits_author_retry(original, identity["run"], identity["attempt"], intent.get("invocation")):
+                    prior_attempts = original.get("not_invoked", [])
+                    previous = {key: value for key, value in original.items() if key != "not_invoked"}
+                    original = {**identity, "disposition": "unresolved",
+                                "not_invoked": [*prior_attempts, previous]}
+                else:
+                    # New authority after an independently declined real send is
+                    # a handoff, never a claim that the old send did not happen.
+                    retired = (read_retired_original(owner, issue, record)
+                               if dynamic and field == ORDINARY_FIELD and read_retired_original is not None else None)
+                    marker = retired.get('native_author_decline_retirement') if type(retired) is dict else None
+                    if (type(marker) is not dict or retired.get(field) != original
+                            or retired.get('phase') != 'complete'
+                            or marker.get('disposition') != 'operator-declined-after-send'
+                            or marker.get('provider_outcome') != 'unknown'
+                            or original.get('disposition') != 'unresolved'
+                            or retired.get('provider_intent') != original.get('intent')
+                            or retired.get('provider_receipt') is not None
+                            or retired.get('scope_sha256') != scope
+                            or retired.get('issue_id') != issue_id
+                            or retired.get('identifier') != issue.identifier):
+                        raise Unavailable("Native trial author original differs")
+                    handoff = {'schema':'uif.native-ordinary-authority-handoff/1',
+                        'predecessor_original':original,'retired_frame_sha256':digest(retired),
+                        'retirement':marker,'successor_identity':identity}
+                    record[history_key] = [*history, handoff]
+                    original = {**identity, 'disposition':'unresolved'}
             receipt = record.get("provider_receipt")
             if (record.get("phase") == "complete" and record.get("provider_outcome") == "not-invoked"
                     and receipt is None and original["disposition"] == "unresolved"):

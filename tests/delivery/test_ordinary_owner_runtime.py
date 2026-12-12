@@ -87,6 +87,39 @@ class OrdinaryOwnerRuntimeTest(unittest.TestCase):
             runtime.bind_reconciling_admission(**args)
         self.assertIsNone(ingress.call_args.kwargs['batch_consume'])
 
+    def test_enrolled_writable_admission_does_not_reenter_legacy_provisioning(self):
+        from dataclasses import replace
+        from uif.stokowski_cloudflare.ordinary_admission_evidence import OrdinaryAdmissionEvidence
+        from test_stokowski_scoped_author_launcher import ScopedAuthorLauncherTests
+
+        fixture = ScopedAuthorLauncherTests()
+        fixture.addCleanup = self.addCleanup
+        fixture.setUp()
+        decision = fixture.author
+        from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+        hint = OrdinaryAdmissionCandidate(decision.project, decision.assignment.scope.key.issue_id,
+                                 decision.assignment.scope_sha256)
+        prepared = Mock(return_value=decision)
+        evidence = OrdinaryAdmissionEvidence(authorization=Mock(), observe_issue=Mock(),
+            observe_source=Mock(), observe_workspace=Mock())
+        with patch.object(runtime, 'owner_ingress') as ingress, patch(
+            'uif.stokowski_cloudflare.ordinary_admission_reconcile.reconcile_ordinary_admission'
+        ) as legacy:
+            runtime.bind_reconciling_admission(release_binding_sha256=self.release, native_uid=1000,
+                evidence=evidence, observe_workspace=Mock(), prepare_workspace=Mock(),
+                workspace_roots={decision.project: decision.workspace.parent},
+                identity=Mock(), transport=Mock(), control_identity=Mock(),
+                installation_sha256='5' * 64, publish_owner=Mock(), prepare_candidate=prepared)
+            receive = ingress.call_args.kwargs['receive']
+            self.assertIs(receive(hint), decision)
+            prepared.return_value = replace(decision, issue_identifier='other')
+            with self.assertRaisesRegex(Hold, 'ordinary_standing_writable_original_scope'):
+                receive(hint)
+            legacy.assert_not_called()
+            prepared.return_value = None
+            self.assertIs(receive(hint), legacy.return_value)
+            legacy.assert_called_once()
+
     def test_commissioned_review_connects_authenticated_observer_not_native_ack(self):
         prefix = 'uif.stokowski_cloudflare.'
         received, observe = Mock(), Mock()

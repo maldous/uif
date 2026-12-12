@@ -8,6 +8,7 @@ import re
 
 from uif.effect_authority import pinned_sha
 from uif.handoff_store import Hold, digest, require
+from uif.stokowski_foo_issue_selection import FooFreshIssueSelection
 from uif.stokowski_cloudflare.ordinary_owner_runtime import render_native_client_member
 from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 from uif.stokowski_cloudflare.remote_authority import protected_record
@@ -25,7 +26,7 @@ def _endpoint(entry):
 def render(path, *, expected_sha256):
     """Only render a pinned reviewed record; do not install, probe, or assume authority."""
     entry = protected_record(path)
-    require(type(entry) is dict and entry.keys() - {'candidate_batch'} == {
+    require(type(entry) is dict and entry.keys() - {'candidate_batch', 'fresh_issue_selection'} == {
         'schema', 'unit', 'stage', 'source_head', 'source_tree', 'roster_sha256',
         'admission', 'completion', 'reviewer',
     } and entry['schema'] == _SCHEMA and digest(entry) == pinned_sha(expected_sha256),
@@ -34,10 +35,16 @@ def render(path, *, expected_sha256):
     require(all(type(entry[k]) is str and re.fullmatch('[a-f0-9]{40}', entry[k])
                 for k in ('source_head','source_tree')), 'ordinary_client_source')
     pinned_sha(entry['roster_sha256'])
+    selection = None
+    if 'fresh_issue_selection' in entry:
+        value = entry['fresh_issue_selection']
+        require(type(value) is dict and value.keys() == {'project', 'ready_aliases'}
+                and type(value['ready_aliases']) is list, 'ordinary_client_binding_fresh_selection')
+        selection = FooFreshIssueSelection(value['project'], tuple(value['ready_aliases']))
     member = render_native_client_member(unit=entry['unit'], stage=entry['stage'],
         release_binding_sha256=expected_sha256, admission=_endpoint(entry['admission']),
         completion=_endpoint(entry['completion']), reviewer=_endpoint(entry['reviewer']),
-        candidate_batch=entry.get('candidate_batch', False))
+        candidate_batch=entry.get('candidate_batch', False), fresh_issue_selection=selection)
     return member, dict(binding_sha256=expected_sha256, client_member_sha256=sha256(member).hexdigest(),
                         source_head=entry['source_head'], stage=entry['stage'], configured_not_installed=True)
 

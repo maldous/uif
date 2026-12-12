@@ -12,7 +12,8 @@ from .stokowski_cloudflare.ordinary_grant_caller import FirstOrdinaryGrant
 from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _peer_equals, _read_deadline, _uid
 from .stokowski_cloudflare.remote_authority import NativeAssignment, _lease
 from .stokowski_cloudflare.shared_admission import NativeClaim
-from .stokowski_control_normal_delivery import NativeNormalDeliveryCandidate, NormalDeliveryContinuation, NormalDeliveryGrant
+from .stokowski_control_normal_delivery import (NativeNormalDeliveryCandidate, NormalDeliveryContinuation,
+    NormalDeliveryGrant, RetainedNativeNormalDeliveryCandidate, _parse_first_grant)
 from .stokowski_native_git_publisher import validated_git_publication_binding
 SCHEMA = "uif.normal-delivery-control-ipc/1"
 LIMIT = 65536
@@ -27,7 +28,8 @@ def parse_continuation(document):
             "normal_delivery_transport_shape")
     row = dict(document)
     assignment = dict(row["assignment"])
-    require(assignment["previous"] is None, "normal_delivery_transport_predecessor")
+    if assignment["previous"] is not None:
+        assignment["previous"] = _lease(assignment["previous"])
     assignment.update(scope=_scope(assignment["scope"]), source=SourcePin(**assignment["source"]),
                       attempts=tuple(assignment["attempts"]))
     row["assignment"] = NativeAssignment(**assignment)
@@ -40,21 +42,35 @@ def parse_continuation(document):
     candidate = dict(row["candidate"])
     candidate.update(binding=validated_git_publication_binding(candidate["binding"]),
                      workspace_directory=tuple(candidate["workspace_directory"]))
-    row["candidate"] = NativeNormalDeliveryCandidate(**candidate)
+    row["candidate"] = (RetainedNativeNormalDeliveryCandidate if "retained_author_result_sha256"in candidate else NativeNormalDeliveryCandidate)(**candidate)
     grant = dict(row["grant"])
-    first = dict(grant["first"])
-    first.update(scope=_scope(first["scope"]), source=SourcePin(**first["source"]))
+    first = _parse_first_grant(grant["first"])
     if grant.get("candidate") is not None:
         nested = dict(grant["candidate"])
         nested.update(binding=validated_git_publication_binding(nested["binding"]),
                       workspace_directory=tuple(nested["workspace_directory"]))
-        grant["candidate"] = NativeNormalDeliveryCandidate(**nested)
+        grant["candidate"] = (RetainedNativeNormalDeliveryCandidate if "retained_author_result_sha256"in nested else NativeNormalDeliveryCandidate)(**nested)
     if grant.get("current") is not None:
         grant["current"] = _lease(grant["current"])
-    grant.update(first=FirstOrdinaryGrant(**first),
+    if type(first) is FirstOrdinaryGrant:
+        require(row["assignment"].previous is None, "normal_delivery_transport_predecessor")
+    else:
+        require(row["assignment"].previous == first.previous
+                and row["assignment"].previous_completion_sha256
+                == first.previous_release.completion.receipt_sha256
+                and row["assignment"].expected_grant_sha256 is None,
+                "normal_delivery_transport_predecessor")
+    grant.update(first=first,
                  stage_attempts=tuple(tuple(item) for item in grant["stage_attempts"]))
     row["grant"] = NormalDeliveryGrant(**grant)
     proof = NormalDeliveryContinuation(**row)
+    if type(first) is FirstOrdinaryGrant:
+        require(proof.claim.lease.fence.generation == 1,
+                "normal_delivery_transport_first_generation")
+    else:
+        require(proof.claim.lease.fence.generation == first.previous.fence.generation + 1
+                and proof.claim.lease.fence.lease_id != first.previous.fence.lease_id,
+                "normal_delivery_transport_reclaimed_generation")
     require(wire(continuation_document(proof)) == wire(document), "normal_delivery_transport_changed")
     return proof
 

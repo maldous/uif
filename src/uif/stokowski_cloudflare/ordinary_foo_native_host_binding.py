@@ -40,8 +40,19 @@ def _config():
     return value
 
 
+def normal_workspace_reference(value):
+    """Read the optional reference only from the already pinned host material."""
+    if 'normal_workspace' not in value:
+        return None
+    record = value['normal_workspace']
+    require(type(record) is dict and set(record) == {'path', 'sha256'},
+            'ordinary_foo_native_normal_workspace_reference')
+    return _path(record['path']), pinned_sha(record['sha256'])
+
+
 def _material(value):
-    require(set(value) - {'review_pool', 'historical_review_bootstrap', 'candidate_batch', 'settlement_wake'} == {'schema', 'release_binding_sha256', 'installation_sha256',
+    require(set(value) - {'review_pool', 'historical_review_bootstrap', 'candidate_batch', 'settlement_wake',
+                          'normal_workspace'} == {'schema', 'release_binding_sha256', 'installation_sha256',
             'native_uid', 'control_uid', 'projects', 'workspace_roots', 'journal_root',
             'endpoints', 'source_records'}, 'ordinary_foo_native_host_shape')
     endpoints, roots = value['endpoints'], value['workspace_roots']

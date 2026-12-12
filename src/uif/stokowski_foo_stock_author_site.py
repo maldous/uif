@@ -33,6 +33,7 @@ class FooStockAuthorSender:
     author_adapter: Adapter
     read_author_grant: Callable
     thread_tool_policy: StockThreadToolPolicy
+    observe_writer_incarnation: Callable | None = None
 
 
 def stock_author_release_ports(sender):
@@ -54,6 +55,7 @@ def stock_author_release_ports(sender):
             verify_enrolled_policy=sender.verify_enrolled_policy, limit_id=sender.limit_id,
             max_turn_seconds=sender.max_turn_seconds, author_adapter=sender.author_adapter,
             read_author_grant=sender.read_author_grant, thread_tool_policy=sender.thread_tool_policy,
+            observe_writer_incarnation=sender.observe_writer_incarnation,
         )(publication)
 
     def resolve(admission, receipt):

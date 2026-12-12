@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 import stat
 
-from ..effect_authority import SourcePin
+from ..effect_authority import SourcePin, pinned_sha
 from ..handoff_store import Hold, require
 from ..quota_handoff import token
 from .ordinary_admission_evidence import CurrentOrdinarySource
@@ -19,6 +19,7 @@ from .remote_authority import protected_record
 
 
 _SCHEMA = 'uif.ordinary-standing-source/1'
+PUBLICATION_SCHEMA = 'uif.ordinary-standing-source/2'
 
 
 @dataclass(frozen=True)
@@ -60,9 +61,19 @@ def _record(root, project, authority):
     # ``project`` is a token, therefore this cannot escape the fixed source
     # root or name a caller-controlled record path.
     record = protected_record(root / (project + '.json'))
-    require(type(record) is dict and set(record) == {'schema', 'project', 'source'}
-            and record['schema'] == _SCHEMA and record['project'] == project
-            and type(record['source']) is dict, 'ordinary_standing_source_record')
+    return parse_standing_source(record, project, authority)
+
+
+def parse_standing_source(record, project, authority):
+    fields = {'schema', 'project', 'source'}
+    require(type(record) is dict and record.get('project') == project
+            and type(record.get('source')) is dict, 'ordinary_standing_source_record')
+    if record.get('schema') == PUBLICATION_SCHEMA:
+        require(set(record) == fields | {'operation', 'release_sha256'}, 'ordinary_standing_source_record')
+        pinned_sha(record['operation'])
+        pinned_sha(record['release_sha256'])
+    else:
+        require(record.get('schema') == _SCHEMA and set(record) == fields, 'ordinary_standing_source_record')
     try:
         source = SourcePin(**record['source'])
     except (TypeError, ValueError):
