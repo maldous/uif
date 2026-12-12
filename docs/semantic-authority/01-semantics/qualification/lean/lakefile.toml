@@ -40,3 +40,6 @@ name = "QualifiedValueProjection"
 
 [[lean_lib]]
 name = "FeatureContracts"
+
+[[lean_lib]]
+name = "DeterminationSelection"
