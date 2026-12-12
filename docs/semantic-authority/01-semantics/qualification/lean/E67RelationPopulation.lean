@@ -133,7 +133,7 @@ theorem unorderedNoPosition (r : RoleDecl) (bs : List Binding)
     (h : roleOK r bs) (ho : r.ordered = false) (b : Binding)
     (hb : b ∈ roleRows r bs) : b.position = none := by
   have hp := h.2.2.1
-  simp only [ho,Bool.false_eq_true,if_false] at hp
+  simp only [ho,Bool.false_eq_true,ite_false] at hp
   exact hp b hb
 
 theorem orderedUniquePositions (r : RoleDecl) (bs : List Binding)
@@ -150,7 +150,9 @@ theorem distinctSubjectIdentity (r : RoleDecl) (bs : List Binding)
 
 theorem roleRowsPermutation (r : RoleDecl) (xs ys : List Binding)
     (h : xs.Perm ys) : (roleRows r xs).Perm (roleRows r ys) :=
-  h.filter (fun b => decide (b.role = r.identity))
+  by
+    unfold roleRows
+    exact h.filter (fun (b : Binding) => decide (b.role = r.identity))
 
 theorem roleQualificationPermutation (r : RoleDecl) (xs ys : List Binding)
     (h : xs.Perm ys) : roleOK r xs ↔ roleOK r ys := by
@@ -167,11 +169,11 @@ theorem roleQualificationPermutation (r : RoleDecl) (xs ys : List Binding)
       simpa [← hl] using hx.2.1 n hn
     · cases ho : r.ordered
       · have hh : ∀ b, b ∈ roleRows r xs → b.position = none := by simpa [ho] using hx.2.2.1
-        simp [ho]
+        simp
         exact fun b hb => hh b ((hm b).mpr hb)
       · have hh : (∀ b, b ∈ roleRows r xs → b.position ≠ none) ∧
           ((roleRows r xs).map Binding.position).Nodup := by simpa [ho] using hx.2.2.1
-        simp only [ho,if_true]
+        simp only [ite_true]
         exact ⟨fun b hb => hh.1 b ((hm b).mpr hb),hpos.mp hh.2⟩
     · intro hd
       exact hsub.mp (hx.2.2.2 hd)
@@ -181,11 +183,11 @@ theorem roleQualificationPermutation (r : RoleDecl) (xs ys : List Binding)
       simpa [hl] using hy.2.1 n hn
     · cases ho : r.ordered
       · have hh : ∀ b, b ∈ roleRows r ys → b.position = none := by simpa [ho] using hy.2.2.1
-        simp [ho]
+        simp
         exact fun b hb => hh b ((hm b).mp hb)
       · have hh : (∀ b, b ∈ roleRows r ys → b.position ≠ none) ∧
           ((roleRows r ys).map Binding.position).Nodup := by simpa [ho] using hy.2.2.1
-        simp only [ho,if_true]
+        simp only [ite_true]
         exact ⟨fun b hb => hh.1 b ((hm b).mp hb),hpos.mpr hh.2⟩
     · intro hd
       exact hsub.mpr (hy.2.2.2 hd)
