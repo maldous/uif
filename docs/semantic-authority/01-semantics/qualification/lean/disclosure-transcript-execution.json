@@ -1,0 +1,62 @@
+{
+  "requirement": "P0-DISC-001",
+  "requirementGitBlob": "bdc24c6898c68fd5939ec5029662cbf9c94f3acc",
+  "catalogueGitBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "contract": "C51",
+  "scopeCases": [
+    "D01",
+    "D02",
+    "D03"
+  ],
+  "toolchain": "Lean 4.36.0, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9",
+  "sources": {
+    "DisclosureDenotation.lean": {
+      "gitBlob": "2c09df8fdacfab820376cced248bb99014ef9f3a",
+      "sha256": "7711d0f50b143d7ab845860439b23289cb849e493d35908f2083eeada68f92a0"
+    },
+    "DisclosureInformation.lean": {
+      "gitBlob": "e44ee8f2daedae58e486b88e41ba9efefcce3710",
+      "sha256": "babf1d3c57b87262857b07ed926c6fdfd47ae1226a7057ad1cbd7533777da191"
+    },
+    "DisclosureTranscript.lean": {
+      "gitBlob": "eb7b14c8e17a78327d446b314cb73fbc3b3f5afa",
+      "sha256": "779434c95e526a4a59c86206574746fe1a17b57c1bab8f5915b2f11e9e3b48cc"
+    }
+  },
+  "strictBuild": "pass",
+  "axiomAudit": {
+    "adaptiveTranscriptNoninterference": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "adaptiveInformationBound": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "hiddenFactNotLearnedAcrossViews": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "twoViewsCanActuallyRun": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "twoViewsCannotConfirmHiddenCase": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "firstViewAloneAmbiguous": [],
+    "secondViewAloneAmbiguous": [],
+    "combinedViewsCanDetermineHiddenBit": []
+  },
+  "freshKernelReplay": {
+    "exitCode": 0,
+    "stdoutStderrSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "qualification": "Scoped theorem and synthetic fixtures only; actual C51 catalogue refinement and exact release composition remain open."
+}
