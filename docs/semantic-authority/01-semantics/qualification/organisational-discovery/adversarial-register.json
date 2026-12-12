@@ -1,0 +1,372 @@
+{
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "discoveryBlob": "1768e134b5f144d3eaffdfae369e888f184928b0",
+  "status": "OPEN; test design, not execution",
+  "rows": [
+    {
+      "id": "ADV-B01",
+      "ndr": [
+        "NDR-007",
+        "NDR-008"
+      ],
+      "scenario": "Incompatible contextual roles",
+      "expected": "Explicit incompatibility in the same context/time rejects joint assignment.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B02",
+      "ndr": [
+        "NDR-016",
+        "NDR-039",
+        "NDR-103"
+      ],
+      "scenario": "Supplier outcome outside authorised scope",
+      "expected": "Delivery relation alone does not establish scoped competence.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B03",
+      "ndr": [
+        "NDR-029",
+        "NDR-030"
+      ],
+      "scenario": "Organisational cycle treated as assurance cycle",
+      "expected": "Cyclic organisation may be admissible while cyclic justification is not.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B04",
+      "ndr": [
+        "NDR-039",
+        "NDR-041"
+      ],
+      "scenario": "Incompetent or revoked decision authority",
+      "expected": "No competent decision warrant.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B05",
+      "ndr": [
+        "NDR-034",
+        "NDR-036",
+        "NDR-044"
+      ],
+      "scenario": "Omitted contradictory decision evidence",
+      "expected": "Incomplete population cannot qualify decision.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B06",
+      "ndr": [
+        "NDR-046",
+        "NDR-048"
+      ],
+      "scenario": "Instruction without valid origin",
+      "expected": "No derived instruction warrant.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B07",
+      "ndr": [
+        "NDR-053",
+        "NDR-054"
+      ],
+      "scenario": "Responsibility treated as delegation",
+      "expected": "Transfer relation cannot establish authority alone.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B08",
+      "ndr": [
+        "NDR-057",
+        "NDR-058",
+        "NDR-086"
+      ],
+      "scenario": "Completed instruction treated as satisfaction",
+      "expected": "Completion without qualified assessment does not entail satisfaction.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B09",
+      "ndr": [
+        "NDR-063",
+        "NDR-074"
+      ],
+      "scenario": "Partial functional coverage promoted to complete",
+      "expected": "Mandatory residual blocks full coverage.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B10",
+      "ndr": [
+        "NDR-060",
+        "NDR-064"
+      ],
+      "scenario": "Unknown candidates treated as empty",
+      "expected": "Unknown or incomplete population remains unresolved.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B11",
+      "ndr": [
+        "NDR-061",
+        "NDR-064"
+      ],
+      "scenario": "Empty required population vacuous acceptance",
+      "expected": "Explicit empty-range disposition; never automatic acceptance.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B12",
+      "ndr": [
+        "NDR-066",
+        "NDR-067"
+      ],
+      "scenario": "Overlapping capabilities double counted",
+      "expected": "Distinct outcome identities, not number of links.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B13",
+      "ndr": [
+        "NDR-066",
+        "NDR-068"
+      ],
+      "scenario": "Incompatible capabilities composed",
+      "expected": "Compatibility constraint required before composition qualification.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B14",
+      "ndr": [
+        "NDR-069",
+        "NDR-071"
+      ],
+      "scenario": "Residual requirement discarded",
+      "expected": "Exact residual correspondence and origin trace.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B15",
+      "ndr": [
+        "NDR-027",
+        "NDR-070"
+      ],
+      "scenario": "Substitution changes outcome silently",
+      "expected": "Changed outcome requires governed change, not equivalent reuse.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B16",
+      "ndr": [
+        "NDR-040",
+        "NDR-065"
+      ],
+      "scenario": "Reuse in incompatible context/revision",
+      "expected": "Exact context and revision applicability required.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B17",
+      "ndr": [
+        "NDR-041",
+        "NDR-111"
+      ],
+      "scenario": "Superseded or inapplicable evidence reused",
+      "expected": "Pinned view and replacement selection.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B18",
+      "ndr": [
+        "NDR-109"
+      ],
+      "scenario": "Local acceptance promoted to enterprise acceptance",
+      "expected": "Independent enterprise warrant required.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B19",
+      "ndr": [
+        "NDR-101"
+      ],
+      "scenario": "Financial approval treated as technical authority",
+      "expected": "Distinct typed actions and warrants.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B20",
+      "ndr": [
+        "NDR-091",
+        "NDR-094",
+        "NDR-095"
+      ],
+      "scenario": "Incompatible currencies/duration/effort/capacity combined",
+      "expected": "Exact unit/dimension/valuation context.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B21",
+      "ndr": [
+        "NDR-093",
+        "NDR-096"
+      ],
+      "scenario": "Concurrent allocation exceeds capacity",
+      "expected": "Aggregate compatible quantities at overlapping time cannot exceed capacity.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B22",
+      "ndr": [
+        "NDR-121",
+        "NDR-123",
+        "NDR-124"
+      ],
+      "scenario": "Summary suppresses material failure",
+      "expected": "Declared projection preserves relevant negative/unresolved claims.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B23",
+      "ndr": [
+        "NDR-112",
+        "NDR-128"
+      ],
+      "scenario": "Disclosure via counts or relationships",
+      "expected": "Observer-specific derived information boundary.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B24",
+      "ndr": [
+        "NDR-118",
+        "NDR-119",
+        "NDR-127"
+      ],
+      "scenario": "Round trip loses roles/identities/constraints",
+      "expected": "Preservation and reflection for declared observables.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B25",
+      "ndr": [
+        "NDR-006",
+        "NDR-113",
+        "NDR-127"
+      ],
+      "scenario": "Domain extension causes foundational inconsistency",
+      "expected": "Joint SAT and conservativity review.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B26",
+      "ndr": [
+        "NDR-127"
+      ],
+      "scenario": "Finite witness treated as general proof",
+      "expected": "Bounded scope and independent general theorem.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B27",
+      "ndr": [
+        "NDR-034",
+        "NDR-039",
+        "NDR-072"
+      ],
+      "scenario": "Proof relies on supplied success/trust flags",
+      "expected": "Identify independent evidence and derived predicates.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B28",
+      "ndr": [
+        "NDR-116",
+        "NDR-126"
+      ],
+      "scenario": "New domain silently changes foundational meaning",
+      "expected": "Conservative interpretation or governed core change.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B29",
+      "ndr": [
+        "NDR-004",
+        "NDR-127"
+      ],
+      "scenario": "Single example claimed universally expressive",
+      "expected": "General class and precisely stated translation scope.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    },
+    {
+      "id": "ADV-B30",
+      "ndr": [
+        "NDR-004",
+        "NDR-121"
+      ],
+      "scenario": "Seven layers mandatory for all organisations",
+      "expected": "Optional presentation profile, not universal invariant.",
+      "qualification": "OPEN",
+      "evidence": [],
+      "admission": "PROVISIONAL"
+    }
+  ]
+}
