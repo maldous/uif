@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .effect_authority import pinned_sha
-from .handoff_store import digest, require
+from .handoff_store import Hold, digest, require
 from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from .stokowski_control_normal_delivery import read_normal_delivery_stage_entry
 from .stokowski_foo_plan_adoption import bind_plan_adoption
@@ -34,7 +34,23 @@ class FooSourceMetadataSite(FooMetadataOwner):
         self.lock = asyncio.Lock()
 
     async def prelaunch(self):
-        return await self.reconcile()
+        count = await self.reconcile()
+        if self.bootstrap is not None:
+            async with self.lock:
+                identity = self.guard()
+                for hint in tuple(self.candidates()):
+                    try:
+                        selection = await self.selected(hint.project, hint.issue_id, hint.scope_sha256)
+                        if selection is not None:
+                            require(self.guard() == identity, 'foo_metadata_owner_changed')
+                            def verify_selection():
+                                require(self.guard() == identity and self.read_selection(
+                                    hint.project, hint.issue_id, hint.scope_sha256) == selection,
+                                    'foo_first_source_selection_changed')
+                            await asyncio.to_thread(self.bootstrap, selection, verify_selection)
+                    except (Hold, OSError, ValueError):
+                        continue
+        return count
 
     async def after_release(self, completion):
         return await self.reconcile(pinned_sha(completion))
@@ -42,7 +58,7 @@ class FooSourceMetadataSite(FooMetadataOwner):
 
 def bind_foo_source_metadata_site(*, config, approval_root, stage_approval_root,
         outbox_root, observe_source, observe_release, observe_refresh,
-        select_standing_source, observe_identity, verify_configuration):
+        select_standing_source, observe_identity, verify_configuration, bootstrap_first_source=None):
     """Use bind_service's original source/release/refresh/selector and SOURCE identity.
 
     The parent pins these three new protected roots in its SOURCE profile, checks
@@ -114,6 +130,8 @@ def bind_foo_source_metadata_site(*, config, approval_root, stage_approval_root,
 
     site = FooSourceMetadataSite(config, approval_root, stage_approval_root,
         ProtectedOutbox(outbox_root), observe_identity, verify_configuration, selected, released)
+    site.read_selection = read_selection
+    site.bootstrap = bootstrap_first_source
     publisher = PlanReadyPublisher(selected, released, site.outbox)
 
     async def notify(terminal, hint):

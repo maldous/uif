@@ -164,21 +164,31 @@ def bind_foo_install_site(*, config, profile_path, profile_sha256, check_only=Fa
             native_unit=row['native_unit'], caller_unit=row['installer_unit'], role='installer')
         return proof, attestation
 
-    async def ready(locator, proof):
-        original, attestation = selected(locator)
-        require(original == proof, 'foo_install_site_original')
-        result = await attestation.ready(locator, proof)
-        require(type(result) is bool and read(locator) == proof, 'foo_install_site_readiness')
-        current_site()
-        return result
-
-    def execute(locator):
-        proof, attestation = selected(locator)
+    def preparation(locator):
         inputs, pins = bindings.prepared(preparation_root=roots['preparation_root'], locator=locator,
             install_enrollment_sha256=row['install_enrollment_sha256'])
         require(pins.enrollment_path == enrollment_path
                 and pins.enrollment_sha256 == row['install_enrollment_sha256'],
                 'foo_install_site_preparation_enrollment')
+        return inputs, pins
+
+    async def ready(locator, proof):
+        original, attestation = selected(locator)
+        require(original == proof, 'foo_install_site_original')
+        result = await attestation.ready(locator, proof)
+        require(type(result) is bool and read(locator) == proof, 'foo_install_site_readiness')
+        if result:
+            try:
+                preparation(locator)
+            except FileNotFoundError:
+                return False
+        require(read(locator) == proof, 'foo_install_site_original')
+        current_site()
+        return result
+
+    def execute(locator):
+        proof, attestation = selected(locator)
+        inputs, pins = preparation(locator)
         prepared = bind_foo_install_preparation(inputs=inputs, pins=pins, destination=destination,
             originals=originals, observe_owner=current_site)
 

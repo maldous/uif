@@ -6,6 +6,7 @@ probe execution finished. Repeating the exact notice reconciles a lost reply.
 import asyncio
 from dataclasses import asdict, dataclass, replace
 import os
+import logging
 import socket
 import struct
 import time
@@ -370,10 +371,10 @@ async def run_install_notice_owner(*, config, native_unit, installer_unit, endpo
     source = bind_protected_probe_original_reader(**roots)
     receive = bind_install_notice_receiver(**units, **roots, native_uid=config.native_workspace_endpoint.uid,
         read_owner_original=bind_install_original_reader(config=config, **units))
-    queue, pending = asyncio.Queue(), set()
+    queue, pending, completed = asyncio.Queue(), set(), set()
 
     def enqueue(locator):
-        if locator not in pending:
+        if locator not in pending and locator not in completed:
             pending.add(locator)
             queue.put_nowait(locator)
 
@@ -385,6 +386,7 @@ async def run_install_notice_owner(*, config, native_unit, installer_unit, endpo
     async def consume():
         while not stop.is_set():
             locator = await queue.get()
+            requeued = False
             try:
                 proof = source(locator)
                 # Readiness must check the exact current lease, reviewed
@@ -393,8 +395,19 @@ async def run_install_notice_owner(*, config, native_unit, installer_unit, endpo
                     require(installer() == principal and source(locator) == proof,
                             'foo_install_notice_changed')
                     await asyncio.to_thread(execute, locator)
+                    completed.add(locator)
+                elif not stop.is_set() and proof.claim.lease.expires_at > time.time():
+                    # Only readiness is retried. No execution has been attempted.
+                    queue.put_nowait(locator)
+                    requeued = True
+            except Exception:
+                # Retain every original. A subsequent notice/restart can only
+                # reconcile through the enrolled same-operation transaction;
+                # this worker never automatically retries an uncertain effect.
+                logging.getLogger(__name__).error('Install locator held: %s', locator.operation)
             finally:
-                pending.remove(locator)
+                if not requeued:
+                    pending.remove(locator)
                 queue.task_done()
 
     with owner_listener(endpoint, native_gid) as listener:
@@ -402,10 +415,12 @@ async def run_install_notice_owner(*, config, native_unit, installer_unit, endpo
             for name in sorted(os.listdir(fd)):
                 match = re.fullmatch(r'publish-([0-9a-f]{32})[.]json', name)
                 if match:
-                    row = decode(_retained_handoff_bytes(fd, name, LIMIT), limit=LIMIT)
-                    locator = ProbeOriginalLocator(match[1], row['continuation_sha256'])
-                    source(locator)
-                    enqueue(locator)
+                    try:
+                        row = decode(_retained_handoff_bytes(fd, name, LIMIT), limit=LIMIT)
+                        locator = ProbeOriginalLocator(match[1], row['continuation_sha256'])
+                        enqueue(locator)
+                    except Exception:
+                        logging.getLogger(__name__).error('Retained install notice held: %s', name)
         worker = asyncio.create_task(consume())
         serving = asyncio.create_task(serve_install_notices(listener=listener, endpoint=endpoint,
                                                           stop=stop, receive=accept))

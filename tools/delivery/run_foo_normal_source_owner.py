@@ -10,7 +10,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from uif.effect_authority import SourcePin, pinned_sha
-from uif.handoff_store import Hold, digest, require
+from uif.handoff_store import Hold, digest, require, wire
 from uif.stokowski_cloudflare.ordinary_native_evidence_transport import bind_native_publisher_source_client
 from uif.stokowski_cloudflare.ordinary_owner_transport import _read_deadline
 from uif.stokowski_cloudflare.ordinary_standing_source import SourceAuthority, parse_standing_source
@@ -22,6 +22,107 @@ from uif.stokowski_foo_normal_owner_configuration import read_foo_normal_owner_c
 from uif.stokowski_foo_normal_source_transport import (
     bind_foo_normal_source_owner, bind_foo_source_checkout_reader, bind_foo_source_release_reader,
 )
+
+
+def bind_first_standing_source(*, config, source_root, approval_root, journal_root,
+                               observe_source, verify_configuration):
+    """Consume an operator-retained exact first transition; never synthesize release proof.
+
+    The existing source approval root holds first-standing-source.json. Its plan
+    and stage pins must already be adopted and live-validated by metadata. The
+    same source-root lock as the normal publisher serializes pointer replacement.
+    A durable original fences every subsequent first transition, including retry
+    after a lost reply. Normal publications permanently exclude this path.
+    """
+    import fcntl
+    from dataclasses import asdict
+    from tempfile import NamedTemporaryFile
+    from uif.stokowski_foo_checkout_refresh_approval import _retain
+    from uif.stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinarySource
+    from uif.stokowski_foo_plan_ready import Selection
+
+    authority = SourceAuthority('maldous/uif')
+    approval_path = approval_root / 'first-standing-source.json'
+    original_path = journal_root / 'first-standing-source.original'
+    selected = source_root / 'UIF.json'
+
+    def bootstrap(selection, verify_selection):
+        require(type(selection) is Selection and selection.installation == config.installation_sha256
+                and selection.project == 'UIF', 'foo_first_source_selection')
+        try:
+            row = protected_record(approval_path)
+        except FileNotFoundError:
+            return False
+        require(type(row) is dict and set(row) == {'schema', 'installation_sha256',
+                'release_sha256', 'selection', 'predecessor_sha256', 'source'}
+                and row['schema'] == 'uif.foo-approved-first-standing-source/1'
+                and (row['installation_sha256'], row['release_sha256'], row['selection']) ==
+                    (config.installation_sha256, config.release_sha256, asdict(selection)),
+                'foo_first_source_approval')
+        source = SourcePin(**row['source'])
+        target = {'schema': 'uif.ordinary-standing-source/1', 'project': 'UIF', 'source': asdict(source)}
+        parse_standing_source(target, 'UIF', authority)
+        require(digest(asdict(source)) == selection.source, 'foo_first_source_pin')
+        predecessor = pinned_sha(row['predecessor_sha256'])
+        require(os.getresuid() == (0, 0, 0), 'foo_first_source_owner')
+        fd = os.open(source_root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            info = os.fstat(fd)
+            require(source_root.resolve(strict=True) == source_root and source_root.stat() == info
+                    and info.st_uid == 0 and not info.st_mode & 0o022,
+                    'foo_first_source_custody')
+            verify_configuration()
+            verify_selection()
+            previous = protected_record(selected)
+            parse_standing_source(previous, 'UIF', authority)
+            require(previous['schema'] == 'uif.ordinary-standing-source/1', 'foo_first_source_published')
+            # A prior normal publication or ambiguous intent cannot be bypassed.
+            require(not any(name.endswith(('.publish-intent', '.published'))
+                            for name in os.listdir(journal_root)), 'foo_first_source_published')
+            try:
+                original = protected_record(original_path)
+            except FileNotFoundError:
+                original = None
+            require(original is None or original == row, 'foo_first_source_original')
+            if original is not None and previous == target:
+                return True
+            require(digest(previous) == predecessor, 'foo_first_source_predecessor')
+            current = observe_source(source)
+            require(type(current) is CurrentOrdinarySource and current.source == source
+                    and current.current_develop == source.base, 'foo_first_source_current')
+            pinned_sha(current.bundle_sha256)
+            require(protected_record(approval_path) == row and protected_record(selected) == previous,
+                    'foo_first_source_changed')
+            verify_configuration()
+            verify_selection()
+            _retain(journal_root, original_path.name, wire(row))
+            require(protected_record(original_path) == row, 'foo_first_source_original')
+            prior_info = selected.lstat()
+            require(stat.S_ISREG(prior_info.st_mode) and prior_info.st_uid == 0
+                    and prior_info.st_nlink == 1 and not prior_info.st_mode & 0o022,
+                    'foo_first_source_custody')
+            with NamedTemporaryFile(dir=source_root, prefix='.first-source-', delete=False) as temp:
+                try:
+                    temp.write(wire(target)); temp.flush()
+                    os.fchown(temp.fileno(), prior_info.st_uid, prior_info.st_gid)
+                    os.fchmod(temp.fileno(), stat.S_IMODE(prior_info.st_mode))
+                    os.fsync(temp.fileno())
+                    require(selected.lstat() == prior_info and protected_record(selected) == previous
+                            and protected_record(approval_path) == row
+                            and observe_source(source) == current, 'foo_first_source_changed')
+                    verify_configuration()
+                    verify_selection()
+                    os.replace(temp.name, selected)
+                    os.fsync(fd)
+                finally:
+                    Path(temp.name).unlink(missing_ok=True)
+            require(protected_record(selected) == target, 'foo_first_source_readback')
+            return True
+        finally:
+            os.close(fd)
+
+    return bootstrap
 
 
 def bind_service(config, profile, pin, *, metadata=None):
@@ -108,7 +209,11 @@ def bind_service(config, profile, pin, *, metadata=None):
     site = bind_foo_source_metadata_site(config=config, approval_root=paths[0],
         stage_approval_root=paths[1], outbox_root=paths[2], observe_source=source,
         observe_release=observe_release, observe_refresh=observe, select_standing_source=select_async,
-        observe_identity=owner, verify_configuration=verify)
+        observe_identity=owner, verify_configuration=verify,
+        bootstrap_first_source=bind_first_standing_source(config=config,
+            source_root=roots['source_root'], approval_root=roots['approval_root'],
+            journal_root=roots['publication_journal'], observe_source=source,
+            verify_configuration=verify))
     return endpoint, owner, receive, site, paths[3]
 
 
