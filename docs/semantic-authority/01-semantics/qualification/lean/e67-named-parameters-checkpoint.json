@@ -1,0 +1,50 @@
+{
+  "status": "SCOPED QUALIFICATION; E67 HOLD",
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "scalarStatus": {
+    "runId": 48943214253,
+    "jobId": 150532884013,
+    "statements": 4,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass"
+  },
+  "namedParameters": {
+    "commit": "a5c5a6757430f40b9474a6555558a45205327c0b",
+    "sourceBlob": "c52a0625bafdb21d3096108714948130f2b692fd",
+    "failedRun": 48943707343,
+    "failure": "reserved identifier matches; renamed bindingMatches",
+    "runId": 48943803680,
+    "jobId": 150534764008,
+    "statements": 9,
+    "statusAtObservation": "in_progress",
+    "scope": "abstract exact names, domain revision identity, two scalar sorts; checks population but not actual named expression lookup, domain predicate conformance or catalogue projection"
+  },
+  "solver": {
+    "sourceBlob": "dd17a6aca79828c5e749042b9b9d8abf76704997",
+    "sourceSha256": "dd00d9e0c8ead7d23f89a08bf1bb2585d1bb2079bd205294f8e6501aea1865b2",
+    "localResultBlob": "8579699f57493cc022b21d2f97cc1c1c70b7d3eb",
+    "resultSha256": "980f99642460da02fd3cef4d035fe05d675ab25451e0096c6028668309acfe02",
+    "version": "4.13.3.0",
+    "checks": 72,
+    "sat": 6,
+    "unsat": 66,
+    "mutationWitnesses": 2,
+    "cardinalityCombinations": 16,
+    "runId": 48943889294,
+    "jobId": 150535040112,
+    "ciReplay": "success; byte-identical result SHA-256",
+    "scope": "0..3 declaration and binding slots independently; abstract domain identities and scalar sorts",
+    "rawResultLocation": "local execution artifact; not yet committed"
+  },
+  "cumulativeScopedLeanStatements": 328,
+  "completeParentWarrants": 0,
+  "open": [
+    "Named lookup and exact positional lowering correspondence; complete typed domain predicates and 35-signature expression denotation",
+    "Root and issuance competence, integrated determination authority",
+    "Authenticated exact catalogue and journal projection",
+    "Normative temporal and ordering qualification",
+    "Actual typed SMT serializer correctness, independent proof certificate validation",
+    "Full E67 joint satisfiability, entailment and general proofs; 52 parent warrants"
+  ]
+}
