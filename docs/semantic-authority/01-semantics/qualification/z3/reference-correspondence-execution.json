@@ -1,0 +1,454 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "evidence": [
+    {
+      "id": "E50",
+      "run": 48915316541,
+      "job": 150440744601,
+      "commit": "2db2b319552bc1d0cf7c50ebdeabd162073375b9",
+      "source": "catalogue-reference-closure.mjs",
+      "artifact": 16589499620,
+      "digest": "2719881f77d143556cb763ca8b732f8ca342ee43f1527df09332ea602b0f588f",
+      "scope": "Finite selected frame; scope-access observations and exact trusted population are independent assumptions. All 22 ownership fields and 355 direct policy slots; not dynamic resolution or arbitrary applicability.",
+      "sourceBlob": "f3fa8905b2d940476f0ab4a6f31f6182aa17dfde",
+      "stats": {
+        "baseSorts": 238,
+        "carrierElements": 628,
+        "recordElements": 125,
+        "originalAxioms": 1404,
+        "additionalAxioms": 1123,
+        "referenceModes": 3,
+        "pathKinds": 6,
+        "valueSorts": 20,
+        "statuses": 6,
+        "slotRelations": 867,
+        "directPolicies": 355,
+        "ownerPolicies": 22,
+        "excludedDynamicPolicies": 12,
+        "mutants": 15
+      },
+      "results": [
+        {
+          "file": "variant.sat.smt2",
+          "expected": "sat",
+          "status": "sat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "df1d4a5250ff5551cb5fdf889f75352db1ce872b726f328f61032cf9c4a889ab"
+        },
+        {
+          "file": "variant.counterexample.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "c63ad7b0adc6441a41224c62335a9c7d049cd5fb69af26358eb07270b5422373"
+        },
+        {
+          "file": "wrongStateDimension.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "3db3aed6710a62160cf89a18d8c136aae858539a816aa9a1bc0c81c09153e991"
+        },
+        {
+          "file": "wrongReceiptState.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "4faae1820748d6d2ebe3f8c11d8ceb633b5ff0083f229eb0d7f306c709aba4f3"
+        },
+        {
+          "file": "missingCrossScope.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "53ce9431d6c49213d43f9dd9ab3cf43a92e51fcf1c37cf72335e89c96fab9f9b"
+        },
+        {
+          "file": "inactiveInverseAnchor.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "34be53e89335644f635585f782f983c6ea80c2128ac5eedaab6257f502e6ff9a"
+        },
+        {
+          "file": "omittedControlSubject.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "7e37c6632f3427c430ce607568d9a8b1ac1fb203de2f242adb22f2ad13ae125a"
+        },
+        {
+          "file": "wrongControlKey.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "df93fc06bc3e9d619bcc989d88944373af9a3ae579665bd2198d907876689669"
+        },
+        {
+          "file": "missingCriterionCoverage.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "0b64eea0a83b72bd3a3a4cca5410f8b5b5050a37a9a91d98512f3e373364b425"
+        },
+        {
+          "file": "externalReferenceWithRevision.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "c90727098f05dfe6e4661b224cd7c2b01d9263e8efa84a29d9d16165c3618c16"
+        },
+        {
+          "file": "knownWithoutPayload.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "6078c67bd746dcfed67ff94f7307cf98f050db3a0d0a03e10d800ee3b4d1a213"
+        },
+        {
+          "file": "nonknownWithPayload.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "b4650c110296fa0d28aa5983803537c0c4c2d92557461cc5a1e59bd8127909a6"
+        },
+        {
+          "file": "wrongPayloadSort.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "073c44bfc927235e7a9ad1f9938fc315396497c4b1a77404b815cd5d3b98fca5"
+        },
+        {
+          "file": "bagWrongCollectionKind.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "d59f9704f8b95f2cee3e5a5b69ac98059b75dd8797d172439b569a70b7e483e8"
+        },
+        {
+          "file": "referenceBothTargets.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "17470122eee4f0a33de679d2ce6ccfd215aa7893115a66f0b7bffc80b02b141c"
+        },
+        {
+          "file": "policyDerivedEffect.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "a6a082848523be6eaa6878b27813069287217d7052d4a0556a1af6b0f20ab2ea"
+        },
+        {
+          "file": "pathExtraIndex.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "1f05620d52eb14907e6ca86769750005c12eab44ac6afd55d6bec4a630c1596d"
+        }
+      ],
+      "solver": "Z3 4.13.3",
+      "conclusion": "success"
+    },
+    {
+      "id": "E51",
+      "run": 48915726619,
+      "job": 150442093737,
+      "commit": "96e923481ee0dcefded1ed09d3cf9b02678660f7",
+      "source": "catalogue-dynamic-reference.mjs",
+      "artifact": 16590951037,
+      "digest": "1b4c978cd8354c4e4519a1e2256b00a900b242af48d1423d16875ee0b31af684",
+      "scope": "Finite exact record identity and reference resolution, selected historical and logical examples, all 367 policy slots represented. Most dynamic target-kind expectations are independently stipulated; general subtype, full envelope correspondence, arbitrary frames, recursive equality and actual normative authority selection remain open.",
+      "sourceBlob": "22326ec1a62ac69daf22df6a2fbc287e8a91f5ba",
+      "stats": {
+        "baseSorts": 238,
+        "carrierElements": 980,
+        "recordElements": 125,
+        "originalAxioms": 1404,
+        "additionalAxioms": 1153,
+        "referenceModes": 3,
+        "pathKinds": 6,
+        "valueSorts": 20,
+        "statuses": 6,
+        "slotRelations": 867,
+        "directPolicies": 355,
+        "ownerPolicies": 22,
+        "dynamicPolicies": 12,
+        "logicalPolicies": 9,
+        "recordKindCarriers": 97,
+        "mutants": 20
+      },
+      "results": [
+        {
+          "file": "variant.sat.smt2",
+          "expected": "sat",
+          "status": "sat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "e271fac9160c649f7b1f9c2136535825525d81e0f38e83500bfc6344ec81c14b"
+        },
+        {
+          "file": "variant.counterexample.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "163811fcdd98bf78910633e0361ad20319cf1578eccfa12d8cf565e01dd6eafa"
+        },
+        {
+          "file": "unknownExactRevision.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "76f16137c261c67ea3bb888b3f7f1acee3e2f577119536a9ff6db88a132243cb"
+        },
+        {
+          "file": "wrongLogicalPartition.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "676fae3597fda594b6159b0da0e15255cba1b67926556cb3ab4bb2167fdb26ca"
+        },
+        {
+          "file": "wrongDynamicRoleTarget.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "cb374ace9c7ec71f93f14418c1b882736e129e5061535d9cab5482086d9dd8f0"
+        },
+        {
+          "file": "wrongDynamicEvidenceMode.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "197389f9b42424b5ba0745b5b0c98168ef7938e3e5071bf5b5b3cd897ff1b359"
+        },
+        {
+          "file": "wrongProjectionEdition.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "3a5e3332b2b2cb8dde608a7814d3f4a92c1063273e01d4e044ebe8f1e008e720"
+        },
+        {
+          "file": "wrongStateDimension.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "4efe67701a314d3144bcd2272d9264ffa24016ce6feda8080fc8e2cdb92c3d9c"
+        },
+        {
+          "file": "wrongReceiptState.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "37d39fa059712524f966ef6016389546039f5c2d0d0642f8ac680ceb0a63f356"
+        },
+        {
+          "file": "missingCrossScope.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "b5be4e1bc456c62df32dfbe908c19f00dd7e1d1f9fa75ecd682f332dd98a8650"
+        },
+        {
+          "file": "inactiveInverseAnchor.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "fef480a6e193dc947e53b7a0692b645840bdd6119a158ff3ecacbb6d8275b584"
+        },
+        {
+          "file": "omittedControlSubject.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "067e941cd8d1a89dd7cd3e8cbc05e83eea8827527bed847a5a6f1eaf958a4bd0"
+        },
+        {
+          "file": "wrongControlKey.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "38aa087b37d9147e04549cb6457b5b39f4811076f43b09015838d5b7327b2a78"
+        },
+        {
+          "file": "missingCriterionCoverage.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "905d4803c663d407c1b0fb1f15db28e3363ce3b1edfefacb311e931ad8c660ec"
+        },
+        {
+          "file": "externalReferenceWithRevision.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "61764cf9b74767b30a18242390f5c2ffb1beeada803a2b2cb7e25dd05df5eb0d"
+        },
+        {
+          "file": "knownWithoutPayload.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "50dcebe084d2e6e4bec852a3340a1732da4e142a9a7061ad4b4e7a9454d52766"
+        },
+        {
+          "file": "nonknownWithPayload.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "277f61e1a4b0411d6b57fbc770df564860e872ead14b2c5124b1e9ba42455f35"
+        },
+        {
+          "file": "wrongPayloadSort.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "0df2af534ec023b21964e2fb5b87c93a2d7ae49dc29736d864bfd7294c1b8f5c"
+        },
+        {
+          "file": "bagWrongCollectionKind.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "01b07c77f78039ae5cf3308f6abe155aadd7892bd8d801bd236aaba516e5ac6d"
+        },
+        {
+          "file": "referenceBothTargets.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "59abfd97d5b9a9575e4da89b90893593f2b4a5d43cc23f13dc3161a74c72eddf"
+        },
+        {
+          "file": "policyDerivedEffect.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "456a31e9c2fc7d85320498b31f6283e9f83b61d024d8e36d0dbc3c7078768c9b"
+        },
+        {
+          "file": "pathExtraIndex.smt2",
+          "expected": "unsat",
+          "status": "unsat",
+          "stderr": "",
+          "pass": true,
+          "querySHA256": "56e1bfc3ef4f4b90aa104cd69f9e77de7e8d7530e7025ec9c42902b7ce9d6fe1"
+        }
+      ],
+      "solver": "Z3 4.13.3",
+      "conclusion": "success"
+    }
+  ],
+  "leanFailedRuns": [
+    {
+      "run": 48914976208,
+      "job": 150439567047,
+      "commit": "fefe8a79380f60e4ef5ddea03dc8d9d5d3910904",
+      "conclusion": "failure",
+      "logExtract": [
+        "2026-12-12T01:46:43.6419037Z error: build failed",
+        "2026-12-12T01:46:43.6425057Z error: SemanticCorrespondence.lean:60:6: unexpected token 'protected'; expected ')'",
+        "2026-12-12T01:46:43.6426097Z error: SemanticCorrespondence.lean:60:16: unexpected token ':'; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6427274Z error: SemanticCorrespondence.lean:63:24: unexpected token '∧'; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6428047Z error: SemanticCorrespondence.lean:67:6: unexpected token 'protected'; expected ')'",
+        "2026-12-12T01:46:43.6428780Z error: SemanticCorrespondence.lean:67:16: unexpected token ':'; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6429924Z error: SemanticCorrespondence.lean:69:27: unexpected token '∧'; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6431129Z error: SemanticCorrespondence.lean:70:22: unexpected identifier; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6431908Z error: SemanticCorrespondence.lean:75:6: unexpected token 'protected'; expected ')'",
+        "2026-12-12T01:46:43.6432650Z error: SemanticCorrespondence.lean:75:16: unexpected token ':'; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6433641Z error: SemanticCorrespondence.lean:77:26: unexpected token ')'; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6434711Z error: SemanticCorrespondence.lean:78:22: unexpected identifier; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6436072Z error: SemanticCorrespondence.lean:79:36: unexpected identifier; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6437065Z error: SemanticCorrespondence.lean:82:6: unexpected token 'protected'; expected ')'",
+        "2026-12-12T01:46:43.6438167Z error: SemanticCorrespondence.lean:82:16: unexpected token ':'; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6439718Z error: SemanticCorrespondence.lean:85:22: unexpected identifier; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6441530Z error: SemanticCorrespondence.lean:86:36: unexpected identifier; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6444155Z error: SemanticCorrespondence.lean:89:6: unexpected token 'protected'; expected ')'",
+        "2026-12-12T01:46:43.6444939Z error: SemanticCorrespondence.lean:89:16: unexpected token ':'; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6446162Z error: SemanticCorrespondence.lean:91:25: unexpected token '∧'; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6447308Z error: SemanticCorrespondence.lean:93:22: unexpected identifier; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6448068Z error: SemanticCorrespondence.lean:99:6: unexpected token 'protected'; expected ')'",
+        "2026-12-12T01:46:43.6448834Z error: SemanticCorrespondence.lean:99:16: unexpected token ':'; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6449951Z error: SemanticCorrespondence.lean:101:25: unexpected token '∧'; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6451276Z error: SemanticCorrespondence.lean:103:22: unexpected identifier; expected 'abbrev', 'axiom', 'builtin_initialize', 'class', 'coinductive', 'def', 'example', 'inductive', 'initialize', 'instance', 'opaque', 'structure' or 'theorem'",
+        "2026-12-12T01:46:43.6452255Z error: SemanticCorrespondence.lean:181:4: failed to compile definition, consider marking it as 'noncomputable' because it depends on 'Classical.propDecidable', which is 'noncomputable'",
+        "2026-12-12T01:46:43.6454278Z error: SemanticCorrespondence.lean:211:14: Unknown constant `rejectedBatchUnchanged`",
+        "2026-12-12T01:46:43.6454767Z error: SemanticCorrespondence.lean:212:14: Unknown constant `staleReadRejects`",
+        "2026-12-12T01:46:43.6455219Z error: SemanticCorrespondence.lean:213:14: Unknown constant `unauthorizedRejects`",
+        "2026-12-12T01:46:43.6455721Z error: SemanticCorrespondence.lean:214:14: Unknown constant `admittedBatchExact`",
+        "2026-12-12T01:46:43.6456265Z error: SemanticCorrespondence.lean:215:14: Unknown constant `admittedBatchUntouched`"
+      ]
+    },
+    {
+      "run": 48915335858,
+      "job": 150440834954,
+      "commit": "868a2df1adbecfb9d6a38ff40ee90bea00c4f279",
+      "conclusion": "failure",
+      "logExtract": [
+        "2026-12-12T01:50:18.7227519Z warning: SemanticCorrespondence.lean:95:14: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+        "2026-12-12T01:50:18.7228950Z warning: SemanticCorrespondence.lean:105:14: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+        "2026-12-12T01:50:19.1382163Z SemanticCorrespondence.lean:95:14: error: `if_pos` has been deprecated: Use `ite_eq_left` instead",
+        "2026-12-12T01:50:19.1383733Z SemanticCorrespondence.lean:105:14: error: `if_pos` has been deprecated: Use `ite_eq_left` instead"
+      ]
+    },
+    {
+      "run": 48915775915,
+      "job": 150442263171,
+      "commit": "1324696cd5e1109d9a1c262b6a62bc19b9ad7e91",
+      "conclusion": "failure",
+      "logExtract": [
+        "2026-12-12T01:54:14.1783378Z error: build failed",
+        "2026-12-12T01:54:14.1791564Z error: SemanticCorrespondence.lean:95:2: Type mismatch: After simplification, term",
+        "2026-12-12T01:54:14.1792774Z  has type",
+        "2026-12-12T01:54:14.1793366Z   applyBatch readSnapshot ws w.target = w.proposed",
+        "2026-12-12T01:54:14.1794139Z but is expected to have type",
+        "2026-12-12T01:54:14.1795057Z   (if predicates readSnapshot ∧ validBatch readSnapshot ws then applyBatch readSnapshot ws else readSnapshot) w.target =",
+        "2026-12-12T01:54:14.1796257Z error: SemanticCorrespondence.lean:104:2: Type mismatch: After simplification, term",
+        "2026-12-12T01:54:14.1797186Z  has type",
+        "2026-12-12T01:54:14.1797540Z   applyBatch readSnapshot ws k = readSnapshot k",
+        "2026-12-12T01:54:14.1797958Z but is expected to have type",
+        "2026-12-12T01:54:14.1798684Z   (if predicates readSnapshot ∧ validBatch readSnapshot ws then applyBatch readSnapshot ws else readSnapshot) k ="
+      ]
+    }
+  ],
+  "disposition": "No new successful Lean theorem count until strict build, audit and replay; no parent warrant closure."
+}
