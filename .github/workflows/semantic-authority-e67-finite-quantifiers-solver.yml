@@ -1,0 +1,51 @@
+name: E67 scoped finite quantifiers solver replay
+on:
+  push:
+    branches: ['feature/semantic-authority']
+    paths:
+      - '.github/workflows/semantic-authority-e67-finite-quantifiers-solver.yml'
+      - 'docs/semantic-authority/01-semantics/qualification/z3/e67/check_finite_quantifiers.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            docs/semantic-authority/01-semantics/specification
+            docs/semantic-authority/01-semantics/qualification/z3/e67
+      - name: Replay pinned bounded finite quantifiers
+        working-directory: docs/semantic-authority/01-semantics/qualification/z3/e67
+        run: |
+          set -euo pipefail
+          test "$(git hash-object ../../../specification/rc4.2-proposed-catalogue.json)" = 5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0
+          test "$(git hash-object check_finite_quantifiers.py)" = 2fdcce4f6d5e3bfcc090f0fe484a0a21322c4478
+          python3 -m venv "$RUNNER_TEMP/z3env"
+          "$RUNNER_TEMP/z3env/bin/pip" install --disable-pip-version-check 'z3-solver==4.13.3.0'
+          LIB=$("$RUNNER_TEMP/z3env/bin/python" -c 'import z3,pathlib; print(pathlib.Path(z3.__file__).parent/"lib")')
+          "$RUNNER_TEMP/z3env/bin/python" - "$LIB/libz3.so" "$RUNNER_TEMP/finite-quantifiers.json" <<'PY'
+          import ctypes.util,runpy,sys,contextlib
+          path,out=sys.argv[1:]
+          original=ctypes.util.find_library
+          ctypes.util.find_library=lambda name: path if name=='z3' else original(name)
+          with open(out,'w') as f,contextlib.redirect_stdout(f):
+              runpy.run_path('check_finite_quantifiers.py',run_name='__main__')
+          PY
+          python3 - "$RUNNER_TEMP/finite-quantifiers.json" <<'PY'
+          import json,sys,hashlib,collections
+          raw=open(sys.argv[1],'rb').read()
+          b=json.loads(raw)
+          assert b['z3']=='4.13.3.0',b['z3']
+          assert len(b['results'])==58
+          assert all(r['actual']==r['expected'] for r in b['results'])
+          assert collections.Counter(r['actual'] for r in b['results'])=={'unsat':43,'sat':15}
+          print('E67_FINITE_QUANTIFIERS_SOLVER_REPLAY PASS 58',b['z3'])
+          assert hashlib.sha256(raw).hexdigest()=='0f3244c35e41a13c29a739a6fb78174364aaa0d4e888b0653e08c0735a508458'
+          print('E67_FINITE_QUANTIFIERS_RESULTS_SHA256',hashlib.sha256(raw).hexdigest())
+          for r in b['results']: print(r['name'],r['actual'])
+          PY
