@@ -1,0 +1,8779 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "signatureManifestBlob": "aa957efce1c9ba1a70d836f8ad42cb351e674d40",
+  "scope": "All 238 declared base sorts nonempty, exact enum members, finite carrier closure, all 867 slot applicability and all inverse anchors true, independent explicit incidence witness. Optional fields empty. Tagged union target carriers constructed over actual alternative sorts. Does not interpret normative variant applicability, active/time/scope anchor definitions, recursive value equality, ordering, multiplicity, ownership, other cross-field constraints or C01–C51. Strong all-active declaration profile is not an admissible normative model. Native SMT execution requires appending witness assertions to exact E40 skeleton; generation is not solver evidence.",
+  "stats": {
+    "sorts": 238,
+    "carrierElements": 568,
+    "recordFamilies": 97,
+    "recordElements": 99,
+    "relations": 867,
+    "mandatoryFields": 655,
+    "optionalFields": 212,
+    "edges": 666,
+    "errors": 0
+  },
+  "counts": {
+    "Acceptance": 1,
+    "AcceptanceDisposition": 3,
+    "AcceptanceMode": 2,
+    "Action": 1,
+    "Activity": 1,
+    "ActivityKind": 8,
+    "AdmissionClaim": 1,
+    "AdmissionProfile": 1,
+    "ApplicabilityDisposition": 3,
+    "Artifact": 1,
+    "ArtifactAvailability": 3,
+    "Assertion": 1,
+    "AssertionKind": 8,
+    "Assessment": 1,
+    "AssessmentDisposition": 5,
+    "AssuranceSubjectKey": 1,
+    "AssuranceWarrant": 1,
+    "Attempt": 1,
+    "AttemptOutcome": 3,
+    "AttemptState": 4,
+    "AttributeDefinition": 1,
+    "Authority": 1,
+    "AuthorityStatus": 5,
+    "Baseline": 1,
+    "BaselineMember": 1,
+    "Boolean": 1,
+    "BootstrapManifest": 1,
+    "BootstrapSeed": 1,
+    "Bound": 1,
+    "BoundKind": 2,
+    "Capability": 1,
+    "CardinalityConstraint": 1,
+    "CardinalityMode": 3,
+    "ClaimCoverage": 1,
+    "Closure": 1,
+    "ClosureStatus": 3,
+    "CollectionKind": 4,
+    "CombiningPolicy": 3,
+    "CommitDisposition": 3,
+    "CompatibilityDisposition": 3,
+    "Completeness": 1,
+    "ComplianceStatus": 6,
+    "Constraint": 1,
+    "Context": 1,
+    "Control": 1,
+    "ControlCoverage": 1,
+    "CountUnit": 7,
+    "CoverageAttestation": 1,
+    "CoverageDisposition": 5,
+    "Criterion": 1,
+    "CriterionCoverage": 1,
+    "CriterionSpecification": 1,
+    "Decimal": 1,
+    "DefinitionStatus": 5,
+    "Delegation": 1,
+    "DeletionPolicy": 4,
+    "DependencyBinding": 1,
+    "DependencyPurpose": 4,
+    "DeploymentProfile": 1,
+    "DeploymentStatus": 6,
+    "Digest": 1,
+    "DimensionPower": 1,
+    "DimensionVector": 1,
+    "DisclosureFacet": 9,
+    "DisclosureFrame": 1,
+    "Duration": 1,
+    "EffectClause": 1,
+    "EffectDisposition": 5,
+    "EffectKind": 2,
+    "EffectSpecification": 1,
+    "EndpointKind": 2,
+    "EnforcementPhase": 3,
+    "EnumMember": 1,
+    "EnumerationDefinition": 1,
+    "Envelope": 1,
+    "Environment": 1,
+    "EnvironmentLifecycle": 4,
+    "EvaluationFrame": 1,
+    "Event": 1,
+    "Evidence": 1,
+    "EvidenceApplicability": 1,
+    "EvidenceIntegrity": 3,
+    "Exception": 1,
+    "ExclusionDecision": 1,
+    "Expression": 1,
+    "ExpressionNodeKind": 4,
+    "ExtensionPolicy": 4,
+    "ExtensionProfile": 1,
+    "ExternalReference": 1,
+    "FeatureRepresentation": 4,
+    "FeatureValue": 1,
+    "Fidelity": 6,
+    "FidelityProfile": 1,
+    "GapKind": 4,
+    "HealthStatus": 6,
+    "Identifier": 1,
+    "IdentityBinding": 1,
+    "IdentityMode": 4,
+    "IdentityScheme": 1,
+    "Import": 1,
+    "Instance": 1,
+    "Instant": 1,
+    "Integer": 1,
+    "Integrity": 1,
+    "InterpretationProfile": 1,
+    "Interval": 1,
+    "IntervalEnd": 1,
+    "JustificationEdge": 1,
+    "JustificationPurpose": 9,
+    "LanguageProfile": 1,
+    "Lease": 1,
+    "LeaseStatus": 4,
+    "LifecycleDimensionTemplate": 1,
+    "LifecycleInput": 1,
+    "LifecycleKeyContract": 1,
+    "LifecycleQualifier": 1,
+    "LifecycleQualifierDomain": 1,
+    "LifecycleSubjectKey": 1,
+    "LogicalSupport": 1,
+    "LossPolicy": 3,
+    "MapEntry": 1,
+    "Membership": 1,
+    "MetaInterpretation": 1,
+    "Migration": 1,
+    "MigrationClass": 8,
+    "ModelGap": 1,
+    "Mutability": 3,
+    "Mutation": 1,
+    "Namespace": 1,
+    "Obligation": 1,
+    "Observation": 1,
+    "OctetSequence": 1,
+    "Operation": 1,
+    "OperatorCode": 35,
+    "OriginBinding": 1,
+    "Ownership": 3,
+    "OwnershipDirection": 3,
+    "Package": 1,
+    "ParameterBinding": 1,
+    "PathSegmentKind": 6,
+    "Polarity": 2,
+    "Policy": 1,
+    "PolicyDecision": 4,
+    "PolicyRule": 1,
+    "Predicate": 1,
+    "Principal": 1,
+    "PrincipalKind": 5,
+    "PrincipalStatus": 3,
+    "Priority": 4,
+    "Procedure": 1,
+    "Projection": 1,
+    "ProjectionStatus": 5,
+    "ProofResult": 4,
+    "ProofScope": 1,
+    "Proposition": 1,
+    "PropositionKey": 1,
+    "PropositionPattern": 1,
+    "Provenance": 1,
+    "QualificationStatus": 5,
+    "QualifierPattern": 1,
+    "Quantity": 1,
+    "QuantityKind": 2,
+    "Rational": 1,
+    "RealisationBinding": 1,
+    "RealisationStatus": 4,
+    "ReasonCode": 19,
+    "Receipt": 1,
+    "RecordKind": 1,
+    "RecordPayload": 1,
+    "RecoveryPlan": 1,
+    "ReferenceContract": 1,
+    "ReferenceMode": 3,
+    "ReferenceOccurrence": 1,
+    "ReferencePathSegment": 1,
+    "Relation": 1,
+    "RelationType": 1,
+    "ReplayResult": 1,
+    "Requirement": 1,
+    "RequirementStatus": 5,
+    "Resource": 1,
+    "ResourceStatus": 7,
+    "Revision": 1,
+    "Revocation": 1,
+    "RigidityKind": 4,
+    "RoleBinding": 2,
+    "RoleDefinition": 2,
+    "RoundingMode": 5,
+    "Rule": 1,
+    "RuleDependency": 1,
+    "RuleDependencyKind": 3,
+    "Satisfaction": 1,
+    "SatisfactionStatus": 6,
+    "Schema": 1,
+    "Scope": 1,
+    "ScopeAccess": 1,
+    "ScopeAssociation": 1,
+    "ScopeKind": 5,
+    "ScopeRelationKind": 2,
+    "ScopedIdentity": 1,
+    "Sensitivity": 4,
+    "Severity": 4,
+    "Signature": 1,
+    "SignaturePurpose": 4,
+    "SnapshotView": 4,
+    "State": 1,
+    "StateDimension": 1,
+    "StateMachine": 1,
+    "StateSnapshot": 1,
+    "TemporalView": 1,
+    "Term": 1,
+    "Text": 1,
+    "TextEquality": 2,
+    "Transformation": 1,
+    "Transition": 1,
+    "TrustRoot": 1,
+    "TruthSupport": 4,
+    "TypeClassification": 5,
+    "TypeDefinition": 1,
+    "TypeKind": 4,
+    "TypedReference": 1,
+    "URI": 1,
+    "Unit": 1,
+    "UnityKind": 4,
+    "Value": 1,
+    "ValueDomain": 1,
+    "ValueMap": 1,
+    "ValueSequence": 1,
+    "ValueSort": 20,
+    "ValueStatus": 6,
+    "VariableBinding": 1,
+    "VariableRange": 1,
+    "Verification": 1,
+    "VerificationDisposition": 3,
+    "WarrantKind": 4,
+    "WarrantProofBinding": 1,
+    "WorkStatus": 6,
+    "WriteIntent": 1,
+    "WriteKind": 3
+  },
+  "witnesses": [
+    {
+      "symbol": "R_Namespace__name",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Namespace_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Term__namespace",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Term_0",
+          "w_S_Namespace_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Term__name",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Term_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Term__definition",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Term_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Term__aliases",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Term__dependencies",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Package__namespace",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Package_0",
+          "w_S_Namespace_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Package__version",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Package_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Package__exports",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Package__compatibility",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_Package_0",
+          "E_CompatibilityDisposition__compatible"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Import__owner",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Import_0",
+          "w_S_Package_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Import__target",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Import_0",
+          "w_S_Package_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Schema__package",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Schema_0",
+          "w_S_Package_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Schema__rootType",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Schema_0",
+          "w_S_TypeDefinition_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_TypeDefinition__term",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_TypeDefinition_0",
+          "w_S_Term_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_TypeDefinition__parents",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_TypeDefinition__extensionPolicy",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_TypeDefinition_0",
+          "E_ExtensionPolicy__sealed"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AttributeDefinition__owner",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AttributeDefinition_0",
+          "w_S_TypeDefinition_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AttributeDefinition__name",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AttributeDefinition_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AttributeDefinition__domain",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AttributeDefinition_0",
+          "w_S_ValueDomain_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AttributeDefinition__min",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AttributeDefinition_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AttributeDefinition__max",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AttributeDefinition_0",
+          "w_S_Bound_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AttributeDefinition__unit",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_AttributeDefinition__precision",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_AttributeDefinition__default",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_AttributeDefinition__mutability",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_AttributeDefinition_0",
+          "E_Mutability__immutable"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AttributeDefinition__sensitivity",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_AttributeDefinition_0",
+          "E_Sensitivity__public"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AttributeDefinition__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_AttributeDefinition__constraints",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_AttributeDefinition__derivation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ValueDomain__name",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ValueDomain_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ValueDomain__predicate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ValueDomain_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ValueDomain__collection",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": []
+    },
+    {
+      "symbol": "R_Unit__symbol",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Unit_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Unit__dimension",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Unit_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RelationType__type",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RelationType_0",
+          "w_S_TypeDefinition_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RelationType__uniqueness",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RelationType_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RoleDefinition__owner",
+      "sourcePopulation": 2,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RoleDefinition_0",
+          "w_S_RelationType_0"
+        ],
+        [
+          "w_S_RoleDefinition_1",
+          "w_S_RelationType_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RoleDefinition__name",
+      "sourcePopulation": 2,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RoleDefinition_0",
+          "w_S_Identifier_0"
+        ],
+        [
+          "w_S_RoleDefinition_1",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RoleDefinition__participantType",
+      "sourcePopulation": 2,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RoleDefinition_0",
+          "w_S_TypeDefinition_0"
+        ],
+        [
+          "w_S_RoleDefinition_1",
+          "w_S_TypeDefinition_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RoleDefinition__min",
+      "sourcePopulation": 2,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RoleDefinition_0",
+          "w_S_Integer_0"
+        ],
+        [
+          "w_S_RoleDefinition_1",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RoleDefinition__max",
+      "sourcePopulation": 2,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RoleDefinition_0",
+          "w_S_Bound_0"
+        ],
+        [
+          "w_S_RoleDefinition_1",
+          "w_S_Bound_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RoleDefinition__ordered",
+      "sourcePopulation": 2,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RoleDefinition_0",
+          "w_S_Boolean_0"
+        ],
+        [
+          "w_S_RoleDefinition_1",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RoleDefinition__distinct",
+      "sourcePopulation": 2,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RoleDefinition_0",
+          "w_S_Boolean_0"
+        ],
+        [
+          "w_S_RoleDefinition_1",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CardinalityConstraint__relationType",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CardinalityConstraint_0",
+          "w_S_RelationType_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CardinalityConstraint__mode",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_CardinalityConstraint_0",
+          "E_CardinalityMode__perRelation"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CardinalityConstraint__anchorRole",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": []
+    },
+    {
+      "symbol": "R_CardinalityConstraint__countedRole",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": []
+    },
+    {
+      "symbol": "R_CardinalityConstraint__countUnit",
+      "sourcePopulation": 1,
+      "targetPopulation": 7,
+      "edges": [
+        [
+          "w_S_CardinalityConstraint_0",
+          "E_CountUnit__participantLogical"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CardinalityConstraint__min",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CardinalityConstraint_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CardinalityConstraint__max",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CardinalityConstraint_0",
+          "w_S_Bound_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CardinalityConstraint__grouping",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CardinalityConstraint_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CardinalityConstraint__applicability",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CardinalityConstraint_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CardinalityConstraint__scope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CardinalityConstraint_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CardinalityConstraint__phase",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_CardinalityConstraint_0",
+          "E_EnforcementPhase__draft"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CardinalityConstraint__violation",
+      "sourcePopulation": 1,
+      "targetPopulation": 19,
+      "edges": [
+        [
+          "w_S_CardinalityConstraint_0",
+          "E_ReasonCode__undefinedTerm"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ExtensionProfile__owner",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ExtensionProfile_0",
+          "w_S_Package_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ExtensionProfile__imports",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ExtensionProfile__extensionPoints",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ExtensionProfile__constraints",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ExtensionProfile__migrations",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Revision__subjectId",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Revision_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Revision__edition",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Revision_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Revision__digest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Revision_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Revision__supersedes",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Baseline__packages",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Baseline_0",
+          "w_S_Package_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Baseline__parents",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Baseline__acceptedBy",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Baseline__acceptedAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_BaselineMember__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BaselineMember_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_BaselineMember__revision",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BaselineMember_0",
+          "w_S_Revision_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_BaselineMember__partition",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BaselineMember_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Scope__parent",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Scope__owner",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Scope_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Scope__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": [
+        [
+          "w_S_Scope_0",
+          "E_ScopeKind__enterprise"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Scope__boundary",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Scope_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ScopeAssociation__left",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ScopeAssociation_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ScopeAssociation__right",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ScopeAssociation_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ScopeAssociation__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_ScopeAssociation_0",
+          "E_ScopeRelationKind__overlaps"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ScopeAssociation__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ScopeAssociation_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ScopeAssociation__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ScopeAssociation_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Context__scope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Context_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Context__purpose",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Context_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Instance__type",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Instance_0",
+          "w_S_TypeDefinition_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Instance__attributes",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Instance__machine",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Relation__type",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Relation_0",
+          "w_S_RelationType_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Relation__attributes",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_RoleBinding__owner",
+      "sourcePopulation": 2,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RoleBinding_0",
+          "w_S_Relation_0"
+        ],
+        [
+          "w_S_RoleBinding_1",
+          "w_S_Relation_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RoleBinding__role",
+      "sourcePopulation": 2,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_RoleBinding_0",
+          "w_S_RoleDefinition_0"
+        ],
+        [
+          "w_S_RoleBinding_1",
+          "w_S_RoleDefinition_1"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RoleBinding__participant",
+      "sourcePopulation": 2,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RoleBinding_0",
+          "w_S_TypedReference_0"
+        ],
+        [
+          "w_S_RoleBinding_1",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RoleBinding__position",
+      "sourcePopulation": 2,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Predicate__term",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Predicate_0",
+          "w_S_Term_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Predicate__arity",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Predicate_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Predicate__argumentTypes",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Proposition__predicate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Proposition_0",
+          "w_S_Predicate_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Proposition__arguments",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Proposition__qualifiers",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Assertion__proposition",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Assertion_0",
+          "w_S_Proposition_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assertion__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 8,
+      "edges": [
+        [
+          "w_S_Assertion_0",
+          "E_AssertionKind__required"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assertion__polarity",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_Assertion_0",
+          "E_Polarity__positive"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assertion__context",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Assertion_0",
+          "w_S_Context_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assertion__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Assertion_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assertion__assertedBy",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Assertion_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assertion__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Assertion__provenance",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Assertion_0",
+          "w_S_Provenance_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assertion__evidence",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Assertion__supersedes",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Completeness__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Completeness_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Completeness__predicates",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Completeness_0",
+          "w_S_Predicate_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Completeness__scope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Completeness_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Completeness__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Completeness_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Completeness__attestor",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Completeness_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Completeness__evidence",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Completeness_0",
+          "w_S_Evidence_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_StateMachine__subjectType",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_StateMachine_0",
+          "w_S_TypeDefinition_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_StateMachine__invariants",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_StateDimension__owner",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_StateDimension_0",
+          "w_S_StateMachine_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_StateDimension__name",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_StateDimension_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_StateDimension__initial",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_StateDimension_0",
+          "w_S_State_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_State__dimension",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_State_0",
+          "w_S_StateDimension_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_State__name",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_State_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_State__meaning",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_State_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_State__terminal",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_State_0",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_StateSnapshot__subject",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_StateSnapshot_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_StateSnapshot__machine",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_StateSnapshot_0",
+          "w_S_StateMachine_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_StateSnapshot__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_StateSnapshot_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_StateSnapshot__states",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_StateSnapshot_0",
+          "w_S_State_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_StateSnapshot__assertions",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_StateSnapshot__observedAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_StateSnapshot__context",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_StateSnapshot_0",
+          "w_S_Context_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Transition__dimension",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Transition_0",
+          "w_S_StateDimension_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Transition__source",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Transition_0",
+          "w_S_State_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Transition__target",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Transition_0",
+          "w_S_State_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Transition__guard",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Transition_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Transition__transformation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Constraint__expression",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Constraint_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Constraint__scope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Constraint_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Constraint__severity",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_Constraint_0",
+          "E_Severity__informational"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Constraint__inputTypes",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Constraint__failureCode",
+      "sourcePopulation": 1,
+      "targetPopulation": 19,
+      "edges": [
+        [
+          "w_S_Constraint_0",
+          "E_ReasonCode__undefinedTerm"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Rule__head",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Rule_0",
+          "w_S_PropositionPattern_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Rule__body",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Rule_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Rule__inputScopes",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Rule__completeness",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Rule__evaluationBudget",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Rule_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Transformation__subjectType",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Transformation_0",
+          "w_S_TypeDefinition_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Transformation__sourcePredicate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Transformation_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Transformation__targetPredicate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Transformation_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Transformation__preconditions",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Transformation__invariants",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Transformation__action",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Transformation_0",
+          "w_S_Action_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Transformation__policy",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Transformation_0",
+          "w_S_Policy_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Transformation__effect",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Transformation_0",
+          "w_S_EffectSpecification_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Transformation__compensation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Principal__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": [
+        [
+          "w_S_Principal_0",
+          "E_PrincipalKind__human"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Principal__status",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_Principal_0",
+          "E_PrincipalStatus__active"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ExternalReference__issuer",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ExternalReference_0",
+          "w_S_URI_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ExternalReference__subject",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ExternalReference_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ExternalReference__locator",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_IdentityBinding__principal",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_IdentityBinding_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_IdentityBinding__external",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_IdentityBinding_0",
+          "w_S_ExternalReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_IdentityBinding__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_IdentityBinding_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Membership__member",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Membership_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Membership__group",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Membership_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Membership__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Membership_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Membership__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Membership_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Action__term",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Action_0",
+          "w_S_Term_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Capability__term",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Capability_0",
+          "w_S_Term_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Authority__principal",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Authority_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Authority__actions",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Authority_0",
+          "w_S_Action_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Authority__scope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Authority_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Authority__conditions",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Authority__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Authority_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Authority__status",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": [
+        [
+          "w_S_Authority_0",
+          "E_AuthorityStatus__requested"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Delegation__parentGrant",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Delegation_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Delegation__childGrant",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Delegation_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Delegation__delegator",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Delegation_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Delegation__delegate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Delegation_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Delegation__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Delegation_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Revocation__target",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Revocation_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Revocation__actor",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Revocation_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Revocation__effectiveAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Revocation_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Revocation__reason",
+      "sourcePopulation": 1,
+      "targetPopulation": 19,
+      "edges": [
+        [
+          "w_S_Revocation_0",
+          "E_ReasonCode__undefinedTerm"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Policy__scope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Policy_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Policy__applicability",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Policy_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Policy__precedence",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Policy_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Policy__combining",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_Policy_0",
+          "E_CombiningPolicy__denyOverrides"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Policy__owner",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Policy_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_TrustRoot__anchor",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_TrustRoot_0",
+          "(U_R_TrustRoot__anchor_0 w_S_Artifact_0)"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_TrustRoot__custodian",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_TrustRoot_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_TrustRoot__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_TrustRoot_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Requirement__source",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_Requirement_0",
+          "(U_R_Requirement__source_0 w_S_Artifact_0)"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Requirement__stakeholders",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Requirement__desired",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Requirement_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Requirement__constraints",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Requirement__priority",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_Requirement_0",
+          "E_Priority__critical"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Requirement__applicability",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Requirement_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Requirement__status",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": [
+        [
+          "w_S_Requirement_0",
+          "E_RequirementStatus__captured"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Control__term",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Control_0",
+          "w_S_Term_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Control__requirement",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Observation__subject",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Observation_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Observation__value",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Observation_0",
+          "w_S_Value_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Observation__observedAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Observation_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Observation__observer",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Observation_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Observation__provenance",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Observation_0",
+          "w_S_Provenance_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ModelGap__subject",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ModelGap_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ModelGap__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ModelGap_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ModelGap__description",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ModelGap_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Obligation__subject",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Obligation_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Obligation__outcome",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Obligation_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Obligation__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Obligation_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Obligation__prerequisites",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Obligation__ownerScope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Obligation_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Obligation__stableKey",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Obligation_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Obligation__workStatus",
+      "sourcePopulation": 1,
+      "targetPopulation": 6,
+      "edges": [
+        [
+          "w_S_Obligation_0",
+          "E_WorkStatus__derived"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_OriginBinding__obligation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_OriginBinding_0",
+          "w_S_Obligation_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_OriginBinding__origin",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_OriginBinding_0",
+          "(U_R_OriginBinding__origin_0 w_S_Requirement_0)"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Criterion__obligation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Criterion_0",
+          "w_S_Obligation_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Criterion__predicate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Criterion_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Criterion__threshold",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Criterion__unit",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Criterion__procedures",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Criterion_0",
+          "w_S_Procedure_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Criterion__independence",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Criterion_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Criterion__specification",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_CriterionSpecification__owner",
+      "sourcePopulation": 1,
+      "targetPopulation": 8,
+      "edges": [
+        [
+          "w_S_CriterionSpecification_0",
+          "(U_R_CriterionSpecification__owner_0 w_S_Requirement_0)"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CriterionSpecification__predicate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CriterionSpecification_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Procedure__input",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Procedure_0",
+          "w_S_Schema_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Procedure__capability",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Procedure_0",
+          "w_S_Capability_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Procedure__steps",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Procedure_0",
+          "w_S_Artifact_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Procedure__output",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Procedure_0",
+          "w_S_Schema_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Procedure__safetyScope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Procedure_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Evidence__subjects",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Evidence_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Evidence__criteria",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Evidence__procedure",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Evidence_0",
+          "w_S_Procedure_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Evidence__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Evidence_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Evidence__environment",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Evidence_0",
+          "w_S_Environment_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Evidence__executor",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Evidence_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Evidence__collectedAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Evidence_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Evidence__result",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Evidence_0",
+          "w_S_Value_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Evidence__artifacts",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Evidence__digest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Evidence_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Evidence__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Evidence_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Evidence__limitations",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Evidence__provenance",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Evidence_0",
+          "w_S_Provenance_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Evidence__integrityStatus",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_Evidence_0",
+          "E_EvidenceIntegrity__collected"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assessment__criterion",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Assessment_0",
+          "w_S_Criterion_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assessment__evidence",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Assessment__assessor",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Assessment_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assessment__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Assessment_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assessment__disposition",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": [
+        [
+          "w_S_Assessment_0",
+          "E_AssessmentDisposition__pass"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assessment__rationale",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Assessment_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assessment__limitations",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Assessment__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Assessment_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Satisfaction__obligation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Satisfaction_0",
+          "w_S_Obligation_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Satisfaction__assessments",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Satisfaction__disposition",
+      "sourcePopulation": 1,
+      "targetPopulation": 6,
+      "edges": [
+        [
+          "w_S_Satisfaction_0",
+          "E_SatisfactionStatus__undetermined"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Satisfaction__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Satisfaction_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Satisfaction__context",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Satisfaction_0",
+          "w_S_Context_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Satisfaction__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Satisfaction_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Closure__obligation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Closure_0",
+          "w_S_Obligation_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Closure__satisfaction",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Closure__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Closure_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Closure__status",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_Closure_0",
+          "E_ClosureStatus__open"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Closure__reason",
+      "sourcePopulation": 1,
+      "targetPopulation": 19,
+      "edges": []
+    },
+    {
+      "symbol": "R_Exception__subject",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_Exception_0",
+          "(U_R_Exception__subject_0 w_S_Requirement_0)"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Exception__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Exception_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Exception__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Exception_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Exception__rationale",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Exception_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Activity__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 8,
+      "edges": [
+        [
+          "w_S_Activity_0",
+          "E_ActivityKind__author"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Activity__startedAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Activity_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Activity__endedAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Activity__operation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Activity__actors",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Activity_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Provenance__activity",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Provenance_0",
+          "w_S_Activity_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Provenance__sources",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": []
+    },
+    {
+      "symbol": "R_Provenance__responsible",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Provenance_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Artifact__mediaType",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Artifact_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Artifact__digest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Artifact_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Artifact__size",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Artifact_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Artifact__locator",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Artifact_0",
+          "w_S_URI_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Artifact__provenance",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Artifact_0",
+          "w_S_Provenance_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Integrity__subject",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Integrity_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Integrity__digest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Integrity_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Integrity__signatures",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Signature__signer",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Signature_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Signature__key",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Signature_0",
+          "w_S_ExternalReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Signature__signedDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Signature_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Signature__signedAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Signature_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Verification__integrity",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Verification_0",
+          "w_S_Integrity_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Verification__verifier",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Verification_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Verification__trustRoot",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Verification_0",
+          "w_S_TrustRoot_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Verification__result",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_Verification_0",
+          "E_VerificationDisposition__valid"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Verification__checkedAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Verification_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Operation__actor",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Operation_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Operation__scope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Operation_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Operation__action",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Operation_0",
+          "w_S_Action_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Operation__idempotencyKey",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Operation_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Operation__compensates",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Attempt__operation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Attempt_0",
+          "w_S_Operation_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Attempt__ordinal",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Attempt_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Attempt__state",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_Attempt_0",
+          "E_AttemptState__pending"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Mutation__operation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Mutation_0",
+          "w_S_Operation_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Mutation__transformation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Mutation_0",
+          "w_S_Transformation_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Mutation__actor",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Mutation_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Mutation__expectedBaseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Mutation_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Mutation__readSet",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Mutation__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Mutation_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Mutation__evidence",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Mutation__policy",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Mutation_0",
+          "w_S_Policy_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Mutation__fencingToken",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Mutation__compensation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Receipt__attempt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Receipt_0",
+          "w_S_Attempt_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Receipt__mutation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Receipt__outcome",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_Receipt_0",
+          "E_AttemptOutcome__succeeded"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Receipt__previousBaseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Receipt__resultingBaseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Receipt__actor",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Receipt_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Receipt__policy",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Receipt__reasons",
+      "sourcePopulation": 1,
+      "targetPopulation": 19,
+      "edges": []
+    },
+    {
+      "symbol": "R_Receipt__evidence",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Event__source",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_Event_0",
+          "(U_R_Event__source_0 w_S_Principal_0)"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Event__subject",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Event_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Event__occurredAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Event_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Event__correlation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Event__causation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Event__payload",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Event_0",
+          "w_S_Artifact_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Resource__instance",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Resource_0",
+          "w_S_Instance_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Resource__capabilities",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Resource_0",
+          "w_S_Capability_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Resource__allocationDomain",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Resource_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Resource__exclusive",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Resource_0",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Environment__scope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Environment_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Environment__lifecycle",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_Environment_0",
+          "E_EnvironmentLifecycle__development"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Lease__resource",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Lease_0",
+          "w_S_Resource_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Lease__holder",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Lease_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Lease__scope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Lease_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Lease__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Lease_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Lease__fencingToken",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Lease_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Lease__renewalPolicy",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Lease_0",
+          "w_S_Policy_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Lease__releasePolicy",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Lease_0",
+          "w_S_Policy_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Projection__source",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Projection_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Projection__target",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Projection__stableKey",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Projection_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Projection__sourceRevision",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Projection_0",
+          "w_S_Revision_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Projection__status",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": [
+        [
+          "w_S_Projection_0",
+          "E_ProjectionStatus__pending"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Projection__lastReceipt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Migration__from",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Migration_0",
+          "w_S_Schema_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Migration__to",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Migration_0",
+          "w_S_Schema_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Migration__mapping",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Migration_0",
+          "w_S_Artifact_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Migration__classes",
+      "sourcePopulation": 1,
+      "targetPopulation": 8,
+      "edges": [
+        [
+          "w_S_Migration_0",
+          "E_MigrationClass__additive"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Migration__compatibility",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_Migration_0",
+          "E_CompatibilityDisposition__compatible"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Migration__lossPolicy",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_Migration_0",
+          "E_LossPolicy__lossless"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Migration__rollback",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Migration__requalification",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Envelope__logicalId",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Envelope_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Envelope__revisionId",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Envelope_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Envelope__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Envelope_0",
+          "w_S_RecordKind_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Envelope__schemaPin",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Envelope_0",
+          "w_S_Schema_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Envelope__namespace",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Envelope_0",
+          "w_S_Namespace_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Envelope__scope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Envelope_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Envelope__recordedAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Envelope_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Envelope__payloadDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Envelope_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Envelope__extensionProfile",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_EvidenceApplicability__evidence",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvidenceApplicability_0",
+          "w_S_Evidence_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_EvidenceApplicability__criterion",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvidenceApplicability_0",
+          "w_S_Criterion_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_EvidenceApplicability__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvidenceApplicability_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_EvidenceApplicability__disposition",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_EvidenceApplicability_0",
+          "E_ApplicabilityDisposition__applicable"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ScopeAccess__source",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ScopeAccess_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ScopeAccess__target",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ScopeAccess_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ScopeAccess__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ScopeAccess_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ScopeAccess__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ScopeAccess_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Term__declaringPackage",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Term_0",
+          "w_S_Package_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_TypeDefinition__declaringPackage",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_TypeDefinition_0",
+          "w_S_Package_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Envelope__declaringPackage",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Envelope_0",
+          "w_S_Package_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ValueDomain__sort",
+      "sourcePopulation": 1,
+      "targetPopulation": 20,
+      "edges": [
+        [
+          "w_S_ValueDomain_0",
+          "E_ValueSort__boolean"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ValueDomain__elementDomain",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ValueDomain__keyDomain",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ValueDomain__recordType",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ValueDomain__enumeration",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_EnumerationDefinition__term",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EnumerationDefinition_0",
+          "w_S_Term_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_EnumerationDefinition__members",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EnumerationDefinition_0",
+          "w_S_EnumMember_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_EnumerationDefinition__multiSelect",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EnumerationDefinition_0",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Predicate__qualifierTypes",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_TypeDefinition__invariants",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Package__conformanceCriteria",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Package__migrations",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Completeness__dataset",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Completeness_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Completeness__coverage",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Completeness_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_StateSnapshot__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_StateSnapshot_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_StateSnapshot__view",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_StateSnapshot_0",
+          "E_SnapshotView__observed"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Rule__stratum",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Rule_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Rule__language",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Rule_0",
+          "w_S_LanguageProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Constraint__language",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Constraint_0",
+          "w_S_LanguageProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_PolicyRule__owner",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_PolicyRule_0",
+          "w_S_Policy_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_PolicyRule__condition",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_PolicyRule_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_PolicyRule__decision",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_PolicyRule_0",
+          "E_PolicyDecision__permit"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_PolicyRule__priority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_PolicyRule_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Transformation__requiredCapability",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Transformation__criteria",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Mutation__writeSet",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Mutation_0",
+          "w_S_WriteIntent_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Mutation__attempt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Mutation_0",
+          "w_S_Attempt_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Mutation__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Mutation_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Mutation__lease",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Receipt__commitDisposition",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_Receipt_0",
+          "E_CommitDisposition__notAttempted"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Receipt__committedAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Receipt__effectDisposition",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": [
+        [
+          "w_S_Receipt_0",
+          "E_EffectDisposition__none"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Receipt__resultingRevisions",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Event__eventType",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Event_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_EvidenceApplicability__assessor",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvidenceApplicability_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_EvidenceApplicability__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvidenceApplicability_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_EvidenceApplicability__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvidenceApplicability_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_EvidenceApplicability__rationale",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvidenceApplicability_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Criterion__mandatory",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Criterion_0",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Criterion__fidelity",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Criterion_0",
+          "w_S_FidelityProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Environment__fidelity",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Environment_0",
+          "w_S_FidelityProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_FidelityProfile__level",
+      "sourcePopulation": 1,
+      "targetPopulation": 6,
+      "edges": [
+        [
+          "w_S_FidelityProfile_0",
+          "E_Fidelity__F0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_FidelityProfile__subjectType",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_FidelityProfile_0",
+          "w_S_TypeDefinition_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_FidelityProfile__preserved",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_FidelityProfile_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_FidelityProfile__deviations",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_FidelityProfile__qualification",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Resource__capacity",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Lease__quantity",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Lease__issuedAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Lease_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Lease__status",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_Lease_0",
+          "E_LeaseStatus__issued"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Lease__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Lease_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Environment__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Environment_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Environment__profile",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Environment_0",
+          "w_S_DeploymentProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_DeploymentProfile__term",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DeploymentProfile_0",
+          "w_S_Term_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_DeploymentProfile__isolation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DeploymentProfile_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_DeploymentProfile__dataPolicy",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DeploymentProfile_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_DeploymentProfile__teardown",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DeploymentProfile_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_DeploymentProfile__criteria",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_RealisationBinding__subject",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RealisationBinding_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RealisationBinding__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RealisationBinding_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RealisationBinding__implementation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RealisationBinding_0",
+          "w_S_Artifact_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RealisationBinding__environment",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_RealisationBinding__criteria",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_RealisationBinding__mapping",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RealisationBinding_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RealisationBinding__status",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_RealisationBinding_0",
+          "E_RealisationStatus__unimplemented"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_DependencyBinding__owner",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DependencyBinding_0",
+          "w_S_Artifact_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_DependencyBinding__dependency",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DependencyBinding_0",
+          "w_S_Artifact_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_DependencyBinding__purpose",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_DependencyBinding_0",
+          "E_DependencyPurpose__build"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_DependencyBinding__required",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DependencyBinding_0",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_BootstrapManifest__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapManifest_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_BootstrapManifest__entrypoint",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapManifest_0",
+          "w_S_Artifact_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_BootstrapManifest__inputs",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapManifest_0",
+          "w_S_Artifact_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_BootstrapManifest__profile",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapManifest_0",
+          "w_S_DeploymentProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_BootstrapManifest__trustRoot",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapManifest_0",
+          "w_S_TrustRoot_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_BootstrapManifest__criteria",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapManifest_0",
+          "w_S_CriterionSpecification_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_BootstrapManifest__completeness",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapManifest_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Acceptance__candidate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Acceptance_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Acceptance__prior",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Acceptance__assessor",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Acceptance_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Acceptance__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Acceptance_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Acceptance__trustRoot",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Acceptance_0",
+          "w_S_TrustRoot_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Acceptance__assessments",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Acceptance__mode",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_Acceptance_0",
+          "E_AcceptanceMode__bootstrap"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Acceptance__decision",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_Acceptance_0",
+          "E_AcceptanceDisposition__accept"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Acceptance__decidedAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Acceptance_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RecoveryPlan__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RecoveryPlan_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RecoveryPlan__manifest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RecoveryPlan_0",
+          "w_S_BootstrapManifest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RecoveryPlan__procedures",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RecoveryPlan_0",
+          "w_S_Procedure_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RecoveryPlan__criteria",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RecoveryPlan_0",
+          "w_S_CriterionSpecification_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RecoveryPlan__objectives",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RecoveryPlan_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_RecoveryPlan__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RecoveryPlan_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Projection__targetSystem",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Projection_0",
+          "w_S_ExternalReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Artifact__signatures",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Artifact__availability",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_Artifact_0",
+          "E_ArtifactAvailability__available"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Closure__exception",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Satisfaction__exception",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_CriterionSpecification__procedures",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_CriterionSpecification__mandatory",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CriterionSpecification_0",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CriterionSpecification__fidelity",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Authority__issuer",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Authority_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Authority__delegable",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Authority_0",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Envelope__transaction",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Envelope__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Envelope__definitionStatus",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": []
+    },
+    {
+      "symbol": "R_TypeDefinition__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_TypeDefinition_0",
+          "E_TypeKind__entity"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AttributeDefinition__applicability",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AttributeDefinition_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AttributeDefinition__referenceContract",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_RoleDefinition__referenceContract",
+      "sourcePopulation": 2,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RoleDefinition_0",
+          "w_S_ReferenceContract_0"
+        ],
+        [
+          "w_S_RoleDefinition_1",
+          "w_S_ReferenceContract_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ReferenceContract__target",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ReferenceContract_0",
+          "w_S_TypeDefinition_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ReferenceContract__mode",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_ReferenceContract_0",
+          "E_ReferenceMode__exactRevision"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ReferenceContract__inverseMin",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ReferenceContract_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ReferenceContract__inverseMax",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ReferenceContract_0",
+          "w_S_Bound_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ReferenceContract__ownership",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_ReferenceContract_0",
+          "E_Ownership__owned"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ReferenceContract__scope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ReferenceContract_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ReferenceContract__validity",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ReferenceContract_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ReferenceContract__deletion",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_ReferenceContract_0",
+          "E_DeletionPolicy__restrict"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ReferenceContract__countUnit",
+      "sourcePopulation": 1,
+      "targetPopulation": 7,
+      "edges": [
+        [
+          "w_S_ReferenceContract_0",
+          "E_CountUnit__participantLogical"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ReferenceContract__applicability",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ReferenceContract_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Mutation__readPredicates",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Operation__inputDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Operation_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Operation__retryPolicy",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Operation_0",
+          "w_S_Policy_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ScopeAccess__actions",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ScopeAccess_0",
+          "w_S_Action_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Observation__context",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Observation_0",
+          "w_S_Context_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Observation__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Observation_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_EvidenceApplicability__context",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvidenceApplicability_0",
+          "w_S_Context_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Observation__measurement",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Observation_0",
+          "w_S_Term_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Observation__domain",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Observation_0",
+          "w_S_ValueDomain_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ModelGap__classification",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_ModelGap_0",
+          "E_GapKind__drift"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ModelGap__expected",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ModelGap_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ModelGap__observations",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Capability__input",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Capability__output",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Capability__conditions",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_DeploymentProfile__configuration",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Acceptance__bootstrapSeed",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_AdmissionProfile__scope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AdmissionProfile_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionProfile__mode",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_AdmissionProfile_0",
+          "E_AcceptanceMode__bootstrap"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionProfile__prior",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_AdmissionProfile__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AdmissionProfile_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionProfile__exclusionPolicy",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AdmissionProfile_0",
+          "w_S_Policy_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionProfile__population",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AdmissionProfile_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionClaim__profile",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AdmissionClaim_0",
+          "w_S_AdmissionProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionClaim__requirement",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AdmissionClaim_0",
+          "w_S_Requirement_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionClaim__criteria",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AdmissionClaim_0",
+          "w_S_CriterionSpecification_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionClaim__assumptions",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AdmissionClaim_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionClaim__composition",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AdmissionClaim_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionClaim__warrantMethod",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_AdmissionClaim_0",
+          "E_WarrantKind__deductive"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AssuranceWarrant__claim",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AssuranceWarrant_0",
+          "w_S_AdmissionClaim_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AssuranceWarrant__candidate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AssuranceWarrant_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AssuranceWarrant__context",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AssuranceWarrant_0",
+          "w_S_Context_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AssuranceWarrant__method",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_AssuranceWarrant_0",
+          "E_WarrantKind__deductive"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AssuranceWarrant__disposition",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_AssuranceWarrant_0",
+          "E_VerificationDisposition__valid"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AssuranceWarrant__artifacts",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AssuranceWarrant_0",
+          "w_S_Artifact_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AssuranceWarrant__dependencies",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_AssuranceWarrant__verifier",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AssuranceWarrant_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AssuranceWarrant__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AssuranceWarrant_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AssuranceWarrant__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AssuranceWarrant_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AssuranceWarrant__limitations",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ExclusionDecision__profile",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ExclusionDecision__subject",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_ExclusionDecision_0",
+          "(U_R_ExclusionDecision__subject_0 w_S_AdmissionClaim_0)"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ExclusionDecision__candidate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ExclusionDecision_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ExclusionDecision__context",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ExclusionDecision_0",
+          "w_S_Context_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ExclusionDecision__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ExclusionDecision_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ExclusionDecision__evidence",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ExclusionDecision_0",
+          "w_S_Evidence_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ExclusionDecision__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ExclusionDecision_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ExclusionDecision__rationale",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ExclusionDecision_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CoverageAttestation__profile",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CoverageAttestation_0",
+          "w_S_AdmissionProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CoverageAttestation__candidate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CoverageAttestation_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CoverageAttestation__context",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CoverageAttestation_0",
+          "w_S_Context_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CoverageAttestation__effectiveAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CoverageAttestation_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CoverageAttestation__attestor",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CoverageAttestation_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CoverageAttestation__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CoverageAttestation_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CoverageAttestation__populationDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CoverageAttestation_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CoverageAttestation__assessmentPopulation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CoverageAttestation_0",
+          "w_S_Completeness_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CoverageAttestation__disposition",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": [
+        [
+          "w_S_CoverageAttestation_0",
+          "E_CoverageDisposition__completePass"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ClaimCoverage__attestation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ClaimCoverage_0",
+          "w_S_CoverageAttestation_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ClaimCoverage__claim",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ClaimCoverage_0",
+          "w_S_AdmissionClaim_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ClaimCoverage__warrant",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ClaimCoverage__exclusion",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ClaimCoverage__disposition",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": [
+        [
+          "w_S_ClaimCoverage_0",
+          "E_CoverageDisposition__completePass"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CriterionCoverage__claimCoverage",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CriterionCoverage_0",
+          "w_S_ClaimCoverage_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CriterionCoverage__specification",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CriterionCoverage_0",
+          "w_S_CriterionSpecification_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CriterionCoverage__criterion",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_CriterionCoverage__assessments",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_CriterionCoverage__exclusion",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_CriterionCoverage__disposition",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": [
+        [
+          "w_S_CriterionCoverage_0",
+          "E_CoverageDisposition__completePass"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_LifecycleDimensionTemplate__enumeration",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleDimensionTemplate_0",
+          "w_S_EnumerationDefinition_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_LifecycleDimensionTemplate__name",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleDimensionTemplate_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_LifecycleDimensionTemplate__subjects",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleDimensionTemplate_0",
+          "w_S_RecordKind_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_LifecycleDimensionTemplate__initialMember",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleDimensionTemplate_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_LifecycleDimensionTemplate__applicability",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleDimensionTemplate_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_LifecycleDimensionTemplate__precedence",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleDimensionTemplate_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Acceptance__profile",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Acceptance_0",
+          "w_S_AdmissionProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Acceptance__context",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Acceptance_0",
+          "w_S_Context_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Acceptance__coverage",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Assessment__context",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Assessment_0",
+          "w_S_Context_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assessment__assessedAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Assessment_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assessment__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Assessment_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assessment__supersedes",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Criterion__applicability",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Criterion_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CriterionSpecification__applicability",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CriterionSpecification_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Satisfaction__requiredCriteria",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Satisfaction__exclusions",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ReferenceContract__direction",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_ReferenceContract_0",
+          "E_OwnershipDirection__none"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_StateDimension__template",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_State__memberCode",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_TypeDefinition__abstract",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_TypeDefinition_0",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_TypeDefinition__identityScheme",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_TypeDefinition_0",
+          "w_S_IdentityScheme_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_TypeDefinition__classification",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": [
+        [
+          "w_S_TypeDefinition_0",
+          "E_TypeClassification__kind"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_TypeDefinition__disjointWith",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_TypeDefinition__unity",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_TypeDefinition_0",
+          "E_UnityKind__integral"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_TypeDefinition__dependence",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_TypeDefinition_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_TypeDefinition__rigidity",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_TypeDefinition_0",
+          "E_RigidityKind__rigid"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_LifecycleDimensionTemplate__keyContract",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleDimensionTemplate_0",
+          "w_S_LifecycleKeyContract_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_StateSnapshot__subjectKey",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Control__outcome",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Control_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Control__applicability",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Control_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionProfile__controlPopulation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AdmissionProfile_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionProfile__populationManifest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AdmissionProfile_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Baseline__selectionDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Baseline_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionClaim__applicability",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AdmissionClaim_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionClaim__controls",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Criterion__context",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_AssuranceWarrant__control",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_AssuranceWarrant__proofBinding",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AssuranceWarrant_0",
+          "w_S_WarrantProofBinding_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CoverageAttestation__expectedControls",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ControlCoverage__attestation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ControlCoverage_0",
+          "w_S_CoverageAttestation_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ControlCoverage__control",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ControlCoverage_0",
+          "w_S_Control_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ControlCoverage__claimCoverage",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ControlCoverage__warrant",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ControlCoverage__exclusion",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ControlCoverage__disposition",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": [
+        [
+          "w_S_ControlCoverage_0",
+          "E_CoverageDisposition__completePass"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Assessment__supersessionFrom",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Package__interpretation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Package_0",
+          "w_S_InterpretationProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AttributeDefinition__ordered",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AttributeDefinition_0",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AttributeDefinition__distinct",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AttributeDefinition_0",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_TypeDefinition__unityPredicate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Schema__recordKind",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Rule__bindings",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_ValueDomain__recordKinds",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_AttributeDefinition__refines",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_AttributeDefinition__occurrenceDomain",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AttributeDefinition_0",
+          "w_S_ValueDomain_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Revision__namespace",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Revision_0",
+          "w_S_Namespace_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Revision__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Revision_0",
+          "w_S_RecordKind_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Receipt__retiredRevisions",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Unit__scale",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Unit_0",
+          "w_S_Rational_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Unit__offset",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Unit_0",
+          "w_S_Rational_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Unit__basis",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Unit_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CoverageAttestation__view",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CoverageAttestation_0",
+          "w_S_TemporalView_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Acceptance__view",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Acceptance_0",
+          "w_S_TemporalView_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionClaim__subjectKey",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AdmissionClaim_0",
+          "w_S_AssuranceSubjectKey_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ControlCoverage__subjectKey",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ControlCoverage_0",
+          "w_S_AssuranceSubjectKey_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AdmissionProfile__requiredSubjects",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AdmissionProfile_0",
+          "w_S_AssuranceSubjectKey_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_CoverageAttestation__justification",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_CoverageAttestation_0",
+          "w_S_JustificationEdge_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_AssuranceWarrant__subjectKey",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AssuranceWarrant_0",
+          "w_S_AssuranceSubjectKey_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Rule__dependencies",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Rule__activeDomain",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Rule_0",
+          "w_S_Completeness_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_LifecycleDimensionTemplate__inputNames",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleDimensionTemplate_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_StateSnapshot__classifierInputs",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Revocation__authority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Revocation_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Authority__issuanceAuthority",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_AttributeDefinition__featureOrigin",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_AttributeDefinition__representation",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_AttributeDefinition_0",
+          "E_FeatureRepresentation__scalar"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Unit__dimensionVector",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Unit_0",
+          "w_S_DimensionVector_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Envelope__journal",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Envelope_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Envelope__recordedSequence",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Envelope_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_ExclusionDecision__subjectKey",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Criterion__admissionClaim",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Signature__subject",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Signature_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Signature__purpose",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_Signature_0",
+          "E_SignaturePurpose__artifact"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Signature__algorithm",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Signature_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Signature__signatureValue",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Signature_0",
+          "w_S_OctetSequence_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Verification__procedure",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Verification_0",
+          "w_S_Procedure_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Verification__resultArtifact",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Verification_0",
+          "w_S_Artifact_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Verification__context",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Verification_0",
+          "w_S_Context_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Verification__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Verification_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Verification__supersedes",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Verification__supersessionFrom",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_Completeness__view",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Completeness_0",
+          "w_S_TemporalView_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_Completeness__populationDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Completeness_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_EvidenceApplicability__assessedAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvidenceApplicability_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "R_EvidenceApplicability__supersedes",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "R_EvidenceApplicability__supersessionFrom",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_IntervalEnd__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_IntervalEnd_0",
+          "E_EndpointKind__finite"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_IntervalEnd__instant",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_Interval__start",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Interval_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Interval__end",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Interval_0",
+          "w_S_IntervalEnd_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Digest__algorithm",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Digest_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Digest__bytes",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Digest_0",
+          "w_S_OctetSequence_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Bound__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_Bound_0",
+          "E_BoundKind__finite"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Bound__maximum",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_TypedReference__mode",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_TypedReference_0",
+          "E_ReferenceMode__exactRevision"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_TypedReference__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_TypedReference__logicalId",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_TypedReference__revisionId",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_TypedReference__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_TypedReference__validAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_TypedReference__external",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_TypedReference__namespace",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_TypedReference__partition",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_TypedReference__knownAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_Quantity__amount",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Quantity_0",
+          "w_S_Decimal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Quantity__unit",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Quantity_0",
+          "w_S_Unit_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Quantity__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_Quantity_0",
+          "E_QuantityKind__absolute"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Duration__quantity",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Duration_0",
+          "w_S_Quantity_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_LogicalSupport__positive",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LogicalSupport_0",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_LogicalSupport__negative",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LogicalSupport_0",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EnumMember__code",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EnumMember_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EnumMember__meaning",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EnumMember_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_MapEntry__key",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_MapEntry_0",
+          "w_S_Value_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_MapEntry__value",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_MapEntry_0",
+          "w_S_Value_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_RecordPayload__type",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RecordPayload_0",
+          "w_S_TypeDefinition_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_RecordPayload__features",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_Value__domain",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Value_0",
+          "w_S_ValueDomain_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Value__status",
+      "sourcePopulation": 1,
+      "targetPopulation": 6,
+      "edges": [
+        [
+          "w_S_Value_0",
+          "E_ValueStatus__known"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Value__payload",
+      "sourcePopulation": 1,
+      "targetPopulation": 17,
+      "edges": []
+    },
+    {
+      "symbol": "C_ValueSequence__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_ValueSequence_0",
+          "E_CollectionKind__list"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ValueSequence__items",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_ValueMap__entries",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_FeatureValue__feature",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_FeatureValue_0",
+          "w_S_AttributeDefinition_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_FeatureValue__populationStatus",
+      "sourcePopulation": 1,
+      "targetPopulation": 6,
+      "edges": [
+        [
+          "w_S_FeatureValue_0",
+          "E_ValueStatus__known"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_FeatureValue__occurrences",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_VariableBinding__name",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_VariableBinding_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_VariableBinding__domain",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_VariableBinding_0",
+          "w_S_ValueDomain_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Expression__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_Expression_0",
+          "E_ExpressionNodeKind__literal"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Expression__resultDomain",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Expression_0",
+          "w_S_ValueDomain_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Expression__literal",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_Expression__variable",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_Expression__operator",
+      "sourcePopulation": 1,
+      "targetPopulation": 35,
+      "edges": []
+    },
+    {
+      "symbol": "C_Expression__operands",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_Expression__binder",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_Expression__range",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_Expression__body",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_Expression__countUnit",
+      "sourcePopulation": 1,
+      "targetPopulation": 7,
+      "edges": []
+    },
+    {
+      "symbol": "C_Expression__feature",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_Expression__language",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Expression_0",
+          "w_S_LanguageProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Expression__parameters",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_Expression__predicate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_Expression__qualifierTerms",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_PropositionPattern__predicate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_PropositionPattern_0",
+          "w_S_Predicate_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_PropositionPattern__arguments",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_PropositionPattern__qualifiers",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_PropositionPattern__polarity",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_PropositionPattern_0",
+          "E_Polarity__positive"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_LanguageProfile__id",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LanguageProfile_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_LanguageProfile__edition",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LanguageProfile_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_LanguageProfile__contractDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LanguageProfile_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EffectClause__id",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EffectClause_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EffectClause__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_EffectClause_0",
+          "E_EffectKind__semantic"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EffectClause__target",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EffectClause_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EffectClause__action",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EffectClause_0",
+          "w_S_Action_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EffectClause__outcome",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EffectClause_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EffectClause__reconciliation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EffectClause_0",
+          "w_S_CriterionSpecification_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EffectClause__dependsOn",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_EffectSpecification__clauses",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EffectSpecification_0",
+          "w_S_EffectClause_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WriteIntent__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_WriteIntent_0",
+          "E_WriteKind__create"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WriteIntent__logicalId",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WriteIntent_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WriteIntent__expected",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_WriteIntent__proposed",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_WriteIntent__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WriteIntent_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WriteIntent__subject",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WriteIntent_0",
+          "w_S_ScopedIdentity_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WriteIntent__partition",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WriteIntent_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_IdentityScheme__mode",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_IdentityScheme_0",
+          "E_IdentityMode__intrinsic"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_IdentityScheme__schemeId",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_IdentityScheme__keyPredicate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_LifecycleSubjectKey__template",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleSubjectKey_0",
+          "w_S_LifecycleDimensionTemplate_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_LifecycleSubjectKey__anchor",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleSubjectKey_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_LifecycleSubjectKey__qualifiers",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_LifecycleQualifier__name",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleQualifier_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_LifecycleQualifier__value",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_LifecycleQualifier_0",
+          "(U_C_LifecycleQualifier__value_0 w_S_Identifier_0)"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_LifecycleQualifierDomain__name",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleQualifierDomain_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_LifecycleQualifierDomain__domain",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleQualifierDomain_0",
+          "w_S_ValueDomain_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_LifecycleKeyContract__anchorKinds",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleKeyContract_0",
+          "w_S_RecordKind_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_LifecycleKeyContract__qualifiers",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_WarrantProofBinding__method",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "E_WarrantKind__deductive"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__theory",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "w_S_Artifact_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__theoryDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__premises",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__premisesDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__conclusion",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__conclusionDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__scope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__tool",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__toolEdition",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__resultArtifact",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "w_S_Artifact_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__resultDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__result",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "E_ProofResult__proved"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__nonVacuous",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__limitations",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_WarrantProofBinding__proofScope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "w_S_ProofScope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__premiseResult",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "E_ProofResult__proved"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_WarrantProofBinding__counterexampleResult",
+      "sourcePopulation": 1,
+      "targetPopulation": 4,
+      "edges": [
+        [
+          "w_S_WarrantProofBinding_0",
+          "E_ProofResult__proved"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_InterpretationProfile__textEquality",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_InterpretationProfile_0",
+          "E_TextEquality__scalarExact"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_InterpretationProfile__unicodeEdition",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_InterpretationProfile_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_InterpretationProfile__integerMin",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_InterpretationProfile_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_InterpretationProfile__integerMax",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_InterpretationProfile_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_InterpretationProfile__decimalPrecision",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_InterpretationProfile_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_InterpretationProfile__rounding",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": [
+        [
+          "w_S_InterpretationProfile_0",
+          "E_RoundingMode__exact"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_InterpretationProfile__timePrecision",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_InterpretationProfile_0",
+          "w_S_Rational_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_InterpretationProfile__timeScale",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_InterpretationProfile_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_InterpretationProfile__digestAlgorithm",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_InterpretationProfile_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_InterpretationProfile__language",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_InterpretationProfile_0",
+          "w_S_LanguageProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_InterpretationProfile__meta",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_InterpretationProfile_0",
+          "w_S_MetaInterpretation_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_BootstrapSeed__author",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapSeed_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_BootstrapSeed__namespace",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapSeed_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_BootstrapSeed__scope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapSeed_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_BootstrapSeed__interpretation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapSeed_0",
+          "w_S_InterpretationProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_BootstrapSeed__packages",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapSeed_0",
+          "w_S_Package_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_BootstrapSeed__trustAnchor",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_BootstrapSeed_0",
+          "(U_C_BootstrapSeed__trustAnchor_0 w_S_Artifact_0)"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_BootstrapSeed__profile",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapSeed_0",
+          "w_S_AdmissionProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_BootstrapSeed__populationManifest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapSeed_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_BootstrapSeed__candidate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapSeed_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_BootstrapSeed__selectionDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapSeed_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_BootstrapSeed__grant",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapSeed_0",
+          "w_S_Authority_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_BootstrapSeed__actions",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapSeed_0",
+          "w_S_Action_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_BootstrapSeed__valid",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_BootstrapSeed_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ParameterBinding__name",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ParameterBinding_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ParameterBinding__value",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ParameterBinding_0",
+          "w_S_Value_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EvaluationFrame__language",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvaluationFrame_0",
+          "w_S_LanguageProfile_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EvaluationFrame__baseline",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvaluationFrame_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EvaluationFrame__context",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvaluationFrame_0",
+          "w_S_Context_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EvaluationFrame__validAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvaluationFrame_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EvaluationFrame__recordedThrough",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvaluationFrame_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EvaluationFrame__parameters",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_EvaluationFrame__datasets",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_EvaluationFrame__view",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_EvaluationFrame_0",
+          "w_S_TemporalView_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_EvaluationFrame__policies",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_VariableRange__binder",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_VariableRange_0",
+          "w_S_VariableBinding_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_VariableRange__source",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_VariableRange_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_VariableRange__completeness",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_QualifierPattern__feature",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_QualifierPattern_0",
+          "w_S_AttributeDefinition_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_QualifierPattern__terms",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_PropositionKey__predicate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_PropositionKey_0",
+          "w_S_Predicate_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_PropositionKey__arguments",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_PropositionKey__qualifiers",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_ScopedIdentity__namespace",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ScopedIdentity_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ScopedIdentity__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ScopedIdentity_0",
+          "w_S_RecordKind_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ScopedIdentity__logicalId",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ScopedIdentity_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_TemporalView__validAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_TemporalView_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_TemporalView__knownAt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_TemporalView_0",
+          "w_S_Instant_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_TemporalView__overlayDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_TemporalView_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_TemporalView__journal",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_TemporalView_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_TemporalView__recordedSequence",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_TemporalView_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_TemporalView__visibleRevisions",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_Rational__numerator",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Rational_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_Rational__denominator",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_Rational_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_MetaInterpretation__epoch",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_MetaInterpretation_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_MetaInterpretation__timeQuantumSeconds",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_MetaInterpretation_0",
+          "w_S_Rational_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_MetaInterpretation__integerLower",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_MetaInterpretation_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_MetaInterpretation__integerUpper",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_MetaInterpretation_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_MetaInterpretation__decimalDigits",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_MetaInterpretation_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_MetaInterpretation__rounding",
+      "sourcePopulation": 1,
+      "targetPopulation": 5,
+      "edges": [
+        [
+          "w_S_MetaInterpretation_0",
+          "E_RoundingMode__exact"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_MetaInterpretation__unicodeEdition",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_MetaInterpretation_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_MetaInterpretation__digestAlgorithm",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_MetaInterpretation_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_MetaInterpretation__timeScale",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_MetaInterpretation_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_AssuranceSubjectKey__normative",
+      "sourcePopulation": 1,
+      "targetPopulation": 2,
+      "edges": [
+        [
+          "w_S_AssuranceSubjectKey_0",
+          "(U_C_AssuranceSubjectKey__normative_0 w_S_Requirement_0)"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_AssuranceSubjectKey__subject",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AssuranceSubjectKey_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_AssuranceSubjectKey__partition",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AssuranceSubjectKey_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_AssuranceSubjectKey__candidate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AssuranceSubjectKey_0",
+          "w_S_Baseline_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_AssuranceSubjectKey__context",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AssuranceSubjectKey_0",
+          "w_S_Context_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_AssuranceSubjectKey__segment",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_AssuranceSubjectKey_0",
+          "w_S_Interval_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_JustificationEdge__conclusion",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_JustificationEdge_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_JustificationEdge__premise",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_JustificationEdge_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_JustificationEdge__purpose",
+      "sourcePopulation": 1,
+      "targetPopulation": 9,
+      "edges": [
+        [
+          "w_S_JustificationEdge_0",
+          "E_JustificationPurpose__population"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ReferenceOccurrence__owner",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ReferenceOccurrence_0",
+          "w_S_ScopedIdentity_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ReferenceOccurrence__ownerRevision",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ReferenceOccurrence_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ReferenceOccurrence__path",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ReferenceOccurrence_0",
+          "w_S_ReferencePathSegment_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ReferenceOccurrence__target",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ReferenceOccurrence_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ReferenceOccurrence__role",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ReferenceOccurrence_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ProofScope__theoryDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ProofScope_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ProofScope__domain",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ProofScope_0",
+          "w_S_Text_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ProofScope__bound",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_ProofScope__coverage",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ProofScope_0",
+          "w_S_Expression_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_RuleDependency__predicate",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RuleDependency_0",
+          "w_S_Predicate_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_RuleDependency__negative",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_RuleDependency_0",
+          "w_S_Boolean_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_RuleDependency__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 3,
+      "edges": [
+        [
+          "w_S_RuleDependency_0",
+          "E_RuleDependencyKind__monotone"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_LifecycleInput__name",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleInput_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_LifecycleInput__support",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_LifecycleInput_0",
+          "w_S_LogicalSupport_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ReplayResult__receipt",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ReplayResult_0",
+          "w_S_Receipt_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ReplayResult__inputDigest",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_ReplayResult_0",
+          "w_S_Digest_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_DimensionPower__base",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DimensionPower_0",
+          "w_S_Identifier_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_DimensionPower__exponent",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DimensionPower_0",
+          "w_S_Integer_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_DimensionVector__powers",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_ReferencePathSegment__kind",
+      "sourcePopulation": 1,
+      "targetPopulation": 6,
+      "edges": [
+        [
+          "w_S_ReferencePathSegment_0",
+          "E_PathSegmentKind__field"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_ReferencePathSegment__name",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_ReferencePathSegment__index",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_ReferencePathSegment__key",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_DisclosureFrame__observer",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DisclosureFrame_0",
+          "w_S_Principal_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_DisclosureFrame__action",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DisclosureFrame_0",
+          "w_S_Action_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_DisclosureFrame__sourceScope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DisclosureFrame_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_DisclosureFrame__destinationScope",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DisclosureFrame_0",
+          "w_S_Scope_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_DisclosureFrame__evaluation",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DisclosureFrame_0",
+          "w_S_EvaluationFrame_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_DisclosureFrame__subject",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": [
+        [
+          "w_S_DisclosureFrame_0",
+          "w_S_TypedReference_0"
+        ]
+      ]
+    },
+    {
+      "symbol": "C_DisclosureFrame__path",
+      "sourcePopulation": 1,
+      "targetPopulation": 1,
+      "edges": []
+    },
+    {
+      "symbol": "C_DisclosureFrame__facet",
+      "sourcePopulation": 1,
+      "targetPopulation": 9,
+      "edges": [
+        [
+          "w_S_DisclosureFrame_0",
+          "E_DisclosureFacet__existence"
+        ]
+      ]
+    }
+  ]
+}
