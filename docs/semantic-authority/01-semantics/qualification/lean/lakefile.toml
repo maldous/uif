@@ -7,3 +7,6 @@ name = "Foundation"
 
 [[lean_lib]]
 name = "FoundationReview"
+
+[[lean_lib]]
+name = "RequirementWarrants"
