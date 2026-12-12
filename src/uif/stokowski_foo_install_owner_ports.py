@@ -187,7 +187,7 @@ def bind_active_publish_effect_fence(*, read_current, read_frozen_current):
 def bind_enrolled_publish_installer(*, config, fence, installer_unit, native_unit,
                                     enrollment_sha256, originals, read_current, read_canonical,
                                     prepare, verify_protected_prepared, observe_active,
-                                    activate, observe_activation_original, authorize_rollback,
+                                    release_transaction, read_release_original, authorize_rollback,
                                     rollback, clock):
     """Bind the enrolled effect owner to the Native startup's two IPC routes.
 
@@ -204,8 +204,12 @@ def bind_enrolled_publish_installer(*, config, fence, installer_unit, native_uni
     require(type(fence) is PublishFence and fence.installation_sha256 == config.installation_sha256
             and installer_unit != native_unit and type(originals) is ProtectedInstallOriginals
             and all(callable(x) for x in (read_current, read_canonical, prepare, verify_protected_prepared,
-                observe_active, activate, observe_activation_original, authorize_rollback, rollback, clock)),
+                observe_active, release_transaction, read_release_original, authorize_rollback, rollback, clock)),
             "foo_publish_installer_enrollment")
+    from .stokowski_foo_activation_owner import FooActivationOwner
+    activation = FooActivationOwner(originals=originals, native_unit=native_unit,
+        observe_active=observe_active, release_transaction=release_transaction,
+        read_release_original=read_release_original)
     installer = bind_control_systemd_identity(installer_unit)
     native = bind_control_systemd_identity(native_unit)
 
@@ -224,8 +228,8 @@ def bind_enrolled_publish_installer(*, config, fence, installer_unit, native_uni
         **readers)
     ports = InstallerPorts(originals=originals, observe_owner=owner, read_canonical=read_canonical,
         read_current=read_current, prepare=prepare, verify_protected_prepared=verify_protected_prepared,
-        observe_active=observe_active, activate=activate, rehydrate=rehydrate,
+        observe_active=observe_active, activate=activation.activate, rehydrate=rehydrate,
         authorize_rollback=authorize_rollback, rollback=rollback,
         verify_effect_fence=bind_active_publish_effect_fence(**readers), clock=clock,
-        observe_activation_original=observe_activation_original, seal_publish=fence.seal)
+        observe_activation_original=activation.observe_activation_original, seal_publish=fence.seal)
     return bind_foo_normal_install_handoff(enrollment_sha256=enrollment_sha256, ports=ports)

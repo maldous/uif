@@ -136,3 +136,58 @@ class Restart(IsolatedAsyncioTestCase):
             owner.pool.is_paused.return_value = False
             with self.assertRaisesRegex(Hold, 'intake_open'):
                 await restore(e, owner, loop)
+
+    def test_enrolled_activation_lost_reply_restores_then_reads_same_attempt(self):
+        from dataclasses import asdict
+        from uif.stokowski_foo_install_owner_ports import ProtectedInstallOriginals, bind_enrolled_publish_installer
+        from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
+
+        f = self.f
+        (f.path / "installer.lock").touch(mode=0o600)
+        store = ProtectedInstallOriginals(f.path)
+        identity = ControlProcessIdentity(os.getpid(), 'e'*32)
+        native = lambda: f.active.process
+        config = NS(installation_sha256=f.proof.installation_sha256, native_workspace_endpoint=object())
+        calls, releases = [], {}
+        def activate(intent):
+            self.assertEqual(store.read_intent(intent.locator), intent)
+            self.assertTrue(self.fence.frozen(intent, f.proof))
+            calls.append("activate")
+            f.active = f.target
+            releases[intent] = dict(schema='uif.foo-release-activation-original/1',
+                intent=asdict(intent), selection_original_sha256=intent.prepared.selection_sha256,
+                selected=asdict(f.target))
+            raise TimeoutError("synthetic lost reply")
+        def client(*, restore=False, **kwargs):
+            def request(expected):
+                self.assertEqual(expected, self.expected)
+                self.assertTrue(self.fence.permits_restore(expected, f.proof))
+                calls.append("restore" if restore else "read")
+                return True
+            return request
+        self.enterContext(patch('uif.stokowski_foo_install_owner_ports.os', wraps=os,
+                                **{'getresuid.return_value':(0,0,0)}))
+        self.enterContext(patch('uif.stokowski_foo_activation_owner.bind_control_systemd_identity',
+                                return_value=native))
+        self.enterContext(patch('uif.stokowski_foo_admission_publication_transport.bind_control_systemd_identity',
+                                side_effect=lambda unit:native if unit == 'native.service' else lambda:identity))
+        self.enterContext(patch('uif.stokowski_foo_restarted_publish_transport.bind_restarted_publish_client',
+                                side_effect=client))
+        def bind():
+            return bind_enrolled_publish_installer(config=config, fence=self.fence,
+                installer_unit='install.service', native_unit='native.service', enrollment_sha256='f'*64,
+                originals=store, read_current=f.ports.read_current, read_canonical=f.ports.read_canonical,
+                prepare=f.ports.prepare, verify_protected_prepared=f.ports.verify_protected_prepared,
+                observe_active=f.ports.observe_active, release_transaction=activate,
+                read_release_original=releases.get, authorize_rollback=f.authorize, rollback=f.rollback,
+                clock=f.ports.clock)
+        with self.assertRaises(OutcomeUnknown):
+            bind()(f.proof, f.op)
+        self.assertEqual(calls, ['activate'])
+        receipt = bind()(f.proof, f.op)
+        self.assertEqual(receipt, bind()(f.proof, f.op))
+        self.assertEqual(receipt['selected'], asdict(f.target.process))
+        self.assertEqual(calls, ['activate', 'restore', 'read'])
+        with self.assertRaisesRegex(Hold, 'already_sealed'):
+            with self.fence.sending(self.binding):
+                self.fail('duplicate Git send')

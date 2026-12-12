@@ -1,0 +1,171 @@
+"""Synthetic instrumentation only; no host service or model calls."""
+from dataclasses import asdict
+import multiprocessing
+import os
+from pathlib import Path
+import socket
+import tempfile
+from time import monotonic_ns
+import unittest
+from unittest.mock import patch
+
+from uif.handoff_store import Hold, digest
+from uif.stokowski_foo_accounting_owner import FooAccountingOwner, INGEST, COVERAGE
+from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity as Identity
+from uif.stokowski_foo_independent_observers import bind_foo_accounted_read_trace
+from uif.stokowski_foo_production_readbacks import FooSelectedDestination
+
+
+def observation(subject, selected, start, through, sequence=1, calls=7, effects=11):
+    return dict(schema=INGEST, subject=subject, selected=asdict(selected), sequence=sequence,
+                coverage=list(COVERAGE), coverage_start_ns=start, from_ns=start, through_ns=through,
+                lost_events=0, model_calls=calls, live_effects=effects,
+                pending_model_calls=0, pending_live_effects=0)
+
+
+def synthetic_server(path, pipe, probe_pid, effect):
+    owner = Identity(os.getpid(), 'a'*32)
+    native, probe, feed = Identity(999991, 'b'*32), Identity(probe_pid, 'c'*32), Identity(999992, 'd'*32)
+    start = monotonic_ns()
+
+    class SyntheticOwner(FooAccountingOwner):
+        def snapshot(self, request, peer):
+            # Explicit synthetic lossless source, refreshed at each requested barrier.
+            for subject, selected in [('native', native), ('probe', probe)]:
+                previous = self.rows.get(subject)
+                row = observation(subject, selected, start, monotonic_ns(),
+                                  sequence=previous['sequence']+1 if previous else 1,
+                                  effects=11 + (effect if request['phase'] == 'after' else 0))
+                row['from_ns'] = previous['through_ns'] if previous else start
+                self.ingest(row, (feed.pid, os.getuid()))
+            return super().snapshot(request, peer)
+
+    service = SyntheticOwner(owner=lambda: owner, native=lambda: native, probe=lambda: probe,
+        feed=lambda: feed, probe_uid=os.getuid(), feed_uid=os.getuid(), check_enrollment=lambda: None)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+        listener.bind(path)
+        listener.listen()
+        pipe.send(asdict(owner))
+        for _ in range(2):
+            conn, _ = listener.accept()
+            service.serve_connection(conn)
+
+
+class AccountingOwnerTests(unittest.TestCase):
+    def setUp(self):
+        self.owner = Identity(os.getpid(), 'a'*32)
+        self.native, self.probe, self.feed = [Identity(n, c*32) for n, c in [(901, 'b'), (902, 'c'), (903, 'd')]]
+        self.service = FooAccountingOwner(owner=lambda: self.owner, native=lambda: self.native,
+            probe=lambda: self.probe, feed=lambda: self.feed, probe_uid=1, feed_uid=2,
+            check_enrollment=lambda: None)
+        self.start = monotonic_ns()
+
+    def test_ingest_authentication_continuity_and_counters(self):
+        row = observation('native', self.native, self.start, monotonic_ns())
+        with self.assertRaisesRegex(Hold, 'feed_peer'):
+            self.service.ingest(row, (self.probe.pid, 2))
+        self.service.ingest(row, (self.feed.pid, 2))
+        for change in ({'sequence': 3}, {'sequence': 2, 'from_ns': row['through_ns']+1},
+                       {'sequence': 2, 'from_ns': row['through_ns'], 'model_calls': 6},
+                       {'sequence': 2, 'from_ns': row['through_ns'], 'live_effects': False}):
+            with self.subTest(change=change), self.assertRaises(Hold):
+                self.service.ingest(dict(row, **change), (self.feed.pid, 2))
+        self.assertEqual(self.service.rows['native']['model_calls'], 7)
+
+    def test_actual_client_before_after_and_detects_effect(self):
+        with tempfile.TemporaryDirectory() as check_dir:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as check_socket:
+                try:
+                    check_socket.bind(str(Path(check_dir)/'check.sock'))
+                except PermissionError as exc:
+                    self.skipTest(f'Unix listener prohibited by executor sandbox: {exc}')
+        module = 'uif.stokowski_foo_independent_observers.'
+        for effect in (0, 1):
+            with self.subTest(effect=effect), tempfile.TemporaryDirectory() as directory:
+                path = str(Path(directory)/'accounting.sock')
+                parent, child = multiprocessing.Pipe()
+                process = multiprocessing.Process(target=synthetic_server, args=(path, child, os.getpid(), effect))
+                process.start()
+                self.addCleanup(lambda p=process: p.kill() if p.is_alive() else None)
+                self.assertTrue(parent.poll(3))
+                owner = Identity(**parent.recv())
+                enrollment = dict(schema='uif.foo-effect-accounting-enrollment/1', unit='accounting.service',
+                    uid=os.getuid(), socket=path, destination_unit='native.service', coverage=list(COVERAGE))
+                destination = FooSelectedDestination('fixture/repo', 'native.service',
+                    Path('/fixture/selector'), Path('/fixture/receipts'), Path('/fixture/entry'))
+                selected = Identity(999991, 'b'*32)
+                with patch(module+'protected_record', return_value=enrollment), \
+                     patch(module+'bind_control_systemd_identity', return_value=lambda: owner), \
+                     patch(module+'bind_foo_live_destination_observer', return_value=lambda _: (selected, 'e'*64, 'f'*64)):
+                    trace = bind_foo_accounted_read_trace(enrollment_path=Path('/fixture/enrollment'),
+                        enrollment_sha256=digest(enrollment), destination=destination)
+                    if effect:
+                        with self.assertRaisesRegex(Hold, 'discontinuous_or_effect'):
+                            trace(lambda: (selected, '1'*64), '2'*64, '3'*64)
+                    else:
+                        result = trace(lambda: (selected, '1'*64), '2'*64, '3'*64)
+                        self.assertEqual((result.model_calls, result.live_effects), (0, False))
+                process.join(3)
+                self.assertEqual(process.exitcode, 0)
+
+    def test_missing_lost_and_pending_coverage(self):
+        request = dict(schema='uif.foo-effect-accounting-snapshot/1', nonce='a'*32, phase='before',
+            continuation_sha256='1'*64, deployment_sha256='2'*64, selected=asdict(self.native),
+            probe_pid=self.probe.pid, through_ns=self.start)
+        with self.assertRaisesRegex(Hold, 'missing_coverage'):
+            self.service.snapshot(request, (self.probe.pid, 1))
+        for subject, selected in [('native', self.native), ('probe', self.probe)]:
+            self.service.ingest(observation(subject, selected, self.start, monotonic_ns()), (self.feed.pid, 2))
+        with self.assertRaisesRegex(Hold, 'probe_peer'):
+            self.service.snapshot(request, (self.native.pid, 1))
+        self.service.rows['native']['lost_events'] = 1
+        with self.assertRaisesRegex(Hold, 'incomplete_coverage'):
+            self.service.snapshot(request, (self.probe.pid, 1))
+        self.service.rows['native']['lost_events'] = 0
+        self.service.rows['probe']['pending_model_calls'] = 1
+        self.assertEqual(self.service.snapshot(request, (self.probe.pid, 1))['pending_model_calls'], 1)
+
+    def test_snapshot_preserves_measured_nonzero_baselines_and_identity(self):
+        request = dict(schema='uif.foo-effect-accounting-snapshot/1', nonce='e'*32, phase='before',
+            continuation_sha256='1'*64, deployment_sha256='2'*64, selected=asdict(self.native),
+            probe_pid=self.probe.pid, through_ns=self.start)
+        for subject, selected in [('native', self.native), ('probe', self.probe)]:
+            self.service.ingest(observation(subject, selected, self.start, monotonic_ns()), (self.feed.pid, 2))
+        before = self.service.snapshot(request, (self.probe.pid, 1))
+        after = self.service.snapshot(dict(request, phase='after'), (self.probe.pid, 1))
+        self.assertEqual((before['model_calls'], before['live_effects']), (14, 22))
+        self.assertEqual(after['epoch'], before['epoch'])
+        self.assertGreater(after['sequence'], before['sequence'])
+        with self.assertRaisesRegex(Hold, 'bracket'):
+            self.service.snapshot(dict(request, phase='after'), (self.probe.pid, 1))
+        self.native = Identity(904, 'f'*32)
+        with self.assertRaises(Hold):
+            self.service.snapshot(request, (self.probe.pid, 1))
+
+    def test_native_restart_requires_two_fresh_coverage_streams(self):
+        peer = self.feed.pid, 2
+        reader = self.probe.pid, 1
+        request = dict(schema='uif.foo-effect-accounting-snapshot/1', nonce='a'*32, phase='before',
+            continuation_sha256='1'*64, deployment_sha256='2'*64, selected=asdict(self.native),
+            probe_pid=self.probe.pid, through_ns=self.start)
+        for name, identity in [('native', self.native), ('probe', self.probe)]:
+            self.service.ingest(observation(name, identity, self.start, monotonic_ns()), peer)
+        previous = self.service.snapshot(request, reader)
+        self.native = Identity(self.native.pid, 'f'*32)
+        start = monotonic_ns()
+        fresh = dict(request, selected=asdict(self.native), through_ns=start)
+        row = observation('native', self.native, start, monotonic_ns())
+        with self.assertRaises(Hold):
+            self.service.ingest(dict(row, sequence=2), peer)
+        with self.assertRaises(Hold):
+            self.service.ingest(row, (self.probe.pid, 2))
+        self.assertEqual(self.service.epoch, previous['epoch'])
+        self.service.ingest(row, peer)
+        with self.assertRaisesRegex(Hold, 'missing_coverage'):
+            self.service.snapshot(fresh, reader)
+        self.service.ingest(observation('probe', self.probe, start, monotonic_ns()), peer)
+        with self.assertRaisesRegex(Hold, 'bracket'):
+            self.service.snapshot(dict(fresh, phase='after'), reader)
+        new = self.service.snapshot(fresh, reader)
+        self.assertNotEqual(new['epoch'], previous['epoch'])
+        self.assertEqual(self.service.snapshot(dict(fresh, phase='after'), reader)['epoch'], new['epoch'])

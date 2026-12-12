@@ -110,7 +110,7 @@ def bind_foo_enrolled_plan_adoption(*, config, approval_root, stage_approval_roo
         return True
 
     async def reconcile(terminal, hint):
-        if not await asyncio.to_thread(adopt, hint):
+        if not await asyncio.to_thread(adopt, hint) or terminal is None:
             return None
         # Notice absence/failure never undoes adopted originals. Reconcile the
         # same terminal/hint again after release arrival or a lost response.
