@@ -4,7 +4,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .effect_authority import pinned_sha
-from .handoff_store import Hold, digest, require
+from .handoff_store import digest, require
+from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from .stokowski_control_normal_delivery import read_normal_delivery_stage_entry
 from .stokowski_foo_plan_adoption import bind_plan_adoption
@@ -33,6 +34,50 @@ class FooSourceMetadataSite(FooMetadataOwner):
         self.expected_source = None
         self.lock = asyncio.Lock()
 
+    async def retire_expired(self, hint, *, guard, observe_retained_source):
+        """Maintenance only. The authority owner must hold exclusion across retirement.
+
+        Use the same paired inboxes as ordinary adoption. A subject-specific
+        rotation original is separate from the two independent approvals.
+        A subsequent prelaunch or authenticated release performs adoption.
+        """
+        from .stokowski_foo_expired_plan import reconcile_foo_expired_plan
+
+        async with self.lock:
+            identity = self.guard()
+            require(hint in tuple(self.candidates()), 'foo_metadata_rotation_subject')
+            subject = digest(dict(project=hint.project, issue_id=hint.issue_id,
+                                  scope_sha256=hint.scope_sha256))
+
+            def read_rotation():
+                require(self.guard() == identity, 'foo_metadata_owner_changed')
+                try:
+                    return protected_record(self.approval_root / ('rotation-' + subject + '.json'))
+                except FileNotFoundError:
+                    return None
+
+            def read_successor():
+                return tuple(protected_record(root / ('approved-' + subject + '.json'))
+                             for root in (self.approval_root, self.stage_root))
+
+            # Cancellation of the caller cannot stop a running filesystem
+            # worker. Keep the sole-writer lock until it returns or fails.
+            worker = asyncio.create_task(asyncio.to_thread(
+                reconcile_foo_expired_plan, config=self.config,
+                hint=hint, read_rotation=read_rotation, read_successor=read_successor,
+                observe_source=self.observe_source, observe_retained_source=observe_retained_source,
+                guard=guard, clock=lambda: datetime.now(timezone.utc)))
+            cancelled = False
+            while not worker.done():
+                try:
+                    await asyncio.shield(worker)
+                except asyncio.CancelledError:
+                    cancelled = True
+            result = worker.result()
+            if cancelled:
+                raise asyncio.CancelledError
+            return result
+
     async def prelaunch(self):
         count = await self.reconcile()
         if self.bootstrap is not None:
@@ -40,15 +85,18 @@ class FooSourceMetadataSite(FooMetadataOwner):
                 identity = self.guard()
                 for hint in tuple(self.candidates()):
                     try:
+                        if self.matched_heads(hint) != 2:
+                            continue
                         selection = await self.selected(hint.project, hint.issue_id, hint.scope_sha256)
                         if selection is not None:
                             require(self.guard() == identity, 'foo_metadata_owner_changed')
                             def verify_selection():
-                                require(self.guard() == identity and self.read_selection(
-                                    hint.project, hint.issue_id, hint.scope_sha256) == selection,
+                                require(self.guard() == identity and self.matched_heads(hint) == 2
+                                        and self.read_selection(hint.project, hint.issue_id,
+                                                                hint.scope_sha256) == selection,
                                     'foo_first_source_selection_changed')
                             await asyncio.to_thread(self.bootstrap, selection, verify_selection)
-                    except (Hold, OSError, ValueError):
+                    except (OSError, ValueError, KeyError, TypeError):
                         continue
         return count
 
@@ -130,6 +178,7 @@ def bind_foo_source_metadata_site(*, config, approval_root, stage_approval_root,
 
     site = FooSourceMetadataSite(config, approval_root, stage_approval_root,
         ProtectedOutbox(outbox_root), observe_identity, verify_configuration, selected, released)
+    site.observe_source = observe_source
     site.read_selection = read_selection
     site.bootstrap = bootstrap_first_source
     publisher = PlanReadyPublisher(selected, released, site.outbox)

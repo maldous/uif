@@ -4,9 +4,10 @@ import os
 import re
 from dataclasses import asdict
 from pathlib import Path
+from uuid import UUID
 
 from .effect_authority import pinned_sha
-from .handoff_store import Hold, decode, digest, require
+from .handoff_store import Hold, decode, digest, require, wire
 from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_foo_admission_publication_transport import (
@@ -61,20 +62,63 @@ class FooMetadataOwner:
             for name in sorted(os.listdir(plans)):
                 if not re.fullmatch(r'approved-[0-9a-f]{64}\.json', name):
                     continue
-                raw = _read_record_at(plans, name, 0)
-                stage = _read_record_at(stages, name, 0)
-                if raw is None or stage is None:
+                try:
+                    raw = _read_record_at(plans, name, 0)
+                    stage = _read_record_at(stages, name, 0)
+                    if raw is None or stage is None:
+                        continue
+                    row, paired = decode(raw), decode(stage)
+                    entry = paired['policy']['entries']
+                    require(type(entry) is list and len(entry) == 1, 'foo_metadata_owner_pair')
+                    hint = OrdinaryAdmissionCandidate('UIF', entry[0]['issue_id'], entry[0]['scope_sha256'])
+                    subject = digest(dict(project=hint.project, issue_id=hint.issue_id,
+                                          scope_sha256=hint.scope_sha256))
+                    require(name == 'approved-' + subject + '.json'
+                            and row['subject_sha256'] == paired['subject_sha256'] == subject,
+                            'foo_metadata_owner_subject')
+                    require(type(hint.issue_id) is str and str(UUID(hint.issue_id)) == hint.issue_id
+                            and pinned_sha(hint.scope_sha256) == hint.scope_sha256,
+                            'foo_metadata_owner_locator')
+                except (OSError, ValueError, KeyError, TypeError):
+                    # A held subject cannot bring down the shared SOURCE listener.
                     continue
-                row, paired = decode(raw), decode(stage)
-                entry = paired['policy']['entries']
-                require(type(entry) is list and len(entry) == 1, 'foo_metadata_owner_pair')
-                hint = OrdinaryAdmissionCandidate('UIF', entry[0]['issue_id'], entry[0]['scope_sha256'])
-                subject = digest(dict(project=hint.project, issue_id=hint.issue_id,
-                                      scope_sha256=hint.scope_sha256))
-                require(name == 'approved-' + subject + '.json'
-                        and row['subject_sha256'] == paired['subject_sha256'] == subject,
-                        'foo_metadata_owner_subject')
                 yield hint
+
+    def matched_heads(self, hint):
+        """Hold any differing bytes, including extra fields or a different record path."""
+        subject = digest(dict(project=hint.project, issue_id=hint.issue_id,
+                              scope_sha256=hint.scope_sha256))
+        matched = 0
+        for root, name, inbox, schema in (
+                (self.config.plan_heads, hint.issue_id + '.json', self.approval_root,
+                 'uif.foo-control-writable-plan-head/1'),
+                (self.config.stage_policies, 'head-' + hint.issue_id + '.json', self.stage_root,
+                 'uif.foo-normal-stage-policy-head/1')):
+            approved = protected_record(inbox / ('approved-' + subject + '.json'))
+            pin = pinned_sha(approved['approved_policy_sha256'])
+            require(set(approved) == {'schema', 'installation_sha256', 'release_sha256',
+                    'subject_sha256', 'approved_policy_sha256', 'policy'}
+                    and (approved['schema'], approved['installation_sha256'],
+                         approved['release_sha256'], approved['subject_sha256'],
+                         digest(approved['policy'])) == ('uif.foo-approved-plan-inbox/1',
+                    self.config.installation_sha256, self.config.release_sha256, subject, pin),
+                    'foo_metadata_owner_approval')
+            expected = dict(schema=schema, installation_sha256=self.config.installation_sha256,
+                            issue_id=hint.issue_id, scope_sha256=hint.scope_sha256, policy_sha256=pin)
+            leaf = 'policy-' + pin + '.json'
+            records = self.config.stage_policies
+            if root == self.config.plan_heads:
+                records = self.config.plan_records
+                expected['policy_path'] = str(records / leaf)
+            with _protected_directory(root, 0) as fd:
+                retained = _read_record_at(fd, name, 0)
+            if retained is not None:
+                require(retained == wire(expected), 'foo_metadata_owner_stale_head')
+                with _protected_directory(records, 0) as fd:
+                    require(_read_record_at(fd, leaf, 0) == wire(approved['policy']),
+                            'foo_metadata_owner_stale_policy')
+                matched += 1
+        return matched
 
     async def reconcile(self, terminal=None):
         async with self.lock:
@@ -93,41 +137,27 @@ class FooMetadataOwner:
                     if terminal is not None and await self.released(
                             terminal, self.config.installation_sha256, 'UIF') != source:
                         continue
-                    subject = digest(dict(project=hint.project, issue_id=hint.issue_id,
-                                          scope_sha256=hint.scope_sha256))
-                    existing = 0
-                    for root, name, inbox in (
-                        (self.config.plan_heads, hint.issue_id + '.json', self.approval_root),
-                        (self.config.stage_policies, 'head-' + hint.issue_id + '.json', self.stage_root)):
-                        with _protected_directory(root, 0) as fd:
-                            retained = _read_record_at(fd, name, 0)
-                        if retained is not None:
-                            existing += 1
-                            head = decode(retained)
-                            approved = protected_record(inbox / ('approved-' + subject + '.json'))
-                            require((head.get('installation_sha256'), head.get('issue_id'),
-                                     head.get('scope_sha256'), head.get('policy_sha256')) ==
-                                    (self.config.installation_sha256, hint.issue_id, hint.scope_sha256,
-                                     approved['approved_policy_sha256']),
-                                    'foo_metadata_owner_stale_head')
+                    existing = self.matched_heads(hint)
                     if terminal is None and existing == 2:
                         continue
                     await self.adopt(terminal, hint)
                     selected = await self.selected('UIF', hint.issue_id, hint.scope_sha256)
                     if selected is not None and (source is None or selected.source == source):
                         count += 1
-                except (Hold, OSError, ValueError):
+                except (OSError, ValueError, KeyError, TypeError):
                     # Keep originals and uncertain partial adoption for retry.
                     continue
             return count
 
-    async def run(self, stop, *, event_root, interval=5):
+    async def run(self, stop, *, event_root, interval=5, reconcile_first=None):
         """Read durable release locators, even after Native marked its scan delivered.
 
         Native owns the only release subscription. A notice cannot authorize
         adoption. The release, refreshed source and policy are independently
-        read again on every reconciliation. Prelaunch is a separate owner call.
+        read again on every reconciliation. The optional first-source reconciler
+        is bound to the independently approved first transition only.
         """
+        require(reconcile_first is None or callable(reconcile_first), 'foo_metadata_owner_first')
         require(type(interval) in (int, float) and 0 < interval <= 60
                 and isinstance(event_root, Path) and event_root.is_absolute()
                 and event_root != Path('/') and '..' not in event_root.parts,
@@ -143,6 +173,13 @@ class FooMetadataOwner:
                 names = sorted(os.listdir(fd))
             finally:
                 os.close(fd)
+            if reconcile_first is not None and not any(
+                    re.fullmatch(r'[a-f0-9]{64}\.(notice|delivered)', name) for name in names):
+                try:
+                    await reconcile_first()
+                except (OSError, ValueError, KeyError, TypeError):
+                    # A pending first transition never replaces a release notice.
+                    pass
             for name in names:
                 if stop.is_set():
                     return

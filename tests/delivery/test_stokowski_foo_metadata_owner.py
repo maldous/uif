@@ -112,3 +112,21 @@ class MetadataOwner(adoption_fixture.Adoption):
                     patch('os.fstat', return_value=NS(st_mode=0o40700, st_uid=1000)):
                 await asyncio.wait_for(self.owner.run(stop, event_root=root), 1)
         self.owner.reconcile.assert_awaited_once_with('a'*64)
+
+    async def test_first_source_retry_only_before_release_and_while_running(self):
+        import asyncio
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        for names in ([], ['a'*64+'.notice'], ['a'*64+'.delivered']):
+            stop = asyncio.Event()
+            first = AsyncMock(side_effect=stop.set)
+            async def released(pin):
+                stop.set()
+            self.owner.reconcile = AsyncMock(side_effect=released)
+            with TemporaryDirectory() as temp, patch('os.listdir', return_value=names), \
+                    patch('os.fstat', return_value=NS(st_mode=0o40700, st_uid=1000)):
+                if names and names[0].endswith('.delivered'):
+                    asyncio.get_running_loop().call_soon(stop.set)
+                await asyncio.wait_for(self.owner.run(stop, event_root=Path(temp),
+                                                       reconcile_first=first), 1)
+            self.assertEqual(int(not names), first.await_count)

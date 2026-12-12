@@ -54,6 +54,7 @@ class FirstStandingSource(TestCase):
         self.previous = dict(schema='uif.ordinary-standing-source/1', project='UIF', source=asdict(prior))
         self.pointer = self.source_root / 'UIF.json'
         self.pointer.write_bytes(wire(self.previous))
+        self.pointer.chmod(0o600)
         self.selection = Selection('1'*64, 'UIF', 'synthetic', '2'*64,
                                    digest(asdict(self.source)), '3'*64, '4'*64)
         self.approval = dict(schema='uif.foo-approved-first-standing-source/1',
@@ -132,3 +133,62 @@ class StartupComposition(composition.SourceMetadataComposition):
         del self.files[self.stage_root / ('approved-'+self.subject+'.json')]
         self.assertEqual(0, await self.site.prelaunch())
         self.site.bootstrap.assert_not_called()
+
+    async def test_one_malformed_pair_cannot_block_an_independent_approval(self):
+        bad = 'approved-' + '0'*64 + '.json'
+        for root in (self.plan_root, self.stage_root):
+            self.files[root / bad] = wire({'bad': 'record'})
+        self.site.bootstrap = Mock(return_value=True)
+        with patch('os.listdir', return_value=[bad, 'approved-'+self.subject+'.json']):
+            self.assertEqual(1, await self.site.prelaunch())
+        self.site.bootstrap.assert_called_once()
+        self.assertEqual(wire({'bad': 'record'}), self.files[self.stage_root / bad])
+
+    async def test_bootstrap_rechecks_exact_heads_and_paired_originals(self):
+        self.assertEqual(1, await self.site.prelaunch())
+        self.site.bootstrap = Mock(return_value=True)
+        original = dict(self.files)
+        for path in (self.config.plan_heads / (self.fixture.hint.issue_id+'.json'),
+                     self.config.stage_policies / ('head-'+self.fixture.hint.issue_id+'.json'),
+                     self.stage_root / ('approved-'+self.subject+'.json'),
+                     self.plan_root / ('approved-'+self.subject+'.json')):
+            with self.subTest(path=path):
+                self.files.update(original)
+                self.files[path] = wire(self.read(path) | {'extra': 'invalid'})
+                held = dict(self.files)
+                self.assertEqual(0, await self.site.prelaunch())
+                self.assertEqual(held, self.files)
+                self.site.bootstrap.assert_not_called()
+
+    async def test_rotation_needs_a_separate_original_even_with_paired_approvals(self):
+        guard = Mock()
+        original = dict(self.files)
+        with patch('uif.stokowski_foo_metadata_site.protected_record', side_effect=self.read):
+            self.assertFalse(await self.site.retire_expired(
+                self.fixture.hint, guard=guard, observe_retained_source=self.fixture.source))
+        guard.assert_not_called()
+        self.assertEqual(original, self.files)
+
+    async def test_cancelled_rotation_keeps_owner_lock_until_worker_returns(self):
+        import asyncio
+        started, finish = asyncio.Event(), asyncio.Event()
+
+        async def delayed_worker(*args, **kwargs):
+            started.set()
+            await finish.wait()
+            return True
+
+        with patch('asyncio.to_thread', delayed_worker):
+            task = asyncio.create_task(self.site.retire_expired(self.fixture.hint,
+                guard=Mock(), observe_retained_source=self.fixture.source))
+            await asyncio.wait_for(started.wait(), 1)
+            try:
+                for _ in range(2):
+                    task.cancel()
+                    await asyncio.sleep(0)
+                    self.assertTrue(self.site.lock.locked())
+            finally:
+                finish.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertFalse(self.site.lock.locked())

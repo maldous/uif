@@ -214,6 +214,24 @@ def bind_service(config, profile, pin, *, metadata=None):
             source_root=roots['source_root'], approval_root=roots['approval_root'],
             journal_root=roots['publication_journal'], observe_source=source,
             verify_configuration=verify))
+    async def reconcile_first():
+        # Startup can precede both Native readiness and the approval. Do not
+        # issue a second transition after the first original has committed.
+        approval = roots['approval_root'] / 'first-standing-source.json'
+        original = roots['publication_journal'] / 'first-standing-source.original'
+        if not approval.exists():
+            return
+        record = protected_record(approval)
+        selected = protected_record(roots['source_root'] / 'UIF.json')
+        if (selected['schema'] != 'uif.ordinary-standing-source/1'
+                or digest(selected) != record['predecessor_sha256']
+                or original.exists() and protected_record(original) != record
+                or any(name.endswith(('.publish-intent', '.published'))
+                       for name in os.listdir(roots['publication_journal']))):
+            return
+        await site.prelaunch()
+
+    site.reconcile_first = reconcile_first
     return endpoint, owner, receive, site, paths[3]
 
 
@@ -272,7 +290,7 @@ def main():
         # waiting for Native. Its durable notices also survive a lost reply.
         async def reconcile():
             await site.prelaunch()
-            await site.run(asyncio.Event(), event_root=events)
+            await site.run(asyncio.Event(), event_root=events, reconcile_first=site.reconcile_first)
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(serve(server))
             tasks.create_task(reconcile())
