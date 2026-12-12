@@ -48,7 +48,7 @@ theorem positionBound {α : Type} (name : Nat) (xs : Entries α) :
 theorem positionWithinOrEnd {α : Type} (name : Nat) (xs : Entries α) :
     position name xs ≤ xs.length := by
   induction xs with
-  | nil => rfl
+  | nil => exact Nat.zero_le _
   | cons a rest ih =>
     rcases a with ⟨n,v⟩
     by_cases h : n = name
@@ -134,12 +134,12 @@ def namedScoped (f : NamedFrame) {α : Type} : Expr α → Bool
 theorem evaluationPreserved (f : NamedFrame) {α : Type} (e : Expr α) :
     eval (frameOf f) (lower f e) = namedEval f e := by
   induction e <;>
-    simp only [lower,eval,namedEval,frameOf,lookupCorrespondence,*]
+    simp_all only [lower,eval,namedEval,frameOf,lookupCorrespondence]
 
 theorem scopePreserved (f : NamedFrame) {α : Type} (e : Expr α) :
     wellScoped (shapeOf f) (lower f e) = namedScoped f e := by
   induction e <;>
-    simp only [lower,wellScoped,namedScoped,shapeOf,positionBound,*]
+    simp_all only [lower,wellScoped,namedScoped,shapeOf,positionBound]
 
 theorem exactFrame (f : NamedFrame) : frameExact (shapeOf f) (frameOf f) = true := by
   simp [frameExact,shapeOf,frameOf,values]
