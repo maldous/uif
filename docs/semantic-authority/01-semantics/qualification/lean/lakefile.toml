@@ -100,3 +100,6 @@ name = "E67RangeRepresentation"
 
 [[lean_lib]]
 name = "E67RangeSelection"
+
+[[lean_lib]]
+name = "E67RecursiveDomain"
