@@ -1,0 +1,1100 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "sourcePins": {
+    "normative-warrants-core.smt2": "bd39a9002ee1c1321c182c724098e383242b3aa5",
+    "normative-warrants-queries.json": "ff0108fe95b898d5cd0614783b6e3fe65774a503",
+    "qualify_normative_warrants.py": "df127e42436a0693764ff5132b2ddd61601059fb",
+    "authority-assurance-execution-summary.json": "a0bb862ae1fa6b26bfd4bd92525d61aacee8e37f"
+  },
+  "solverRun": {
+    "runId": 48913657287,
+    "jobId": 150435101334,
+    "commit": "babbc8a723576f8ca2aecabd6c0b71dc83fac3d9",
+    "status": "success",
+    "artifactId": 16589242526,
+    "artifactSHA256": "e7c196d2c9f69ee42707168694b157268af2318dceec9639a8c57ea8dc7b37ec",
+    "rawResultsSHA256": "41dcfce7c5dccbb05a344cd6d29e0cd0b8ecf884635f8af26c6f5fffe5903240",
+    "rawStorage": "GitHub Actions artifact plus verified downloaded conversation file; not raw repository JSON"
+  },
+  "priorRuns": [
+    {
+      "runId": 48913134775,
+      "status": "full unsliced base timeout under Z3 4.8.12"
+    },
+    {
+      "runId": 48913371928,
+      "status": "Z3 4.13.3 full base SAT, integrated witness SAT, 51 direct implications, GOV-001 UNKNOWN"
+    }
+  ],
+  "summary": {
+    "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+    "version": "Z3 version 4.13.3 - 64 bit",
+    "sourceSHA256": {
+      "shared.smt2": "4ed38e77a0543af81b0d3886e4a693bc0b2718be0fca2dead4fbb1db957b566b",
+      "extension.smt2": "fecf1690bb1304ece8cf5cc8583461a1796127c964e7150bc45f996db3f903cd",
+      "nested-equality.smt2": "24397c1095e67505df032dbefc6538a23efdbd8379b1f08ae8be45565bd42bf4",
+      "authority-history.smt2": "994672354555eb24b3b2c2dabc46489dd9cc079a7e2ef37f8b90661790f5e003",
+      "assurance-review.smt2": "cda0bf3990f5d83759c341c94a3c62337784050a44b692a25bddf70ece127b7e",
+      "closure-review.smt2": "9ad697d9876534deb2e404cd515b88274aab352d67d302308871b21d08a3ea81",
+      "normative-warrants-core.smt2": "a0158a66a5637c1344e8b4e2681133ff9fb2d64d1604a3405db439848b786879",
+      "normative-warrants-queries.json": "b01c7020e5f219b4468d8d80562d25b6205c8a9e60a23e6e73477290ec857ecb",
+      "qualify_normative_warrants.py": "e1daa75da49763bdb48073cf075932e9f219023145ed2880c0138429074d3b74"
+    },
+    "requirements": 52,
+    "entailed": 51,
+    "assembledGov001": true,
+    "joint": "sat",
+    "base": "sat",
+    "fullBase": "sat",
+    "fullTheoryParse": "pass",
+    "unresolved": [
+      {
+        "id": "GOV-001",
+        "premise": "sat",
+        "counterexample": "unknown"
+      }
+    ],
+    "scope": "52 requirement-indexed scoped mathematical entailments over the shared typed model. Exact parent claims retained, not automatically discharged. A SAT witness is allowed to strengthen the premise with an explicit fixture; the counterexample query uses the stated premise without witness restrictions. No assertion named after a parent requirement is accepted as an axiom. Unresolved/timeout retained. Operational requirements require separately qualified observed evidence. The exact prior catalogue-wide signature and semantic correspondence are not yet proved equivalent to this common profile."
+  },
+  "induction": {
+    "constructorCases": [
+      [
+        "nil",
+        "sat",
+        "unsat"
+      ],
+      [
+        "cons",
+        "sat",
+        "unsat"
+      ]
+    ],
+    "localPremise": "sat",
+    "localCounterexample": "unsat",
+    "withLemma": "unsat",
+    "assembledProof": true
+  },
+  "requirements": [
+    {
+      "id": "SEM-001",
+      "parentPredicate": "Every record revision has stable logical identity, exact edition and declaring namespace; locators never substitute for identity.",
+      "normativeContracts": [
+        "C01",
+        "C02"
+      ],
+      "formalClaim": "Two editions of the same namespace/kind/logical subject are unequal exact revision identities.",
+      "premise": "(and (= (nrSubject revisionN) (nrSubject otherRevisionN)) (distinct (nrEdition revisionN) (nrEdition otherRevisionN)))",
+      "conclusion": "(distinct revisionN otherRevisionN)",
+      "result": {
+        "id": "SEM-001",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Canonical namespace/package/term allocation across all declarations remains unproved.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "SEM-002",
+      "parentPredicate": "Feature domains, applicability and both bounds are expressible; reference values identify their exact permitted type.",
+      "normativeContracts": [
+        "C03",
+        "C04",
+        "C05"
+      ],
+      "formalClaim": "A conforming feature population meets the declared lower/upper occurrence bounds and recursive element domain.",
+      "premise": "(nFeatureOK featureN occurrencesN)",
+      "conclusion": "(and (<= (featureMin featureN) (nLength occurrencesN)) (<= (nLength occurrencesN) (featureMax featureN)) (deepList (featureTy featureN) occurrencesN))",
+      "result": {
+        "id": "SEM-002",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Inherited applicability, distinctness, arbitrary refinements and exact reference target resolution remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "SEM-003",
+      "parentPredicate": "Relation identity, role identity, participant type and order are preserved jointly.",
+      "normativeContracts": [
+        "C05",
+        "C06",
+        "C20"
+      ],
+      "formalClaim": "An admissible ordered n-ary tuple has at least two typed roles, unique positions, and different ordered bindings imply different tuple values.",
+      "premise": "(and (nTupleValid tupleN) (distinct (tupleBindings tupleN) (tupleBindings otherTupleN)))",
+      "conclusion": "(and (>= (nRoleCount (tupleBindings tupleN)) 2) (nUniquePositions (tupleBindings tupleN)) (nRolesTyped (tupleBindings tupleN)) (distinct tupleN otherTupleN))",
+      "result": {
+        "id": "SEM-003",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Full relation identity, declaration role ownership and all cross-participation cardinalities remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "SEM-004",
+      "parentPredicate": "Definition, assertion and observation are separately typed; provenance and contextual pinning prevent conflation.",
+      "normativeContracts": [
+        "C01",
+        "C06",
+        "C15"
+      ],
+      "formalClaim": "An assertion cannot be a definition or a measured observation in the tagged statement universe.",
+      "premise": "(is-nAssertion statementN)",
+      "conclusion": "(and (not (is-nDefinition statementN)) (not (is-nObservation statementN)))",
+      "result": {
+        "id": "SEM-004",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Complete declaration/claim/provenance interpretation and authorised mutations remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "SEM-005",
+      "parentPredicate": "Absence, unknown, contradiction, invalid and inapplicability are separate; only supported uncontradicted truth can qualify.",
+      "normativeContracts": [
+        "C03",
+        "C18"
+      ],
+      "formalClaim": "Neither zero support nor conflicting support qualifies; nonknown value constructors do not carry known values.",
+      "premise": "(and (or (= supportN #b00) (= supportN #b11)) (not (knownV v)))",
+      "conclusion": "(and (not (nQualifies supportN)) (not (= supportN #b10)) (not (is-intV v)) (not (is-boolV v)))",
+      "result": {
+        "id": "SEM-005",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Full operator status propagation and arbitrary quantified support remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "SEM-006",
+      "parentPredicate": "Package imports pin exact editions and compatibility/extension boundaries are explicit.",
+      "normativeContracts": [
+        "C01",
+        "C14",
+        "C16"
+      ],
+      "formalClaim": "An exact import is rank-decreasing; changed term meaning requires an exact independently verified migration statement.",
+      "premise": "(and (nImportOK importN) (nMigrationOK oldPackageN newPackageN termN migrationN) (distinct (select (select packageMeaningN oldPackageN) termN) (select (select packageMeaningN newPackageN) termN)))",
+      "conclusion": "(and (< (importedRank importN) (importRank importN)) (is-migration migrationN) (= (migFrom migrationN) oldPackageN) (= (migTo migrationN) newPackageN) (= (migTerm migrationN) termN) (= (select verifiedMigrationStatementN (migProof migrationN)) migrationN) (select verifiedMigrationProofN (migProof migrationN)))",
+      "result": {
+        "id": "SEM-006",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Complete package import closure, extension policy and qualified migration proof correspondence remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "SEM-007",
+      "parentPredicate": "Inputs, interpretation and package editions can be pinned; deterministic compilation requires same canonical output for equivalent inputs.",
+      "normativeContracts": [
+        "C01",
+        "C02",
+        "C12"
+      ],
+      "formalClaim": "Equivalent exact package/profile/map inputs have the same canonical map interpretation.",
+      "premise": "(and (= (compilePkg compileN) (compilePkg compileOtherN)) (= (compileProfile compileN) (compileProfile compileOtherN)) (= (compileTerms compileN) (compileTerms compileOtherN)))",
+      "conclusion": "(= (nCompile compileN) (nCompile compileOtherN))",
+      "result": {
+        "id": "SEM-007",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "This is the identity interpretation of canonical map input, not compilation of all declarations or an independently checked compiler.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "SEM-008",
+      "parentPredicate": "Rules have typed interpretation, finite input/completeness scope, stratum and budget; inference is not mutation.",
+      "normativeContracts": [
+        "C08",
+        "C18"
+      ],
+      "formalClaim": "Support union preserves knowledge order; absence inference requires a complete lower stratum.",
+      "premise": "(and (nKnowledgeLE supportN supportOtherN) nAbsenceAllowed)",
+      "conclusion": "(and (nKnowledgeLE (bvor supportN addSupportN) (bvor supportOtherN addSupportN)) sourceCompleteN (< bodyStratumN headStratumN))",
+      "result": {
+        "id": "SEM-008",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Full typed AST, ground-domain enumeration, least fixed point and budget qualification remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "SEM-009",
+      "parentPredicate": "Completeness is a scoped, time-bound attestation with explicit coverage and evidence.",
+      "normativeContracts": [
+        "C08",
+        "C17"
+      ],
+      "formalClaim": "Passing coverage preserves independently selected required population, rejects duplicate submitted keys and requires a nonempty applicable instance.",
+      "premise": "(coverage4 a)",
+      "conclusion": "(and (= (keyMask trustedKeys) (keyMask submittedKeys)) (uniqueKeys submittedKeys) (memberKey k0 trustedKeys))",
+      "result": {
+        "id": "SEM-009",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "All conflicting evidence/determination and applicability populations not yet derived from an actual complete journal.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "SEM-010",
+      "parentPredicate": "Exact revision membership and context survive later changes or retirement.",
+      "normativeContracts": [
+        "C02",
+        "C15",
+        "C20"
+      ],
+      "formalClaim": "A resolved exact scoped selection retains its revision key and cannot fall back across partitions.",
+      "premise": "(is-nPresent (nResolve a selectionN keyN))",
+      "conclusion": "(and (= (nResolve a selectionN keyN) (select selectionN keyN)) (= (nkPart keyN) (partition a)) (= (nrSubject (nRevision (nResolve a selectionN keyN))) (nkSubject keyN)) (nVisible a (nRevision (nResolve a selectionN keyN))))",
+      "result": {
+        "id": "SEM-010",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Full immutable history across all authorised state transitions and exact nested reference resolution remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "MUT-001",
+      "parentPredicate": "A transformation declares subject type, source, target, action and intended effect independently of a particular execution.",
+      "normativeContracts": [
+        "C08",
+        "C10"
+      ],
+      "formalClaim": "A qualified transformation binds the independently declared transformation identity and action.",
+      "premise": "(nTransformOK transformN writeN)",
+      "conclusion": "(and (= (select declaredTransformsN operationTransformN) transformN) (= (transformId transformN) operationTransformN) (= (transformAction transformN) #b10))",
+      "result": {
+        "id": "MUT-001",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Complete source/target predicates, precondition AST, applicability, invariants and capability requirements remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "MUT-002",
+      "parentPredicate": "Preconditions, invariants and outcomes are explicit; state dimension membership constrains transitions.",
+      "normativeContracts": [
+        "C07",
+        "C10",
+        "C19"
+      ],
+      "formalClaim": "A commit with a proposed revision must preserve declared dimension and subject type and establish the target state/effect.",
+      "premise": "(and (nCommit a ac actor transformN writeN) (is-nPresent (writeProposed writeN)))",
+      "conclusion": "(and (= (nDimension (nHistorical (nRevision (writeProposed writeN)))) (transformDimension transformN)) (= (nType (nHistorical (nRevision (writeProposed writeN)))) (transformType transformN)) (= (nState (nHistorical (nRevision (writeProposed writeN)))) (transformTarget transformN)) (= (nContent (nHistorical (nRevision (writeProposed writeN)))) (transformEffect transformN)))",
+      "result": {
+        "id": "MUT-002",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Complete invariant language and multi-write atomic transition relation remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "MUT-003",
+      "parentPredicate": "After bootstrap an admission must bind prior authority, exact profile, independent assessor and trust root; seed scope is bounded.",
+      "normativeContracts": [
+        "C08",
+        "C13",
+        "C17"
+      ],
+      "formalClaim": "Evolution admission implies prior accepted authority, no seed bypass and exact actor-bound competent grant.",
+      "premise": "(and (admission4 a ac actor (intV (score a))) (= (mode a) evolution))",
+      "conclusion": "(and (priorTrusted a) (not (seedTrusted a)) (strictCompetent a ac actor #b10))",
+      "result": {
+        "id": "MUT-003",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Independent authentication of prior authority, exact profile and all assurance instances remains open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "MUT-004",
+      "parentPredicate": "Mutation has expected baseline, protected read sets/predicates, write intent, fencing and exact authority.",
+      "normativeContracts": [
+        "C10",
+        "C11"
+      ],
+      "formalClaim": "Commit requires current expected baseline, protected selection, current fence and exact target partition.",
+      "premise": "(nCommit a ac actor transformN writeN)",
+      "conclusion": "(and (= expectedBaselineN selectedBaselineN) (= protectedSelectionN selectionN) (= currentFenceN presentedFenceN) (= (nkPart (writeTarget writeN)) (partition a)) (= (select selectionN (writeTarget writeN)) (writeExpected writeN)))",
+      "result": {
+        "id": "MUT-004",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Concurrent reachability, predicate-read phantoms, fencing issuance and complete write-set atomicity remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "MUT-005",
+      "parentPredicate": "Receipt identifies attempt, commit disposition, before/after baseline, admitted revisions and detached integrity.",
+      "normativeContracts": [
+        "C02",
+        "C10"
+      ],
+      "formalClaim": "Qualified receipt identifies attempt, operation, exact delta and verified integrity; a noncommitted attempt preserves baseline.",
+      "premise": "(nReceiptOK a ac actor transformN writeN receiptN)",
+      "conclusion": "(and (= (receiptOp receiptN) opN) (= (receiptAttempt receiptN) attemptN) (= (receiptDelta receiptN) writeN) (> attemptN 0) (select integrityVerifiedN (receiptIntegrity receiptN)) (=> (not (nCommit a ac actor transformN writeN)) (and (= (receiptCommit receiptN) nRejected) (= (receiptAfter receiptN) selectedBaselineN))))",
+      "result": {
+        "id": "MUT-005",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual detached integrity statement, exact admitted/retired revision sets and global receipt uniqueness remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "MUT-006",
+      "parentPredicate": "Semantic commitment and external effect outcome are distinct and independently recorded.",
+      "normativeContracts": [
+        "C10"
+      ],
+      "formalClaim": "Semantic commitment can coexist with an unresolved external effect; receipt records each independently.",
+      "premise": "(and (nReceiptOK a ac actor transformN writeN receiptN) (nCommit a ac actor transformN writeN) (= effectN effectUnknown))",
+      "conclusion": "(and (= (receiptCommit receiptN) nCommitted) (= (receiptEffect receiptN) effectUnknown))",
+      "result": {
+        "id": "MUT-006",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Full external effect reconciliation and operational evidence remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "MUT-007",
+      "parentPredicate": "Recovery retains original operation/attempt, bounded retry policy, compensation link and known accepted baseline.",
+      "normativeContracts": [
+        "C10",
+        "C13"
+      ],
+      "formalClaim": "A retry requires known effect, bounded attempt number, exact operation and accepted recovery baseline.",
+      "premise": "(nRetryOK receiptN)",
+      "conclusion": "(and (distinct (receiptEffect receiptN) effectUnknown) (< (receiptAttempt receiptN) retryLimitN) (= recoveryOperationN (receiptOp receiptN)) (= recoveryBaselineN acceptedRecoveryBaselineN))",
+      "result": {
+        "id": "MUT-007",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual compensation link and exact recovery plan/receipt chain remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "MUT-008",
+      "parentPredicate": "No candidate chooses its own profile, trust root or authority; bootstrap exception is fixed outside the candidate.",
+      "normativeContracts": [
+        "C13",
+        "C17"
+      ],
+      "formalClaim": "An admitted evolution cannot substitute seed authority for prior accepted trust.",
+      "premise": "(and (admission4 a ac actor (intV (score a))) (= (mode a) evolution))",
+      "conclusion": "(and (priorTrusted a) (not (seedTrusted a)) (= (grantee (adata ac)) actor))",
+      "result": {
+        "id": "MUT-008",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Complete independent profile selection and bootstrap nondelegability correspondence remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "WR-001",
+      "parentPredicate": "A reconstruction pins baseline, environment profile, entrypoint and complete input set.",
+      "normativeContracts": [
+        "C12",
+        "C13"
+      ],
+      "formalClaim": "A reconstruction manifest binds baseline/profile, entrypoint and required input subset.",
+      "premise": "nManifestOK",
+      "conclusion": "(and (= manifestBaselineN selectedBaselineN) (= manifestProfileN expectedProfileN) (nMemberArtifact entrypointN artifactInputsN) (nSubsetArtifact mandatoryInputsN artifactInputsN))",
+      "result": {
+        "id": "WR-001",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual clean-host reconstruction, complete independently observed input set and tool/configuration pins remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "WR-002",
+      "parentPredicate": "Transitive mandatory artifact dependencies must be covered without undeclared deployed state.",
+      "normativeContracts": [
+        "C12"
+      ],
+      "formalClaim": "A closed two-artifact dependency profile includes the independently declared mandatory dependency and its decreasing rank.",
+      "premise": "(and nReconstructionOK (= artifactInputsN (artifactCons artifactN (artifactCons otherArtifactN noArtifacts))) (= (select dependenciesN artifactN) (artifactCons otherArtifactN noArtifacts)))",
+      "conclusion": "(and (nMemberArtifact otherArtifactN artifactInputsN) (< (select artifactRankN otherArtifactN) (select artifactRankN artifactN)))",
+      "result": {
+        "id": "WR-002",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "General transitive closure proof and actual absence of undeclared deployed state remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "WR-003",
+      "parentPredicate": "Artifacts have immutable digest and exact dependency references; locators are not authority.",
+      "normativeContracts": [
+        "C02",
+        "C12",
+        "C20"
+      ],
+      "formalClaim": "Changed exact content identity does not become the same artifact merely because locators and computational fingerprints agree.",
+      "premise": "(and (distinct (artifactContent artifactN) (artifactContent otherArtifactN)) (= locatorN locatorOtherN) (= (select artifactFingerprintN artifactN) (select artifactFingerprintN otherArtifactN)))",
+      "conclusion": "(distinct artifactN otherArtifactN)",
+      "result": {
+        "id": "WR-003",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Exact octet semantics, algorithm parameter profile and transitive dependency closure remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "WR-004",
+      "parentPredicate": "Environment and scope have explicit isolation and applicable cross-scope access contracts.",
+      "normativeContracts": [
+        "C04",
+        "C12",
+        "C20"
+      ],
+      "formalClaim": "Scope overlap without independently competent read authority does not establish data permission.",
+      "premise": "(and scopeOverlapN (not (strictCompetent a ac actor #b01)))",
+      "conclusion": "(not (nDataAllowed a ac actor))",
+      "result": {
+        "id": "WR-004",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Complete scope topology, data classes and operational isolation remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "WR-005",
+      "parentPredicate": "Data policies and authority express approved data use without storing raw secret values.",
+      "normativeContracts": [
+        "C08",
+        "C12"
+      ],
+      "formalClaim": "Raw secret data or unapproved data cannot qualify in the selected reconstruction data policy.",
+      "premise": "(or (= dataClassN rawSecretData) (not (select approvedDataN dataClassN)))",
+      "conclusion": "(not (nDataAllowed a ac actor))",
+      "result": {
+        "id": "WR-005",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual secret handling, data provenance and environment isolation require later observations.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "WR-006",
+      "parentPredicate": "Adapter capabilities and implementation mappings are explicit and provider-neutral.",
+      "normativeContracts": [
+        "C12",
+        "C16"
+      ],
+      "formalClaim": "Two distinct providers can implement one pinned capability with the same input/output/condition/property mapping.",
+      "premise": "(and (nAdapterOK capabilityN adapterN) (nAdapterOK capabilityN otherAdapterN) (distinct (adapterProvider adapterN) (adapterProvider otherAdapterN)))",
+      "conclusion": "(and (= (adapterIn adapterN) (adapterIn otherAdapterN)) (= (adapterOut adapterN) (adapterOut otherAdapterN)) (= (adapterCondition adapterN) (adapterCondition otherAdapterN)) (= (adapterProperty adapterN) (adapterProperty otherAdapterN)))",
+      "result": {
+        "id": "WR-006",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual adapter refinement and provider execution evidence remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "WR-007",
+      "parentPredicate": "Fidelity requires exact profile, preserved properties, deviations and applicable evidence.",
+      "normativeContracts": [
+        "C09",
+        "C12",
+        "C17"
+      ],
+      "formalClaim": "A qualified adapter mapping requires an independently verified exact preservation statement.",
+      "premise": "(nAdapterOK capabilityN adapterN)",
+      "conclusion": "(and (= (select verifiedAdapterN (adapterProof adapterN)) adapterN) (select verifiedCapabilityN (adapterProof adapterN)) (= (adapterProperty adapterN) (capProperty capabilityN)))",
+      "result": {
+        "id": "WR-007",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Fidelity deviation semantics and actual preservation observations remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "WR-008",
+      "parentPredicate": "Lease and capacity contract allows finite allocation and teardown without assuming a permanent worker.",
+      "normativeContracts": [
+        "C11",
+        "C12"
+      ],
+      "formalClaim": "Two concurrently active positive compatible leases cannot exceed the declared capacity.",
+      "premise": "(and (nCapacityAt leaseTimeN) (nLeaseActive leaseN leaseTimeN) (nLeaseActive otherLeaseN leaseTimeN))",
+      "conclusion": "(and (<= (+ (leaseQty leaseN) (leaseQty otherLeaseN)) capacityN) (> (leaseQty leaseN) 0) (> (leaseQty otherLeaseN) 0))",
+      "result": {
+        "id": "WR-008",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Arbitrary allocation population, fencing/teardown and actual zero-standby delivery remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "WR-009",
+      "parentPredicate": "Teardown and historical retention are independently represented; evidence remains exact and verifiable.",
+      "normativeContracts": [
+        "C09",
+        "C12",
+        "C20"
+      ],
+      "formalClaim": "Retirement removes active selection but retains the exact archived record.",
+      "premise": "(and (nCommit a ac actor transformN writeN) (= (writeKind writeN) retireN) (is-nRecord (nHistorical (nRevision (writeExpected writeN)))))",
+      "conclusion": "(and (= (select (nAfter a ac actor transformN writeN) (writeTarget writeN)) nMissing) (is-nRecord (nHistorical (nRevision (writeExpected writeN)))))",
+      "result": {
+        "id": "WR-009",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Physical teardown, retention/purge across all references and evidence availability remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "WR-010",
+      "parentPredicate": "UIF's own baseline can be the subject of reconstruction, acceptance and recovery without prior deployment.",
+      "normativeContracts": [
+        "C02",
+        "C12",
+        "C13"
+      ],
+      "formalClaim": "The integrated reconstruction profile binds exact semantic admission, manifest and independently competent authority.",
+      "premise": "(nIntegrated a ac actor)",
+      "conclusion": "(and nReconstructionOK (admission4 a ac actor (intV (score a))) (bridgeN a) (nReplicaOK a ac actor))",
+      "result": {
+        "id": "WR-010",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual clean reconstruction of UIF and recursive recovery without prior deployment remain later evidence.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "DEL-001",
+      "parentPredicate": "A derived obligation retains typed origin, target, baseline and stable key.",
+      "normativeContracts": [
+        "C08",
+        "C09",
+        "C14"
+      ],
+      "formalClaim": "Distinct normative origins or exact targets cannot collapse into one typed obligation identity.",
+      "premise": "(or (distinct (oblOrigin obligationN) (oblOrigin otherObligationN)) (distinct (oblTarget obligationN) (oblTarget otherObligationN)))",
+      "conclusion": "(distinct obligationN otherObligationN)",
+      "result": {
+        "id": "DEL-001",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Complete obligation derivation from the typed rule language and exact baseline origin mapping remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "DEL-002",
+      "parentPredicate": "Criteria are typed predicates, owned by obligation and optionally exact reusable specification; procedure and applicability pinned.",
+      "normativeContracts": [
+        "C09",
+        "C17"
+      ],
+      "formalClaim": "A qualified criterion instance binds exact obligation, specification and context.",
+      "premise": "(nCriterionOK criterionN obligationN)",
+      "conclusion": "(and (= (criterionOrigin criterionN) obligationN) (= (criterionSpec criterionN) (oblSpec obligationN)) (= (criterionContext criterionN) (oblContext obligationN)))",
+      "result": {
+        "id": "DEL-002",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Measurable predicate, threshold, units and procedure denotation remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "DEL-003",
+      "parentPredicate": "Stable external projection key is scoped by exact target system and source revision; external ID may be initially absent.",
+      "normativeContracts": [
+        "C14"
+      ],
+      "formalClaim": "Two allocated projection records with the same nonzero external allocation identity share the exact scoped source key.",
+      "premise": "(and (nProjectionOK projectionN) (nProjectionOK otherProjectionN) (distinct (projectionExternal projectionN) 0) (= (projectionExternal projectionN) (projectionExternal otherProjectionN)))",
+      "conclusion": "(and (= (projectionIdentity projectionN) (projectionIdentity otherProjectionN)) (= (nrSubject (projectionRevision projectionN)) (nrSubject (projectionRevision otherProjectionN))))",
+      "result": {
+        "id": "DEL-003",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Stable key uniqueness across all actual external systems and independent allocation authentication remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "DEL-004",
+      "parentPredicate": "Logical operation idempotency and projection uniqueness retain input identity.",
+      "normativeContracts": [
+        "C10",
+        "C14"
+      ],
+      "formalClaim": "Same logical operation with changed input cannot replay; settled exact replay returns the prior receipt.",
+      "premise": "(= opN oldOpN)",
+      "conclusion": "(and (=> (distinct inputN oldInputN) (= (nReplay opN oldOpN inputN oldInputN receiptN) nConflict)) (=> (is-nPriorReceipt (nReplay opN oldOpN inputN oldInputN receiptN)) (= (priorReceipt (nReplay opN oldOpN inputN oldInputN receiptN)) receiptN)))",
+      "result": {
+        "id": "DEL-004",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Exact octet input identity, no new allocation/delta under replay, and global projection uniqueness remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "DEL-005",
+      "parentPredicate": "Evidence reuse requires exact applicable context, baseline, criterion, time, integrity and qualified determination.",
+      "normativeContracts": [
+        "C09",
+        "C17",
+        "C18"
+      ],
+      "formalClaim": "Passing evidence binds current baseline, exact subject and verified occurrence and matches measured semantic content.",
+      "premise": "(nEvidencePass a evidenceN criterionN obligationN)",
+      "conclusion": "(and (= (evidenceBaseline evidenceN) selectedBaselineN) (= (evidenceSubject evidenceN) (oblTarget obligationN)) (= (select verifiedEvidenceStatementN (evidenceProof evidenceN)) evidenceN) (= (evidenceMeasured evidenceN) (nContent (nHistorical (evidenceSubject evidenceN)))) (= (evidenceMeasured evidenceN) 1))",
+      "result": {
+        "id": "DEL-005",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Complete effective evidence determination, supersession and contextual applicability remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "DEL-006",
+      "parentPredicate": "Delivery baseline selects exact source editions and artifacts independently of mutable branch names.",
+      "normativeContracts": [
+        "C02",
+        "C12",
+        "C14"
+      ],
+      "formalClaim": "Reconstruction and delivery use exact baseline and pinned entrypoint artifact, not mutable locator identity.",
+      "premise": "nManifestOK",
+      "conclusion": "(and (= manifestBaselineN selectedBaselineN) (nMemberArtifact entrypointN artifactInputsN))",
+      "result": {
+        "id": "DEL-006",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual branch/artifact membership and selection digest correspondence remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "DEL-007",
+      "parentPredicate": "Promotion is a new exact candidate admission under trusted prior authority, except the initial seed case.",
+      "normativeContracts": [
+        "C13",
+        "C17"
+      ],
+      "formalClaim": "Evolution promotion requires both prior trusted mode and exact competent authority.",
+      "premise": "(and (admission4 a ac actor (intV (score a))) (= (mode a) evolution))",
+      "conclusion": "(and (priorTrusted a) (strictCompetent a ac actor #b10) (not (seedTrusted a)))",
+      "result": {
+        "id": "DEL-007",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Full independent promotion profile, exact candidate pin and complete claims remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "DEL-008",
+      "parentPredicate": "Execution harness has declared capability, transformation, logical operation and observation contracts; no provider grants inherent authority.",
+      "normativeContracts": [
+        "C10",
+        "C12",
+        "C16"
+      ],
+      "formalClaim": "A qualified provider mapping does not authorize a write without separate competent grant.",
+      "premise": "(and (nAdapterOK capabilityN adapterN) (not (strictCompetent a ac actor #b10)))",
+      "conclusion": "(not (nCommit a ac actor transformN writeN))",
+      "result": {
+        "id": "DEL-008",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual harness execution, capability requirements and observation semantics remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "GOV-001",
+      "parentPredicate": "Assurance controls, requirements, specifications and admission claims are first-class typed subjects.",
+      "normativeContracts": [
+        "C09",
+        "C16",
+        "C17"
+      ],
+      "formalClaim": "Applicable required assurance entries cannot be removed from exact submitted population.",
+      "premise": "(coverage4 a)",
+      "conclusion": "(and (= required offered) (select required k0) (select offered k0))",
+      "result": {
+        "id": "GOV-001",
+        "premise": "sat",
+        "counterexample": "unknown",
+        "entailed": false
+      },
+      "derivedProof": {
+        "status": "SMT induction cases and local consequence PASS; original UNKNOWN retained",
+        "leanReplay": "await separately verified run"
+      },
+      "remaining": "Exact normative requirement/control inventory and actual instance selection remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "GOV-002",
+      "parentPredicate": "Control-origin relationship preserves traceable obligations and qualification specifications.",
+      "normativeContracts": [
+        "C09",
+        "C17"
+      ],
+      "formalClaim": "Control coverage maps the exact requirement origin, criterion specification and obligation.",
+      "premise": "(nControlMaps controlN obligationN criterionN)",
+      "conclusion": "(and (= (controlRequirement controlN) (oblOrigin obligationN)) (= (controlSpec controlN) (criterionSpec criterionN)) (= (criterionOrigin criterionN) obligationN))",
+      "result": {
+        "id": "GOV-002",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Control outcome entailment and independently derived origin/decomposition graph remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "GOV-003",
+      "parentPredicate": "Evidence has provenance, executor, exact baseline, digest, validity and independent verification.",
+      "normativeContracts": [
+        "C02",
+        "C09",
+        "C15"
+      ],
+      "formalClaim": "Qualified evidence is bound to its exact independently verified statement, observer, baseline and validity.",
+      "premise": "(nEvidenceFits a evidenceN criterionN obligationN)",
+      "conclusion": "(and (= (evidenceObserver evidenceN) expectedObserverN) (distinct (evidenceObserver evidenceN) (evidenceAuthor evidenceN)) (= (select verifiedEvidenceStatementN (evidenceProof evidenceN)) evidenceN) (< (validAt a) (evidenceUntil evidenceN)) (select evidenceVerifiedN (evidenceProof evidenceN)))",
+      "result": {
+        "id": "GOV-003",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual cryptographic verification, provenance and trust authentication remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "GOV-004",
+      "parentPredicate": "Admission requires independently fixed claims, nonempty applicable criteria, effective assessments, justified warrant and complete coverage.",
+      "normativeContracts": [
+        "C09",
+        "C13",
+        "C17",
+        "C18"
+      ],
+      "formalClaim": "Integrated admission requires nonempty exact passing coverage, exact authority and passing criterion evidence.",
+      "premise": "(nIntegrated a ac actor)",
+      "conclusion": "(and (admission4 a ac actor (intV (score a))) (nEvidencePass a evidenceN criterionN obligationN) (coverage4 a) (strictCompetent a ac actor #b10) (memberKey k0 trustedKeys))",
+      "result": {
+        "id": "GOV-004",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Complete all-claim/control population, independent warrants and noncircular dependency derivation remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "GOV-005",
+      "parentPredicate": "Migration or changed baseline requires applicability review and requalification of affected criteria; old evidence retained.",
+      "normativeContracts": [
+        "C09",
+        "C14",
+        "C15",
+        "C18"
+      ],
+      "formalClaim": "Evidence pinned to a different baseline cannot qualify for a changed selected baseline.",
+      "premise": "(distinct (evidenceBaseline evidenceN) selectedBaselineN)",
+      "conclusion": "(not (nEvidenceFits a evidenceN criterionN obligationN))",
+      "result": {
+        "id": "GOV-005",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Full impact/invalidation and authorized migration/requalification remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "GOV-006",
+      "parentPredicate": "Isolated qualification replica has explicit isolation, scoped authority and fidelity preservation/deviation conditions.",
+      "normativeContracts": [
+        "C08",
+        "C12"
+      ],
+      "formalClaim": "A qualified replica requires reconstruction closure, adapter preservation and approved nonsecret data under competent read authority.",
+      "premise": "(nReplicaOK a ac actor)",
+      "conclusion": "(and nReconstructionOK (nAdapterOK capabilityN adapterN) (strictCompetent a ac actor #b01) (not (= dataClassN rawSecretData)) (select approvedDataN dataClassN))",
+      "result": {
+        "id": "GOV-006",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual replica isolation and fidelity observation remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "GOV-007",
+      "parentPredicate": "Non-applicability and exception are distinct; exclusion needs evidence and authority, residual failure remains recorded.",
+      "normativeContracts": [
+        "C09",
+        "C17",
+        "C18"
+      ],
+      "formalClaim": "In a covered exact instance, established non-applicability requires a matching exclusion record; unknown is not exclusion.",
+      "premise": "(and (covered3 a k0) (distinct (select app3 k0) appTrue))",
+      "conclusion": "(and (= (select app3 k0) appFalse) (fitExclusion a k0))",
+      "result": {
+        "id": "GOV-007",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Complete residual risk, exception and failure lifecycle and full population qualification remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "GOV-008",
+      "parentPredicate": "Governance artifacts are subject to the same baseline and acceptance mechanism as other realisations.",
+      "normativeContracts": [
+        "C13",
+        "C16",
+        "C17"
+      ],
+      "formalClaim": "The same integrated evolution admission gate requires prior authority for governance artifacts as other typed subjects.",
+      "premise": "(and (nIntegrated a ac actor) (= (mode a) evolution))",
+      "conclusion": "(and (priorTrusted a) (not (seedTrusted a)) (strictCompetent a ac actor #b10))",
+      "result": {
+        "id": "GOV-008",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual governance package instantiation and independent profile/authority selection remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "OPS-001",
+      "parentPredicate": "Observations pin measured property, subject, observer, context, time and baseline; independence can be required.",
+      "normativeContracts": [
+        "C09",
+        "C15"
+      ],
+      "formalClaim": "An applicable measured evidence record pins the exact subject, criterion, context, baseline, observer and valid instant.",
+      "premise": "(nEvidenceFits a evidenceN criterionN obligationN)",
+      "conclusion": "(and (= (evidenceSubject evidenceN) (oblTarget obligationN)) (= (evidenceCriterion evidenceN) criterionN) (= (evidenceContext evidenceN) (oblContext obligationN)) (= (evidenceBaseline evidenceN) selectedBaselineN) (distinct (evidenceObserver evidenceN) (evidenceAuthor evidenceN)) (< (validAt a) (evidenceUntil evidenceN)))",
+      "result": {
+        "id": "OPS-001",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual independent observation mechanism and all observation carrier/procedure bindings remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "OPS-002",
+      "parentPredicate": "A gap distinguishes missing information, drift and missing capability and ties them to expected predicates and observations.",
+      "normativeContracts": [
+        "C07",
+        "C12",
+        "C15",
+        "C16"
+      ],
+      "formalClaim": "Unknown observations or capability status classify as missing information, never established drift; known missing capability is separate.",
+      "premise": "(or (not observedKnownN) (not capabilityKnownN) (not capabilityPresentN))",
+      "conclusion": "(and (=> (or (not observedKnownN) (not capabilityKnownN)) (= nGap missingInformation)) (=> (and observedKnownN capabilityKnownN (not capabilityPresentN)) (= nGap missingCapability)))",
+      "result": {
+        "id": "OPS-002",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Full typed expected/observed predicates, evidence reconciliation and actual lifecycle classifiers remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "OPS-003",
+      "parentPredicate": "Remediation is an authorised transformation responding to a scoped obligation and bounded by conditions.",
+      "normativeContracts": [
+        "C08",
+        "C10",
+        "C20"
+      ],
+      "formalClaim": "A write directed outside the exact authorised partition cannot commit.",
+      "premise": "(distinct (nkPart (writeTarget writeN)) (partition a))",
+      "conclusion": "(not (nCommit a ac actor transformN writeN))",
+      "result": {
+        "id": "OPS-003",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual remediation transformation, origin obligation and all condition predicates remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "OPS-004",
+      "parentPredicate": "Exceptions have explicit subject, authority, rationale and validity; closure does not erase noncompliance.",
+      "normativeContracts": [
+        "C09",
+        "C15",
+        "C17"
+      ],
+      "formalClaim": "An expired or different-subject exception cannot qualify.",
+      "premise": "(or (>= (validAt a) (exceptionUntil exceptionN)) (distinct (exceptionObligation exceptionN) obligationN))",
+      "conclusion": "(not (nExceptionOK a exceptionN obligationN actor))",
+      "result": {
+        "id": "OPS-004",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Residual noncompliance preservation and full exception authority/reason semantics remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "OPS-005",
+      "parentPredicate": "Trust anchor is independently selected and recovery pins accepted baseline, manifest and qualification criteria.",
+      "normativeContracts": [
+        "C02",
+        "C13"
+      ],
+      "formalClaim": "A qualified recovery retry binds the accepted baseline and original receipt operation.",
+      "premise": "(nRetryOK receiptN)",
+      "conclusion": "(and (= recoveryBaselineN acceptedRecoveryBaselineN) (= recoveryOperationN (receiptOp receiptN)) (not (= (receiptEffect receiptN) effectUnknown)))",
+      "result": {
+        "id": "OPS-005",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual recovered trust anchor, pinned artifact/manifest verification and reconstruction remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "OPS-006",
+      "parentPredicate": "Provider/adapter capability explicitly declares input/output and conditions, with implementation binding and mapped properties.",
+      "normativeContracts": [
+        "C12",
+        "C16"
+      ],
+      "formalClaim": "Qualified adapter interpretation pins exact capability input/output types, condition, mapped property and verified statement.",
+      "premise": "(nAdapterOK capabilityN adapterN)",
+      "conclusion": "(and (= (adapterCap adapterN) (capId capabilityN)) (= (adapterIn adapterN) (capInput capabilityN)) (= (adapterOut adapterN) (capOutput capabilityN)) (= (adapterCondition adapterN) (capCondition capabilityN)) (= (adapterProperty adapterN) (capProperty capabilityN)) (= (select verifiedAdapterN (adapterProof adapterN)) adapterN))",
+      "result": {
+        "id": "OPS-006",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Actual denotational adapter refinement and all supported I/O profiles remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "OPS-007",
+      "parentPredicate": "Delegation pins parent and child grant, actor, validity, subset restrictions and revocation.",
+      "normativeContracts": [
+        "C08",
+        "C13",
+        "C20"
+      ],
+      "formalClaim": "Valid delegated authority binds exact issuance link, delegable parent, rights subset and earlier parent sequence.",
+      "premise": "(and (is-delegatedA ac) (strictAuth ac exerciseTime wm kn))",
+      "conclusion": "(and (= (select trustedIssuance (gid (adata ac))) (issuedLink (gid (adata (authParent ac))) (issuedBy ac))) (delegable (adata (authParent ac))) (= (bvand (rights (adata ac)) (rights (adata (authParent ac)))) (rights (adata ac))) (< (gseq (adata (authParent ac))) (gseq (adata ac))))",
+      "result": {
+        "id": "OPS-007",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Arbitrary full grant/revocation histories, delegation conditions and authenticated trust remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    },
+    {
+      "id": "OPS-008",
+      "parentPredicate": "Resource policies can express capacity and lifetime, with explicit units and scoped lease quantities; economic budgets require explicit value domain and contract.",
+      "normativeContracts": [
+        "C03",
+        "C11",
+        "C12"
+      ],
+      "formalClaim": "Capacity constraints are unit-compatible and count only positive active leases in half-open intervals.",
+      "premise": "(nCapacityAt leaseTimeN)",
+      "conclusion": "(and (= (leaseUnit leaseN) resourceUnitN) (= (leaseUnit otherLeaseN) resourceUnitN) (> (leaseQty leaseN) 0) (> (leaseQty otherLeaseN) 0) (=> (>= leaseTimeN (leaseUntil leaseN)) (not (nLeaseActive leaseN leaseTimeN))) (=> (>= leaseTimeN (leaseUntil otherLeaseN)) (not (nLeaseActive otherLeaseN leaseTimeN))))",
+      "result": {
+        "id": "OPS-008",
+        "premise": "sat",
+        "counterexample": "unsat",
+        "entailed": true
+      },
+      "remaining": "Arbitrary allocation population, dimensional economic cost budgets, and actual resource governance remain open.",
+      "parentDisposition": "OPEN pending full interpretation/translation and any required empirical evidence"
+    }
+  ],
+  "scope": "52 scoped claims indexed by all exact parent requirements, on a composed many-sorted typed model. 51 direct SAT-premise/UNSAT-counterexample results and one assembled induction-based SMT result. Full base SAT and one integrated admission witness SAT. Definition-dependency slicing retains every original assertion; full syntax parsed and unsliced base SAT. No complete parent warrant, full catalogue translation, full projection/disclosure correspondence, or independent acceptance claimed."
+}
