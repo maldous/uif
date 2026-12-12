@@ -1,0 +1,54 @@
+name: Semantic authority E67 determination witness
+on:
+  push:
+    branches: ['feature/semantic-authority']
+    paths:
+      - '.github/workflows/semantic-authority-e67-determination-witness.yml'
+      - 'docs/semantic-authority/01-semantics/qualification/lean/E67DeterminationWitness.lean'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            docs/semantic-authority/01-semantics/specification
+            docs/semantic-authority/01-semantics/qualification/lean
+      - name: Install pinned official Lean
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --max-time 300 --output lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
+          mkdir lean-toolchain
+          tar --zstd -xf lean.tar.zst -C lean-toolchain --strip-components=1
+          "$RUNNER_TEMP/lean-toolchain/bin/lean" --version
+          echo "$RUNNER_TEMP/lean-toolchain/bin" >> "$GITHUB_PATH"
+      - name: Build, audit and replay mathematical correspondence proofs
+        working-directory: docs/semantic-authority/01-semantics/qualification/lean
+        run: |
+          set -euo pipefail
+          test "$(git hash-object ../../specification/rc4.2-proposed-catalogue.json)" = 5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0
+          git rev-parse HEAD
+          git hash-object E67DeterminationWitness.lean lakefile.toml lean-toolchain
+          lake build E67DeterminationWitness
+          lake env lean -DwarningAsError=true E67DeterminationWitness.lean | tee "$RUNNER_TEMP/correspondence-axioms.txt"
+          python3 - "$RUNNER_TEMP/correspondence-axioms.txt" <<'PY'
+          import re,sys
+          expected={'journalClosed','fieldsClosed','exactEdgePopulation','validEdgeWitness','completeWitness','oldSuppressed','newEffective','noOldEffective','passedWitness','indexedPassedWitness','omittedEdgeIncomplete'}
+          allowed={'propext','Classical.choice','Quot.sound'}
+          found=set()
+          report=open(sys.argv[1]).read()
+          for m in re.finditer(r"'UIF\.E67DeterminationWitness\.([^']+)' (does not depend on any axioms|depends on axioms: \[([^\]]*)\])",report):
+              found.add(m[1])
+              assert {x.strip() for x in (m[3] or '').split(',') if x.strip()} <= allowed
+          assert found==expected,(found,expected)
+          print('E67_DETERMINATION_WITNESS_AXIOM_AUDIT PASS',len(found))
+          PY
+          lake env leanchecker --fresh E67DeterminationWitness
+          echo "E67_DETERMINATION_WITNESS_FRESH_KERNEL_REPLAY PASS"
