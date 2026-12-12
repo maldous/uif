@@ -40,7 +40,7 @@ jobs:
           lake env lean -DwarningAsError=true E67RevocationFold.lean | tee "$RUNNER_TEMP/correspondence-axioms.txt"
           python3 - "$RUNNER_TEMP/correspondence-axioms.txt" <<'PY'
           import re,sys
-          expected={'stepAccept','stepReject','stepMembership','stepPreserves','stepNoFabrication','replayAppend','replayNoFabrication','replayPreserves','noPriorSelfEffect','priorEffectOwnAppendIff','noPolicyBlocks','wrongActorBlocks','beforeBoundaryNotEffective'}
+          expected={'checkedRequiresClosure','omissionOrReorderBlocks','unorderedBlocks','preUsableOwnAppendIff','eligibleOwnAppendIff','stepAccept','stepReject','stepMembership','stepPreserves','stepNoFabrication','replayAppend','replayNoFabrication','replayPreserves','noPriorSelfEffect','priorEffectOwnAppendIff','noPolicyBlocks','wrongActorBlocks','beforeBoundaryNotEffective'}
           allowed={'propext','Classical.choice','Quot.sound'}
           found=set()
           report=open(sys.argv[1]).read()
