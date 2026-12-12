@@ -35,12 +35,12 @@ The live Author roster was empty. [Deployment and readback](https://linear.app/m
 
 ### Bringing ordinary UIF delivery online
 
-The first two jobs are [UIF-1382](https://linear.app/maldous/issue/UIF-1382)
-and [UIF-1383](https://linear.app/maldous/issue/UIF-1383). Re-read both
-issues, their dependencies and current owners before admission. Use the launch
-limit issue first and the recovery documentation issue as the waiting job
-while each remains relevant. If either has already been delivered, select
-another eligible ordinary UIF issue in Linear and record the reason there.
+For first-use qualification, select two independent ordinary work items
+from the current Linear intake policy. Both must be eligible without any
+issue-specific code, and the waiting item must not depend on the first.
+Validate the intended workflow, ownership, repository and allowed paths for
+each. Keep unresolved historical work on its original recovery path; do not
+use it as proof of fresh intake or automatic refill.
 
 | Work that can run in parallel | Finished when |
 | --- | --- |

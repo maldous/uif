@@ -26,7 +26,9 @@ class FixedNormalSelection(unittest.TestCase):
         self.dropin = root/'unit'/install.normal.DROPIN
         self.receipts = root/'receipts'
         for p in (self.selector.parent, self.dropin.parent, self.receipts):
-            p.mkdir()
+            # The fixture models protected selector custody even on hosts
+            # whose interactive shell defaults to a group-writable umask.
+            p.mkdir(mode=0o700)
         old, old_selector, lock = self.dropin.with_name('legacy'), root/'guarded', root/'lock'
         old.write_bytes(g.selector_dropin())
         old_selector.write_bytes(b'old')

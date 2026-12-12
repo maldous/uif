@@ -1,4 +1,5 @@
 from hashlib import sha256
+from importlib.util import find_spec
 import errno
 import os
 from pathlib import Path
@@ -117,3 +118,61 @@ class NativeWorkspacePreparationTest(unittest.TestCase):
             with self.assertRaises(OSError) as e:
                 os.fstat(opened[0])
             self.assertEqual(e.exception.errno, errno.EBADF)
+
+    @unittest.skipUnless(find_spec("stokowski"), "requires retained native Stokowski Core")
+    def test_prepared_uif_source_supplies_real_core_checkpoint_baseline(self):
+        from types import SimpleNamespace
+        from stokowski import publication
+        with tempfile.TemporaryDirectory() as parent:
+            root=Path(parent);origin=root/'origin';origin.mkdir()
+            _git(origin,'init','--template=','-b','develop')
+            (origin/'file').write_text('base\n');_git(origin,'add','file')
+            _git(origin,'-c','user.email=fixture@example.invalid','-c','user.name=Fixture','commit','-m','base')
+            head=_git(origin,'rev-parse','HEAD').decode().strip()
+            source=SourcePin('maldous/uif','develop',head,head,_git(origin,'rev-parse','HEAD^{tree}').decode().strip())
+            _git(origin,'update-ref','refs/remotes/canary/develop',head)
+            bundle=root/'source.bundle';_git(origin,'bundle','create',str(bundle),'refs/heads/develop','refs/remotes/canary/develop')
+            stages=root/'stages';stages.mkdir(mode=0o700)
+            stage,receipt=prepare_detached_workspace(stages,bundle,sha256(bundle.read_bytes()).hexdigest(),source)
+            prepared=place_prepared_workspace(stages,stage,'UIF-42',source,receipt)
+            path=Path(prepared['path'])
+            self.assertEqual(_git(path,'rev-parse','refs/remotes/origin/develop').decode().strip(),head)
+            issue=SimpleNamespace(id='00000000-0000-4000-8000-000000000042',identifier='UIF-42',title='Fixture',description=None)
+            (path/'file').write_text('candidate\n')
+            command=publication.command
+            def local_remote(workspace,*args):
+                if args[:2]==('git','ls-remote'):return head+'\trefs/heads/develop'
+                return command(workspace,*args)
+            env={'GIT_AUTHOR_NAME':'Fixture','GIT_AUTHOR_EMAIL':'fixture@example.invalid',
+                'GIT_COMMITTER_NAME':'Fixture','GIT_COMMITTER_EMAIL':'fixture@example.invalid'}
+            with patch.dict(os.environ,env),patch.object(publication,'command',side_effect=local_remote):
+                binding=publication.checkpoint(path,issue,1,{'role':'review','repo':'maldous/uif','base':'develop',
+                    'origin':'https://github.com/maldous/uif.git'},[])
+            self.assertEqual(binding['integration_baseline'],head)
+            self.assertNotEqual(binding['candidate'],head)
+            self.assertEqual(_git(path,'rev-parse','HEAD').decode().strip(),binding['candidate'])
+            from uif.stokowski_cloudflare.native_workspace_preparation import _retain_origin_ref
+            before=(path/publication.BINDING).read_bytes()
+            _retain_origin_ref(path,source)  # Same owning baseline is a read-only no-op.
+            self.assertEqual((path/publication.BINDING).read_bytes(),before)
+            self.assertEqual(_git(path,'rev-parse','HEAD').decode().strip(),binding['candidate'])
+
+    def test_origin_baseline_ref_never_replaces_divergent_owned_value(self):
+        from uif.stokowski_cloudflare.native_workspace_preparation import _retain_origin_ref
+        with tempfile.TemporaryDirectory() as parent:
+            root=Path(parent);_git(root,'init','--template=','-b','develop')
+            (root/'file').write_text('first\n');_git(root,'add','file')
+            _git(root,'-c','user.email=fixture@example.invalid','-c','user.name=Fixture','commit','-m','first')
+            first=_git(root,'rev-parse','HEAD').decode().strip()
+            (root/'file').write_text('next\n');_git(root,'add','file')
+            _git(root,'-c','user.email=fixture@example.invalid','-c','user.name=Fixture','commit','-m','next')
+            head=_git(root,'rev-parse','HEAD').decode().strip()
+            source=SourcePin('maldous/uif','develop',head,head,_git(root,'rev-parse','HEAD^{tree}').decode().strip())
+            _git(root,'update-ref','refs/remotes/origin/develop',first)
+            (root/'file').write_text('retained dirty source\n');before=(root/'file').read_bytes()
+            with self.assertRaisesRegex(Hold,'tracking_ref_changed'):_retain_origin_ref(root,source)
+            self.assertEqual(_git(root,'rev-parse','refs/remotes/origin/develop').decode().strip(),first)
+            self.assertEqual((root/'file').read_bytes(),before)
+            _git(root,'update-ref','-d','refs/remotes/origin/develop')
+            _retain_origin_ref(root,source)
+            self.assertEqual(_git(root,'rev-parse','refs/remotes/origin/develop').decode().strip(),head)

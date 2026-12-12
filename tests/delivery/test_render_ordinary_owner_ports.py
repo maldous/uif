@@ -54,3 +54,16 @@ class OwnerClientRenderTest(unittest.TestCase):
                 render.render(self.path, expected_sha256=original_pin)
             member, _ = render.render(self.path, expected_sha256=digest(self.data))
         self.assertIn(b'candidate_batch=True', member)
+
+
+    def test_fresh_selection_comes_from_pinned_configuration(self):
+        old = digest(self.data)
+        self.data['fresh_issue_selection'] = {'project': 'UIF', 'ready_aliases': ['Ready']}
+        with patch.object(render, 'protected_record', return_value=self.data):
+            with self.assertRaisesRegex(Hold, 'binding_pin'):
+                render.render(self.path, expected_sha256=old)
+            member, _ = render.render(self.path, expected_sha256=digest(self.data))
+            self.assertIn(b"FooFreshIssueSelection(project='UIF', ready_aliases=('Ready',))", member)
+            self.data['fresh_issue_selection']['ready_aliases'] = 'Ready'
+            with self.assertRaisesRegex(Hold, 'fresh_selection'):
+                render.render(self.path, expected_sha256=digest(self.data))

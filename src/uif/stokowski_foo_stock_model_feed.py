@@ -8,6 +8,7 @@ composition, not a new production account or sender enrollment.
 
 from dataclasses import asdict, dataclass, replace
 from math import isfinite
+from datetime import UTC, datetime
 from typing import Callable
 
 from .handoff_store import digest
@@ -23,6 +24,56 @@ from .stokowski_native_provider_runner import NativeStage, ReservedSender
 from .stokowski_native_stock_assessment import StockNativeAssessmentPort, reserve_stock_native_assessment
 from .stokowski_native_stock_author import StockNativeAuthorPort, reserve_stock_native_author
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
+
+
+class StockModelCapacity:
+    """One non-transferable local invocation place and cooldown for one account.
+
+    This is neither a quota observation nor a cross-process claim. Existing
+    Native ownership and every stock sender's live included-account checks
+    remain necessary at the real turn boundary. An unknown/cancelled callback
+    does not prove that the provider turn ended. The original outcome remains
+    unresolved under existing reconciliation guards; releasing this mutex
+    cannot authorize replay or substitute for provider-terminal readback.
+    """
+    def __init__(self):
+        self.busy = False
+        self._enrollment = None
+        self._identity = None
+        self._stocks = set()
+
+    def bind(self, enrollment):
+        identity = tuple(getattr(enrollment, key) for key in (
+            'provider','client','client_build_sha256','account_sha256','credential_epoch_sha256',
+            'workspace_id','project_id','repository'))
+        if self._enrollment not in (None, identity):
+            raise ValueError('Shared stock capacity belongs to another enrollment')
+        self._enrollment = identity
+
+    def register(self, stock):
+        identity = (stock.auth_scope_id,stock.socket_path,stock.route.user_id,stock.route.plan_type)
+        if self._identity not in (None, identity):
+            raise ValueError('Shared stock capacity belongs to another private account')
+        self._identity = identity
+        self._stocks.add(stock)
+
+    def cooling(self):
+        values = [s._cooldown_until for s in self._stocks if s._cooldown_until is not None]
+        return bool(values) and datetime.now(UTC) < max(values)
+
+    def enter(self):
+        if self.busy or self.cooling():
+            return False
+        self.busy = True
+        return True
+
+    def leave(self):
+        values = [s._cooldown_until for s in self._stocks if s._cooldown_until is not None]
+        if values:
+            until = max(values)
+            for stock in self._stocks:
+                stock._cooldown_until = until
+        self.busy = False
 
 
 @dataclass(frozen=True)
@@ -43,6 +94,7 @@ class FooStockModelOwner:
     # Required for Author: observe the retained exact route independently of
     # model refresh, so an old original can settle after its model disappears.
     read_terminal_route: Callable | None = None
+    capacity: StockModelCapacity | None = None
 
 
 def _matches(item, enrollment, native_owner, role, now):
@@ -74,6 +126,10 @@ def _builder(owner, role):
     if type(owner) is not FooStockModelOwner or type(owner.enrollment) is not ProviderEnrollment:
         raise ValueError("Expected a protected stock Codex model owner")
     enrolled = owner.enrollment
+    if owner.capacity is not None:
+        if type(owner.capacity) is not StockModelCapacity:
+            raise ValueError('Expected an enrolled shared stock capacity')
+        owner.capacity.bind(enrolled)
     if ((enrolled.provider, enrolled.client, enrolled.repository, enrolled.roles)
             != ("codex", "codex", "maldous/uif", frozenset({role}))
             or not all(type(value) is str and SHA.fullmatch(value) for value in (
@@ -98,6 +154,7 @@ def _builder(owner, role):
         diagnostic = "dynamic-stock-codex-" + role + "-" + digest(asdict(replace(enrolled, roles=())))[:20]
         current, last = {}, -1
         busy = False
+        capacity = owner.capacity
 
         async def refresh():
             nonlocal current, last
@@ -106,6 +163,12 @@ def _builder(owner, role):
             if (type(rows) is not tuple or type(now) not in (int, float) or not isfinite(now)
                     or now <= last or any(not _matches(item, enrolled, base.observe_owner, role, now) for item in rows)):
                 return None
+            if capacity is not None:
+                try:
+                    for item in rows:
+                        capacity.register(item.port.stock)
+                except (ValueError, AttributeError):
+                    return None
             candidate = {item.port.route.route_id: item for item in rows}
             if (len(candidate) != len(rows) or len({item.port.route.model for item in rows}) != len(rows)
                     or set(candidate) & static_ids or any(item.port.route.model in static_models for item in rows)):
@@ -130,7 +193,7 @@ def _builder(owner, role):
             return fn(item.evidence, request) if fn is not None else None
 
         async def reserve(stage, choice, review):
-            if (busy or review is not None or type(stage) is not NativeStage or stage.role != role
+            if (busy or capacity is not None and (capacity.busy or capacity.cooling()) or review is not None or type(stage) is not NativeStage or stage.role != role
                     or type(choice) is not PoolSelection or type(choice.route) is not ProviderRoute):
                 return None
             item = current.get(choice.route.route_id)
@@ -152,10 +215,14 @@ def _builder(owner, role):
                 nonlocal busy
                 if busy or current.get(choice.route.route_id) is not item or roster.clock() >= item.expires_at:
                     raise Unavailable("Stock Codex enrollment is busy or no longer qualified")
+                if capacity is not None and not capacity.enter():
+                    raise Unavailable('Stock Codex account capacity or cooldown unavailable')
                 busy = True
                 try:
                     return await selected.invoke(call)
                 finally:
+                    if capacity is not None:
+                        capacity.leave()
                     busy = False
 
             return replace(selected, invoke=invoke, selected_route=choice.route)

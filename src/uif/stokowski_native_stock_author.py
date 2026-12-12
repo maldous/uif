@@ -41,6 +41,7 @@ class StockNativeAuthorPort:
     max_turn_seconds: int
     private_home: Path | None = None
     thread_tool_policy: StockThreadToolPolicy | None = None
+    observe_writer_incarnation: object = None
 
 
 @dataclass(frozen=True)
@@ -60,11 +61,21 @@ class StockNativeAuthorProof:
     thread_id: str
     turn_id: str
     result_sha256: str
+    writer_incarnation: dict | None = None
+
+
+def _writer_incarnation(value):
+    return (type(value) is dict and set(value) == {"service", "uid", "pid", "invocation"}
+            and type(value["service"]) is str
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@-]*[.]service", value["service"])
+            and type(value["uid"]) is int and value["uid"] > 0
+            and type(value["pid"]) is int and value["pid"] > 0
+            and type(value["invocation"]) is str and re.fullmatch(r"[0-9a-f]{32}", value["invocation"]))
 
 
 def bind_stock_native_author(owner, publication, *, route, stock, owner_pid, credential_epoch,
                              assert_isolated, capture_authority, limit_id, max_turn_seconds, private_home,
-                             thread_tool_policy=None):
+                             thread_tool_policy=None, observe_writer_incarnation=None):
     """Bind the protected writer to Core's current prepared-source record."""
     if (
         type(owner) is not OrdinaryRouteOwner or type(route) is not ProviderRoute
@@ -75,6 +86,7 @@ def bind_stock_native_author(owner, publication, *, route, stock, owner_pid, cre
         or not all(callable(callback) for callback in (
             owner_pid, credential_epoch, assert_isolated, capture_authority,
         ))
+        or observe_writer_incarnation is not None and not callable(observe_writer_incarnation)
     ):
         raise ValueError("Expected the enrolled stock writer and prepared source owner")
 
@@ -107,7 +119,7 @@ def bind_stock_native_author(owner, publication, *, route, stock, owner_pid, cre
         return authority
 
     return StockNativeAuthorPort(route, stock, owner_pid, credential_epoch, assert_isolated,
-                                 current_capture, limit_id, max_turn_seconds, private_home, thread_tool_policy)
+                                 current_capture, limit_id, max_turn_seconds, private_home, thread_tool_policy, observe_writer_incarnation)
 
 
 def _socket_identity(connection, owner_pid):
@@ -228,6 +240,16 @@ async def _author_result(port, call, prepared, reservation):
     stock, route = port.stock, port.route
     workspace = str(prepared.workspace)
     entered = False
+    incarnation = None
+
+    async def read_writer(pid):
+        if port.observe_writer_incarnation is None:
+            return None
+        selected = await asyncio.to_thread(port.observe_writer_incarnation, pid)
+        if not _writer_incarnation(selected) or selected["pid"] != pid:
+            raise ValueError("Protected Stock writer incarnation is unavailable")
+        return dict(selected)
+
     try:
         async with asyncio.timeout(port.max_turn_seconds):
             async with stock._connect(stock.socket_path, uri="ws://localhost/rpc", proxy=None,
@@ -278,6 +300,7 @@ async def _author_result(port, call, prepared, reservation):
                     issue_id=call.stage.issue_id, attempt_id=call.turn.invocation,
                 ) is not True:
                     raise ValueError("Stock Codex writer reservation changed before send")
+                incarnation = await read_writer(pid)
                 accepted = []
                 entered = True
                 text, exhausted = await rpc.turn(
@@ -303,12 +326,14 @@ async def _author_result(port, call, prepared, reservation):
                     raise ValueError("Stock Codex owner changed after send")
                 await _verify_private_login(rpc, port)
                 await call.assert_current()
+                if await read_writer(pid) != incarnation:
+                    raise ValueError("Stock Codex writer incarnation changed after send")
         proof = StockNativeAuthorProof(
             call.turn.invocation, call.stage.issue_id, call.stage.scope_sha256,
             call.stage.run, call.stage.attempt, workspace, prepared.base_commit,
             route.route_id, route.account_sha256, route.credential_epoch_sha256,
             route.client_build_sha256, route.model, thread_id, accepted[0],
-            sha256(text.encode()).hexdigest(),
+            sha256(text.encode()).hexdigest(), incarnation,
         )
         result = ModelResult(call.turn, thread_id, text, stock_author_proof=proof)
         receipt = await capture_author_postimage(prepared, result, call.assert_current)
@@ -380,6 +405,7 @@ def stock_author_proof_matches(proof, route, stage, invocation, session_id):
         == (stage.issue_id, stage.scope_sha256, stage.run, str(stage.workspace), invocation)
         and proof.thread_id == session_id and type(proof.turn_id) is str and bool(proof.turn_id)
         and type(proof.attempt) is int and proof.attempt >= 0
+        and (proof.writer_incarnation is None or _writer_incarnation(proof.writer_incarnation))
         and type(proof.source_commit) is str and re.fullmatch(r"[0-9a-f]{40}", proof.source_commit)
         and type(proof.result_sha256) is str and re.fullmatch(r"[0-9a-f]{64}", proof.result_sha256)
         and (proof.route_id, proof.account_sha256, proof.credential_epoch_sha256,

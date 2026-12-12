@@ -18,7 +18,7 @@ from .ordinary_owner_transport import (
 
 
 def render_native_client_member(*, unit, stage, release_binding_sha256, admission, completion, reviewer=None,
-                                admission_timeout=None, candidate_batch=False):
+                                admission_timeout=None, candidate_batch=False, fresh_issue_selection=None):
     """Render the exact pinned client member from the reviewed owner record.
 
     The binding digest identifies the already approved owner/source/roster
@@ -41,16 +41,25 @@ def render_native_client_member(*, unit, stage, release_binding_sha256, admissio
     require(type(candidate_batch) is bool, 'ordinary_owner_runtime_candidate_batch')
     timeout_arg = f', admission_timeout={admission_timeout!r}' if admission_timeout is not None else ''
     batch_arg = ', candidate_batch=True' if candidate_batch else ''
+    selector_import, selector_suffix = '', ''
+    if fresh_issue_selection is not None:
+        from ..stokowski_foo_issue_selection import FooFreshIssueSelection
+        require(type(fresh_issue_selection) is FooFreshIssueSelection, 'ordinary_owner_runtime_fresh_selection')
+        selector_import = 'from uif.stokowski_foo_issue_selection import FooFreshIssueSelection\n'
+        selector_suffix = (
+            f' + (FooFreshIssueSelection(project={fresh_issue_selection.project!r}, '
+            f'ready_aliases={fresh_issue_selection.ready_aliases!r}),)'
+        )
     rendered = f'''"""Generated from the reviewed standing owner binding."""
 from pathlib import Path
 from uif.handoff_store import require
 from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, native_owner_ports
-
+{selector_import}
 def build_ports(*, unit, stage):
     require((unit, stage) == ({unit!r}, {stage!r}), "ordinary_owner_runtime_release_binding")
     return native_owner_ports(admission=OwnerEndpoint(Path({str(admission.path)!r}), {admission.uid!r}),
         completion=OwnerEndpoint(Path({str(completion.path)!r}), {completion.uid!r}),
-        release_sha256={release!r}{reviewer_arg}{timeout_arg}{batch_arg})
+        release_sha256={release!r}{reviewer_arg}{timeout_arg}{batch_arg}){selector_suffix}
 '''.encode()
     compile(rendered, 'ordinary_owner_ports.py', 'exec')
     return rendered
@@ -215,7 +224,23 @@ def bind_reconciling_admission(*, release_binding_sha256, native_uid, evidence,
 
     def receive(hint):
         if prepare_candidate is not None:
-            prepare_candidate(hint)
+            prepared = prepare_candidate(hint)
+            if prepared is not None:
+                from ..stokowski_writable_native_admission import WritableNativeAuthorAdmission
+                from .launcher import OrdinaryAdmissionCandidate
+                if type(prepared) is WritableNativeAuthorAdmission:
+                    require(type(hint) is OrdinaryAdmissionCandidate
+                            and prepared.project == hint.project
+                            and prepared.assignment.scope.key.issue_id == hint.issue_id
+                            and prepared.assignment.scope_sha256 == hint.scope_sha256
+                            and prepared.workspace.parent == roots.get(hint.project)
+                            and prepared.workspace.name == prepared.issue_identifier,
+                            'ordinary_standing_writable_original_scope')
+                    pinned_sha(prepared.assignment.expected_grant_sha256)
+                    # The enrolled Control owner already observed its exact
+                    # standing grant and Native placement. Do not enter the
+                    # independent legacy provisioning/grant path afterwards.
+                    return prepared
         return reconcile(hint)
 
     def batch_consume(hints):

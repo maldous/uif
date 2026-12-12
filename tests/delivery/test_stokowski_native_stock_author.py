@@ -317,6 +317,9 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
     async def test_exact_stock_turn_proves_candidate_with_no_other_paths(self):
         await self.setup_fixture()
         self.thread_result["sandbox"]["writableRoots"] = []
+        writer = lambda pid: {"service": "enrolled-stock.service", "uid": 1000,
+                              "pid": pid, "invocation": "a"*32}
+        self.port = replace(self.port, observe_writer_incarnation=writer)
         sender = await reserve_stock_native_author(self.stage, self.choice, self.port)
         request, frames = self.protocol()
         with request, frames:
@@ -324,6 +327,7 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
         self.assertEqual(len(self.submitted()), 1)
         self.assertEqual(result.stock_author_proof.thread_id, self.thread)
         self.assertEqual(result.stock_author_proof.turn_id, "turn-1")
+        self.assertEqual(result.stock_author_proof.writer_incarnation, writer(self.port.owner_pid()))
         self.assertEqual(result.author_receipt.changed[0].path, "proof.md")
 
         self.git("commit", "-qam", "candidate")
@@ -340,6 +344,13 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
                   "stock_author_proof": asdict(result.stock_author_proof),
                   "author_workspace_receipt": encode_native_author_receipt(result.author_receipt).decode()}}
         self.assertTrue(retained_stock_author_proof(record, self.route, stage, binding))
+        from copy import deepcopy
+        historical = deepcopy(record)
+        historical["provider_receipt"]["stock_author_proof"].pop("writer_incarnation")
+        self.assertTrue(retained_stock_author_proof(historical, self.route, stage, binding))
+        altered = deepcopy(record)
+        altered["provider_receipt"]["stock_author_proof"]["writer_incarnation"]["invocation"] = "bad"
+        self.assertFalse(retained_stock_author_proof(altered, self.route, stage, binding))
         self.assertFalse(retained_stock_author_proof({**record, "result_text": "unrelated"},
                                                     self.route, stage, binding))
         self.assertFalse(retained_stock_author_proof(record, self.route, stage,
@@ -352,6 +363,20 @@ class StockNativeAuthorTests(IsolatedAsyncioTestCase):
         ))
         record["provider_receipt"].pop("stock_author_proof")
         self.assertFalse(retained_stock_author_proof(record, self.route, stage, binding))
+
+    async def test_writer_incarnation_change_after_send_is_an_uncertain_original(self):
+        await self.setup_fixture()
+        observed = []
+        def observe(pid):
+            observed.append(pid)
+            return {"service": "enrolled-stock.service", "uid": 1000, "pid": pid,
+                    "invocation": ("a" if len(observed) == 1 else "b")*32}
+        port = replace(self.port, observe_writer_incarnation=observe)
+        sender = await reserve_stock_native_author(self.stage, self.choice, port)
+        protocol, frames = self.protocol()
+        with protocol, frames, self.assertRaises(UnconfirmedTurn):
+            await sender.invoke(self.call)
+        self.assertEqual(len(self.submitted()), 1)
 
     async def test_refuses_wrong_implicit_root_or_additional_writable_roots(self):
         await self.setup_fixture()

@@ -118,9 +118,100 @@ retained for rollback. Explicit package checks in the selected site can change
 only when their exact installed module preimage and reviewed successor are both
 supplied. Unknown, mismatched or ambiguous scope/protection anchors are refused.
 
+For a selected site with a duplicate OpenRouter Assess descriptor literal, set
+`shared_openrouter_review_owner:true` in the preserve-selected renderer input
+and choose an unused successor basename. Independently verify the actual
+selected lineage member, its enrolled owner descriptor digest and the existing
+Assess worker archive before rendering. The rendered Assess constructor reads
+the protected descriptor from the same path and expected digest used by the
+already pinned lineage member; it does not use the digest of whichever bytes
+happen to be on disk as approval. The worker-archive and credential-epoch
+checks remain unchanged. This requires no changes to the reviewer, Author or
+the configured free-cost policy.
+
+After a separately authorized selection, read the actual Native invocation,
+selected member hashes, and the existing authenticated Assess owner readback.
+Check that ordinary OpenRouter Assess no longer reports an owner-descriptor
+hold and that fresh exact free offers, if present, appear as Assess candidates.
+Use no inference to qualify the mounting itself. An empty catalogue or a held
+account is not a usable route, and a fresh roster entry does not prove an
+individual dispatch.
+
 Set `normal_with_assess:true` only in the target source/preconfiguration artifact.
+An already-normal selected launcher may retain its exact normal lifecycle
+anchor in preserve-selected mode. This is not a conversion of a canary intake
+or protected owner package. Check the rendered role bindings separately.
+
+To render normal intake, supply the protected `normal_intake` project and
+workflow aliases, the reviewed replacement delivery owner package, and the
+paired Native launcher and intake-selection module. The renderer replaces
+only the known outer issue filter and preserves the selected retained-startup
+mount. Core still owns eligibility, dispatch and retry; the new cleanup guard
+preserves a workspace when its retained settlement or effects are present.
+Do not take out the outer filter while leaving a canary-only owner package
+selected.
 The resulting source selection preserves genuine Assess admission, while fresh
 Author and terminal authority remain runtime prerequisites. A rendered target is
 not a coupled Control/receiver/engine installation or full-delivery qualification;
 assemble those components under their exact separate manifest and original
 operation before any normal selection.
+
+## Coordinated Native, Control, and admission Publisher changes
+
+The Native installer above is not a combined installer. Its rollback restores
+Native only. The commissioned normal upgrade commits the stopped Native
+selector and drop-in and reports disk/manager observations; its receipt does
+not prove Control, Publisher, or startup. Do not use either result as a
+combined release receipt.
+
+For the existing Foo-local release and its existing owner path, keep one
+operation original and an exact forward and rollback inventory:
+
+| Component | Forward selection | Rollback evidence |
+| --- | --- | --- |
+| Native | Guarded launcher, selector, protected site and exact module closure | Prior bytes, custody and effective selected unit |
+| Control | Enrolled role, protected launcher, pinned site and module closure | Prior bytes, custody, effective drop-ins and enrolled unit |
+| Admission Publisher | Protected entry and site, service and socket, scoped Control access | Prior bytes and custody, or verified absence, plus previous socket selection |
+| Shared configuration | One protected release/configuration pin for all three roles | Prior configuration bytes and custody, or verified absence |
+
+Preserve the authority database, claims, workspace originals and recovery
+journals. They are not rollback payloads. Record the exact current preimage,
+including old socket bindings and active release selection. Stage each new
+member separately before selection. Qualify the same original and every
+rollback member before applying that release. A lost acknowledgment is
+reconciled from that original and actual selected state, not from an attempt
+to run the operation again with a new identity. An unexpected file or socket
+is not safe to replace or remove.
+
+Verify the detached bindings offline. A process running only as the Control
+UID cannot qualify Author settlement: that check also requires the actual
+enrolled Control service PID. Do not override it in a rehearsal. At service
+startup verify the effective selected release on all three roles, Control's
+access to the Publisher socket, and Publisher's authenticated read-only
+access to Control and Native. Check independent Review and the original
+terminal Linear receipt before treating a delivery as complete. Verify the
+first exact claim release and automatic pickup of a distinct waiting issue;
+the two issues are acceptance evidence, not a production allowlist.
+
+`tools/delivery/rehearse_foo_combined_rollback.py` is an offline file-state
+model. It exercises every forward prefix and its reverse continuation,
+including creation of previously absent files, and refuses unknown or
+non-prefix observations. Its input pins cover file bytes and custody; it
+does not capture them or change services. Unchanged anchors or provisional
+staged files are not evidence for a missing final replacement.
+
+For the normal terminal port, bind the enrolled effect owner through
+`bind_foo_control_scoped_terminal`. It resolves the exact Native-held
+Control continuation and verified current Publish claim for the request,
+instead of selecting from a fixed issue list. It preserves the enrolled
+owner's own guarded mutation and original-operation receipt lookup. The
+read-only retired-result site is separate; neither adapter is a Linear
+writer or permission to reuse a canary effect grant.
+
+Use `render_foo_control_scoped_delivery_owner.render` to wrap the
+independently pinned **normal** effect-owner factory, then pin the returned
+bytes as `delivery_owner` for the existing Native renderer. The bridge
+preserves the enrolled Review, release-refill and receipt-read ports and
+applies per-issue Control validation to Git custody and terminal submit.
+Do not pass the canary factory as the normal owner: its separate fixed
+grants still apply and it cannot authorize ordinary issues.

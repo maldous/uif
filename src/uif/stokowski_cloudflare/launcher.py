@@ -312,7 +312,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
               provider_discovery=None, ordinary_owner_admission=None, assess_only=False,
               author_admission=None, bind_author_dispatch=None, settle_author_dispatch=None,
               continue_author_dispatch=None, allow_assess_admission=False,
-              normal_delivery_ready=None):
+              normal_delivery_ready=None, fresh_issue_selection=None, publication_completed=None):
     """Bind existing native ports from the protected launch composition.
 
     The optional asynchronous ordinary-admission port selects the enrolled
@@ -369,6 +369,13 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             raise ValueError('Expected a trusted async ordinary owner batch admission port')
     accounts = config['accounts']
     projects = frozenset(config['projects'])
+    if fresh_issue_selection is not None:
+        from ..stokowski_foo_issue_selection import FooFreshIssueSelection
+        if (type(fresh_issue_selection) is not FooFreshIssueSelection
+                or fresh_issue_selection.project not in projects
+                or ordinary_owner_admission is None
+                or not all(callable(port) for port in author_ports)):
+            raise ValueError('Fresh issue selection requires the enrolled writable owner ports')
     if (not projects or (not managed_only and (not projects <= PROJECTS or not projects <= accounts.keys()))):
         raise ValueError('Unknown native project in provider policy')
     credentials = Path(config['credentials']) if not managed_only else None
@@ -437,7 +444,16 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         elif mode != 'cloudflare' or strict_routes != authority_lifecycle.remote.routes:
             raise ValueError('Remote authority requires the exact protected OffMenu route')
 
+    if publication_completed is not None and (not managed_only or not callable(publication_completed)):
+        raise ValueError('Publication completion suppression requires the managed Native owner')
+
     def native_allowed(owner, issue, *, selecting=False):
+        if selecting and owner.project_name == 'UIF' and publication_completed is not None:
+            try:
+                if publication_completed(owner.project_name, issue.id, publication.scope(issue)) is not False:
+                    return False
+            except (OSError, ValueError, KeyError, RuntimeError):
+                return False
         if managed_only:
             try:
                 current = _protected_json(policy)
@@ -2038,11 +2054,16 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     or not owner._has_slot()[0] or not native_allowed(owner, issue, selecting=True)
                     or not original_eligible(owner, issue)
                     or issue.id in owner._input_hold_repairs
-                    or orchestration.state_key(issue.state) not in {'todo', 'ready', 'active', 'inprogress'}
                     or owner._issue_state_runs.get(issue.id, 1) != 1
                     or owner._entry_state_for(issue) != 'investigate' or admissions(owner, issue)):
                 return False
             state, stage = dispatch_stage(owner, issue)
+            if fresh_issue_selection is not None and owner.project_name == fresh_issue_selection.project:
+                return (state == 'investigate'
+                        and fresh_issue_selection.allows_status(owner, issue, state_key=orchestration.state_key)
+                        and fresh_issue_selection.allows_stage(stage))
+            if orchestration.state_key(issue.state) not in {'todo', 'ready', 'active', 'inprogress'}:
+                return False
             return (state == 'investigate' and stage is not None and stage.type == 'agent'
                     and stage.session == 'fresh' and not stage.admission_review
                     and not getattr(stage.hooks, 'on_stage_enter', None)
@@ -2137,8 +2158,12 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 # A Backlog observation can cache the assessment entry without
                 # starting a run. Use the current Todo snapshot to replace only
                 # that provisional state. Keep every tracked or retained run.
+                configured_fresh = (fresh_issue_selection is not None
+                                    and owner.project_name == fresh_issue_selection.project)
                 if (managed_only and not assess_only
-                        and orchestration.state_key(issue.state) in {'todo', 'ready'}
+                        and (fresh_issue_selection.allows_status(
+                            owner, issue, state_key=orchestration.state_key, include_active=False)
+                             if configured_fresh else orchestration.state_key(issue.state) in {'todo', 'ready'})
                         and owner._intake_snapshot_custody(issue.id)
                             == (None, None, False, None, 'assess', 1, None)
                         and issue.id not in owner.retry_attempts
