@@ -56,51 +56,51 @@ theorem batchWritesExact {K V : Type} [DecidableEq K] (s : Selection K V)
 
 -- A commit checks the same read snapshot and every selected write before any change.
 -- Predicate reads are mathematical functions of the whole snapshot, not merely an ID.
-def commit {K V : Type} [DecidableEq K]
-    (s protected : Selection K V) (authorized : Prop)
+noncomputable def commit {K V : Type} [DecidableEq K]
+    (s readSnapshot : Selection K V) (authorized : Prop)
     (predicates : Selection K V → Prop) (ws : List (Write K V)) : Selection K V := by
   classical
-  exact if s = protected ∧ authorized ∧ predicates s ∧ validBatch s ws
+  exact if s = readSnapshot ∧ authorized ∧ predicates s ∧ validBatch s ws
     then applyBatch s ws else s
 
 theorem rejectedBatchUnchanged {K V : Type} [DecidableEq K]
-    (s protected : Selection K V) (authorized : Prop)
+    (s readSnapshot : Selection K V) (authorized : Prop)
     (predicates : Selection K V → Prop) (ws : List (Write K V))
-    (bad : ¬ (s = protected ∧ authorized ∧ predicates s ∧ validBatch s ws)) :
-    commit s protected authorized predicates ws = s := by
+    (bad : ¬ (s = readSnapshot ∧ authorized ∧ predicates s ∧ validBatch s ws)) :
+    commit s readSnapshot authorized predicates ws = s := by
   classical
   simp [commit, bad]
 
 theorem staleReadRejects {K V : Type} [DecidableEq K]
-    (s protected : Selection K V) (authorized : Prop)
+    (s readSnapshot : Selection K V) (authorized : Prop)
     (predicates : Selection K V → Prop) (ws : List (Write K V))
-    (stale : s ≠ protected) :
-    commit s protected authorized predicates ws = s :=
-  rejectedBatchUnchanged s protected authorized predicates ws (fun h => stale h.1)
+    (stale : s ≠ readSnapshot) :
+    commit s readSnapshot authorized predicates ws = s :=
+  rejectedBatchUnchanged s readSnapshot authorized predicates ws (fun h => stale h.1)
 
 theorem unauthorizedRejects {K V : Type} [DecidableEq K]
-    (s protected : Selection K V) (authorized : Prop)
+    (s readSnapshot : Selection K V) (authorized : Prop)
     (predicates : Selection K V → Prop) (ws : List (Write K V))
     (bad : ¬ authorized) :
-    commit s protected authorized predicates ws = s :=
-  rejectedBatchUnchanged s protected authorized predicates ws (fun h => bad h.2.1)
+    commit s readSnapshot authorized predicates ws = s :=
+  rejectedBatchUnchanged s readSnapshot authorized predicates ws (fun h => bad h.2.1)
 
 theorem admittedBatchExact {K V : Type} [DecidableEq K]
-    (s protected : Selection K V) (authorized : Prop)
+    (s readSnapshot : Selection K V) (authorized : Prop)
     (predicates : Selection K V → Prop) (ws : List (Write K V))
-    (good : s = protected ∧ authorized ∧ predicates s ∧ validBatch s ws)
+    (good : s = readSnapshot ∧ authorized ∧ predicates s ∧ validBatch s ws)
     (w : Write K V) (present : w ∈ ws) :
-    commit s protected authorized predicates ws w.target = w.proposed := by
+    commit s readSnapshot authorized predicates ws w.target = w.proposed := by
   classical
   rw [commit, if_pos good]
   exact batchWritesExact s ws w good.2.2.2.1 present
 
 theorem admittedBatchUntouched {K V : Type} [DecidableEq K]
-    (s protected : Selection K V) (authorized : Prop)
+    (s readSnapshot : Selection K V) (authorized : Prop)
     (predicates : Selection K V → Prop) (ws : List (Write K V))
-    (good : s = protected ∧ authorized ∧ predicates s ∧ validBatch s ws)
+    (good : s = readSnapshot ∧ authorized ∧ predicates s ∧ validBatch s ws)
     (k : K) (absent : k ∉ writeKeys ws) :
-    commit s protected authorized predicates ws k = s k := by
+    commit s readSnapshot authorized predicates ws k = s k := by
   classical
   rw [commit, if_pos good]
   exact batchUntouched s ws k absent
@@ -178,7 +178,7 @@ inductive PublicOutput (V : Type) where
   | withheld
   | released (value : V)
 
-def publish {S O : Type} (allowed : Prop) (output : S → O) (s : S) : PublicOutput O := by
+noncomputable def publish {S O : Type} (allowed : Prop) (output : S → O) (s : S) : PublicOutput O := by
   classical
   exact if allowed then .released (output s) else .withheld
 
