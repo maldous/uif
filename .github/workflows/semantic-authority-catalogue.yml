@@ -36,13 +36,16 @@ jobs:
           git rev-parse HEAD
           node catalogue-witness.mjs catalogue-signature-manifest.json ../../specification/rc4.2-proposed-catalogue.json "$RUNNER_TEMP/witness.smt2" "$RUNNER_TEMP/witness.json"
           sha256sum catalogue-signature.smt2 catalogue-witness.mjs "$RUNNER_TEMP/witness.smt2"
+          node catalogue-model-check.mjs catalogue-signature.smt2 catalogue-signature-manifest.json "$RUNNER_TEMP/witness.json" "$RUNNER_TEMP/model-check"
+          sha256sum catalogue-model-check.mjs "$RUNNER_TEMP/model-check.sat.smt2" "$RUNNER_TEMP/model-check.counterexample.smt2"
           python3 - <<'PY'
           import pathlib, subprocess, os, json
           p = pathlib.Path('catalogue-signature.smt2').read_text()
           w = (pathlib.Path(os.environ['RUNNER_TEMP'])/'witness.smt2').read_text()
           cases = [
               ('base conditional signature', p, 'sat'),
-              ('all-active exact finite incidence witness', p+w, 'sat'),
+              ('all-active explicit finite interpretation', (pathlib.Path(os.environ['RUNNER_TEMP'])/'model-check.sat.smt2').read_text().removesuffix('(check-sat)\n'), 'sat'),
+              ('counterexample to any original axiom in explicit interpretation', (pathlib.Path(os.environ['RUNNER_TEMP'])/'model-check.counterexample.smt2').read_text().removesuffix('(check-sat)\n'), 'unsat'),
               ('mandatory namespace name absent at active source', p+'\n(assert (exists ((a S_Namespace)) (and (App_R_Namespace__name a) (forall ((b S_Identifier)) (not (R_Namespace__name a b))))))\n', 'unsat'),
               ('active relation role owner inverse lower bound violated', p+'\n(assert (exists ((b S_RelationType)) (and (Anchor_R_RoleDefinition__owner b) (forall ((a S_RoleDefinition)) (not (R_RoleDefinition__owner a b))))))\n', 'unsat'),
           ]
