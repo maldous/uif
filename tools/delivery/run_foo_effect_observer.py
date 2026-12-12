@@ -14,7 +14,7 @@ import stat
 import sys
 from threading import Event, Thread
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from uif.handoff_store import require
 from uif.stokowski_cloudflare.remote_authority import protected_record
 from uif.stokowski_foo_accounting_owner import bind_foo_accounting_owner
@@ -32,6 +32,7 @@ def listen(stack, name, kind):
             "effect_role_directory")
     server = stack.enter_context(socket.socket(socket.AF_UNIX, kind))
     server.bind(str(path))
+    os.chmod(path, 0o660)
     node = path.lstat()
     require(stat.S_ISSOCK(node.st_mode) and node.st_uid == os.geteuid()
             and node.st_gid == os.getegid() and stat.S_IMODE(node.st_mode) == 0o660,

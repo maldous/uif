@@ -24,7 +24,7 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         deployment_endpoint, deployment_unit, custody_unit, journal_root, event_root, evidence_root,
         observe_refresh, refresh_source, select_standing_source, can_refill, request_refill,
         normal_workspace_reference=None, source_owner_unit=None,
-        plan_ready_outbox=None, plan_ready_ack_root=None, restart_units=None, install_notice=None):
+        plan_ready_outbox=None, plan_ready_ack_root=None, restart_units=None, install_notice=None, probe_unit=None):
     """Bind every ordinary delivery owner before a Native runtime selects the site.
 
     This binds existing Author and independent Review ports. It does not invent
@@ -97,6 +97,14 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         submit = bind_install_notice_client(endpoint=install_notice[0], publisher_enrollment_sha256=install_notice[1],
             native_uid=config.native_workspace_endpoint.uid, timeout=30, **ports)
         settlement = replace(settlement, submit_install_notice=submit)
+    if probe_unit is not None:
+        from .stokowski_foo_install_attestation import bind_install_attestation_ingress
+        from .stokowski_foo_probe_site import bind_probe_status
+        require(install_ingress is not None, "foo_normal_install_attestation")
+        roles = dict(config=config, native_unit=restart_units[0], probe_unit=probe_unit)
+        observe_status = bind_probe_status(**roles, remote=composition.remote)
+        attest_install = bind_install_attestation_ingress(**roles, composition=composition,
+            publication=publication, installer_unit=restart_units[1])
     root_source_release = None
     if source_owner_unit is not None:
         from .stokowski_foo_normal_source_transport import bind_foo_native_source_release_ingress
@@ -145,6 +153,9 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         if restart_ingress is not None:
             prior_evidence = inputs["root_publisher_evidence"]
             def with_restart(peer, raw, record, fallback):
+                if probe_unit is not None and (observe_status(peer, raw, record)
+                                               or attest_install(peer, raw, record)):
+                    return True
                 if install_ingress is not None and install_ingress(peer, raw, record):
                     return True
                 return restart_ingress(peer, raw, record, prior_evidence, fallback)
@@ -227,7 +238,7 @@ def bind_foo_normal_selected_delivery(*, config, composition, publication, autho
         deployment_endpoint, deployment_unit, custody_unit, journal_root, event_root, evidence_root,
         observe_refresh, refresh_source, select_standing_source, can_refill, request_refill,
         normal_workspace_reference=None, source_owner_unit=None,
-        plan_ready_outbox=None, plan_ready_ack_root=None, restart_units=None, install_notice=None):
+        plan_ready_outbox=None, plan_ready_ack_root=None, restart_units=None, install_notice=None, probe_unit=None):
     """Use the very same Author original for Review, custody and candidate readback."""
     from .stokowski_foo_normal_author_startup import FooNormalAuthorStartup
     from .stokowski_foo_normal_review_owner import build_review_sources
@@ -246,4 +257,4 @@ def bind_foo_normal_selected_delivery(*, config, composition, publication, autho
         select_standing_source=select_standing_source, can_refill=can_refill, request_refill=request_refill,
         normal_workspace_reference=normal_workspace_reference, source_owner_unit=source_owner_unit,
         plan_ready_outbox=plan_ready_outbox, plan_ready_ack_root=plan_ready_ack_root,
-        restart_units=restart_units, install_notice=install_notice)
+        restart_units=restart_units, install_notice=install_notice, probe_unit=probe_unit)

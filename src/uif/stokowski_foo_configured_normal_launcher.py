@@ -39,7 +39,7 @@ def _recovery(profile, config):
     from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
 
     row = profile["publish_recovery"]
-    require(type(row) is dict and set(row) - {"installer_socket"} == {
+    require(type(row) is dict and set(row) - {"installer_socket", "probe_unit"} == {
         "native_unit", "installer_unit", "seal_root", "seal_device", "seal_inode",
         "plan_outbox", "plan_ack_root"}, "foo_configured_recovery")
     publisher_path, pin = _reference(profile, "publisher")
@@ -66,6 +66,12 @@ def _recovery(profile, config):
                 config.native_workspace_endpoint.path, _path(profile["deployment_socket"])},
                 "foo_configured_recovery_socket")
         ports["install_notice"] = endpoint, pin
+    if "probe_unit" in row:
+        unit = row["probe_unit"]
+        require("install_notice" in ports and unit not in (*units, config.control_unit,
+            profile["deployment_unit"], profile["custody_unit"]), "foo_configured_recovery_probe")
+        bind_control_systemd_identity(unit)
+        ports["probe_unit"] = unit
     return fence, ports
 
 

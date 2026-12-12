@@ -8,7 +8,7 @@ import socket
 import stat
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from uif.effect_authority import SourcePin, pinned_sha
 from uif.handoff_store import Hold, digest, require
 from uif.stokowski_cloudflare.ordinary_native_evidence_transport import bind_native_publisher_source_client
@@ -119,6 +119,7 @@ def main():
         parser.add_argument("--"+argument+"-sha256",required=True)
     parser.add_argument("--metadata", type=Path)
     parser.add_argument("--metadata-sha256")
+    parser.add_argument("--process-listener", action="store_true")
     parser.add_argument("--check",action="store_true")
     args=parser.parse_args()
     config=read_foo_normal_owner_configuration(args.configuration,args.configuration_sha256)
@@ -139,15 +140,14 @@ def main():
     if args.check:
         print(json.dumps({"status":"source-owner-configured","effects":False}))
         return
-    require(os.getresuid()==(0,0,0) and os.environ.get("LISTEN_PID")==str(os.getpid())
-            and os.environ.get("LISTEN_FDS")=="1" and owner().pid==os.getpid(),
-            "foo_source_service_owner")
-    directory, node=endpoint.parent.lstat(),endpoint.lstat()
-    require(stat.S_ISDIR(directory.st_mode) and stat.S_ISSOCK(node.st_mode)
-            and (directory.st_uid,directory.st_gid,stat.S_IMODE(directory.st_mode)) ==
-                (0,profile["native_gid"],0o710)
-            and (node.st_uid,node.st_gid,stat.S_IMODE(node.st_mode)) ==
-                (0,profile["native_gid"],0o660), "foo_source_service_socket_owner")
+    require(os.getresuid()==(0,0,0) and owner().pid==os.getpid(), "foo_source_service_owner")
+    if args.process_listener:
+        from uif.stokowski_foo_process_listener import owner_listener, OwnerEndpoint
+        listener = owner_listener(OwnerEndpoint(endpoint, 0), profile["native_gid"])
+    else:
+        require(os.environ.get("LISTEN_PID")==str(os.getpid()) and os.environ.get("LISTEN_FDS")=="1",
+                "foo_source_service_activation")
+        listener = socket.socket(fileno=3)
 
     async def serve(server):
         while True:
@@ -172,7 +172,14 @@ def main():
             tasks.create_task(serve(server))
             tasks.create_task(reconcile())
 
-    with socket.socket(fileno=3) as server:
+    with listener as server:
+        directory, node=endpoint.parent.lstat(),endpoint.lstat()
+        require(stat.S_ISDIR(directory.st_mode) and stat.S_ISSOCK(node.st_mode)
+                and (directory.st_uid,directory.st_gid,stat.S_IMODE(directory.st_mode)) ==
+                    (0,profile["native_gid"],0o710)
+                and (node.st_uid,node.st_gid,stat.S_IMODE(node.st_mode)) ==
+                    (0,profile["native_gid"],0o660), "foo_source_service_socket_owner")
+        require(owner().pid == os.getpid(), "foo_source_service_owner")
         require(server.family==socket.AF_UNIX and server.type==socket.SOCK_STREAM
                 and server.getsockname()==str(endpoint)
                 and server.getsockopt(socket.SOL_SOCKET,socket.SO_ACCEPTCONN),

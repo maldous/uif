@@ -1,4 +1,4 @@
-"""Serve the real Foo destination verifier on a dedicated inherited socket."""
+"""Serve the real Foo destination verifier on the enrolled listener."""
 import argparse
 from pathlib import Path
 import os
@@ -6,7 +6,7 @@ import socket
 import stat
 import sys
 
-sys.path.insert(0,str(Path(__file__).resolve().parent/"src"))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"src"))
 from uif.handoff_store import Hold, digest, require
 from uif.stokowski_cloudflare.ordinary_owner_transport import _read_deadline
 from uif.stokowski_cloudflare.remote_authority import protected_record
@@ -20,9 +20,9 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--profile",type=Path,required=True)
     p.add_argument("--profile-sha256",required=True)
+    p.add_argument("--process-listener", action="store_true")
+    p.add_argument("--check", action="store_true")
     args=p.parse_args()
-    require(os.getresuid()==(0,0,0) and os.environ.get("LISTEN_PID")==str(os.getpid())
-            and os.environ.get("LISTEN_FDS")=="1","foo_deployment_readback_activation")
     profile=protected_record(args.profile)
     require(type(profile) is dict and set(profile)=={"schema","socket","native_uid","native_unit",
             "owner_unit","destination_unit","selection_path","receipt_root","entry_path","repository"}
@@ -30,18 +30,28 @@ def main():
             and digest(profile)==args.profile_sha256,"foo_deployment_readback_profile")
     endpoint=Path(profile["socket"])
     require(endpoint.is_absolute() and ".." not in endpoint.parts,"foo_deployment_readback_listener")
-    node=endpoint.lstat()
-    require(stat.S_ISSOCK(node.st_mode) and (node.st_uid,node.st_gid,stat.S_IMODE(node.st_mode))
-            ==(0,profile["native_uid"],0o660),"foo_deployment_readback_socket_owner")
-    selected=bind_control_systemd_identity(profile["owner_unit"])()
-    require(selected.pid==os.getpid(),"foo_deployment_readback_self")
     destination=FooSelectedDestination(profile["repository"],profile["destination_unit"],
         Path(profile["selection_path"]),Path(profile["receipt_root"]),Path(profile["entry_path"]))
+    reader=bind_foo_systemd_active_deployment(destination=destination)
+    if args.check:
+        return
+    require(os.getresuid()==(0,0,0), "foo_deployment_readback_role")
+    selected=bind_control_systemd_identity(profile["owner_unit"])()
+    require(selected.pid==os.getpid(),"foo_deployment_readback_self")
+    if args.process_listener:
+        from uif.stokowski_foo_process_listener import owner_listener, OwnerEndpoint
+        listener=owner_listener(OwnerEndpoint(endpoint,0),profile["native_uid"])
+    else:
+        require(os.environ.get("LISTEN_PID")==str(os.getpid()) and os.environ.get("LISTEN_FDS")=="1",
+                "foo_deployment_readback_activation")
+        listener=socket.socket(fileno=3)
     handle=bind_foo_deployment_readback_owner(native_uid=profile["native_uid"],
         observe_native=bind_control_systemd_identity(profile["native_unit"]),
-        owner_invocation=selected.invocation,read_active_deployment=bind_foo_systemd_active_deployment(
-            destination=destination))
-    with socket.socket(fileno=3) as server:
+        owner_invocation=selected.invocation,read_active_deployment=reader)
+    with listener as server:
+        node=endpoint.lstat()
+        require(stat.S_ISSOCK(node.st_mode) and (node.st_uid,node.st_gid,stat.S_IMODE(node.st_mode))
+                ==(0,profile["native_uid"],0o660),"foo_deployment_readback_socket_owner")
         require(server.family==socket.AF_UNIX and server.type==socket.SOCK_STREAM
                 and server.getsockopt(socket.SOL_SOCKET,socket.SO_ACCEPTCONN)
                 and server.getsockname()==str(endpoint),"foo_deployment_readback_listener")

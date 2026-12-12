@@ -1,4 +1,5 @@
 """Enrolled probe lookup and separately authenticated installer publication."""
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 import os
 from pathlib import Path
@@ -25,6 +26,7 @@ from .stokowski_foo_independent_probe_owner import (
 from .stokowski_foo_normal_git_custody_ingress import _socket_custody
 from .stokowski_foo_production_readbacks import FooSelectedDestination, bind_foo_live_destination_observer
 
+_ACTIVE = ContextVar("authenticated_probe_locator", default=None)
 _LIMIT = 4096
 _TRIGGER = "uif.foo-independent-probe-publish/1"
 _TRIGGER_FIELDS = {"trigger_enrollment_path", "trigger_enrollment_sha256"}
@@ -237,7 +239,12 @@ def bind_foo_probe_service(*, profile_path, profile_sha256, callbacks, check_onl
 
     def publish_protected_original(locator):
         owner()
-        return publish(locator)
+        require(_ACTIVE.get() is None, "foo_probe_service_busy")
+        token = _ACTIVE.set(locator)
+        try:
+            return publish(locator)
+        finally:
+            _ACTIVE.reset(token)
 
     live_installer = bind_control_systemd_identity(trigger["installer_unit"]) if trigger else None
 
