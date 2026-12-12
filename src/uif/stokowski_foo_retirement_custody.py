@@ -26,6 +26,7 @@ _MAX_MEMBERS = 8192
 _GIT_DIRECTORIES = frozenset(('refs', 'refs/heads', 'refs/tags', 'objects', 'objects/info',
                               'objects/pack', 'branches', 'info', 'hooks'))
 _GIT_DOCUMENTS = frozenset(('HEAD', 'config', 'description', 'info/exclude'))
+_BARE_CONFIG = b'[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n'
 _LINEAR_LOCK = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*-linear-originals/'
                           r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.lock')
 
@@ -187,7 +188,11 @@ def _journal(index, opaque, role, fd, uid, pattern, remaining, prefix='', *, dep
         raw = _immutable_record(fd, name, before, empty_lock=empty_lock)
         require(pattern.search(raw) is None, 'foo_retirement_custody_subject_present')
         # JSON records can spell an issue token with escaped characters.
-        if raw.lstrip().startswith((b'{', b'[')):
+        # A confined bare Git cache has an INI section header, not a JSON
+        # array. Match only the complete empty-repository configuration.
+        bare_config = (same_private_lane and _confined_git_member(relative, mode, False)
+                       and relative.partition('/')[2] == 'config' and raw == _BARE_CONFIG)
+        if not bare_config and raw.lstrip().startswith((b'{', b'[')):
             normalized = wire(decode(raw, limit=_MAX_RECORD))
             require(pattern.search(normalized) is None, 'foo_retirement_custody_subject_present')
         index.append((role, relative, sha256(raw).hexdigest()))
