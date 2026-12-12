@@ -10,3 +10,6 @@ name = "FoundationReview"
 
 [[lean_lib]]
 name = "RequirementWarrants"
+
+[[lean_lib]]
+name = "SemanticCorrespondence"
