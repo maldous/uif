@@ -1,0 +1,64 @@
+{
+  "status": "SCOPED QUALIFIED; E67 HOLD",
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "fieldPopulation": {
+    "commit": "809c7bf91b54e28d7c442848ba057dae98efb125",
+    "runId": 48931150732,
+    "result": "success",
+    "theorems": 7
+  },
+  "correspondence": {
+    "commit": "48f27e295e8644e96dd0addf2fe4d213c10769d5",
+    "sourceBlob": "53428352d09f86c3979cb78daa82e974772558b7",
+    "runId": 48931573540,
+    "jobId": 150494862297,
+    "theorems": 5,
+    "axiomDependencies": [],
+    "freshKernelReplay": "pass"
+  },
+  "enumeration": {
+    "commit": "43236bef7e9f86d2bb3d63abc9260cf2ec7ea710",
+    "sourceBlob": "6765828cee70fda7a326a2851dff2dc165a0e38d",
+    "runId": 48931928726,
+    "jobId": 150496044470,
+    "theorems": 4,
+    "axiomDependencies": [
+      "propext",
+      "Quot.sound"
+    ],
+    "freshKernelReplay": "pass"
+  },
+  "z3": {
+    "version": "4.13.3.0",
+    "environment": "local native Z3; not independent CI replay",
+    "sourceBlob": "d9a8c5daaf9dd17d55b6c2ecf3fbb1f49cc4b45d",
+    "sourceSha256": "03c96c383765cd010e264f776f354b8f117e4d529ea88bf5c772fda6aba6f9bf",
+    "resultsBlob": "a794736499699c574e0841835ade17f68d47c23e",
+    "resultsSha256": "7f1dc6b242007dbc2e442f58f9f43d49bf9c16884053a8c365429a5e9641bd0c",
+    "oldAuditBlob": "b1eaff13a5b22be359f3450504907ef48a578826",
+    "checks": 21,
+    "sat": 3,
+    "unsat": 18,
+    "finiteEquivalenceChecks": 7,
+    "oldEncodingCountermodels": [
+      "negative sequence",
+      "negative watermark"
+    ],
+    "bounds": {
+      "records": 3,
+      "rows": 3,
+      "targetsPerRow": 2,
+      "submitted": 3
+    }
+  },
+  "open": [
+    "Full authority and policy denotation replacing q; revocation temporal semantics must avoid circular evaluation",
+    "Trust-root authentication and exact independent catalogue payload selection",
+    "Full exact key and record variant decoding; source slot representation is conditional",
+    "Lean closure and external SMT serializer correspondence including multiplicity and option representation",
+    "Independent solver replay and complete E67 obligation register and entailment",
+    "Complete parent warrants"
+  ],
+  "cumulativeScopedLeanStatements": 235,
+  "completeParentWarrants": 0
+}
