@@ -7,7 +7,7 @@ from uif.handoff_store import require
 
 # The source-only extraction retains the approved low-level implementation.
 # It omits issue lists, service policy, record roots and the canary receiver.
-_NAMES = frozenset({"Refused", "need", "mounts", "nearest", "isolated_target",
+_NAMES = frozenset({"Refused", "need", "canonical", "mounts", "nearest", "isolated_target",
                    "_MountAttr", "_syscall", "fd_mount_id", "clone_readonly_mount",
                    "freeze_handles"})
 
@@ -36,7 +36,11 @@ def render(source, *, expected_sha256):
         name = node.targets[0].id
         if not name.isupper() or name not in referenced:
             continue
-        require(type(ast.literal_eval(node.value)) is int, "foo_freeze_primitive_constant")
+        if name == "_LIBC":
+            require(ast.unparse(node.value) == "ctypes.CDLL(None, use_errno=True)",
+                    "foo_freeze_primitive_libc")
+        else:
+            require(type(ast.literal_eval(node.value)) is int, "foo_freeze_primitive_constant")
         constants.append(node)
     selected = sorted([*imports, *definitions, *constants], key=lambda node: node.lineno)
     raw = ('"""Detached restricted Foo workspace-freeze primitives."""\n'
