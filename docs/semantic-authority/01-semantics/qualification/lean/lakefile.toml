@@ -22,3 +22,6 @@ name = "SupportFixedPoint"
 
 [[lean_lib]]
 name = "GroundRuleDenotation"
+
+[[lean_lib]]
+name = "RecursiveValueMeaning"
