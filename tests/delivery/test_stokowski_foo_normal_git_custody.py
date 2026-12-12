@@ -13,12 +13,13 @@ class NormalGitCustody(unittest.TestCase):
         case.setup(self)
         self.proof = case.proof
         self.request = ProtectedGitPublicationRequest(self.proof.workspace,
-            self.proof.candidate.binding, 'original-operation', 'a' * 64, 'observation', None)
+            self.proof.candidate.binding, 'b' * 32, 'a' * 64, 'observation', None)
         self.now = self.proof.claim.lease.expires_at - 1
 
     def authorize(self, request=None, *, claim=None, now=None):
         return authorize_normal_git_custody(request or self.request, continuation=self.proof,
             current=claim or self.proof.claim, author_original_sha256='3' * 64,
+            observed_operation=self.request.operation, observed_record_sha256=self.request.record_sha256,
             now=self.now if now is None else now)
 
     def test_same_operation_uses_verified_workspace_and_author_original(self):
@@ -39,3 +40,10 @@ class NormalGitCustody(unittest.TestCase):
             self.authorize(claim=replace(self.proof.claim, attempt_id='other'))
         with self.assertRaises(Hold):
             self.authorize(now=self.proof.claim.lease.expires_at)
+
+
+    def test_different_publication_operation_or_digest_is_refused(self):
+        for request in (replace(self.request, operation='d' * 32),
+                        replace(self.request, record_sha256='d' * 64)):
+            with self.assertRaisesRegex(Hold, 'foo_normal_git_custody_publication_changed'):
+                self.authorize(request)

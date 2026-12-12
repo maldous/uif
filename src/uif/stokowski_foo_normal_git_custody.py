@@ -5,6 +5,7 @@ existing effect boundary. This function never changes workspace permissions.
 """
 from dataclasses import dataclass
 from pathlib import Path
+import re
 
 from .effect_authority import pinned_sha
 from .handoff_store import require
@@ -25,7 +26,8 @@ class NormalGitCustodyOriginal:
     author_original_sha256: str
 
 
-def authorize_normal_git_custody(request, *, continuation, current, author_original_sha256, now):
+def authorize_normal_git_custody(request, *, continuation, current, author_original_sha256,
+                                 observed_operation, observed_record_sha256, now):
     """Derive the original from verified owner reads, never request credentials."""
     require(type(request) is ProtectedGitPublicationRequest
             and type(continuation) is NormalDeliveryContinuation and type(current) is NativeClaim,
@@ -42,6 +44,10 @@ def authorize_normal_git_custody(request, *, continuation, current, author_origi
             and current.attempt_id == publish_attempt
             and current.lease.expires_at > now,
             "foo_normal_git_custody_original_changed")
+    require(type(observed_operation) is str and re.fullmatch(r"[0-9a-f]{32}", observed_operation)
+            and request.operation == observed_operation
+            and request.record_sha256 == pinned_sha(observed_record_sha256),
+            "foo_normal_git_custody_publication_changed")
     return NormalGitCustodyOriginal(continuation.workspace, continuation.workspace_directory,
-        issue_id, assignment.scope_sha256, current.attempt_id, request.operation,
-        pinned_sha(request.record_sha256), pinned_sha(author_original_sha256))
+        issue_id, assignment.scope_sha256, current.attempt_id, observed_operation,
+        observed_record_sha256, pinned_sha(author_original_sha256))
