@@ -107,3 +107,14 @@ class Startup(unittest.TestCase):
                            selected_normal_workspace=reference)
             host.assert_called_once()
         source.assert_not_called()
+
+    def test_configured_launcher_refuses_an_unpinned_profile_before_reading_owners(self):
+        from uif.stokowski_foo_configured_normal_launcher import bind_configured_normal_launcher
+        base='uif.stokowski_foo_configured_normal_launcher.'
+        with (patch(base+'protected_record',return_value={'schema':'different'}) as record,
+              patch(base+'read_foo_normal_owner_configuration') as read):
+            with self.assertRaisesRegex(Hold,'launcher_profile'):
+                bind_configured_normal_launcher(profile_path=Path('/etc/uif/normal.json'),
+                                                profile_sha256='1'*64)
+            record.assert_called_once()
+            read.assert_not_called()
