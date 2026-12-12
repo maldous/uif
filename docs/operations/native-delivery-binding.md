@@ -435,3 +435,16 @@ readback. It is not deployment evidence: the separate deployment owner must
 verify the exact merged release and its protected probe before Control attests
 completion or Native releases the slot. A refusal or unavailable verifier
 does not replay the freeze or create a completion receipt.
+
+The Foo approved-plan inbox binds the selected installation and release to the
+immutable issue and scope. Populate it only from the enrolled approval owner's
+retained decision; neither an eligible issue nor an empty shelf is approval.
+`bind_foo_approved_plan_inbox` publishes that exact policy and its first head to
+Control's shared plan shelf after current-source verification.
+
+`bind_bounded_foo_deployment_verifier` queries only the pinned deployment owner
+over Unix IPC and checks its UID, PID and systemd invocation. The enrolled
+destination supplies `bind_foo_deployment_readback_owner` with its real
+active-release observation. Scope the observation to the exact repository,
+candidate, run and deployed revision. A protected receipt file alone does not
+prove a live deployment; no effect or probe can be launched by this socket.
