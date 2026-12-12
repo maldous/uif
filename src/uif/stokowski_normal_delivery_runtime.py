@@ -14,12 +14,22 @@ class NormalDeliveryRuntimeCallbacks:
 
 def bind_normal_delivery_runtime(*, composition, installation_sha256, control_identity,
         read_approved_plan, review_owner_ready, publisher_owner_ready, read_control, read_admission, scope_for,
-        read_retained_admission=None, prepare_author_candidate=None):
+        read_retained_admission=None, prepare_author_candidate=None,
+        prepare_candidate=None, publication=None, settle_blocked_author=None):
     require(all(callable(p) for p in (read_approved_plan,review_owner_ready,publisher_owner_ready,
         read_control,read_admission,scope_for))
         and (read_retained_admission is None or callable(read_retained_admission))
         and (prepare_author_candidate is None or callable(prepare_author_candidate)),
         'normal_delivery_runtime_binding')
+    require((prepare_candidate is None and publication is None) or
+            (callable(prepare_candidate) and publication is not None and prepare_author_candidate is None),
+            'normal_delivery_candidate_binding')
+    require(settle_blocked_author is None or callable(settle_blocked_author),
+            'normal_delivery_blocked_author_binding')
+    if prepare_candidate is not None:
+        from .stokowski_normal_candidate_checkpoint import install_normal_checkpoint_reuse
+        install_normal_checkpoint_reuse(publication,composition)
+        prepare_author_candidate = prepare_candidate
     retained_admission = read_admission if read_retained_admission is None else read_retained_admission
     def ready(project,issue_id,scope_sha256):
         try:
@@ -38,6 +48,12 @@ def bind_normal_delivery_runtime(*, composition, installation_sha256, control_id
         composition.restore_normal_delivery(owner,issue,proof)
         return proof
     async def continue_dispatch(owner,issue,attempt,admission,resume_native):
+        record = getattr(attempt, 'settlement_record', None)
+        if (attempt.state_name == 'investigate' and type(record) is dict
+                and type(record.get('report')) is dict and record['report'].get('verdict') == 'blocked'):
+            attempt.error = 'Author completed with BLOCKED verdict; original retained pending scoped continuation'
+            return False if settle_blocked_author is None else await settle_blocked_author(
+                owner,issue,attempt,admission)
         hint=OrdinaryAdmissionCandidate(owner.project_name,issue.id,scope_for(issue))
         action='advance' if attempt.state_name=='investigate' else 'read'
         if admission is None:

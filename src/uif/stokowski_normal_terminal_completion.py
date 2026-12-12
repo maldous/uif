@@ -43,7 +43,9 @@ def validate_normal_terminal_completion(value,proof):
     pinned_sha(expected['witness_sha256'])
     return value
 
-def build_native_normal_terminal_completion(*,composition,publication,owner,read_retired_terminal):
+def build_native_normal_terminal_completion(*,composition,publication,owner,read_retired_terminal,read_deployed_acceptance=None):
+    require(read_deployed_acceptance is None or callable(read_deployed_acceptance),
+            'normal_terminal_binding')
     require(all(callable(x) for x in (owner,read_retired_terminal)), 'normal_terminal_binding')
     async def capture(hint):
         core=owner(hint)
