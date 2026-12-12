@@ -115,3 +115,14 @@ name = "E67ExactArithmetic"
 
 [[lean_lib]]
 name = "E67AffineArithmetic"
+
+[[lean_lib]]
+name = "E67ReferenceDenotation"
+
+
+[[lean_lib]]
+name = "E67CapabilityDenotation"
+
+
+[[lean_lib]]
+name = "E67PropositionDenotation"
