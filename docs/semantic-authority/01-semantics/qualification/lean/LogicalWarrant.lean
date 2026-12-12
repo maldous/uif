@@ -92,7 +92,7 @@ theorem conflictNeverQualifies (complete : Bool) (xs : List Polarity)
     qualifiesValue (supports complete xs) = false := by
   cases h : qualifiesValue (supports complete xs) with
   | false => rfl
-  | true => exact False.elim ((qualifyExactly complete xs).mp h).2.2 hn
+  | true => exact False.elim (((qualifyExactly complete xs).mp h).2.2 hn)
 
 theorem noEvidenceNeverFalse (complete : Bool) :
     supports complete [] ≠ .classical false ∧
