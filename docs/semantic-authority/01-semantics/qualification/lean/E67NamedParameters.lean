@@ -35,26 +35,26 @@ def payloadSort : Payload → ScalarSort
   | .boolean _ => .boolean
   | .integer _ => .integer
 
-def matches (d : Declaration) (b : Binding) : Prop :=
+def bindingMatches (d : Declaration) (b : Binding) : Prop :=
   b.name = d.name ∧ b.domain = d.domain ∧ payloadSort b.payload = d.domain.sort
 
 def complete (decls : List Declaration) (bindings : List Binding) : Prop :=
   (decls.map Declaration.name).Nodup ∧
   (bindings.map Binding.name).Nodup ∧
-  (∀ d, d ∈ decls → ∃ b, b ∈ bindings ∧ matches d b) ∧
-  (∀ b, b ∈ bindings → ∃ d, d ∈ decls ∧ matches d b)
+  (∀ d, d ∈ decls → ∃ b, b ∈ bindings ∧ bindingMatches d b) ∧
+  (∀ b, b ∈ bindings → ∃ d, d ∈ decls ∧ bindingMatches d b)
 
-theorem exactDomain (d : Declaration) (b : Binding) (h : matches d b) :
+theorem exactDomain (d : Declaration) (b : Binding) (h : bindingMatches d b) :
     b.domain.revision = d.domain.revision :=
   congrArg Domain.revision h.2.1
 
 theorem noSortCoercion (d : Declaration) (b : Binding)
-    (h : matches d b) : payloadSort b.payload = d.domain.sort :=
+    (h : bindingMatches d b) : payloadSort b.payload = d.domain.sort :=
   h.2.2
 
 theorem missingBlocks (decls : List Declaration) (bindings : List Binding)
     (d : Declaration) (hd : d ∈ decls)
-    (hm : ∀ b, b ∈ bindings → ¬ matches d b) :
+    (hm : ∀ b, b ∈ bindings → ¬ bindingMatches d b) :
     ¬ complete decls bindings := by
   intro h
   obtain ⟨b,hb,he⟩ := h.2.2.1 d hd
@@ -62,7 +62,7 @@ theorem missingBlocks (decls : List Declaration) (bindings : List Binding)
 
 theorem extraBlocks (decls : List Declaration) (bindings : List Binding)
     (b : Binding) (hb : b ∈ bindings)
-    (hm : ∀ d, d ∈ decls → ¬ matches d b) :
+    (hm : ∀ d, d ∈ decls → ¬ bindingMatches d b) :
     ¬ complete decls bindings := by
   intro h
   obtain ⟨d,hd,he⟩ := h.2.2.2 b hb
@@ -79,7 +79,7 @@ theorem duplicateBindingsBlock (decls : List Declaration) (bindings : List Bindi
   fun hc => h hc.2.1
 
 theorem wrongRevisionBlocksMatch (d : Declaration) (b : Binding)
-    (h : b.domain.revision ≠ d.domain.revision) : ¬ matches d b :=
+    (h : b.domain.revision ≠ d.domain.revision) : ¬ bindingMatches d b :=
   fun hm => h (exactDomain d b hm)
 
 theorem orderIndependent (decls decls' : List Declaration) (bindings bindings' : List Binding)
@@ -113,11 +113,11 @@ theorem nonknownBindingWitness : complete [exampleDecl] [exampleBinding] := by
   · intro d hd
     have he := List.mem_singleton.mp hd
     subst d
-    exact ⟨exampleBinding,by simp,by simp [matches,exampleDecl,exampleBinding,payloadSort]⟩
+    exact ⟨exampleBinding,by simp,by simp [bindingMatches,exampleDecl,exampleBinding,payloadSort]⟩
   · intro b hb
     have he := List.mem_singleton.mp hb
     subst b
-    exact ⟨exampleDecl,by simp,by simp [matches,exampleDecl,exampleBinding,payloadSort]⟩
+    exact ⟨exampleDecl,by simp,by simp [bindingMatches,exampleDecl,exampleBinding,payloadSort]⟩
 
 #print axioms exactDomain
 #print axioms noSortCoercion
