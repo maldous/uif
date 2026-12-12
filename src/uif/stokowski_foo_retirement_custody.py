@@ -22,10 +22,14 @@ _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _RECORD = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 _MAX_RECORD = 4 * 1024 * 1024
 _MAX_INVENTORY_BYTES = 128 * 1024 * 1024
+# The enrolled source root is unique. Its top-level Git bundles are
+# streamed in 256 KiB chunks, independently of the decoded journal budget.
+_MAX_STREAMED_BUNDLE_BYTES = 256 * 1024 * 1024
 _MAX_MEMBERS = 8192
 _GIT_DIRECTORIES = frozenset(('refs', 'refs/heads', 'refs/tags', 'objects', 'objects/info',
                               'objects/pack', 'branches', 'info', 'hooks'))
 _GIT_DOCUMENTS = frozenset(('HEAD', 'config', 'description', 'info/exclude'))
+_BARE_CONFIG = b'[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n'
 _LINEAR_LOCK = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*-linear-originals/'
                           r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.lock')
 
@@ -133,6 +137,7 @@ def _confined_git_member(relative, mode, directory):
 def _journal(index, opaque, role, fd, uid, pattern, remaining, prefix='', *, depth=0,
              native_device=None, private_native=False):
     require(depth <= 8 and len(index) <= _MAX_MEMBERS, 'foo_retirement_custody_inventory_bound')
+    bundle_remaining = _MAX_STREAMED_BUNDLE_BYTES if role == 'native-source' and depth == 0 else 0
     with os.scandir(fd) as entries:
         names = []
         for entry in entries:
@@ -176,18 +181,24 @@ def _journal(index, opaque, role, fd, uid, pattern, remaining, prefix='', *, dep
             finally:
                 os.close(child)
             continue
-        remaining -= before.st_size
-        require(remaining >= 0, 'foo_retirement_custody_inventory_bound')
         if bundle:
+            bundle_remaining -= before.st_size
+            require(bundle_remaining >= 0, 'foo_retirement_custody_inventory_bound')
             index.append((role, relative, _immutable_record(fd, name, before, bundle=True)))
             opaque['source-bundles'].append(relative)
             continue
+        remaining -= before.st_size
+        require(remaining >= 0, 'foo_retirement_custody_inventory_bound')
         empty_lock = (same_private_lane and mode == 0o600 and before.st_size == 0
                       and _LINEAR_LOCK.fullmatch(relative) is not None)
         raw = _immutable_record(fd, name, before, empty_lock=empty_lock)
         require(pattern.search(raw) is None, 'foo_retirement_custody_subject_present')
         # JSON records can spell an issue token with escaped characters.
-        if raw.lstrip().startswith((b'{', b'[')):
+        # A confined bare Git cache has an INI section header, not a JSON
+        # array. Match only the complete empty-repository configuration.
+        bare_config = (same_private_lane and _confined_git_member(relative, mode, False)
+                       and relative.partition('/')[2] == 'config' and raw == _BARE_CONFIG)
+        if not bare_config and raw.lstrip().startswith((b'{', b'[')):
             normalized = wire(decode(raw, limit=_MAX_RECORD))
             require(pattern.search(normalized) is None, 'foo_retirement_custody_subject_present')
         index.append((role, relative, sha256(raw).hexdigest()))

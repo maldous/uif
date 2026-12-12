@@ -173,6 +173,46 @@ class RetirementCustody(TestCase):
         with self.assertRaisesRegex(Hold, 'foo_retirement_custody_record'):
             self.verify(pin)
 
+    def test_streamed_bundle_budget_is_aggregate_and_separate(self):
+        for name in ('a', 'b'):
+            bundle = self.native['source_records'] / (name*64 + '.bundle')
+            bundle.write_bytes(b'12345')
+            bundle.chmod(0o444)
+        record = self.native['source_records'] / 'history.json'
+        record.write_bytes(b'{}')
+        record.chmod(0o444)
+        with patch.object(custody, '_MAX_STREAMED_BUNDLE_BYTES', 10), \
+                patch.object(custody, '_MAX_INVENTORY_BYTES', 2):
+            self.assertTrue(self.verify(self.pin()))
+            with patch.object(custody, '_MAX_STREAMED_BUNDLE_BYTES', 9), \
+                    self.assertRaisesRegex(Hold, 'inventory_bound'):
+                self.pin()
+            with patch.object(custody, '_MAX_INVENTORY_BYTES', 1), \
+                    self.assertRaisesRegex(Hold, 'inventory_bound'):
+                self.pin()
+
+    def test_confined_empty_bare_git_config_keeps_its_inventory_pin(self):
+        repo = self.native['journal_root'] / 'historical.git'
+        repo.mkdir(mode=0o700)
+        config = repo / 'config'
+        raw = b'[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = true\n'
+        before = self.pin()
+        config.write_bytes(raw)
+        config.chmod(0o664)
+        current = self.pin()
+        self.assertNotEqual(before, current)
+        self.assertTrue(self.verify(current))
+        with self.assertRaises(Hold):
+            self.verify(before)
+        for malformed in (raw + b'[extra]\n', b'[broken', b'["UIF-\\u0034\\u0032"]'):
+            config.write_bytes(malformed)
+            with self.assertRaises(Hold):
+                self.pin()
+        config.write_bytes(raw)
+        config.rename(repo / 'HEAD')
+        with self.assertRaises(Hold):
+            self.pin()
+
     def test_symlink_or_missing_journal_is_not_absence(self):
         pin = self.pin()
         leaf = self.native['journal_root'] / 'unrelated.original'
