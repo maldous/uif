@@ -109,3 +109,79 @@ def bind_foo_normal_source_client(*, endpoint, installation_sha256, release_sha2
         return await asyncio.to_thread(exchange, "refresh", witness.completion_sha256, witness.operation)
 
     return observe, refresh
+
+
+_RELEASE_SCHEMA = "uif.foo-normal-source-release-read/1"
+
+
+def _release_request(installation, release, completion):
+    return wire({"schema": _RELEASE_SCHEMA, "installation_sha256": installation,
+                 "release_sha256": release, "completion_sha256": pinned_sha(completion)})
+
+
+def bind_foo_native_source_release_ingress(*, installation_sha256, release_sha256,
+                                           observe_source_owner, observe_release):
+    """Offer the checkout owner read-only proof of one retired publication."""
+    installation, release = pinned_sha(installation_sha256), pinned_sha(release_sha256)
+    require(callable(observe_source_owner) and callable(observe_release),
+            "foo_normal_source_release_binding")
+
+    def receive(peer, raw, record, prior):
+        if type(record) is not dict or record.get("schema") != _RELEASE_SCHEMA:
+            return prior(peer, raw, record)
+        selected = observe_source_owner()
+        require(type(selected) is ControlProcessIdentity, "foo_normal_source_release_owner")
+        _peer_equals(peer, 0, selected.pid)
+        require(set(record) == {"schema", "installation_sha256", "release_sha256", "completion_sha256"},
+                "foo_normal_source_release_request")
+        key = record["completion_sha256"]
+        require(raw == _release_request(installation, release, key), "foo_normal_source_release_scope")
+        observed = asyncio.run(observe_release(key))
+        require(observed is None or type(observed) is ReleasedPublication
+                and (observed.project, observed.repository, observed.completion_sha256) ==
+                    ("UIF", "maldous/uif", key) and pinned_sha(observed.release_sha256),
+                "foo_normal_source_release_original")
+        require(observe_source_owner() == selected, "foo_normal_source_release_owner_changed")
+        peer.sendall(wire({"schema": _RELEASE_SCHEMA, "request_sha256": digest(record),
+                           "witness": None if observed is None else asdict(observed)}))
+        return True
+
+    return receive
+
+
+def bind_foo_source_release_reader(*, endpoint, installation_sha256, release_sha256,
+                                   observe_native, timeout=20):
+    """Observe real released custody in Native; never invoke its release write path."""
+    installation, release = pinned_sha(installation_sha256), pinned_sha(release_sha256)
+    require(type(endpoint) is OwnerEndpoint and endpoint.uid > 0 and callable(observe_native)
+            and type(timeout) is int and 1 <= timeout <= 30, "foo_normal_source_release_reader")
+
+    def exchange(key):
+        require(os.geteuid() == 0, "foo_normal_source_release_reader_owner")
+        raw = _release_request(installation, release, key)
+        native = observe_native()
+        require(type(native) is ControlProcessIdentity, "foo_normal_source_release_native")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+            peer.settimeout(timeout)
+            peer.connect(str(endpoint.path))
+            _peer_equals(peer, endpoint.uid, native.pid)
+            peer.sendall(raw)
+            peer.shutdown(socket.SHUT_WR)
+            response = _read_deadline(peer, timeout, limit=_LIMIT)
+        reply = decode(response, limit=_LIMIT)
+        require(type(reply) is dict and set(reply) == {"schema", "request_sha256", "witness"}
+                and reply["schema"] == _RELEASE_SCHEMA and reply["request_sha256"] == digest(decode(raw))
+                and response == wire(reply) and observe_native() == native,
+                "foo_normal_source_release_reply")
+        if reply["witness"] is None:
+            return None
+        observed = ReleasedPublication(**reply["witness"])
+        require((observed.project, observed.repository, observed.completion_sha256) ==
+                ("UIF", "maldous/uif", key) and pinned_sha(observed.release_sha256),
+                "foo_normal_source_release_original")
+        return observed
+
+    async def read(key):
+        return await asyncio.to_thread(exchange, key)
+
+    return read

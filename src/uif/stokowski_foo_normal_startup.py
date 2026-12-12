@@ -23,7 +23,7 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         observe_author_original, observe_delivery_candidate, publisher, reviewers=(), reviewer_sources=(),
         deployment_endpoint, deployment_unit, custody_unit, journal_root, event_root, evidence_root,
         observe_refresh, refresh_source, select_standing_source, can_refill, request_refill,
-        normal_workspace_reference=None):
+        normal_workspace_reference=None, source_owner_unit=None):
     """Bind every ordinary delivery owner before a Native runtime selects the site.
 
     This binds existing Author and independent Review ports. It does not invent
@@ -65,6 +65,23 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         read_author_original=observe_author_original)
     custody_process = bind_control_systemd_identity(custody_unit)
 
+    root_source_release = None
+    if source_owner_unit is not None:
+        from .stokowski_foo_normal_source_transport import bind_foo_native_source_release_ingress
+        from .stokowski_foo_publication_completion import FooPublicationCompletionJournal
+        from .stokowski_foo_refill import bind_publication_release_observer
+        import asyncio
+
+        journal = FooPublicationCompletionJournal(journal_root)
+        async def read_retained(pin):
+            return await asyncio.to_thread(journal.read_original, pin)
+        observe_release = bind_publication_release_observer(
+            remote=composition.remote, repository="maldous/uif", read_retained=read_retained)
+        root_source_release = bind_foo_native_source_release_ingress(
+            installation_sha256=config.installation_sha256, release_sha256=config.release_sha256,
+            observe_source_owner=bind_control_systemd_identity(source_owner_unit),
+            observe_release=observe_release)
+
     def site(*, assembly, stop, composition, observe_publication_completion):
         inputs = get_inputs(assembly=assembly,stop=stop,composition=composition,
             observe_delivery_candidate=observe_delivery_candidate,
@@ -73,6 +90,12 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
             selected_normal_workspace=normal_workspace_reference)
         require(inputs.get("normal_workspace") is not None,
                 "foo_normal_native_startup_writable_plan")
+        if root_source_release is not None:
+            prior_root = inputs['root_publisher_evidence']
+            def root_evidence(peer, raw, record, fallback):
+                return root_source_release(peer, raw, record,
+                    lambda p, r, d: prior_root(p, r, d, fallback))
+            inputs['root_publisher_evidence'] = root_evidence
         # The enrolled Author site composes its exact sender and retained
         # attempts around the ordinary workspace ingress, not around a canary.
         return mounted_author_site(assembly=assembly,stop=stop,composition=composition,inputs=inputs)
@@ -132,7 +155,7 @@ def bind_foo_normal_selected_delivery(*, config, composition, publication, autho
         publisher, review_configuration, review_configuration_sha256, mounted_author_site,
         deployment_endpoint, deployment_unit, custody_unit, journal_root, event_root, evidence_root,
         observe_refresh, refresh_source, select_standing_source, can_refill, request_refill,
-        normal_workspace_reference=None):
+        normal_workspace_reference=None, source_owner_unit=None):
     """Use the very same Author original for Review, custody and candidate readback."""
     from .stokowski_foo_normal_author_startup import FooNormalAuthorStartup
     from .stokowski_foo_normal_review_owner import build_review_sources
@@ -149,4 +172,4 @@ def bind_foo_normal_selected_delivery(*, config, composition, publication, autho
         custody_unit=custody_unit, journal_root=journal_root, event_root=event_root, evidence_root=evidence_root,
         observe_refresh=observe_refresh, refresh_source=refresh_source,
         select_standing_source=select_standing_source, can_refill=can_refill, request_refill=request_refill,
-        normal_workspace_reference=normal_workspace_reference)
+        normal_workspace_reference=normal_workspace_reference, source_owner_unit=source_owner_unit)

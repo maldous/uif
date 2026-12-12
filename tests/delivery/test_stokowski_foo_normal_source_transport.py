@@ -1,7 +1,7 @@
 from dataclasses import asdict
 import os
 import socket
-from unittest import IsolatedAsyncioTestCase
+from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock, Mock
 
 from uif.effect_authority import SourcePin
@@ -47,3 +47,31 @@ class SourceOwnerTransport(IsolatedAsyncioTestCase):
             self.assertIsNone(decode(await owner(server,
                 _request(install,release,"observe",witness.operation)))["receipt"])
             refresh.assert_awaited_once_with(witness)
+
+
+class SourceReleaseReadback(TestCase):
+    def test_checkout_owner_reads_only_the_exact_native_release(self):
+        from uif.stokowski_foo_normal_source_transport import (
+            _release_request, bind_foo_native_source_release_ingress,
+        )
+        from unittest.mock import patch
+        owner = ControlProcessIdentity(os.getpid(), "5"*32)
+        observed = ReleasedPublication("UIF", "maldous/uif", "3"*64, "4"*64)
+        proof = AsyncMock(return_value=observed)
+        selected = Mock(return_value=owner)
+        ingress = bind_foo_native_source_release_ingress(installation_sha256="1"*64,
+            release_sha256="2"*64, observe_source_owner=selected, observe_release=proof)
+        peer, prior = Mock(), Mock(return_value=False)
+        with patch("uif.stokowski_foo_normal_source_transport._peer_equals") as auth:
+            unrelated = {"schema":"separate-custody"}
+            self.assertFalse(ingress(peer, b"other", unrelated, prior))
+            auth.assert_not_called()
+            raw = _release_request("1"*64,"2"*64,observed.completion_sha256)
+            self.assertTrue(ingress(peer,raw,decode(raw),prior))
+            auth.assert_called_once_with(peer,0,owner.pid)
+            proof.assert_awaited_once_with(observed.completion_sha256)
+            self.assertEqual(decode(peer.sendall.call_args.args[0])["witness"],asdict(observed))
+            selected.side_effect=[owner,ControlProcessIdentity(owner.pid+1,"6"*32)]
+            with self.assertRaisesRegex(Hold,"owner_changed"):
+                ingress(peer,raw,decode(raw),prior)
+            peer.sendall.assert_called_once()
