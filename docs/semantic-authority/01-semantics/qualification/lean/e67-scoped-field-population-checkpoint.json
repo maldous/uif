@@ -1,0 +1,54 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "status": "scoped candidate; E67 not accepted",
+  "lean": {
+    "firstQualifiedCommit": "4a98f993ca565385fa9fb741d0e12c51cf653d90",
+    "runId": 48930902140,
+    "jobId": 150492659076,
+    "checkedTheorems": 7,
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "allSevenAxiomFree": true,
+    "closureRevision": {
+      "commit": "0a862688075407159a771860ba141c12c0ff7fd2",
+      "runId": 48931023383,
+      "conclusion": "failure",
+      "error": "invalidEdgeBlocks conjunction projection after strengthening complete"
+    },
+    "correctedRevision": {
+      "commit": "809c7bf91b54e28d7c442848ba057dae98efb125",
+      "runId": 48931150732,
+      "statusAtObservation": "in_progress"
+    }
+  },
+  "z3": {
+    "version": "4.13.3.0",
+    "executionEnvironment": "ChatGPT local native Z3 library; raw artifacts not yet stored in repository",
+    "selection": {
+      "slots": 3,
+      "satWitnesses": 1,
+      "unsatCounterexamples": 14,
+      "satMutationChecks": 3,
+      "sourceSha256": "a4dc4072bce8ba8a4b989997459a9a43f8304afdffaaf2e0eaa3a75a9633520f",
+      "resultSha256": "4d8a2d467927d54b738fd8830933f7c08332d667391afff0b2ff17fc45113aeb"
+    },
+    "closure": {
+      "slots": 3,
+      "satWitnesses": 1,
+      "unsatCounterexamples": 5,
+      "satMutationChecks": 2,
+      "sourceSha256": "2875616e1df9049440a632f7185c1e9ebe33fe1250541b1cced5f000c6da716d",
+      "resultSha256": "e73f6b70a2b79c02e49e221b2659885d132a9ea3b4a987e7a9108b370a81b739"
+    }
+  },
+  "open": [
+    "complete catalogue decoding and exact field identity correspondence",
+    "independently authenticated journal and field payload population",
+    "catalogue-derived authority and policy relation",
+    "full determination key variants and evidence fitness",
+    "Lean–Z3 correspondence for integrated model",
+    "all applicable E67 obligations and parent warrants",
+    "independent adversarial qualification"
+  ],
+  "acceptance": "HOLD"
+}
