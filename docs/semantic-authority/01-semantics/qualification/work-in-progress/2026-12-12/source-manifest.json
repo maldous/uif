@@ -1,0 +1,194 @@
+{
+  "joined-decision": {
+    "entryModules": [
+      "GreenfieldDecision",
+      "ManifestInformationBoundary",
+      "ExactWarrantRebinding"
+    ],
+    "buildOrder": [
+      "ValueInference",
+      "LogicalWarrant",
+      "BootstrapTrust",
+      "BootstrapProspective",
+      "SEM005CensusReplay",
+      "GreenfieldCapacity",
+      "GreenfieldJointWitness",
+      "GOV001Greenfield",
+      "GreenfieldIntegratedWorld",
+      "ExactJoinedManifest",
+      "GreenfieldDecision",
+      "ExactPopulationBijection",
+      "ManifestInformationBoundary",
+      "QualifiedJoinBoundary",
+      "ExactWarrantRebinding"
+    ],
+    "sourcesSha256": {
+      "ValueInference": "3c63bdd9570998d058964a8e3e2d5bfe0742421f7d4946e4fb9e0495a05079a6",
+      "LogicalWarrant": "afdc5b93728da5f53c676a4ffd5eb4d200689d098087da80f5505c66a8fe331c",
+      "BootstrapTrust": "04ac32e9fdcc193ff47b10796cedf9eff6961652fd3c0357e8b013a56305820f",
+      "BootstrapProspective": "5935047ab2b7ee72c579ebfee012b3beb7a91e9c34146a0fd03a488e273d0f58",
+      "SEM005CensusReplay": "11b06c7d1cb93f31bb3ece4fe9fa8db95cd13a2e9ae13a8f3abdecf9f3eb7cfd",
+      "GreenfieldCapacity": "fb179fb0ef981da5c5b8a7f073fc905b2ba38817c1b44dac275ff722a8eb5981",
+      "GreenfieldJointWitness": "81de1fb3def071bb318ee302591cff5eaf452d3d8fe0e1cefa5a2b54fc24fcef",
+      "GOV001Greenfield": "309752eda795e4aabba0793f0ed7c620344602c25b4af57d5b1b16f76308a35d",
+      "GreenfieldIntegratedWorld": "ab68a9d1746e01a238a1375eefeb93dd3e96fa958e760a09f285dea4ebd46329",
+      "ExactJoinedManifest": "d15b47a38df2f98fcebe03d47d5b5d0b278181ff13227107317b86c1329dcc3b",
+      "GreenfieldDecision": "51b1324b71ef6c6649cd27434714cf2b0b02ab4e63370fd0e421d88253aafd29",
+      "ExactPopulationBijection": "87c4a5a65012b225c9a6848ef31d942283c7bbfff48af7e79b9ad23537937340",
+      "ManifestInformationBoundary": "348861d834fc947d7c5cad98a95dea3fd4fa58c90c708c8b56374bdf57bd44ea",
+      "QualifiedJoinBoundary": "cac83ae0d19b5f7cc6fe048e009b6a72662e1e9ea8336625078fd2d2cd448231",
+      "ExactWarrantRebinding": "c868346b66d656208d72ec28bfc5926f7a2768db317549a8171a4914162123a3"
+    }
+  },
+  "shared-denotation": {
+    "entryModules": [
+      "SharedDenotationWitnesses"
+    ],
+    "buildOrder": [
+      "GreenArithmetic",
+      "StrictComposition",
+      "SharedDenotation",
+      "SharedCataloguePins",
+      "AbstractFields",
+      "SharedDenotationWitnesses"
+    ],
+    "sourcesSha256": {
+      "GreenArithmetic": "2dbc21dc055ae44e7cb7e8f508fda550847167a24d33cdf11334b0a7adae06d0",
+      "StrictComposition": "936738536e5690a78312f85b665cb3e4e3fcf0beae7e8c0fba7cd9906c618586",
+      "SharedDenotation": "f756459e260c856fa7c2c40d80a2013a5f82a3e61629e8d716c3c75724a265a7",
+      "SharedCataloguePins": "f093c65798d7bad3ec1f960586d403e8b73e743f7e3edfb1ed1c019ca54086b6",
+      "AbstractFields": "faafbb8269508df9de4ebf0361575b74c1a7f43c4ec3e6ab508e0c120f188e9b",
+      "SharedDenotationWitnesses": "65d1009c7cacfefff36b36adfe9fd52e1a6ee5c6000fcaa371603dad364b5700"
+    }
+  },
+  "protected-journal-composition": {
+    "entryModules": [
+      "ProtectedCutWitnesses"
+    ],
+    "buildOrder": [
+      "ValueInference",
+      "E67TypedScalar",
+      "E67Policy",
+      "LogicalWarrant",
+      "BootstrapTrust",
+      "BootstrapProspective",
+      "AuthorityOperators",
+      "AuthorityOperatorWitnesses",
+      "FreshDetermination",
+      "FreshDeterminationWitnesses",
+      "ProtectedCutComposition",
+      "ProtectedCutWitnesses"
+    ],
+    "sourcesSha256": {
+      "ValueInference": "3c63bdd9570998d058964a8e3e2d5bfe0742421f7d4946e4fb9e0495a05079a6",
+      "E67TypedScalar": "8fa1ec4fb3ee60f8261bd818c48847dfdceb6bed494d0c7783c38505b17c2c9a",
+      "E67Policy": "0455f45161e0a2287777957e0b37c376531d0f59e2293b94246258864aa3e260",
+      "LogicalWarrant": "afdc5b93728da5f53c676a4ffd5eb4d200689d098087da80f5505c66a8fe331c",
+      "BootstrapTrust": "04ac32e9fdcc193ff47b10796cedf9eff6961652fd3c0357e8b013a56305820f",
+      "BootstrapProspective": "5935047ab2b7ee72c579ebfee012b3beb7a91e9c34146a0fd03a488e273d0f58",
+      "AuthorityOperators": "6f34473752eb3eb95873caf75a3f4f4239eaa416b6dadbfe2029beadd0769a8d",
+      "AuthorityOperatorWitnesses": "9fe4209f536c8e4e3e04e06b22e0ebd9bbf7f7b6fa49cbd85d6b491dec536c3a",
+      "FreshDetermination": "55c402cee165f0d982c378902aceb003b301025f586e9556e1e2f9ebf5bd8064",
+      "FreshDeterminationWitnesses": "33da6198687bb09266ea07744e4ea3eee3b276ae6a52e4586852cc3e971504d7",
+      "ProtectedCutComposition": "a9a37488d34c5ece7756f31096413ea86492a5fa804cf1a6f8a53f5d603c3e6a",
+      "ProtectedCutWitnesses": "4ba943216121d0df890f2b342115f50f4f7adce961540dec8f0067c224970246"
+    }
+  },
+  "scoped-requirement-warrants": {
+    "entryModules": [
+      "SEM002ProofAudit",
+      "SEM003ProofAudit"
+    ],
+    "buildOrder": [
+      "SEM002CataloguePins",
+      "ValueInference",
+      "E67TypedScalar",
+      "E67Policy",
+      "E67TemporalLineage",
+      "E67ReferenceDenotation",
+      "FeatureContracts",
+      "SEM002GroundedFeature",
+      "GOV001Greenfield",
+      "SEM002ProspectiveBinding",
+      "SEM002ProofAudit",
+      "SEM003CataloguePins",
+      "E67RelationPopulation",
+      "SEM001CataloguePins",
+      "SEM001CanonicalWarrant",
+      "SEM003GroundedRelation",
+      "SEM003ProspectiveBinding",
+      "SEM003ProofAudit"
+    ],
+    "sourcesSha256": {
+      "SEM002CataloguePins": "2bc80dada45fbd7ebac8a5af75c918a847fca6788f6432374200b7fe4b6918b6",
+      "ValueInference": "3c63bdd9570998d058964a8e3e2d5bfe0742421f7d4946e4fb9e0495a05079a6",
+      "E67TypedScalar": "8fa1ec4fb3ee60f8261bd818c48847dfdceb6bed494d0c7783c38505b17c2c9a",
+      "E67Policy": "0455f45161e0a2287777957e0b37c376531d0f59e2293b94246258864aa3e260",
+      "E67TemporalLineage": "141eb405484904c2b44865e4419ae70d9bd28c1177bf6b50c26b90dbf935fe61",
+      "E67ReferenceDenotation": "b7532d44617f303f94f95c5b0430157e1f1684b24d5a6d9a289b9c3d1b5a9a99",
+      "FeatureContracts": "16bf8551aa5e0baa7ad26b9bf558e4b703a724069435fccfe2b86a8ed21fb116",
+      "SEM002GroundedFeature": "40e30100520c796fa51c8166353fd7c8f79c2fc9b4cc1677d00e79b72bbadb81",
+      "GOV001Greenfield": "309752eda795e4aabba0793f0ed7c620344602c25b4af57d5b1b16f76308a35d",
+      "SEM002ProspectiveBinding": "c4e294cd5ff3d5ec19c3388c4c1edaa66b5068643ea995ccca967652f51854ce",
+      "SEM002ProofAudit": "089d6f1b228bcee239f6e2636c61fbab9837924cfde9a9334ececde29748bb2b",
+      "SEM003CataloguePins": "9e2e02b4e86ad1a0a82189c282de574743b86ca758ca8654aa6eaf77aac0ef75",
+      "E67RelationPopulation": "58663d16cc164496c76498089c8c16064a3325af3269e0bc6e659a447a67f985",
+      "SEM001CataloguePins": "df825c54586868d440c817405e6fe9a9bf2d626d05b2240566ca033944e54601",
+      "SEM001CanonicalWarrant": "def59e60dec99510314e7dfd185bc83101502018500dc3a0e9d0cbf01003feeb",
+      "SEM003GroundedRelation": "ea14ad24b23f5398041eccbb7d1bde53a43acfdc2d07114caee277c68534ab9c",
+      "SEM003ProspectiveBinding": "ecd5b9142396eb769d384e5cec0401910e444712c60e6c04a172914ee9c64e7a",
+      "SEM003ProofAudit": "499b0828db38a10d8cd80257e430391ecae72aff4c2704584dd2d4c4155babe8"
+    }
+  },
+  "finite-quantifiers": {
+    "entryModules": [
+      "Phase0CheckedFiniteQuantifierRun"
+    ],
+    "buildOrder": [
+      "RC42FiniteVocabulary",
+      "E67BooleanLowering",
+      "Phase0CheckedBoolSMT",
+      "Phase0CheckedAffineSMT",
+      "Phase0CheckedChoiceSMT",
+      "ValueInference",
+      "E67TypedScalar",
+      "E67ExactArithmetic",
+      "E67AffineArithmetic",
+      "Phase0CheckedAffineSources",
+      "Phase0CheckedChoiceSources",
+      "E67ScalarStatusCorrespondence",
+      "E67ScalarClosure",
+      "E67FiniteQuantifiers",
+      "E67QuantifierPopulation",
+      "E67RangeRepresentation",
+      "E67Policy",
+      "E67TemporalLineage",
+      "E67ReferenceDenotation",
+      "Phase0CheckedFiniteQuantifier",
+      "Phase0CheckedFiniteQuantifierRun"
+    ],
+    "sourcesSha256": {
+      "RC42FiniteVocabulary": "3fa9c395c2a9323db3586f18b0b45d65eb7225d6716a6c981834096bc665d2ab",
+      "E67BooleanLowering": "a0adebd80bd71d9f832a1df48407a2e78228b687f835ef05b854fddcceb8779d",
+      "Phase0CheckedBoolSMT": "e8d44abefaa67b0f77e2f98b033dd3ab01e7904dbd0fe5884782824057dc0a14",
+      "Phase0CheckedAffineSMT": "da576c032e600fccc2dcdd8c5bb194bc00371f9c2c2fae0f2f74d78b9ec0a7fa",
+      "Phase0CheckedChoiceSMT": "90fab48e50400971083f3f3e7e0f96a7152eb094fe3f55493071fb7df01fadd2",
+      "ValueInference": "3c63bdd9570998d058964a8e3e2d5bfe0742421f7d4946e4fb9e0495a05079a6",
+      "E67TypedScalar": "8fa1ec4fb3ee60f8261bd818c48847dfdceb6bed494d0c7783c38505b17c2c9a",
+      "E67ExactArithmetic": "ef783981698341a05d3230a689df5a7e95c475cfd4977de63b41714d21988cf2",
+      "E67AffineArithmetic": "129c1484ff58419ef876ae2be008b1af9aec387b43e2b38d2bf9df8e2069c4e7",
+      "Phase0CheckedAffineSources": "1afa31a0ff15aa74b2eafcd4b1b73f424f154e6e70e7e3cad795ef33d3fc7487",
+      "Phase0CheckedChoiceSources": "2ba0752d2907fc9494601cce013f32e033ba708ca6a01a08359885adfe9d6e8e",
+      "E67ScalarStatusCorrespondence": "f362f527a21f8cb7baa37e85ec05ddf41d40673c6381aebde1dfd8540b737040",
+      "E67ScalarClosure": "79d116a81bb74e255db0d737c43dd5bfc5849baf087430da2acc878f68f3938e",
+      "E67FiniteQuantifiers": "f025cf333847f5910c2e471a368bc77802a1c20a288d1b5e85eac0940457b52e",
+      "E67QuantifierPopulation": "edbd0bee78aa4204e0e157d54463c671355a802f8ff6449dac0185fe9ab8f55c",
+      "E67RangeRepresentation": "f7785d5c1644309b0f742989ac843be0ab8aa922039d57789874073a62cff6aa",
+      "E67Policy": "0455f45161e0a2287777957e0b37c376531d0f59e2293b94246258864aa3e260",
+      "E67TemporalLineage": "141eb405484904c2b44865e4419ae70d9bd28c1177bf6b50c26b90dbf935fe61",
+      "E67ReferenceDenotation": "b7532d44617f303f94f95c5b0430157e1f1684b24d5a6d9a289b9c3d1b5a9a99",
+      "Phase0CheckedFiniteQuantifier": "45d2f1c205a5a49b1100261027e0bb43a22c1730912974ffc990c58725b174e1",
+      "Phase0CheckedFiniteQuantifierRun": "dd80484c4838b445d90c6e261d6c6fc673ac368d7822dfe9e6f11941e4ed1371"
+    }
+  }
+}
