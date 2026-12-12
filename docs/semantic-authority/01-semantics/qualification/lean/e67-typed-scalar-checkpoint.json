@@ -1,0 +1,69 @@
+{
+  "status": "SCOPED QUALIFIED; E67 HOLD",
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "policyBinding": {
+    "runId": 48936372962,
+    "jobId": 150510577515,
+    "statements": 6,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass"
+  },
+  "typedScalar": {
+    "commit": "0685b67c12ca11488444f0d8648b09ef81d08226",
+    "sourceBlob": "7de477eb7b7d4581ecabcbff04851345acead586",
+    "runId": 48942722768,
+    "jobId": 150531289684,
+    "statements": 12,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "Intrinsically typed Bool/Int expression grammar; positional parameters, strict scalar operations, no exact catalogue domain decoding, bounded arithmetic or external queries."
+  },
+  "scalarClosure": {
+    "commit": "8ccb4ba39c2be8e925bd27921a86d0af79cd62eb",
+    "sourceBlob": "6e6af4ee3bef47049900408f03d6bef37fd298f5",
+    "runId": 48943048843,
+    "jobId": 150532345486,
+    "statements": 10,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "Exact positional parameter counts and static index bounds for all branches, not named catalogue bindings or exact domain identities."
+  },
+  "statusCorrespondence": {
+    "commit": "04a98f8b2e680393fc5b8dac8a8ab1da37d95692",
+    "sourceBlob": "6f28acbc770c8122eb62c19f1e5868210e019134",
+    "failedRun": 48943130013,
+    "failure": "decide with free variables",
+    "runId": 48943214253,
+    "statements": 4,
+    "jobId": 150532884013,
+    "statusAtObservation": "in_progress",
+    "conclusion": null
+  },
+  "solver": {
+    "sourceBlob": "08950e0338d7812dcf2550c12f4ca2cc2a023310",
+    "resultsBlob": "fe008fc19ba08aa3d3c170cada64fcbd51875a82",
+    "version": "4.13.3.0",
+    "resultSha256": "8c23275edf2e6445033313de8af6597c91c685f02ae72acac5a129030c1eaa59",
+    "checks": 14,
+    "sat": 5,
+    "unsat": 9,
+    "mutationWitnesses": 2,
+    "initialFailure": "extra closing parenthesis in SMT-LIB sel definition; corrected before successful local execution",
+    "runId": 48943179592,
+    "jobId": 150532770020,
+    "ciReplay": "success; byte-identical result SHA-256"
+  },
+  "cumulativeScopedLeanStatements": 324,
+  "completeParentWarrants": 0,
+  "open": [
+    "Full 35-signature expression interpretation, exact domain and language identities, named bindings, finite quantifier and catalogue projection",
+    "Root authentication, competent grant issuance and complete authority determination correspondence",
+    "Normative qualification of prior-time and ordering conventions",
+    "External SMT serialization and typed atom correspondence",
+    "Full E67 joint satisfiability, entailment and general proofs",
+    "Independent certificate verification and 52 complete parent warrants"
+  ]
+}
