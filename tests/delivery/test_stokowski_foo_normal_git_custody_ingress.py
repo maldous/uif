@@ -111,15 +111,19 @@ class CustodyClient(unittest.IsolatedAsyncioTestCase):
 
         loop = asyncio.get_running_loop()
         ready = loop.run_in_executor(None, serve)
-        transfer = bind_normal_git_custody_client(endpoint=endpoint, native_uid=uid, release_sha256='3' * 64)
-        with patch('uif.stokowski_foo_normal_git_custody_ingress._peer_equals') as peer:
+        target = 'uif.stokowski_foo_normal_git_custody_ingress'
+        self.enterContext(patch(target + '._socket_custody', return_value=(1, 2)))
+        self.enterContext(patch(target + '._active_receiver'))
+        transfer = bind_normal_git_custody_client(endpoint=endpoint, native_uid=uid, native_gid=uid,
+            socket_unit='custody.socket', service_unit='custody.service', release_sha256='3' * 64)
+        with patch(target + '._manager_socket') as peer:
             if substitute:
                 with self.assertRaisesRegex(Hold, 'foo_git_custody_client_original'):
                     await transfer(request)
             else:
                 self.assertEqual(await transfer(request), expected)
                 self.assertEqual(request.assert_current.await_count, 2)
-            self.assertEqual(peer.call_args.args[1], 0)
+            self.assertEqual(peer.call_args.args[1], 'custody.socket')
         await ready
 
     async def test_client_round_trip_over_real_socket(self):
@@ -175,3 +179,15 @@ class SocketActivation(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await asyncio.to_thread(client), b'original-receipt')
             await asyncio.wait_for(serve, timeout=3)
         self.assertTrue(endpoint.path.exists())
+
+
+class ManagerCustody(unittest.TestCase):
+    def test_root_process_other_than_systemd_cannot_substitute_listener(self):
+        from struct import pack
+        from unittest.mock import Mock
+        from uif.stokowski_foo_normal_git_custody_ingress import _manager_socket
+
+        connection = Mock()
+        connection.getsockopt.return_value = pack('iII', 42, 0, 0)
+        with self.assertRaisesRegex(Hold, 'manager_peer'):
+            _manager_socket(connection, 'custody.socket')

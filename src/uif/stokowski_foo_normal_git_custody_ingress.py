@@ -9,7 +9,6 @@ from uuid import UUID
 
 from .effect_authority import pinned_sha
 from .handoff_store import decode, require, wire
-from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals
 from .stokowski_github_publisher_runtime import RepositoryMetadataReceipt
 from .stokowski_native_git_publisher import ProtectedGitPublicationRequest
 
@@ -75,7 +74,38 @@ def bind_normal_git_custody_ingress(*, native_uid, native_pid, release_sha256, r
     return receive
 
 
-def bind_normal_git_custody_client(*, endpoint, native_uid, release_sha256):
+def _socket_custody(endpoint, native_gid):
+    import stat
+
+    parent, inode = endpoint.path.parent.lstat(), endpoint.path.lstat()
+    require(stat.S_ISDIR(parent.st_mode) and stat.S_ISSOCK(inode.st_mode)
+            and (parent.st_uid, parent.st_gid, stat.S_IMODE(parent.st_mode)) == (0, native_gid, 0o710)
+            and (inode.st_uid, inode.st_gid, stat.S_IMODE(inode.st_mode)) == (0, native_gid, 0o660),
+            "foo_git_custody_service_custody")
+    return inode.st_dev, inode.st_ino
+
+
+def _manager_socket(connection, socket_unit):
+    import subprocess
+
+    pid, uid, _ = struct.unpack("iII", connection.getsockopt(
+        socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII")))
+    require((pid, uid) == (1, 0), "foo_git_custody_manager_peer")
+    active = subprocess.check_output(("/usr/bin/systemctl", "is-active", socket_unit),
+                                     text=True, timeout=5).strip()
+    require(active == "active", "foo_git_custody_manager_socket")
+
+
+def _active_receiver(service_unit):
+    import subprocess
+
+    pid = subprocess.check_output(("/usr/bin/systemctl", "show", service_unit,
+        "-p", "MainPID", "--value"), text=True, timeout=5).strip()
+    require(pid.isascii() and pid.isdigit() and int(pid) > 0, "foo_git_custody_active_receiver")
+
+
+def bind_normal_git_custody_client(*, endpoint, native_uid, native_gid, socket_unit,
+                                   service_unit, release_sha256):
     """Call the one enrolled custody owner, with no local fallback or resend."""
     import asyncio
     from dataclasses import fields
@@ -85,16 +115,26 @@ def bind_normal_git_custody_client(*, endpoint, native_uid, release_sha256):
 
     pin = pinned_sha(release_sha256)
     require(type(endpoint) is OwnerEndpoint and endpoint.uid == 0 and type(native_uid) is int
-            and 0 < native_uid < 2**32 - 1, "foo_git_custody_client_binding")
+            and 0 < native_uid < 2**32 - 1 and type(native_gid) is int and native_gid > 0
+            and type(socket_unit) is str and re.fullmatch(r"[a-z0-9][a-z0-9.-]*[.]socket", socket_unit)
+            and service_unit == socket_unit.removesuffix(".socket") + ".service",
+            "foo_git_custody_client_binding")
 
     def exchange(raw):
+        listener = _socket_custody(endpoint, native_gid)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
             peer.settimeout(25)
             peer.connect(str(endpoint.path))
-            _peer_equals(peer, endpoint.uid)
+            _manager_socket(peer, socket_unit)
+            require(_socket_custody(endpoint, native_gid) == listener,
+                    "foo_git_custody_socket_changed")
             peer.sendall(raw)
             peer.shutdown(socket.SHUT_WR)
-            return _read_deadline(peer, 25, limit=LIMIT)
+            reply = _read_deadline(peer, 25, limit=LIMIT)
+            _active_receiver(service_unit)
+            require(_socket_custody(endpoint, native_gid) == listener,
+                    "foo_git_custody_socket_changed")
+            return reply
 
     async def transfer(request):
         require(os.geteuid() == native_uid and type(request) is ProtectedGitPublicationRequest
@@ -172,7 +212,6 @@ async def run_normal_git_custody(*, endpoint, native_gid, receive):
     """Adopt systemd's protected socket using only pinned owner configuration."""
     import asyncio
     import signal
-    import stat
     from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 
     require(os.getresuid() == (0, 0, 0)
@@ -181,11 +220,7 @@ async def run_normal_git_custody(*, endpoint, native_gid, receive):
             and type(endpoint) is OwnerEndpoint and endpoint.uid == 0
             and type(native_gid) is int and native_gid > 0,
             "foo_git_custody_service_activation")
-    parent, inode = endpoint.path.parent.lstat(), endpoint.path.lstat()
-    require(stat.S_ISDIR(parent.st_mode) and stat.S_ISSOCK(inode.st_mode)
-            and (parent.st_uid, parent.st_gid, stat.S_IMODE(parent.st_mode)) == (0, native_gid, 0o710)
-            and (inode.st_uid, inode.st_gid, stat.S_IMODE(inode.st_mode)) == (0, native_gid, 0o660),
-            "foo_git_custody_service_custody")
+    _socket_custody(endpoint, native_gid)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     registered = []
