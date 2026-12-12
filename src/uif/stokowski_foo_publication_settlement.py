@@ -1,6 +1,7 @@
 """Retire a verified ordinary Publish attempt without issuing Linear Done."""
 import asyncio
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from typing import Callable
 
 from .effect_authority import Completion, ReleaseReceipt, transition_request_sha256
 from .handoff_store import Hold, digest, require
@@ -9,6 +10,36 @@ from .stokowski_foo_publication_completion import (
     FooPublicationCompletionJournal, validate_publication_completion,
 )
 from .stokowski_normal_delivery_native import current_verified_delivery
+
+
+@dataclass(frozen=True)
+class FooPublicationOnlyPorts:
+    """The selected site's independently enrolled readers and release owner."""
+    composition: object
+    journal: FooPublicationCompletionJournal
+    observe_completion: Callable
+    attest_completion: Callable
+    notify_release: Callable
+
+
+def install_foo_publication_only_mode(orchestrator, publication, ports):
+    require(type(ports) is FooPublicationOnlyPorts and type(ports.journal) is FooPublicationCompletionJournal,
+            "foo_publication_only_ports")
+    original_eligible = orchestrator._is_eligible
+
+    def eligible(owner, issue, *args, **kwargs):
+        if owner.project_name == "UIF":
+            try:
+                if ports.journal.completed("UIF", issue.id, publication.scope(issue)):
+                    return False
+            except (Hold, OSError, ValueError, RuntimeError):
+                return False
+        return original_eligible(owner, issue, *args, **kwargs)
+
+    install_foo_publication_settlement(orchestrator, publication, composition=ports.composition,
+        journal=ports.journal, observe_completion=ports.observe_completion,
+        attest_completion=ports.attest_completion, notify_release=ports.notify_release)
+    orchestrator._is_eligible = eligible
 
 
 def install_foo_publication_settlement(orchestrator, publication, *, composition, journal,

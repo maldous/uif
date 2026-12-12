@@ -73,6 +73,7 @@ class FooDeliveryPorts:
     terminal: ProtectedNativeTerminalPort | None = None
     reviewer_sources: tuple[FooDynamicReviewer, ...] = ()
     refill: FooReleaseRefill | None = None
+    publication_only: object | None = None
 
 
 def _selected(stage, choice, route):
@@ -344,6 +345,7 @@ def compose_foo_delivery_release(base, publication, ports):
         base, observe_owner=enrolled, stock_assessment=assessment,
         protected_publisher=publisher,
         native_terminal_port=terminal if terminal is not None else base.native_terminal_port,
+        publication_settlement=ports.publication_only,
         hosted=(*base.hosted, *((adapter.route, reserve) for adapter, reserve in bindings)),
         discovery=NormalProviderDiscovery(
             (*discovery.adapters, *adapters), clock=discovery.clock,

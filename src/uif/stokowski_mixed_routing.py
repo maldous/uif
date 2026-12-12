@@ -82,6 +82,7 @@ class MixedRoutingRelease:
     native_managed_projects: frozenset[str] | None = None
     # Deterministic Git effects use a dedicated binding, never hosted inference.
     protected_publisher: tuple[ProviderRoute, Callable] | None = None
+    publication_settlement: object | None = None
     native_terminal_port: object | None = None
 
 
@@ -128,16 +129,28 @@ def bind_mixed_routing(release: MixedRoutingRelease):
         release.native_managed_projects != frozenset({"UIF"}) or release.native_stage_policies is None
     ):
         raise ValueError("Native terminal owner requires the selected managed UIF edition")
+    if release.publication_settlement is not None:
+        from .stokowski_foo_publication_settlement import FooPublicationOnlyPorts
+        if (type(release.publication_settlement) is not FooPublicationOnlyPorts
+                or release.native_terminal_port is not None
+                or release.native_managed_projects != frozenset({"UIF"})
+                or release.native_stage_policies is None):
+            raise ValueError("Expected the standalone publication-only UIF owner")
     if release.delivery_ports is not None:
         from .stokowski_foo_delivery_site import FooDeliveryPorts, compose_foo_delivery_release
         if type(release.delivery_ports) is not FooDeliveryPorts:
             raise ValueError("Expected protected independent delivery ports")
 
         ports = release.delivery_ports
+        if ports.publication_only is not None and (ports.terminal is not None
+                or release.native_terminal_port is not None or release.publication_settlement is not None):
+            raise ValueError("Publication-only settlement cannot mount a Linear terminal writer")
         mount_refill = None
         if ports.refill is not None:
             from .stokowski_foo_refill import prepare_foo_release_refill
-            if (ports.terminal is None or type(release.observe_owner) is not OrdinaryRouteOwner
+            if ((ports.terminal is None and ports.publication_only is None)
+                    or ports.refill.publication_completion != (ports.publication_only is not None)
+                    or type(release.observe_owner) is not OrdinaryRouteOwner
                     or release.native_managed_projects != frozenset({"UIF"})
                     or release.observe_owner.repository != "maldous/uif"):
                 raise ValueError("Release refill requires the enrolled UIF terminal owner")
@@ -563,7 +576,11 @@ def bind_mixed_routing(release: MixedRoutingRelease):
                     else owner.admits_prepared_source
                 ),
             )
-        if (release.native_terminal_port is not None
+        if release.publication_settlement is not None:
+            from .stokowski_foo_publication_settlement import install_foo_publication_only_mode
+
+            install_foo_publication_only_mode(orchestrator.Orchestrator, publication, release.publication_settlement)
+        elif (release.native_terminal_port is not None
                 or release.native_stage_policies is not None
                 and release.native_managed_projects == frozenset({"UIF"})):
             from .stokowski_native_terminal_settlement import install_native_terminal_settlement

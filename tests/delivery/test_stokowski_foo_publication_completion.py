@@ -196,3 +196,35 @@ class PublicationCompletion(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('terminal_retired', row)
         self.assertEqual(issue.state, 'In Progress')
         self.assertNotIn(issue.id, owner.claimed)
+
+    async def test_native_evidence_route_has_a_distinct_publication_wire_schema(self):
+        import os
+        import socket
+        from unittest.mock import Mock, patch
+        from uif.handoff_store import decode
+        from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+        from uif.stokowski_foo_normal_terminal_transport import (
+            PUBLICATION_READ_SCHEMA, _read_request, bind_foo_native_retired_terminal_ingress,
+        )
+        capture = await self.observe()
+        hint = OrdinaryAdmissionCandidate('UIF', capture['issue_id'], capture['scope_sha256'])
+        release = 'b' * 64
+        uid = os.geteuid() or 1000
+        observe = Mock(return_value=capture)
+        previous = Mock(return_value=False)
+        handler = bind_foo_native_retired_terminal_ingress(native_uid=uid, control_uid=uid + 1,
+            release_sha256=release, observe=observe, prior=previous, publication_only=True)
+        legacy = _read_request(release, hint, capture['continuation_sha256'])
+        self.assertFalse(handler(None, legacy, decode(legacy, limit=65536)))
+        observe.assert_not_called()
+        raw = _read_request(release, hint, capture['continuation_sha256'], publication_only=True)
+        parent, child = socket.socketpair()
+        with parent, child, patch('uif.stokowski_foo_normal_terminal_transport.os.geteuid', return_value=uid), \
+                patch('uif.stokowski_foo_normal_terminal_transport._peer_equals') as peer:
+            self.assertTrue(handler(parent, raw, decode(raw, limit=65536)))
+            reply = decode(child.recv(65536), limit=65536)
+            peer.assert_called_once_with(parent, uid + 1)
+        self.assertEqual(reply['schema'], PUBLICATION_READ_SCHEMA)
+        self.assertEqual(reply['publication'], capture)
+        self.assertNotIn('terminal', reply)
+        previous.assert_called_once()

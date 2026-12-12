@@ -325,11 +325,12 @@ def get_inputs(*, assembly, stop, normal_owner=None):
         optional = {'observe_issue', 'resolve_delivery_policy_pin', 'observe_candidate', 'read_terminal'}
         retained = {'read_retained_plan', 'pin_retained_plan', 'observe_retained_source'}
         metadata = {'path', 'sha256', 'clock'}
-        require(type(normal_owner) is dict
-                and set(normal_owner) - optional in (
+        mode = normal_owner.get('publication_only', False) if type(normal_owner) is dict else None
+        require(type(normal_owner) is dict and type(mode) is bool
+                and set(normal_owner) - optional - {'publication_only'} in (
                     metadata | retained, metadata | {'retained_source_records'})
                 and all(callable(normal_owner[key]) for key in normal_owner.keys() - {
-                    'path', 'sha256', 'retained_source_records'}),
+                    'path', 'sha256', 'retained_source_records', 'publication_only'}),
                 'ordinary_foo_control_normal_owner')
         config = read_foo_normal_owner_configuration(normal_owner['path'], normal_owner['sha256'])
         from ..stokowski_foo_normal_control_readers import (
@@ -338,7 +339,7 @@ def get_inputs(*, assembly, stop, normal_owner=None):
         )
         from ..stokowski_foo_normal_owner_configuration import _site
         ports = {key: value for key, value in normal_owner.items()
-                 if key not in {'path', 'sha256', 'retained_source_records'}}
+                 if key not in {'path', 'sha256', 'retained_source_records', 'publication_only'}}
         if 'retained_source_records' in normal_owner:
             ports.update(bind_foo_normal_control_retained_ports(
                 material=material, source_records=normal_owner['retained_source_records']))
@@ -357,10 +358,10 @@ def get_inputs(*, assembly, stop, normal_owner=None):
             from ..stokowski_foo_normal_terminal_transport import bind_foo_control_retired_terminal_reader
             ports['read_terminal'] = bind_foo_control_retired_terminal_reader(
                 endpoint=material.native_workspace_endpoint, control_uid=material.control_uid,
-                release_sha256=material.release_binding_sha256)
+                release_sha256=material.release_binding_sha256, publication_only=mode)
         binding = build_foo_configured_normal_control(
             config=config, assembly=assembly, material=material, binding=binding,
-            observe_source=sources.observe_source,
+            observe_source=sources.observe_source, publication_only=mode,
             **ports,
         )
     return {'binding': binding}
