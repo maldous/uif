@@ -25,6 +25,18 @@ def bind_foo_enrolled_plan_adoption(*, config, approval_root, stage_approval_roo
     """
     from .stokowski_foo_plan_ready_binding import bind_foo_enrolled_plan_ready_callback
 
+    notify = bind_foo_enrolled_plan_ready_callback(config=config, observe_source=observe_source,
+        ports=ports, project=project, repository=repository, outbox=outbox)
+
+    return bind_plan_adoption(config=config, approval_root=approval_root,
+        stage_approval_root=stage_approval_root, observe_source=observe_source,
+        project=project, repository=repository, outbox=outbox, notify=notify, clock=ports.remote.clock)
+
+
+def bind_plan_adoption(*, config, approval_root, stage_approval_root, observe_source,
+                       project, repository, outbox, notify, clock):
+    """Shared protected adoption for Native and the independently bound SOURCE service."""
+    require(callable(clock) and callable(notify), "foo_plan_adoption_readers")
     require(project == "UIF" and repository == "maldous/uif"
             and isinstance(stage_approval_root, Path) and stage_approval_root.is_absolute()
             and stage_approval_root != Path("/") and ".." not in stage_approval_root.parts,
@@ -33,9 +45,6 @@ def bind_foo_enrolled_plan_adoption(*, config, approval_root, stage_approval_roo
                    config.stage_policies, config.admission_leaves, config.publisher_journal, outbox.root):
         require(not stage_approval_root.is_relative_to(output)
                 and not output.is_relative_to(stage_approval_root), "foo_plan_adoption_overlap")
-    notify = bind_foo_enrolled_plan_ready_callback(config=config, observe_source=observe_source,
-        ports=ports, project=project, repository=repository, outbox=outbox)
-
     def adopt(hint):
         require(os.getresuid() == (0, 0, 0) and type(hint) is OrdinaryAdmissionCandidate
                 and hint.project == project and str(UUID(hint.issue_id)) == hint.issue_id,
@@ -63,7 +72,7 @@ def bind_foo_enrolled_plan_adoption(*, config, approval_root, stage_approval_roo
         plan = found[0]
         source = plan.checkout.plan.attempt.source
         require(source.repository == repository and source.branch == "develop" and source.base == source.head
-                and plan.grant.valid_until > ports.remote.clock().timestamp(), "foo_plan_adoption_source_grant")
+                and plan.grant.valid_until > clock().timestamp(), "foo_plan_adoption_source_grant")
         document = decode(wire(stage_row["policy"]))
         require(type(document) is dict and set(document) == {"schema", "installation_sha256", "entries"}
                 and document["schema"] == "uif.normal-delivery-policy/1"
@@ -90,7 +99,7 @@ def bind_foo_enrolled_plan_adoption(*, config, approval_root, stage_approval_roo
                     "foo_plan_adoption_changed")
             def exact_source(source):
                 require(approval(approval_root) == plan_row and approval(stage_approval_root) == stage_row
-                        and plan.grant.valid_until > ports.remote.clock().timestamp(),
+                        and plan.grant.valid_until > clock().timestamp(),
                         "foo_plan_adoption_changed")
                 return observe_source(source)
             adopt_plan = bind_foo_approved_plan_inbox(config=config, approval_root=approval_root,
@@ -103,7 +112,7 @@ def bind_foo_enrolled_plan_adoption(*, config, approval_root, stage_approval_roo
                 pin=pin, installation=config.installation_sha256, hint=hint) == entry,
                 "foo_plan_adoption_stage_readback")
             require(approval(approval_root) == plan_row and approval(stage_approval_root) == stage_row
-                    and plan.grant.valid_until > ports.remote.clock().timestamp(),
+                    and plan.grant.valid_until > clock().timestamp(),
                     "foo_plan_adoption_changed")
             _publish_at(fd, name, head, 0)
             require(_read_record_at(fd, name, 0) == head, "foo_plan_adoption_head_readback")

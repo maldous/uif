@@ -10,13 +10,16 @@ from .stokowski_cloudflare.shared_admission import NativeClaim
 from .stokowski_foo_admission_publication_transport import ControlProcessIdentity
 from .stokowski_foo_restarted_publish_readback import ExpectedRestart
 
+from .stokowski_foo_quiesce_owner import Quiesce
+
+_QUIESCE = "uif.foo-publish-quiesce/1"
 _SCHEMA = "uif.foo-restarted-publish-readback/1"
 _RESTORE = "uif.foo-restarted-publish-restore/1"
 _LIMIT = 4096
 
 
 def _request(installation, expected, schema=_SCHEMA):
-    require(type(expected) is ExpectedRestart, "restarted_publish_wire_input")
+    require(type(expected) is (Quiesce if schema == _QUIESCE else ExpectedRestart), "restarted_publish_wire_input")
     return {"schema": schema, "installation_sha256": installation, "expected": asdict(expected)}
 
 
@@ -37,19 +40,22 @@ def _parse(raw, installation, schema=_SCHEMA):
             and (value["schema"], value["installation_sha256"]) == (schema, installation),
             "restarted_publish_wire_request")
     data = value["expected"]
-    require(type(data) is dict and set(data) == set(ExpectedRestart.__dataclass_fields__),
+    shape = Quiesce if schema == _QUIESCE else ExpectedRestart
+    require(type(data) is dict and set(data) == set(shape.__dataclass_fields__),
             "restarted_publish_wire_request")
-    expected = ExpectedRestart(**{**data, "previous": _identity(data["previous"]),
-                                  "selected": _identity(data["selected"])})
+    data["selected"] = _identity(data["selected"])
+    if shape is ExpectedRestart:
+        data["previous"] = _identity(data["previous"])
+    expected = shape(**data)
     require(raw == wire(_request(installation, expected, schema)), "restarted_publish_wire_request")
     return expected
 
 
 def bind_restarted_publish_ingress(*, installation_sha256, native_uid, installer_uid,
-                                   observe_native, observe_installer, read_verified, timeout=5, restore=False):
+                                   observe_native, observe_installer, read_verified, timeout=5, restore=False, quiesce=False):
     """Use only enrolled process identities; the caller cannot choose paths or effects."""
-    require(type(restore) is bool, "restarted_publish_wire_mode")
-    schema = _RESTORE if restore else _SCHEMA
+    require(type(restore) is bool and type(quiesce) is bool and not (restore and quiesce), "restarted_publish_wire_mode")
+    schema = _QUIESCE if quiesce else (_RESTORE if restore else _SCHEMA)
     installation = pinned_sha(installation_sha256)
     require(type(native_uid) is int and native_uid > 0 and type(installer_uid) is int
             and installer_uid >= 0 and installer_uid != native_uid
@@ -81,9 +87,9 @@ def bind_restarted_publish_ingress(*, installation_sha256, native_uid, installer
 
 
 def bind_restarted_publish_client(*, installation_sha256, endpoint, installer_uid,
-                                  observe_native, observe_installer, timeout=5, restore=False):
-    require(type(restore) is bool, "restarted_publish_wire_mode")
-    schema = _RESTORE if restore else _SCHEMA
+                                  observe_native, observe_installer, timeout=5, restore=False, quiesce=False):
+    require(type(restore) is bool and type(quiesce) is bool and not (restore and quiesce), "restarted_publish_wire_mode")
+    schema = _QUIESCE if quiesce else (_RESTORE if restore else _SCHEMA)
     installation = pinned_sha(installation_sha256)
     require(type(endpoint) is OwnerEndpoint and type(installer_uid) is int and installer_uid >= 0
             and endpoint.uid != installer_uid and type(timeout) is int and 1 <= timeout <= 5
@@ -91,7 +97,7 @@ def bind_restarted_publish_client(*, installation_sha256, endpoint, installer_ui
 
     def verify(expected):
         selected, installer = observe_native(), observe_installer()
-        require(type(expected) is ExpectedRestart
+        require(type(expected) is (Quiesce if schema == _QUIESCE else ExpectedRestart)
                 and os.geteuid() == installer_uid and type(installer) is ControlProcessIdentity
                 and installer.pid == os.getpid() and selected == expected.selected,
                 "restarted_publish_wire_owner")

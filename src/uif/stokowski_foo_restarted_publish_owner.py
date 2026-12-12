@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import stat
 
+from .stokowski_foo_quiesce_owner import Quiesce, quiesce_verified_worker
 from .handoff_store import decode, require
 from .stokowski_normal_delivery_native import current_verified_delivery
 from .stokowski_foo_restarted_publish_readback import ExpectedRestart, bind_restarted_publish_readback
@@ -61,7 +62,7 @@ def read_restarted_publish_settlement(workspace, directory_identity, native_uid)
 
 def bind_foo_restarted_publish_owner(*, composition, native_uid, installation_sha256,
                                      installer_uid, observe_native, observe_installer, timeout=4,
-                                     restore=None):
+                                     restore=None, quiesce_fence=None):
     """Return an unmounted ingress using Native's actual owner registration."""
     require(type(timeout) is int and 1 <= timeout <= 4, "restarted_publish_owner_timeout")
 
@@ -108,16 +109,18 @@ def bind_foo_restarted_publish_owner(*, composition, native_uid, installation_sh
             raw = settlement(expected.issue_id)
             require(sha256(raw).hexdigest() == expected.checkpoint_sha256,
                     "restarted_publish_owner_changed")
-            return claim, decode(raw, limit=_LIMIT)
+            return claim, decode(raw, limit=_LIMIT), proof
 
-        claim, captured_record = await asyncio.to_thread(qualify)
+        claim, captured_record, proof = await asyncio.to_thread(qualify)
         require(owner_for() == (owner, loop) and owner.running.get(expected.issue_id) is attempt
                 and attempt.settlement_record is record and record == captured_record,
                 "restarted_publish_owner_changed")
+        if quiesce_fence is not None:
+            quiesce_verified_worker(owner, attempt, expected, proof, quiesce_fence)
         return claim
 
     def verify(expected):
-        require(type(expected) is ExpectedRestart, "restarted_publish_owner_locator")
+        require(type(expected) is (Quiesce if quiesce_fence is not None else ExpectedRestart), "restarted_publish_owner_locator")
         owner, loop = owner_for()
         try:
             running = asyncio.get_running_loop()
@@ -135,7 +138,7 @@ def bind_foo_restarted_publish_owner(*, composition, native_uid, installation_sh
     return bind_restarted_publish_ingress(installation_sha256=installation_sha256,
         native_uid=native_uid, installer_uid=installer_uid, observe_native=observe_native,
         observe_installer=observe_installer, read_verified=verify, timeout=timeout,
-        restore=restore is not None)
+        restore=restore is not None, quiesce=quiesce_fence is not None)
 
 
 def bind_paused_publish_restore(*, composition, publication, fence, native_uid, observe_native):
@@ -223,7 +226,7 @@ def bind_paused_publish_restore(*, composition, publication, fence, native_uid, 
 def bind_foo_publish_restart_routes(*, composition, publication, config, fence, native_unit, installer_unit):
     """Mount both messages on the enrolled Native root evidence listener."""
     from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
-    from .stokowski_foo_restarted_publish_transport import _SCHEMA, _RESTORE
+    from .stokowski_foo_restarted_publish_transport import _SCHEMA, _RESTORE, _QUIESCE
 
     native = bind_control_systemd_identity(native_unit)
     uid = config.native_workspace_endpoint.uid
@@ -232,7 +235,8 @@ def bind_foo_publish_restart_routes(*, composition, publication, config, fence, 
     require(fence.installation_sha256 == config.installation_sha256, "restarted_publish_installation")
     args = dict(composition=composition, native_uid=uid, installation_sha256=config.installation_sha256,
                 installer_uid=0, observe_native=native, observe_installer=bind_control_systemd_identity(installer_unit))
-    routes = {_SCHEMA: bind_foo_restarted_publish_owner(**args),
+    routes = {_QUIESCE: bind_foo_restarted_publish_owner(**args, quiesce_fence=fence),
+              _SCHEMA: bind_foo_restarted_publish_owner(**args),
               _RESTORE: bind_foo_restarted_publish_owner(**args, restore=restore)}
 
     def receive(peer, raw, record, previous, fallback):

@@ -90,6 +90,7 @@ class PublishFence:
             row = decode(raw, limit=4096)
             return (proof.installation_sha256 == self.installation_sha256
                     and row["schema"] == "uif.foo-publish-seal/1"
+                    and row["intent_sha256"] == getattr(expected, "intent_sha256", row["intent_sha256"])
                     and row["continuation_sha256"] == expected.continuation_sha256
                     == continuation_fingerprint(proof)
                     and row["checkpoint_sha256"] == expected.checkpoint_sha256

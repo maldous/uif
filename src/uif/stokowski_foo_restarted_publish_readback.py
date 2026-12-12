@@ -9,6 +9,7 @@ from hashlib import sha256
 import re
 
 from uif.effect_authority import pinned_sha
+from .stokowski_foo_quiesce_owner import Quiesce
 from uif.handoff_store import decode, require
 from uif.stokowski_cloudflare.shared_admission import NativeClaim
 from uif.stokowski_control_normal_delivery import NormalDeliveryContinuation
@@ -44,7 +45,7 @@ def bind_restarted_publish_readback(*, observe_native, read_settlement, read_cur
             "restarted_publish_readback_binding")
 
     def observe(expected):
-        require(type(expected) is ExpectedRestart and observe_native() == expected.selected,
+        require(type(expected) in (ExpectedRestart, Quiesce) and observe_native() == expected.selected,
                 "restarted_publish_selected_invocation")
         original = read_settlement(expected.issue_id)
         require(type(original) is bytes and len(original) <= 65536

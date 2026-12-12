@@ -188,7 +188,7 @@ def bind_enrolled_publish_installer(*, config, fence, installer_unit, native_uni
                                     enrollment_sha256, originals, read_current, read_canonical,
                                     prepare, verify_protected_prepared, observe_active,
                                     release_transaction, read_release_original, authorize_rollback,
-                                    rollback, clock):
+                                    rollback, clock, quiesce=False):
     """Bind the enrolled effect owner to the Native startup's two IPC routes.
 
     The selected owner supplies the existing release transaction and its
@@ -207,9 +207,6 @@ def bind_enrolled_publish_installer(*, config, fence, installer_unit, native_uni
                 observe_active, release_transaction, read_release_original, authorize_rollback, rollback, clock)),
             "foo_publish_installer_enrollment")
     from .stokowski_foo_activation_owner import FooActivationOwner
-    activation = FooActivationOwner(originals=originals, native_unit=native_unit,
-        observe_active=observe_active, release_transaction=release_transaction,
-        read_release_original=read_release_original)
     installer = bind_control_systemd_identity(installer_unit)
     native = bind_control_systemd_identity(native_unit)
 
@@ -220,6 +217,23 @@ def bind_enrolled_publish_installer(*, config, fence, installer_unit, native_uni
 
     client = dict(installation_sha256=config.installation_sha256, endpoint=config.native_workspace_endpoint,
                   installer_uid=0, observe_installer=installer, observe_native=native)
+    require(type(quiesce) is bool, "foo_publish_quiesce_mode")
+    if quiesce:
+        from .stokowski_foo_quiesce_owner import Quiesce
+        drain = bind_restarted_publish_client(**client, quiesce=True)
+        transaction = release_transaction
+
+        def release_transaction(intent):
+            proof = read_current(intent.locator)
+            require(fence.frozen(intent, proof)
+                    and drain(Quiesce.from_intent(intent, proof)) is True
+                    and read_current(intent.locator) == proof and fence.frozen(intent, proof),
+                    "foo_publish_drain_unconfirmed")
+            transaction(intent)
+
+    activation = FooActivationOwner(originals=originals, native_unit=native_unit,
+        observe_active=observe_active, release_transaction=release_transaction,
+        read_release_original=read_release_original)
     restore = bind_restarted_publish_client(**client, restore=True)
     observe = bind_restarted_publish_client(**client)
     readers = dict(read_current=read_current, read_frozen_current=fence.frozen)

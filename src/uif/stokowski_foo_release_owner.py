@@ -211,7 +211,7 @@ def bind_dynamic_publish_installer(*, inputs, verify_release_inputs, originals, 
         verify_prepared=verify_release_inputs, observe_active=observe_active,
         verify_sealed_claim=bind_active_publish_effect_fence(
             read_current=read_current, read_frozen_current=fence.frozen))
-    return bind_enrolled_publish_installer(originals=originals, fence=fence,
+    return bind_enrolled_publish_installer(originals=originals, fence=fence, quiesce=True,
         read_current=read_current, observe_active=observe_active,
         release_transaction=release.release_transaction,
         read_release_original=release.read_release_original, **installer)
