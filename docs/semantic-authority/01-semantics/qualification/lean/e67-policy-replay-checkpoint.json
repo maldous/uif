@@ -34,9 +34,18 @@
   "booleanLowering": {
     "commit": "57b1a8f3f957588a755ed209d735bc1ac59e03ef",
     "runId": 48933244232,
-    "statusAtObservation": "in_progress",
+    "statusAtObservation": "completed",
     "statements": 6,
-    "scope": "finite Boolean connective lowering; external SMT text serialization and typed atomic semantics not proved"
+    "scope": "finite Boolean connective lowering; external SMT text serialization and typed atomic semantics not proved",
+    "sourceBlob": "030121d4927a909e9df6c1d34f10621a4b67e674",
+    "jobId": 150500365071,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "axiomDependencies": [
+      "propext",
+      "Quot.sound"
+    ]
   },
   "open": [
     "derive independently selected complete policy population",
@@ -48,5 +57,5 @@
     "independent semantic review"
   ],
   "completeParentWarrants": 0,
-  "cumulativeScopedLeanStatements": 249
+  "cumulativeScopedLeanStatements": 255
 }
