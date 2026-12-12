@@ -55,3 +55,6 @@ name = "E67Enumeration"
 
 [[lean_lib]]
 name = "E67Policy"
+
+[[lean_lib]]
+name = "E67BooleanLowering"
