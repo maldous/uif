@@ -1,0 +1,61 @@
+name: Semantic authority catalogue signature qualification
+on:
+  push:
+    branches: ['feature/semantic-authority']
+    paths:
+      - '.github/workflows/semantic-authority-catalogue.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  catalogue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/semantic-authority/01-semantics
+      - name: Install solver on disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v z3 >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq z3
+          fi
+          z3 --version
+      - name: Execute exact signature and independently constructed active-slot witness
+        working-directory: docs/semantic-authority/01-semantics/qualification/z3
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object catalogue-signature.smt2)" = c04c7abbf13f7f48a8f2121f1b9b261ea6f0550c
+          test "$(git hash-object catalogue-signature-manifest.json)" = aa957efce1c9ba1a70d836f8ad42cb351e674d40
+          test "$(git hash-object ../../specification/rc4.2-proposed-catalogue.json)" = 5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0
+          git rev-parse HEAD
+          node catalogue-witness.mjs catalogue-signature-manifest.json ../../specification/rc4.2-proposed-catalogue.json "$RUNNER_TEMP/witness.smt2" "$RUNNER_TEMP/witness.json"
+          sha256sum catalogue-signature.smt2 catalogue-witness.mjs "$RUNNER_TEMP/witness.smt2"
+          python3 - <<'PY'
+          import pathlib, subprocess, os, json
+          p = pathlib.Path('catalogue-signature.smt2').read_text()
+          w = (pathlib.Path(os.environ['RUNNER_TEMP'])/'witness.smt2').read_text()
+          cases = [
+              ('base conditional signature', p, 'sat'),
+              ('all-active exact finite incidence witness', p+w, 'sat'),
+              ('mandatory namespace name absent at active source', p+'\n(assert (exists ((a S_Namespace)) (and (App_R_Namespace__name a) (forall ((b S_Identifier)) (not (R_Namespace__name a b))))))\n', 'unsat'),
+              ('active relation role owner inverse lower bound violated', p+'\n(assert (exists ((b S_RelationType)) (and (Anchor_R_RoleDefinition__owner b) (forall ((a S_RoleDefinition)) (not (R_RoleDefinition__owner a b))))))\n', 'unsat'),
+          ]
+          rows=[]
+          for name, s, expected in cases:
+              try:
+                  r=subprocess.run(['z3','-in','-smt2','-T:75'],input=s+'\n(check-sat)\n',text=True,capture_output=True,timeout=85)
+                  status=r.stdout.strip()
+                  row={'case':name,'expected':expected,'status':status,'returncode':r.returncode,'stderr':r.stderr,'pass':r.returncode==0 and status==expected}
+              except subprocess.TimeoutExpired:
+                  row={'case':name,'expected':expected,'status':'timeout','pass':False}
+              print(json.dumps(row),flush=True)
+              rows.append(row)
+          print('CATALOGUE_SIGNATURE_RESULTS',json.dumps(rows),flush=True)
+          assert all(r['pass'] for r in rows), 'Unresolved solver qualification; no semantic acceptance'
+          PY
