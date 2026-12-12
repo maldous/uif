@@ -114,7 +114,10 @@ def bind_control_publication_read(*, control_uid, release_sha256, read_approved_
     return serve
 
 
-def bind_foo_publication_control_client(*, endpoint, release_sha256, observe_control_process, timeout=10):
+# Control revalidates the original grant, current issue and Native placement.
+# Its individual fresh-evidence reads can each take 25 seconds. Allow the
+# existing bounded client maximum without extending server ingress deadlines.
+def bind_foo_publication_control_client(*, endpoint, release_sha256, observe_control_process, timeout=60):
     """The root publisher checks the specific active Control process before and after."""
     release = pinned_sha(release_sha256)
     require(type(endpoint) is OwnerEndpoint and endpoint.uid > 0 and callable(observe_control_process)
