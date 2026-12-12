@@ -42,8 +42,11 @@
     "runId": 48947016783,
     "jobId": 150545136250,
     "statements": 11,
-    "statusAtObservation": "in_progress",
-    "scope": "Derived selector from complete interpreted source; all predicates must be known before selecting."
+    "statusAtObservation": "completed",
+    "scope": "Derived selector from complete interpreted source; all predicates must be known before selecting.",
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass"
   },
   "solver": {
     "finiteQuantifiers": {
@@ -73,7 +76,7 @@
     "version": "4.13.3.0",
     "scope": "bounded populations 0..4, already interpreted identities/statuses; no external SMT serializer proof"
   },
-  "cumulativeScopedLeanStatements": 393,
+  "cumulativeScopedLeanStatements": 404,
   "completeParentWarrants": 0,
   "open": [
     "Full recursive typed expression and domain predicates and complete 35-signature interpretation",
