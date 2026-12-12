@@ -21,8 +21,11 @@ class MountedOwner(unittest.TestCase):
                           release_sha256='b'*64, publisher_uid=1000, publisher_identity_sha256='2'*64,
                           receipt_root='/protected')
         r = RepositoryMetadataReceipt(o.workspace,1000,'2'*64,1,2,3,4,'5'*64,True,True,True)
-        subject = asdict(o) | dict(workspace=str(o.workspace), native_invocation=native.invocation,
-                                   installation_sha256='a'*64)
+        # Existing files predate writer_proof and must continue to use
+        # the original key, rather than a new hash containing a null field.
+        subject = {name:value for name,value in asdict(o).items() if name != "writer_proof"}
+        subject.update(workspace=str(o.workspace), native_invocation=native.invocation,
+                       installation_sha256='a'*64)
         row = dict(schema='uif.foo-normal-custody-publisher-readback/1',subject_sha256=digest(subject),
                    receipt=asdict(r) | {'workspace':str(o.workspace)})
         read = owner.repository_receipt_reader(c,enrollment)
