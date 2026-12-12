@@ -1,0 +1,71 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "sourceBlob": "af0af9761a388dab8b72db1b76de90cc22761421",
+  "commit": "f91a2b19e5a2b290c0d40bcde62f70270999d141",
+  "runId": 48920375441,
+  "jobId": 150457808541,
+  "checkedTheorems": 16,
+  "conclusion": "success",
+  "axiomAudit": "pass",
+  "freshKernelReplay": "pass",
+  "scope": "SEM-005 mathematical parent-claim candidate over a typed logical value universe, selected finite polarity population and explicit independently established completeness. Eleven distinct dispositions/support/classical values, positive and negative bits equivalent to evidence polarity membership, exact qualification iff complete and positive evidence and no negative evidence, no-evidence never false, conflict and nonknown rejection, positive witness. Full normative applicability and evidence selection, actual AST/operators and decomposition correspondence remain open; not a full qualified parent warrant or acceptance receipt.",
+  "priorFailures": [
+    {
+      "run": 48920053948,
+      "job": 150456724288,
+      "conclusion": "failure",
+      "extract": [
+        "2026-12-12T02:35:26.2361894Z error: build failed",
+        "2026-12-12T02:35:26.2368626Z error: LogicalWarrant.lean:95:29: Application type mismatch: The argument"
+      ]
+    },
+    {
+      "run": 48920222628,
+      "job": 150457292074,
+      "conclusion": "failure",
+      "extract": [
+        "2026-12-12T02:37:02.9530553Z warning: LogicalWarrant.lean:91:5: Variable name `hp` is not explicitly referenced.",
+        "2026-12-12T02:37:03.4190911Z LogicalWarrant.lean:91:5: error: Variable name `hp` is not explicitly referenced."
+      ]
+    }
+  ],
+  "logExtract": [
+    "2026-12-12T02:38:32.1709608Z lean.tar.zst: OK",
+    "2026-12-12T02:38:38.6851321Z Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+    "2026-12-12T02:38:39.5558983Z info: LogicalWarrant.lean:135:0: 'UIF.LogicalWarrant.positiveExactly' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.5559558Z info: LogicalWarrant.lean:136:0: 'UIF.LogicalWarrant.negativeExactly' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.5560142Z info: LogicalWarrant.lean:137:0: 'UIF.LogicalWarrant.nonknownNotClassical' does not depend on any axioms",
+    "2026-12-12T02:38:39.5560710Z info: LogicalWarrant.lean:138:0: 'UIF.LogicalWarrant.nonknownNotSupport' does not depend on any axioms",
+    "2026-12-12T02:38:39.5561318Z info: LogicalWarrant.lean:139:0: 'UIF.LogicalWarrant.dispositionsDistinct' does not depend on any axioms",
+    "2026-12-12T02:38:39.5561899Z info: LogicalWarrant.lean:140:0: 'UIF.LogicalWarrant.completeNoEvidenceZero' does not depend on any axioms",
+    "2026-12-12T02:38:39.5562464Z info: LogicalWarrant.lean:141:0: 'UIF.LogicalWarrant.incompleteNeverKnown' does not depend on any axioms",
+    "2026-12-12T02:38:39.5563010Z info: LogicalWarrant.lean:142:0: 'UIF.LogicalWarrant.nonknownNeverQualifies' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.5563801Z info: LogicalWarrant.lean:143:0: 'UIF.LogicalWarrant.qualifyExactly' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.5564351Z info: LogicalWarrant.lean:144:0: 'UIF.LogicalWarrant.conflictNeverQualifies' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.5564914Z info: LogicalWarrant.lean:145:0: 'UIF.LogicalWarrant.noEvidenceNeverFalse' does not depend on any axioms",
+    "2026-12-12T02:38:39.5565479Z info: LogicalWarrant.lean:146:0: 'UIF.LogicalWarrant.incompleteNeverQualifies' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.5566064Z info: LogicalWarrant.lean:147:0: 'UIF.LogicalWarrant.establishedPositiveQualifies' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.5566967Z info: LogicalWarrant.lean:148:0: 'UIF.LogicalWarrant.liftFalseIsNegativeSupport' does not depend on any axioms",
+    "2026-12-12T02:38:39.5567792Z info: LogicalWarrant.lean:149:0: 'UIF.LogicalWarrant.liftTrueIsPositiveSupport' does not depend on any axioms",
+    "2026-12-12T02:38:39.5568762Z info: LogicalWarrant.lean:150:0: 'UIF.LogicalWarrant.SEM005_parentMathematicalClaim' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.5570319Z Build completed successfully (6 jobs).",
+    "2026-12-12T02:38:39.9034957Z 'UIF.LogicalWarrant.positiveExactly' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.9035633Z 'UIF.LogicalWarrant.negativeExactly' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.9036649Z 'UIF.LogicalWarrant.nonknownNotClassical' does not depend on any axioms",
+    "2026-12-12T02:38:39.9037386Z 'UIF.LogicalWarrant.nonknownNotSupport' does not depend on any axioms",
+    "2026-12-12T02:38:39.9038256Z 'UIF.LogicalWarrant.dispositionsDistinct' does not depend on any axioms",
+    "2026-12-12T02:38:39.9038827Z 'UIF.LogicalWarrant.completeNoEvidenceZero' does not depend on any axioms",
+    "2026-12-12T02:38:39.9039427Z 'UIF.LogicalWarrant.incompleteNeverKnown' does not depend on any axioms",
+    "2026-12-12T02:38:39.9040029Z 'UIF.LogicalWarrant.nonknownNeverQualifies' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.9040632Z 'UIF.LogicalWarrant.qualifyExactly' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.9041305Z 'UIF.LogicalWarrant.conflictNeverQualifies' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.9041904Z 'UIF.LogicalWarrant.noEvidenceNeverFalse' does not depend on any axioms",
+    "2026-12-12T02:38:39.9042502Z 'UIF.LogicalWarrant.incompleteNeverQualifies' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.9043145Z 'UIF.LogicalWarrant.establishedPositiveQualifies' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.9043822Z 'UIF.LogicalWarrant.liftFalseIsNegativeSupport' does not depend on any axioms",
+    "2026-12-12T02:38:39.9044439Z 'UIF.LogicalWarrant.liftTrueIsPositiveSupport' does not depend on any axioms",
+    "2026-12-12T02:38:39.9045752Z 'UIF.LogicalWarrant.SEM005_parentMathematicalClaim' depends on axioms: [propext]",
+    "2026-12-12T02:38:39.9406343Z LOGICAL_WARRANT_AXIOM_AUDIT PASS 16",
+    "2026-12-12T02:39:56.4872544Z LOGICAL_WARRANT_FRESH_KERNEL_REPLAY PASS"
+  ]
+}
