@@ -357,3 +357,16 @@ def compose_foo_delivery_release(base, publication, ports):
             for source in ports.reviewer_sources:
                 prepared = enroll_foo_dynamic_reviewer(prepared, publication, source)
     return prepared
+
+
+def bind_foo_control_scoped_delivery_ports(*, composition, ports):
+    """Adapt protected normal effect owners; retain Review and refill as supplied."""
+    from .handoff_store import require
+    from .stokowski_foo_terminal_owner_site import bind_foo_control_scoped_terminal
+
+    require(type(ports) is FooDeliveryPorts, "foo_control_scoped_delivery_ports")
+    return replace(ports,
+        publisher=(bind_foo_control_scoped_git_publisher(composition=composition, port=ports.publisher)
+                   if ports.publisher is not None else None),
+        terminal=(bind_foo_control_scoped_terminal(composition=composition, port=ports.terminal)
+                  if ports.terminal is not None else None))

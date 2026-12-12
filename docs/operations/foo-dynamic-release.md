@@ -207,3 +207,11 @@ instead of selecting from a fixed issue list. It preserves the enrolled
 owner's own guarded mutation and original-operation receipt lookup. The
 read-only retired-result site is separate; neither adapter is a Linear
 writer or permission to reuse a canary effect grant.
+
+Use `render_foo_control_scoped_delivery_owner.render` to wrap the
+independently pinned **normal** effect-owner factory, then pin the returned
+bytes as `delivery_owner` for the existing Native renderer. The bridge
+preserves the enrolled Review, release-refill and receipt-read ports and
+applies per-issue Control validation to Git custody and terminal submit.
+Do not pass the canary factory as the normal owner: its separate fixed
+grants still apply and it cannot authorize ordinary issues.
