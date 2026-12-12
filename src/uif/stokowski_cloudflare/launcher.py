@@ -182,6 +182,24 @@ def _install_native_retirement_admission(owner_type, *, guard_reconcile=False):
             setattr(owner_type, name, _guard_native_effect(operation, held=False, wait=wait))
 
 
+_RECIPIENT_NATIVE_REVISIONS = {
+    '59b063610dea19c18b736d3949607712f4c3ad0d8187c9956e5d6019b29d0352': {
+        'dispatch': 'da63ce2fe67723fe9e362cd8eb9c4eed5d69b7267ffffc42e625228c2392cc29',
+        'worker': '47a49c4930cf8a0faf670b6def7326f4f0982de7b8f9b548045899753a0c6482',
+        'reconcile': 'd6b4da1c014f6442e8805b7f82834c356696697490a60908a7fbabccfbd7af2d',
+        'workspace': '9ddb0ad8a1d5d43b54663aab14351fb70b07b13ffd6c76af99016fc6c7d28936',
+        'runner': '2492210a8d43cae9b2e0ebae256f8d37298fc75c0f2c65c3fdbd66a925c6b351',
+    },
+    'c0cb850a62e91822ea5c4bca2904b3782b7b10b9e1ab81de41ed564e29e2f269': {
+        'dispatch': '0885c5a562759eeffdb949b1c2eb9b38e9605abdf7096cfb40c90bbc56ef364f',
+        'worker': 'b6c9c49653e93e2f8d326b614d4837bbf22893b3ee34ffc33c2a608212a41f97',
+        'reconcile': '1c153aa2f8b1729e550ce0918e741f7a803f30e2c2fc13d06ea01c70a213ea1f',
+        'workspace': '8db7d055654335ee3019298f9841cf36470d56d58dacb6f726f6744f3c6cfe48',
+        'runner': '18d16b424192e5e6c8689c7909311fb6bb89197e3603021d981f4a7a5d19e3f7',
+    },
+}
+
+
 def _recipient_native_prologue(orchestration, dispatch, worker, authority):
     """Qualify the native prologue and the reconciliation it relies on."""
     native = orchestration.Orchestrator
@@ -192,9 +210,6 @@ def _recipient_native_prologue(orchestration, dispatch, worker, authority):
     globals_ = getattr(workspace, '__globals__', {})
     result = globals_.get('WorkspaceResult')
     reviewed = (
-        (dispatch, 'da63ce2fe67723fe9e362cd8eb9c4eed5d69b7267ffffc42e625228c2392cc29'),
-        (worker, '47a49c4930cf8a0faf670b6def7326f4f0982de7b8f9b548045899753a0c6482'),
-        (original_reconcile, 'd6b4da1c014f6442e8805b7f82834c356696697490a60908a7fbabccfbd7af2d'),
         (terminal, '7a4d04b5824ea78596adc52a2eb9ada05aa9b05c464fba47fc59c5ba642672e9'),
         (workspace, '647eacc835b9c1b2698c6990cc3168ef35db379a1263f969ea1f02192f80c6be'),
         (result, '336dbd12bfcdc495bf9e7840f6a738ba8a64f88a5a2008c229b2cff5e8fbf9b3'),
@@ -206,9 +221,16 @@ def _recipient_native_prologue(orchestration, dispatch, worker, authority):
         # The same native file also guards retained workspaces at startup
         # and at terminal transitions, outside the running worker.
         source = Path(worker.__code__.co_filename)
-        if (source != Path(orchestration.__file__) or sha256(source.read_bytes()).hexdigest()
-                != '59b063610dea19c18b736d3949607712f4c3ad0d8187c9956e5d6019b29d0352'):
+        revision = _RECIPIENT_NATIVE_REVISIONS.get(sha256(source.read_bytes()).hexdigest())
+        if source != Path(orchestration.__file__) or revision is None:
             return None
+        workspace_source = Path(workspace.__code__.co_filename)
+        if (workspace_source != source.with_name('workspace.py')
+                or sha256(workspace_source.read_bytes()).hexdigest() != revision['workspace']
+                or sha256(source.with_name('runner.py').read_bytes()).hexdigest() != revision['runner']):
+            return None
+        reviewed = ((dispatch, revision['dispatch']), (worker, revision['worker']),
+                    (original_reconcile, revision['reconcile']), *reviewed)
         # getsource(function) unwraps decorators. Review the actual composition
         # shim and verify its closed-over native callable before unwrapping it.
         if (sha256(getsource(reconcile.__code__).encode()).hexdigest()

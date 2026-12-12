@@ -1,0 +1,37 @@
+{
+  "schema": "uif.pinned-native-cleanup-port/1",
+  "upstream": "7cf29df6101706b4348f9194074dc991d51f4fb5",
+  "installed": false,
+  "patch_sha256": "564e9f2f90e0be6573a8e488c9e8e9776e77dac7f79675d8baf26e15a1249323",
+  "files": {
+    "orchestrator.py": {
+      "before_sha256": "59b063610dea19c18b736d3949607712f4c3ad0d8187c9956e5d6019b29d0352",
+      "after_sha256": "c0cb850a62e91822ea5c4bca2904b3782b7b10b9e1ab81de41ed564e29e2f269"
+    },
+    "workspace.py": {
+      "before_sha256": "9ddb0ad8a1d5d43b54663aab14351fb70b07b13ffd6c76af99016fc6c7d28936",
+      "after_sha256": "8db7d055654335ee3019298f9841cf36470d56d58dacb6f726f6744f3c6cfe48"
+    },
+    "runner.py": {
+      "before_sha256": "2492210a8d43cae9b2e0ebae256f8d37298fc75c0f2c65c3fdbd66a925c6b351",
+      "after_sha256": "18d16b424192e5e6c8689c7909311fb6bb89197e3603021d981f4a7a5d19e3f7"
+    }
+  },
+  "native_prologue": {
+    "59b063610dea19c18b736d3949607712f4c3ad0d8187c9956e5d6019b29d0352": {
+      "dispatch": "da63ce2fe67723fe9e362cd8eb9c4eed5d69b7267ffffc42e625228c2392cc29",
+      "worker": "47a49c4930cf8a0faf670b6def7326f4f0982de7b8f9b548045899753a0c6482",
+      "reconcile": "d6b4da1c014f6442e8805b7f82834c356696697490a60908a7fbabccfbd7af2d",
+      "workspace": "9ddb0ad8a1d5d43b54663aab14351fb70b07b13ffd6c76af99016fc6c7d28936",
+      "runner": "2492210a8d43cae9b2e0ebae256f8d37298fc75c0f2c65c3fdbd66a925c6b351"
+    },
+    "c0cb850a62e91822ea5c4bca2904b3782b7b10b9e1ab81de41ed564e29e2f269": {
+      "dispatch": "0885c5a562759eeffdb949b1c2eb9b38e9605abdf7096cfb40c90bbc56ef364f",
+      "worker": "b6c9c49653e93e2f8d326b614d4837bbf22893b3ee34ffc33c2a608212a41f97",
+      "reconcile": "1c153aa2f8b1729e550ce0918e741f7a803f30e2c2fc13d06ea01c70a213ea1f",
+      "workspace": "8db7d055654335ee3019298f9841cf36470d56d58dacb6f726f6744f3c6cfe48",
+      "runner": "18d16b424192e5e6c8689c7909311fb6bb89197e3603021d981f4a7a5d19e3f7"
+    }
+  },
+  "companion_launcher_sha256": "abf0dd80057fe75861c517982c7c815acdc84ac4b6ec556f583c3d024d8cdb2b"
+}
