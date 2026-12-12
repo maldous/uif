@@ -156,6 +156,8 @@ The warrant disposition’s explicit contract lists stop at C20. The 31 later co
 
 ## Open Phase 0 scope decisions and handoff
 
+The [scope review](scope-review.md) gives paired business counterexamples and the explicit C51 handoff for NDR-112 and NDR-128.
+
 - **Organisational representability:** the [128 discovery rows](../01-semantics/qualification/organisational-discovery/discovery-register.json) remain provisional. For Phase 0 use their requirement intent and candidate disposition; do not count them as additional accepted baseline requirements or require historical records as inputs to the greenfield bootstrap. Assess whether each is existing scope, a domain-package candidate, or a genuinely uncovered foundational capability. The existing 30 adversarial scenarios name 54 of the 128 rows; the other 74 are not shown to have named adversarial coverage. Formal witness and entailment are Phase 1 work.
 - **Human-facing projections:** Human-readable explanation is in scope. Decide whether it needs a separate view, whether a seven-layer presentation is optional, and which concepts must be recoverable without loss for an authorised reader. A filtered view may intentionally hide details; it must not be labelled lossless or used to infer that hidden records are absent. Keep broad representability separate from audience-specific disclosure.
 - **Cost versus capacity:** OPS-008 distinguishes capacity/lifetime from economic budget. Where budget matters, establish the intended unit, scope, inclusions and treatment of missing cost measurements before treating a scoped capacity proof as coverage.
