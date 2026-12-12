@@ -456,3 +456,12 @@ release, active systemd invocation and actual process arguments before and
 after readback. Those records come from the real destination installation;
 never translate a Git merge or an incumbent startup receipt into a new
 deployment receipt. A destination that cannot supply them remains unverified.
+
+Before enabling intake, use `render_foo_prelaunch_plan` to compile a
+revision- and path-bound review proposal from the approved scope and verified
+source bundle. The proposal is not an enrolled approval, workspace receipt,
+lease or grant. Keep it outside the approval inbox until the enrolled owner
+independently reviews its exact policy digest. Publish through the existing
+approval inbox and leave the live selection and pause checks unchanged:
+ordinary eligibility and the exact workspace-bound grant must still be
+verified by Control at admission.
