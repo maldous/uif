@@ -155,3 +155,40 @@ Author and terminal authority remain runtime prerequisites. A rendered target is
 not a coupled Control/receiver/engine installation or full-delivery qualification;
 assemble those components under their exact separate manifest and original
 operation before any normal selection.
+
+## Coordinated Native, Control, and admission Publisher changes
+
+The Native installer above is not a combined installer. Its rollback restores
+Native only. The commissioned normal upgrade commits the stopped Native
+selector and drop-in and reports disk/manager observations; its receipt does
+not prove Control, Publisher, or startup. Do not use either result as a
+combined release receipt.
+
+For the existing Foo-local release and its existing owner path, keep one
+operation original and an exact forward and rollback inventory:
+
+| Component | Forward selection | Rollback evidence |
+| --- | --- | --- |
+| Native | Guarded launcher, selector, protected site and exact module closure | Prior bytes, custody and effective selected unit |
+| Control | Enrolled role, protected launcher, pinned site and module closure | Prior bytes, custody, effective drop-ins and enrolled unit |
+| Admission Publisher | Protected entry and site, service and socket, scoped Control access | Prior bytes and custody, or verified absence, plus previous socket selection |
+| Shared configuration | One protected release/configuration pin for all three roles | Prior configuration bytes and custody, or verified absence |
+
+Preserve the authority database, claims, workspace originals and recovery
+journals. They are not rollback payloads. Record the exact current preimage,
+including old socket bindings and active release selection. Stage each new
+member separately before selection. Qualify the same original and every
+rollback member before applying that release. A lost acknowledgment is
+reconciled from that original and actual selected state, not from an attempt
+to run the operation again with a new identity. An unexpected file or socket
+is not safe to replace or remove.
+
+Verify the detached bindings offline. A process running only as the Control
+UID cannot qualify Author settlement: that check also requires the actual
+enrolled Control service PID. Do not override it in a rehearsal. At service
+startup verify the effective selected release on all three roles, Control's
+access to the Publisher socket, and Publisher's authenticated read-only
+access to Control and Native. Check independent Review and the original
+terminal Linear receipt before treating a delivery as complete. Verify the
+first exact claim release and automatic pickup of a distinct waiting issue;
+the two issues are acceptance evidence, not a production allowlist.
