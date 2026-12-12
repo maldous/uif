@@ -15,8 +15,51 @@ from .stokowski_github_publisher_runtime import (
 )
 
 
+def bind_current_foo_check_requirements(*, composition, enrolled, observe_source):
+    """Bind existing required checks to the authenticated current Publish baseline."""
+    import asyncio
+    from .effect_authority import SourcePin
+    from .stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinarySource
+    from .stokowski_native_git_publisher import ProtectedGitPublicationRequest
+    from .stokowski_normal_delivery_native import current_verified_delivery
+
+    fixed = _requirements_source(enrolled)
+    require(callable(observe_source), "foo_normal_publisher_revision_source")
+
+    def verify(request):
+        require(type(request) is ProtectedGitPublicationRequest,
+                "foo_normal_publisher_revision_request")
+        binding = request.binding
+        current = current_verified_delivery(composition, binding.issue_id)
+        require(current is not None, "foo_normal_publisher_revision_original")
+        proof, claim = current
+        source = proof.assignment.source
+        require(type(source) is SourcePin and request.binding == proof.candidate.binding
+                and request.workspace == proof.workspace and claim.project == "UIF"
+                and claim.attempt_id == dict(proof.stage_attempts)["publish"]
+                and (source.repository, source.branch, source.base, source.head)
+                    == (fixed["repository"], fixed["base"], binding.integration_baseline,
+                        binding.integration_baseline),
+                "foo_normal_publisher_revision_scope")
+        observed = observe_source(source)
+        require(type(observed) is CurrentOrdinarySource and observed.source == source
+                and observed.current_develop == source.base
+                and current_verified_delivery(composition, binding.issue_id) == current,
+                "foo_normal_publisher_revision_changed")
+        raw = wire({"schema": fixed["schema"], "repository": fixed["repository"],
+                    "base": fixed["base"], "revision": source.base,
+                    "checks": [{"name": item.name, "app_slug": item.app_slug}
+                               for item in fixed["checks"]]})
+        return UIFCheckRequirementsSource(raw, sha256(raw).hexdigest())
+
+    async def read(request):
+        return await asyncio.to_thread(verify, request)
+
+    return read
+
+
 def bind_foo_enrolled_publisher_profile(*, config, composition, profile_path, profile_sha256,
-                                        read_revision=None):
+                                        read_revision=None, observe_current_source=None):
     """Return the normal Git port and a pre-admission physical custody check."""
     from .stokowski_foo_normal_owner_configuration import FooNormalOwnerConfiguration
 
@@ -28,7 +71,9 @@ def bind_foo_enrolled_publisher_profile(*, config, composition, profile_path, pr
 
     require(type(config) is FooNormalOwnerConfiguration
             and isinstance(profile_path, Path)
-            and (read_revision is None or callable(read_revision)), "foo_normal_publisher_profile")
+            and (read_revision is None or callable(read_revision))
+            and (observe_current_source is None or
+                 read_revision is None and callable(observe_current_source)), "foo_normal_publisher_profile")
     row = protected_record(profile_path)
     require(type(row) is dict and set(row) == {"schema", "installation_sha256", "release_sha256",
             "execution", "identity", "requirements", "native_unit", "native_gid", "custody_endpoint",
@@ -54,6 +99,10 @@ def bind_foo_enrolled_publisher_profile(*, config, composition, profile_path, pr
     raw = wire(row["requirements"])
     source = UIFCheckRequirementsSource(raw, sha256(raw).hexdigest(), read_revision)
     _requirements_source(source)
+    if observe_current_source is not None:
+        from dataclasses import replace
+        source = replace(source, read_revision=bind_current_foo_check_requirements(
+            composition=composition, enrolled=source, observe_source=observe_current_source))
     observe = bind_control_systemd_identity(row["native_unit"])
     publisher = bind_foo_normal_git_publisher(composition=composition, configuration=config,
         execution=execution, identity_path=path(row["identity"]), requirements=source,

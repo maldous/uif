@@ -61,7 +61,7 @@ def bind_configured_normal_launcher(*, profile_path, profile_sha256):
 
     def build_author(*, composition, orchestration, publication):
         port, custody_ready = bind_foo_enrolled_publisher_profile(config=config,composition=composition,
-            profile_path=publisher_path,profile_sha256=publisher_pin)
+            profile_path=publisher_path,profile_sha256=publisher_pin,observe_current_source=source)
         refill = bind_foo_native_source_refill(config=config,composition=composition,
             profile_path=source_path,profile_sha256=source_pin,observe_source=source)
         def review_ready(_):
