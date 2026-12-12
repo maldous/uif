@@ -15,7 +15,7 @@ class SourceOwnerTransport(IsolatedAsyncioTestCase):
     async def test_real_unix_peer_and_exact_release_only(self):
         repository = "maldous/uif"
         install, release = "1"*64, "2"*64
-        witness = ReleasedPublication("UIF", repository, "3"*64, "4"*64)
+        witness = ReleasedPublication("UIF", repository, "3"*64, "4"*64, "a"*40)
         receipt = RefillSourceReceipt(witness.operation,
               SourcePin(repository, "develop", "a"*40, "a"*40, "b"*40), witness.release_sha256)
         identity = ControlProcessIdentity(os.getpid(),"5"*32)
@@ -43,6 +43,10 @@ class SourceOwnerTransport(IsolatedAsyncioTestCase):
                 await owner(server,raw)
             refresh.assert_awaited_once_with(witness)
             observe_native.return_value=identity
+            observe_release.return_value=ReleasedPublication("UIF", repository, "3"*64, "4"*64)
+            with self.assertRaisesRegex(Hold,"source_release"):
+                await owner(server,raw)
+            refresh.assert_awaited_once_with(witness)
             observe.return_value=None
             self.assertIsNone(decode(await owner(server,
                 _request(install,release,"observe",witness.operation)))["receipt"])
@@ -56,7 +60,7 @@ class SourceReleaseReadback(TestCase):
         )
         from unittest.mock import patch
         owner = ControlProcessIdentity(os.getpid(), "5"*32)
-        observed = ReleasedPublication("UIF", "maldous/uif", "3"*64, "4"*64)
+        observed = ReleasedPublication("UIF", "maldous/uif", "3"*64, "4"*64, "a"*40)
         proof = AsyncMock(return_value=observed)
         selected = Mock(return_value=owner)
         ingress = bind_foo_native_source_release_ingress(installation_sha256="1"*64,

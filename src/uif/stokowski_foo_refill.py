@@ -7,6 +7,7 @@ must supply its custody and source refresh; nothing here issues admission.
 
 import asyncio
 from dataclasses import asdict, dataclass
+import re
 from typing import Callable
 
 from .effect_authority import Completion, ReleaseReceipt, SourcePin, pinned_sha, transition_request_sha256
@@ -35,6 +36,15 @@ class ReleasedPublication:
     repository: str
     completion_sha256: str
     release_sha256: str
+    # Optional only to read old in-process fixtures. Normal checkout
+    # authorization requires the exact merge that the deployed probe verified.
+    verified_merge: str | None = None
+
+    def __post_init__(self):
+        if self.verified_merge is not None:
+            require(type(self.verified_merge) is str
+                    and re.fullmatch(r"[0-9a-f]{40}", self.verified_merge) is not None,
+                    "foo_publication_refill_verified_merge")
 
     @property
     def operation(self):
@@ -159,7 +169,8 @@ def bind_publication_release_observer(*, remote, repository, read_retained):
         require(type(released) is ReleaseReceipt and released.request_id == request.request_id
                 and released.request_sha256 == transition_request_sha256(request)
                 and released.completion == completion, "foo_publication_refill_release")
-        return ReleasedPublication(capture["project"], repository, completion_sha256, digest(asdict(released)))
+        return ReleasedPublication(capture["project"], repository, completion_sha256, digest(asdict(released)),
+                                   capture["deployment"]["source_commit"])
 
     return observe
 

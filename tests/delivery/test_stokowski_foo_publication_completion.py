@@ -111,6 +111,7 @@ class PublicationCompletion(unittest.IsolatedAsyncioTestCase):
                                                transition_request_sha256(request), request.completion)
         outcome = await resolve(sha)
         self.assertEqual(outcome.completion_sha256, sha)
+        self.assertEqual(outcome.verified_merge, self.deployment['source_commit'])
         self.assertFalse(hasattr(outcome, 'terminal'))
         with self.assertRaisesRegex(Hold, 'original'):
             await resolve('9' * 64)

@@ -54,6 +54,7 @@ def bind_foo_normal_source_owner(*, installation_sha256, release_sha256, reposit
             require(type(witness) is ReleasedPublication
                     and (witness.project, witness.repository, witness.completion_sha256) ==
                         ("UIF", repository, key)
+                    and witness.verified_merge is not None
                     and pinned_sha(witness.release_sha256) and observe_native() == native,
                     "foo_normal_source_release")
             # This owner journals the refresh and reconciles the exact original.
@@ -139,7 +140,8 @@ def bind_foo_native_source_release_ingress(*, installation_sha256, release_sha25
         observed = asyncio.run(observe_release(key))
         require(observed is None or type(observed) is ReleasedPublication
                 and (observed.project, observed.repository, observed.completion_sha256) ==
-                    ("UIF", "maldous/uif", key) and pinned_sha(observed.release_sha256),
+                    ("UIF", "maldous/uif", key) and observed.verified_merge is not None
+                    and pinned_sha(observed.release_sha256),
                 "foo_normal_source_release_original")
         require(observe_source_owner() == selected, "foo_normal_source_release_owner_changed")
         peer.sendall(wire({"schema": _RELEASE_SCHEMA, "request_sha256": digest(record),
@@ -177,7 +179,8 @@ def bind_foo_source_release_reader(*, endpoint, installation_sha256, release_sha
             return None
         observed = ReleasedPublication(**reply["witness"])
         require((observed.project, observed.repository, observed.completion_sha256) ==
-                ("UIF", "maldous/uif", key) and pinned_sha(observed.release_sha256),
+                ("UIF", "maldous/uif", key) and observed.verified_merge is not None
+                    and pinned_sha(observed.release_sha256),
                 "foo_normal_source_release_original")
         return observed
 
