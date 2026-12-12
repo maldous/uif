@@ -108,3 +108,40 @@ class RetirementCadenceTests(IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Hold, 'retirement'):
             await self.owner.run(asyncio.Event(), event_root=self.root,
                                  reconcile_retirement=True)
+
+
+    async def test_initial_queue_retries_after_boot_on_existing_cadence(self):
+        stop = asyncio.Event()
+        order = []
+        async def retirement(): order.append('retirement')
+        async def first(): order.append('first')
+        async def initial():
+            order.append('initial')
+            if order.count('initial') == 3: stop.set()
+        await asyncio.wait_for(self.owner.run(stop, event_root=self.root, interval=0.001,
+            reconcile_first=first, reconcile_retirement=retirement, reconcile_initial=initial), 1)
+        self.assertEqual(order, ['retirement', 'first', 'initial'] * 3)
+        self.owner.reconcile.assert_not_awaited()
+
+    async def test_retained_release_excludes_initial_queue_but_not_retirement(self):
+        for suffix in ('notice', 'delivered'):
+            locator = self.root / ('b' * 64 + '.' + suffix)
+            locator.touch()
+            stop = asyncio.Event()
+            async def retirement(): stop.set()
+            initial, first = AsyncMock(), AsyncMock()
+            await self.owner.run(stop, event_root=self.root, reconcile_initial=initial,
+                reconcile_first=first, reconcile_retirement=retirement)
+            initial.assert_not_awaited()
+            first.assert_not_awaited()
+            locator.unlink()
+
+    async def test_initial_hold_preserves_cadence_and_cancellation_propagates(self):
+        stop = asyncio.Event()
+        async def initial():
+            stop.set()
+            raise Hold('pending')
+        await self.owner.run(stop, event_root=self.root, interval=0.001, reconcile_initial=initial)
+        with self.assertRaises(asyncio.CancelledError):
+            await self.owner.run(asyncio.Event(), event_root=self.root,
+                reconcile_initial=AsyncMock(side_effect=asyncio.CancelledError()))

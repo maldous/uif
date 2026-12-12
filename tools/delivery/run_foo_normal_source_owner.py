@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import stat
@@ -125,6 +126,56 @@ def bind_first_standing_source(*, config, source_root, approval_root, journal_ro
     return bootstrap
 
 
+
+def bind_initial_standing_queue(*, source_root, journal_root, event_root,
+                                select_standing_source, site, verify_configuration):
+    """Retry paired initial approvals on the real standing source, never bootstrap it."""
+    from dataclasses import asdict
+    from uif.stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinarySource
+
+    def snapshot():
+        verify_configuration()
+        row = protected_record(source_root / 'UIF.json')
+        if (any(re.fullmatch(r'[a-f0-9]{64}\.(notice|delivered)', name)
+                for name in os.listdir(event_root))
+                or row.get('schema') != 'uif.ordinary-standing-source/1'
+                or any(name.endswith(('.publish-intent', '.published'))
+                       for name in os.listdir(journal_root))):
+            return None
+        parse_standing_source(row, 'UIF', SourceAuthority('maldous/uif'))
+        return row
+
+    async def reconcile_initial():
+        row = snapshot()
+        if row is None:
+            return 0
+        # Inbox pairs and already-adopted heads are durable local evidence.
+        # Do not stream the full Native source on idle or completed ticks.
+        pending = False
+        for hint in site.candidates():
+            try:
+                if site.matched_heads(hint) < 2:
+                    pending = True
+                    break
+            except (OSError, ValueError, KeyError, TypeError):
+                # One conflicting/held subject must not starve a later pair.
+                continue
+        if not pending:
+            return 0
+        source = parse_standing_source(row, 'UIF', SourceAuthority('maldous/uif'))
+        current = await select_standing_source('UIF')
+        require(type(current) is CurrentOrdinarySource and current.source == source
+                and current.current_develop == source.base, 'foo_initial_queue_current')
+
+        def verify():
+            require(snapshot() == row, 'foo_initial_queue_changed')
+
+        verify()
+        return await site.reconcile(initial_source=digest(asdict(source)), verify_initial=verify)
+
+    return reconcile_initial
+
+
 def bind_service(config, profile, pin, *, metadata=None, retirement=None):
     require(type(profile) is dict and set(profile) == {"schema", "installation_sha256", "release_sha256",
             "socket", "source_unit", "native_unit", "native_gid", "source_root", "approval_root",
@@ -236,6 +287,9 @@ def bind_service(config, profile, pin, *, metadata=None, retirement=None):
             return
         await site.prelaunch()
 
+    site.reconcile_initial = bind_initial_standing_queue(
+        source_root=roots['source_root'], journal_root=roots['publication_journal'], event_root=paths[3],
+        select_standing_source=select_async, site=site, verify_configuration=verify)
     site.reconcile_first = reconcile_first
     site.reconcile_retirement = None if retirement is None else reconcile_retirement
     return endpoint, owner, receive, site, paths[3]
@@ -306,7 +360,8 @@ def main():
         async def reconcile():
             await site.prelaunch()
             await site.run(asyncio.Event(), event_root=events, reconcile_first=site.reconcile_first,
-                           reconcile_retirement=site.reconcile_retirement)
+                           reconcile_retirement=site.reconcile_retirement,
+                           reconcile_initial=site.reconcile_initial)
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(serve(server))
             tasks.create_task(reconcile())

@@ -90,3 +90,36 @@ class SourceMetadataComposition(IsolatedAsyncioTestCase):
         with self.assertRaises(Hold):
             await self.site.prelaunch()
         self.assertEqual(original,self.files)
+
+
+    async def test_later_paired_approval_on_exact_initial_source_is_adopted(self):
+        approvals = dict(self.files)
+        self.files.clear()
+        self.assertEqual(0, await self.site.prelaunch())
+        self.files.update(approvals)
+        source = self.fixture.approved.checkout.plan.attempt.source
+        verify = Mock()
+        self.assertEqual(1, await self.site.reconcile(
+            initial_source=digest(asdict(source)), verify_initial=verify))
+        self.assertGreaterEqual(verify.call_count, 3)
+        self.observe_release.assert_not_awaited()
+        self.site.outbox.publish.assert_not_called()
+        self.assertEqual(0, await self.site.reconcile(
+            initial_source=digest(asdict(source)), verify_initial=verify))
+
+    async def test_initial_queue_cannot_adopt_another_source(self):
+        original = dict(self.files)
+        self.assertEqual(0, await self.site.reconcile(initial_source='f' * 64, verify_initial=Mock()))
+        self.assertEqual(original, self.files)
+
+    async def test_initial_queue_requires_live_guard_and_never_impersonates_release(self):
+        from uif.handoff_store import Hold
+        for kwargs in ({'initial_source': 'f' * 64}, {'verify_initial': Mock()},
+                       {'terminal': '3' * 64, 'initial_source': 'f' * 64, 'verify_initial': Mock()}):
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(Hold, 'owner_initial'):
+                await self.site.reconcile(**kwargs)
+        original = dict(self.files)
+        with self.assertRaisesRegex(Hold, 'changed'):
+            await self.site.reconcile(initial_source='f' * 64,
+                verify_initial=Mock(side_effect=Hold('changed')))
+        self.assertEqual(original, self.files)
