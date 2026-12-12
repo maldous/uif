@@ -88,3 +88,36 @@ jobs:
           PY
           lake env leanchecker --fresh Foundation
           echo "Foundation fresh kernel replay: PASS"
+      - name: Audit adversarial refinement theorem dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd docs/semantic-authority/00-program/lean
+          sha256sum GovernanceReview.lean
+          lake env lean -DwarningAsError=true GovernanceReview.lean | tee "$RUNNER_TEMP/governance-review.txt"
+          cd ../../01-semantics/qualification/lean
+          sha256sum FoundationReview.lean
+          lake env lean -DwarningAsError=true FoundationReview.lean | tee "$RUNNER_TEMP/foundation-review.txt"
+          python3 - "$RUNNER_TEMP/governance-review.txt" "$RUNNER_TEMP/foundation-review.txt" <<'PY'
+          import re, sys
+          expected = [
+              {'profilePinDoesNotDeterminePopulation','substitutedProfileRejected','exactStatementRequired','wrongStatementRejected','missingDependencyRejected','extraneousDependencyRejected','qualifiedGraphAcyclic','ungroundedLeafRejected','evolutionRequiresPrior','bootstrapCannotDelegate','trustGateNonvacuous','governedRequiresIndependentPrior','governedClaimIsGraphNode'},
+              {'setOrderNotCanonical','setWitnessesConform','scalarSetPermutation','expressionPreservation','derivedExpressionNoninterference','unapprovedInputWithheld','derivedResultPermissionRequired'}
+          ]
+          allowed = {'propext','Quot.sound','Classical.choice'}
+          for path, required in zip(sys.argv[1:], expected):
+              audited = set()
+              for line in open(path):
+                  match = re.search(r"'UIF\.(?:Phase0|Foundation)\.Review\.([^']+)' (does not depend on any axioms|depends on axioms: \[(.*?)\])", line)
+                  if match:
+                      audited.add(match[1])
+                      actual = {x.strip() for x in (match[3] or '').split(',') if x.strip()}
+                      assert actual <= allowed, (match[1], actual - allowed)
+              assert required <= audited, required - audited
+              print("Adversarial theorem axiom audit: PASS", len(required))
+          PY
+          lake env leanchecker --fresh FoundationReview
+          echo "FoundationReview fresh kernel replay: PASS"
+          cd ../../../00-program/lean
+          lake env leanchecker --fresh GovernanceReview
+          echo "GovernanceReview fresh kernel replay: PASS"
