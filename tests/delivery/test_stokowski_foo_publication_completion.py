@@ -135,3 +135,64 @@ class PublicationCompletion(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(recovered.completed(*key))
         self.assertFalse(recovered.completed(key[0], key[1], 'b' * 64))
         self.assertEqual(journal.record(capture, self.proof, attestation), pin)
+
+    async def test_native_retirement_recovers_exact_release_and_never_uses_linear(self):
+        import asyncio
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from uif.effect_authority import ReleaseRequest, ReleaseReceipt, transition_request_sha256
+        from uif.stokowski_foo_publication_completion import FooPublicationCompletionJournal
+        from uif.stokowski_foo_publication_settlement import install_foo_publication_settlement
+
+        capture = await self.observe()
+        root = Path(self.enterContext(TemporaryDirectory()))
+        root.chmod(0o700)
+        journal = FooPublicationCompletionJournal(root)
+        proof = self.proof
+        issue = SimpleNamespace(id=capture['issue_id'], identifier=proof.candidate.binding.issue, state='In Progress')
+        row = {'kind':'worker', 'phase':'transition', 'event':'complete', 'state':'publish',
+               'target':'terminal', 'issue_id':issue.id, 'identifier':issue.identifier, 'run':capture['run'],
+               'scope_sha256':capture['scope_sha256']}
+        attempt = SimpleNamespace(settlement_record=row)
+        owner = SimpleNamespace(project_name='UIF', pool=None, running={issue.id: attempt},
+            _tasks={issue.id: asyncio.current_task()}, claimed={issue.id}, _pending_gates={},
+            _issue_state_runs={issue.id:capture['run']}, _issue_current_state={issue.id:'publish'},
+            _states_for=lambda _: {'publish':SimpleNamespace(publication={'role':'publish'},
+                transitions={'complete':'terminal'}), 'terminal':SimpleNamespace(type='terminal')},
+            _save_settlement=Mock(), _consume_retry=Mock(), _finish_worker_bookkeeping=Mock())
+        previous = AsyncMock()
+        orchestrator = SimpleNamespace(_resume_settlement=previous)
+        retained = {}
+        make_request = lambda completion: ReleaseRequest(proof.control_identity, completion, '9'*64)
+
+        def release(completion):
+            request = make_request(completion)
+            retained['value'] = ReleaseReceipt(request.kind, request.request_id,
+                transition_request_sha256(request), completion)
+            raise OSError("reply lost")
+
+        remote = SimpleNamespace(historical_release_request=make_request,
+            observe_release_in_realm=lambda *_: retained.get('value'), release=Mock(side_effect=release))
+        attest = AsyncMock(return_value={'completion':{'fence':asdict(proof.claim.lease.fence),
+            'accepted':True, 'receipt_sha256':digest(capture)}})
+        notify = AsyncMock()
+        install_foo_publication_settlement(orchestrator,
+            SimpleNamespace(scope=lambda _: capture['scope_sha256']),
+            composition=SimpleNamespace(remote=remote), journal=journal,
+            observe_completion=AsyncMock(return_value=capture), attest_completion=attest,
+            notify_release=notify)
+        with patch('uif.stokowski_foo_publication_settlement.current_verified_delivery',
+                   side_effect=[(proof, proof.claim)]) as live:
+            self.assertFalse(await orchestrator._resume_settlement(owner, issue, attempt))
+            self.assertTrue(await orchestrator._resume_settlement(owner, issue, attempt))
+        self.assertEqual(live.call_count, 1)
+        remote.release.assert_called_once()
+        attest.assert_awaited_once()
+        notify.assert_awaited_once()
+        previous.assert_not_called()
+        self.assertEqual(row['phase'], 'complete')
+        self.assertNotIn('terminal_retired', row)
+        self.assertEqual(issue.state, 'In Progress')
+        self.assertNotIn(issue.id, owner.claimed)

@@ -166,13 +166,18 @@ class FooPublicationCompletionJournal:
             "foo_publication_journal_attestation")
         return capture, proof
 
-    def completed(self, project, issue_id, scope_sha256):
+    def read_formation(self, project, issue_id, scope_sha256):
         name = self._formation(project, issue_id, scope_sha256)
         raw = self._read(name + ".formation", 64)
         if raw is None:
-            return False
-        original = self.read_original(raw.decode("ascii"))
+            return None, None, None
+        pin = pinned_sha(raw.decode("ascii"))
+        original = self.read_original(pin)
         require(original is not None and self._formation(original[0]["project"],
             original[0]["issue_id"], original[0]["scope_sha256"]) == name,
             "foo_publication_journal_formation_changed")
-        return True
+        return pin, *original
+
+    def completed(self, project, issue_id, scope_sha256):
+        pin, _, _ = self.read_formation(project, issue_id, scope_sha256)
+        return pin is not None
