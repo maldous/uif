@@ -309,10 +309,11 @@ def reviewed_polling_inputs(manifest, manifest_sha256, stage):
     directory = os.open(manifest.parent, flags)
     try:
         value = _object(_pinned_input(directory, manifest.name, manifest_sha256, 64 * 1024))
-        if (value.keys() - {'max_concurrent_agents'} != {
+        if (value.keys() - {'max_concurrent_agents', 'project_caps'} != {
                 'schema', 'stage', 'enabled', 'ledger_path', 'baseline_sha256',
                 'roster_sha256', 'ledger_source_sha256', 'prompts'}
                 or 'max_concurrent_agents' in value and type(value['max_concurrent_agents']) is not int
+                or 'project_caps' in value and type(value['project_caps']) is not dict
                 or value['schema'] != POLLING_SCHEMA or value['stage'] != check_normal_stage(stage)
                 or type(value['ledger_path']) is not str or type(value['prompts']) is not dict
                 or len(value['prompts']) > 128 or any(
@@ -332,7 +333,8 @@ def reviewed_polling_inputs(manifest, manifest_sha256, stage):
             finally:
                 os.close(prompt_dir)
         members = render_polling_members(baseline, roster, enabled, prompts,
-                                         max_concurrent_agents=value.get('max_concurrent_agents'))
+                                         max_concurrent_agents=value.get('max_concurrent_agents'),
+                                         project_caps=value.get('project_caps'))
         return {'members': members, 'ledger_source': ledger_source,
                 'ledger_path': value['ledger_path'], 'enabled': enabled}
     finally:

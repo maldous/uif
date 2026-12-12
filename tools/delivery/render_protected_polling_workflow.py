@@ -53,10 +53,13 @@ def render_codex_polling_policy(baseline, workflow):
     return (json.dumps(policy, sort_keys=True, separators=(',', ':'), allow_nan=False).encode(), 0o444)
 
 
-def render_polling_members(baseline, roster, enabled, prompts, *, max_concurrent_agents=None):
+def render_polling_members(baseline, roster, enabled, prompts, *, max_concurrent_agents=None,
+                           project_caps=None):
     """Supply already verified native project blocks, not inferred scopes or roots.
 
     The baseline and roster are strict JSON (the pinned YAML parser accepts it).
+    A pinned project_caps mapping overrides only enabled project limits within
+    the shared pool. Omitting it preserves the original limits.
     No network, discovery, approval, or edits to the installed runtime occur.
     """
     before = _object(baseline)
@@ -72,6 +75,12 @@ def render_polling_members(baseline, roster, enabled, prompts, *, max_concurrent
         if type(max_concurrent_agents) is not int or not 1 <= max_concurrent_agents <= 64:
             raise ValueError('expected reviewed agent capacity within the existing Foo policy ceiling')
         before['agent']['max_concurrent_agents'] = max_concurrent_agents
+    if project_caps is not None:
+        ceiling = before['agent'].get('max_concurrent_agents')
+        if (type(project_caps) is not dict or not project_caps or not project_caps.keys() <= live
+                or type(ceiling) is not int or not 1 <= ceiling <= 64
+                or any(type(cap) is not int or not 1 <= cap <= ceiling for cap in project_caps.values())):
+            raise ValueError('expected enabled project caps within the reviewed shared ceiling')
     projects, slugs, roots = [], set(), set()
     references = set()
 
@@ -117,6 +126,8 @@ def render_polling_members(baseline, roster, enabled, prompts, *, max_concurrent
                     k: v for k, v in row.items() if k != 'paused'}:
                 raise ValueError('changed an existing project binding')
         item = dict(row, paused=name not in live)
+        if project_caps is not None and name in project_caps:
+            item['max_concurrent'] = project_caps[name]
         if 'states' in item:
             states(item['states'])
         referenced(item.get('prompts', {}).get('global_prompt'))

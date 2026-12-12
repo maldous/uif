@@ -330,6 +330,40 @@ def boot():
                 self.cli(self.dir / 'invalid-capacity', self.write_manifest())
         self.assertFalse((self.dir / 'invalid-capacity').exists())
 
+    def test_reviewed_project_cap_changes_only_selected_project_and_launcher_pin(self):
+        for member, pin in [('baseline.json', 'baseline_sha256'), ('roster.json', 'roster_sha256')]:
+            path = self.dir / member
+            data = json.loads(path.read_bytes())
+            row = data['projects'][0] if member == 'baseline.json' else data['OffMenu']
+            row['max_concurrent'] = 1
+            path.write_bytes(workflow.raw(data))
+            self.value[pin] = digest(path.read_bytes())
+        self.value['max_concurrent_agents'] = 64
+        original = self.dir / 'original'
+        old_options = self.write_manifest()
+        self.cli(original, old_options)
+        before = json.loads((original / forward.WORKFLOW_MEMBER).read_bytes())
+        self.assertEqual(before['projects'][0]['max_concurrent'], 1)
+        self.value['project_caps'] = {'OffMenu': 64}
+        options = self.write_manifest()
+        with self.assertRaisesRegex(ValueError, 'digest differs'):
+            self.cli(self.dir / 'stale', old_options)
+        updated = self.dir / 'updated'
+        self.cli(updated, options)
+        raw = (updated / forward.WORKFLOW_MEMBER).read_bytes()
+        before['projects'][0]['max_concurrent'] = 64
+        self.assertEqual(json.loads(raw), before)
+        self.assertIn(digest(raw).encode(), (updated / 'launch.py').read_bytes())
+
+    def test_project_caps_require_enabled_names_and_the_reviewed_shared_ceiling(self):
+        target = self.dir / 'invalid-caps'
+        for caps in (None, [], {}, {'Unknown': 1}, {'NewProject': 1}, {'UIF': 7},
+                     {'UIF': True}, {'UIF': 0}, {'UIF': -1}, {'UIF': '1'}, {'UIF': 2.5}):
+            self.value['project_caps'] = caps
+            with self.subTest(caps=caps), self.assertRaises(ValueError):
+                self.cli(target, self.write_manifest())
+            self.assertFalse(target.exists())
+
     def test_production_selection_path_is_not_a_detached_output(self):
         with self.assertRaisesRegex(ValueError, 'private detached output parent'):
             self.cli(workflow.STAGE, self.options)
