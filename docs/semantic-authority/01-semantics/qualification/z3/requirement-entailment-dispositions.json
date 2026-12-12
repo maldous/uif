@@ -1,0 +1,1431 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "priorWarrantBlob": "ddd4d70b3347b00471e359a6dbc081065c78e13d",
+  "executionSummaryBlob": "2a0449865ba18603f10c22f5f5d3b06725167ef9",
+  "signatureManifestBlob": "aa957efce1c9ba1a70d836f8ad42cb351e674d40",
+  "scope": "Requirement-specific parent proof dispositions and actual scoped references; no parent claim represented as discharged. E36:T08, not E37:T08, is exact reference constructor distinction; E37/38 queries bind explicit restricted profile. Existing earlier evidence retained.",
+  "requirements": [
+    {
+      "id": "SEM-001",
+      "parentPredicate": "Every record revision has stable logical identity, exact edition and declaring namespace; locators never substitute for identity.",
+      "negativeObligation": "Two distinct revisions of the same logical subject must not collapse; one logical identity cannot be independently assigned two meanings.",
+      "normativeContracts": [
+        "C01",
+        "C02"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Exact distinct revision constructors are preserved by selected history/value representation.",
+        "evidence": [
+          "E36:T08",
+          "E35:Q16"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "General namespace, kind, logical identity, revision edition and declaration uniqueness, locator independence.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "SEM-002",
+      "parentPredicate": "Feature domains, applicability and both bounds are expressible; reference values identify their exact permitted type.",
+      "negativeObligation": "An absent mandatory attribute or out-of-domain value is rejected, not coerced.",
+      "normativeContracts": [
+        "C03",
+        "C04",
+        "C05"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Recursive structural conformance and known witnesses; semantic duplicate keys rejected.",
+        "evidence": [
+          "E36:T01–T06",
+          "E37:N05–N09"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Full TypeDefinition constraints, inherited applicability, exact feature bounds and all reference target kinds.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "SEM-003",
+      "parentPredicate": "Relation identity, role identity, participant type and order are preserved jointly.",
+      "negativeObligation": "Distinct ternary tuples with identical pairwise projections must remain distinct.",
+      "normativeContracts": [
+        "C05",
+        "C06",
+        "C20"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Ordered tuple/constructor arguments can be preserved under exact representation.",
+        "evidence": [
+          "E39:constructor-isomorphism"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Actual n-ary role binding relation, participant typing and relation identity.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "SEM-004",
+      "parentPredicate": "Definition, assertion and observation are separately typed; provenance and contextual pinning prevent conflation.",
+      "negativeObligation": "A claim about a subject cannot by itself redefine the subject or constitute a measured observation.",
+      "normativeContracts": [
+        "C01",
+        "C06",
+        "C15"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "An independent exact observation is necessary in the selected acceptance profile.",
+        "evidence": [
+          "E36:A06–A07",
+          "E38:J01"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Definition/assertion/observation distinction, typed claim semantics and contextual provenance across all records.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "SEM-005",
+      "parentPredicate": "Absence, unknown, contradiction, invalid and inapplicability are separate; only supported uncontradicted truth can qualify.",
+      "negativeObligation": "No evidence does not become false; conflicting support does not qualify.",
+      "normativeContracts": [
+        "C03",
+        "C18"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Nonknown tags cannot be treated as scalar known values; conflicting assessment blocks acceptance.",
+        "evidence": [
+          "E36:T10",
+          "E35:Q03"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Complete four-valued support and all status/operator signatures including incomplete evaluation.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "SEM-006",
+      "parentPredicate": "Package imports pin exact editions and compatibility/extension boundaries are explicit.",
+      "negativeObligation": "An extension may not change a prior term's meaning without qualified migration.",
+      "normativeContracts": [
+        "C01",
+        "C14",
+        "C16"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Package imports, acyclicity, exact revision and migration qualification.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "SEM-007",
+      "parentPredicate": "Inputs, interpretation and package editions can be pinned; deterministic compilation requires same canonical output for equivalent inputs.",
+      "negativeObligation": "Equivalent input permutations must not change canonical identity; differing pinned inputs must be distinguished.",
+      "normativeContracts": [
+        "C01",
+        "C02",
+        "C12"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Exact finite structural term projection has both inverse laws.",
+        "evidence": [
+          "E39:constructor-isomorphism"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Deterministic compilation, canonical extensional ordering, exact package/profile input semantics.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "SEM-008",
+      "parentPredicate": "Rules have typed interpretation, finite input/completeness scope, stratum and budget; inference is not mutation.",
+      "negativeObligation": "An incomplete dataset cannot justify negation by absence; cyclic unsupported conclusions must not qualify.",
+      "normativeContracts": [
+        "C08",
+        "C18"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Typed AST, complete variable/rule binding, monotone fixed point and stratum/budget semantics in the common SMT model.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "SEM-009",
+      "parentPredicate": "Completeness is a scoped, time-bound attestation with explicit coverage and evidence.",
+      "negativeObligation": "Omitting a known conflicting assessment cannot turn a closed population into a pass.",
+      "normativeContracts": [
+        "C08",
+        "C17"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Mismatch of trusted/submitted keys and ineligible observation block selected coverage.",
+        "evidence": [
+          "E36:A02–A07"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Complete observation/assessment journals, supersession and independent authentication of selector/population.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "SEM-010",
+      "parentPredicate": "Exact revision membership and context survive later changes or retirement.",
+      "negativeObligation": "A historical reference cannot resolve silently to the latest revision.",
+      "normativeContracts": [
+        "C02",
+        "C15",
+        "C20"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Independent temporal cutoffs, no resurrection in two-revision fixture, exact revision preservation.",
+        "evidence": [
+          "E35:Q05–Q08,Q16",
+          "E36:T08"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Arbitrary historical revisions, immutable retention, complete typed logical/exact resolution and contexts.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "MUT-001",
+      "parentPredicate": "A transformation declares subject type, source, target, action and intended effect independently of a particular execution.",
+      "negativeObligation": "An undefined transformation cannot authorise a write.",
+      "normativeContracts": [
+        "C08",
+        "C10"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Transformation/intent declaration and source/target/action preconditions over actual selection.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "MUT-002",
+      "parentPredicate": "Preconditions, invariants and outcomes are explicit; state dimension membership constrains transitions.",
+      "negativeObligation": "A transition to a state in another dimension or a change violating an invariant cannot commit.",
+      "normativeContracts": [
+        "C07",
+        "C10",
+        "C19"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "State machine dimensions, transition and invariant-preserving commit.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "MUT-003",
+      "parentPredicate": "After bootstrap an admission must bind prior authority, exact profile, independent assessor and trust root; seed scope is bounded.",
+      "negativeObligation": "A candidate grant or broadening of a seed grant cannot confer admission authority.",
+      "normativeContracts": [
+        "C08",
+        "C13",
+        "C17"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Pinned root and matching manifest, valid chain and prior/seed distinction in selected profile.",
+        "evidence": [
+          "E35:Q09–Q10",
+          "E38:H01–H04,H14,H19,J01"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Exact admission profile/assessment independence binding, complete seed restrictions and all issuance conditions.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "MUT-004",
+      "parentPredicate": "Mutation has expected baseline, protected read sets/predicates, write intent, fencing and exact authority.",
+      "negativeObligation": "Concurrent stale or unauthorised write sets cannot both be admitted where they conflict.",
+      "normativeContracts": [
+        "C10",
+        "C11"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Wrong actor or scope cannot exercise the selected admission right.",
+        "evidence": [
+          "E38:H15–H16,J02"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Actual atomic write/read predicate validation, stale revision and fencing semantics.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "MUT-005",
+      "parentPredicate": "Receipt identifies attempt, commit disposition, before/after baseline, admitted revisions and detached integrity.",
+      "negativeObligation": "A rejected or unsettled operation cannot manufacture a successful commit receipt.",
+      "normativeContracts": [
+        "C02",
+        "C10"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Attempt/receipt, commit dispositions, exact before/after and detached integrity.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "MUT-006",
+      "parentPredicate": "Semantic commitment and external effect outcome are distinct and independently recorded.",
+      "negativeObligation": "An unknown external effect cannot be equated with a successful semantic commit.",
+      "normativeContracts": [
+        "C10"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Independent semantic commitment and external-effect state machine.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "MUT-007",
+      "parentPredicate": "Recovery retains original operation/attempt, bounded retry policy, compensation link and known accepted baseline.",
+      "negativeObligation": "Uncertain effect cannot be retried as if absent; compensation does not erase original outcome.",
+      "normativeContracts": [
+        "C10",
+        "C13"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Recovery, unsettled effect reconciliation, retry and compensation relation.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "MUT-008",
+      "parentPredicate": "No candidate chooses its own profile, trust root or authority; bootstrap exception is fixed outside the candidate.",
+      "negativeObligation": "Candidate-selected profile or delegated bootstrap authority is rejected.",
+      "normativeContracts": [
+        "C13",
+        "C17"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Trusted root and grant manifest match independently selected inputs in the model.",
+        "evidence": [
+          "E35:Q09–Q10",
+          "E38:H14,H19"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Independently authenticated seed/profile population and full bootstrap nondelegability constraints.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "WR-001",
+      "parentPredicate": "A reconstruction pins baseline, environment profile, entrypoint and complete input set.",
+      "negativeObligation": "A required tool or configuration absent from the closed input set blocks acceptance.",
+      "normativeContracts": [
+        "C12",
+        "C13"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Closed reconstruction manifest and complete required tools/configuration; actual reconstruction evidence later.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "WR-002",
+      "parentPredicate": "Transitive mandatory artifact dependencies must be covered without undeclared deployed state.",
+      "negativeObligation": "A hidden pre-existing deployment dependency cannot count as a complete bootstrap.",
+      "normativeContracts": [
+        "C12"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Transitive artifact dependency closure and no hidden deployed state.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "WR-003",
+      "parentPredicate": "Artifacts have immutable digest and exact dependency references; locators are not authority.",
+      "negativeObligation": "Changed content at same locator is not the same pinned artifact.",
+      "normativeContracts": [
+        "C02",
+        "C12",
+        "C20"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Exact octet identity, algorithm-qualified fingerprints, dependency pins and locator independence.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "WR-004",
+      "parentPredicate": "Environment and scope have explicit isolation and applicable cross-scope access contracts.",
+      "negativeObligation": "Scope overlap or containment alone does not permit access.",
+      "normativeContracts": [
+        "C04",
+        "C12",
+        "C20"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Scope mismatch prevents selected grant exercise/release.",
+        "evidence": [
+          "E38:H16,L02"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Full environment isolation and cross-scope access contracts; actual deployment isolation evidence later.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "WR-005",
+      "parentPredicate": "Data policies and authority express approved data use without storing raw secret values.",
+      "negativeObligation": "A synthetic environment cannot be qualified with disallowed production data or secret contents.",
+      "normativeContracts": [
+        "C08",
+        "C12"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Observer release depends on pinned profile; unreleased facets constant in synthetic interface.",
+        "evidence": [
+          "E36:D01–D10",
+          "E38:L01–L06",
+          "E39:closure"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Complete data sensitivity/approved environment-use rules, secret handling, actual information-flow dependency entailment.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "WR-006",
+      "parentPredicate": "Adapter capabilities and implementation mappings are explicit and provider-neutral.",
+      "negativeObligation": "A second conforming implementation must not require redefining the kernel.",
+      "normativeContracts": [
+        "C12",
+        "C16"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Provider-neutral capability/profile mapping and multiple implementation interpretation.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "WR-007",
+      "parentPredicate": "Fidelity requires exact profile, preserved properties, deviations and applicable evidence.",
+      "negativeObligation": "A label or integrity alone cannot qualify fidelity.",
+      "normativeContracts": [
+        "C09",
+        "C12",
+        "C17"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Exact observation fit required; stale or substituted evidence fails in profile.",
+        "evidence": [
+          "E36:A04–A07"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Exact fidelity preserved properties/deviation predicates and all evidence requirements.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "WR-008",
+      "parentPredicate": "Lease and capacity contract allows finite allocation and teardown without assuming a permanent worker.",
+      "negativeObligation": "Overlapping allocations beyond capacity or unbounded resource retention do not qualify.",
+      "normativeContracts": [
+        "C11",
+        "C12"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Expired authority cannot exercise.",
+        "evidence": [
+          "E38:H13"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Lease resource allocation/capacity conservation, finite teardown and zero standby semantics.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "WR-009",
+      "parentPredicate": "Teardown and historical retention are independently represented; evidence remains exact and verifiable.",
+      "negativeObligation": "Deleting an artifact must not silently leave a retained reference unresolved.",
+      "normativeContracts": [
+        "C09",
+        "C12",
+        "C20"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Exact selected history and structural values representable without loss.",
+        "evidence": [
+          "E35:Q16",
+          "E39:constructor-isomorphism"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Actual teardown/retention and reference existence/verification invariants.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "WR-010",
+      "parentPredicate": "UIF's own baseline can be the subject of reconstruction, acceptance and recovery without prior deployment.",
+      "negativeObligation": "A candidate cannot rely on its own unadmitted execution authority to bootstrap itself.",
+      "normativeContracts": [
+        "C02",
+        "C12",
+        "C13"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Seed/prior separation and pinned authority in restricted profile.",
+        "evidence": [
+          "E35:Q09–Q10",
+          "E38:H14,H19"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "UIF self-reconstruction, closed manifest, recovery and full bootstrap semantics.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "DEL-001",
+      "parentPredicate": "A derived obligation retains typed origin, target, baseline and stable key.",
+      "negativeObligation": "Duplicate or untraceable work cannot satisfy distinct normative obligations.",
+      "normativeContracts": [
+        "C08",
+        "C09",
+        "C14"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Typed origin, stable obligation key, exact baseline and distinct normative identity.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "DEL-002",
+      "parentPredicate": "Criteria are typed predicates, owned by obligation and optionally exact reusable specification; procedure and applicability pinned.",
+      "negativeObligation": "A missing or incorrectly instantiated mandatory criterion prevents qualification.",
+      "normativeContracts": [
+        "C09",
+        "C17"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Exact criterion key population and observation required in profile.",
+        "evidence": [
+          "E36:A02,A03,A06,A08"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Actual CriterionSpecification instantiation, obligation ownership and applicability, procedure binding.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "DEL-003",
+      "parentPredicate": "Stable external projection key is scoped by exact target system and source revision; external ID may be initially absent.",
+      "negativeObligation": "Two unrelated sources cannot resolve to one external work identity by collision.",
+      "normativeContracts": [
+        "C14"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Different exact revision constructors remain distinct.",
+        "evidence": [
+          "E36:T08",
+          "E39:constructor-isomorphism"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Actual target-system/source scope projection keys and external allocation semantics.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "DEL-004",
+      "parentPredicate": "Logical operation idempotency and projection uniqueness retain input identity.",
+      "negativeObligation": "Same operation key with changed input is a conflict, not replay success.",
+      "normativeContracts": [
+        "C10",
+        "C14"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Logical operation idempotency and exact fingerprint/replay semantics.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "DEL-005",
+      "parentPredicate": "Evidence reuse requires exact applicable context, baseline, criterion, time, integrity and qualified determination.",
+      "negativeObligation": "A stale or conflicting result cannot be credited merely because its work item is closed.",
+      "normativeContracts": [
+        "C09",
+        "C17",
+        "C18"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Stale, wrong-key, conflicting observations cannot support passing criterion in profile.",
+        "evidence": [
+          "E36:A04–A08",
+          "E35:Q17"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "All evidence applicability/verification determinations, exact baseline, provenance and cryptographic binding.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "DEL-006",
+      "parentPredicate": "Delivery baseline selects exact source editions and artifacts independently of mutable branch names.",
+      "negativeObligation": "Branch head movement cannot change the subject of previous qualification.",
+      "normativeContracts": [
+        "C02",
+        "C12",
+        "C14"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Exact revision identity is not collapsed by selected representation.",
+        "evidence": [
+          "E35:Q16",
+          "E36:T08"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Actual immutable branch/source package/artifact selection and digest policy.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "DEL-007",
+      "parentPredicate": "Promotion is a new exact candidate admission under trusted prior authority, except the initial seed case.",
+      "negativeObligation": "Successful work without valid admission cannot promote candidate authority.",
+      "normativeContracts": [
+        "C13",
+        "C17"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Exact admission entails selected authority, nonempty evidence and coverage.",
+        "evidence": [
+          "E35:Q09",
+          "E38:H14,H19,J01"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Full promotion/accepted baseline relation, profile selection and independent authority across evolution.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "DEL-008",
+      "parentPredicate": "Execution harness has declared capability, transformation, logical operation and observation contracts; no provider grants inherent authority.",
+      "negativeObligation": "A harness capability does not grant permission to mutate or publish.",
+      "normativeContracts": [
+        "C10",
+        "C12",
+        "C16"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Capability/transform/logical operation interpretation and its distinction from grant authority.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "GOV-001",
+      "parentPredicate": "Assurance controls, requirements, specifications and admission claims are first-class typed subjects.",
+      "negativeObligation": "An applicable control cannot be omitted because no evidence was submitted.",
+      "normativeContracts": [
+        "C09",
+        "C16",
+        "C17"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Required and offered populations are independently represented and equality mandatory in profile.",
+        "evidence": [
+          "E36:A02–A03,A08"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "All first-class control/claim/specification records and independently selected applicable population.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "GOV-002",
+      "parentPredicate": "Control-origin relationship preserves traceable obligations and qualification specifications.",
+      "negativeObligation": "An unrelated criterion cannot substitute for a control's required condition.",
+      "normativeContracts": [
+        "C09",
+        "C17"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Wrong exact criterion key cannot establish pass.",
+        "evidence": [
+          "E36:A06–A08"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Actual typed control-origin-obligation-specification relation and qualified control-specific warrant.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "GOV-003",
+      "parentPredicate": "Evidence has provenance, executor, exact baseline, digest, validity and independent verification.",
+      "negativeObligation": "An artifact signature alone does not prove the evidence fits the required claim.",
+      "normativeContracts": [
+        "C02",
+        "C09",
+        "C15"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Verification flag alone is insufficient; exact key, time and consistent observation required.",
+        "evidence": [
+          "E36:A04–A07"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Actual provenance/executor/baseline/digest/signature procedure and independently observed verification.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "GOV-004",
+      "parentPredicate": "Admission requires independently fixed claims, nonempty applicable criteria, effective assessments, justified warrant and complete coverage.",
+      "negativeObligation": "Missing, expired, conflicting or circular support cannot qualify.",
+      "normativeContracts": [
+        "C09",
+        "C13",
+        "C17",
+        "C18"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Nonempty exact population, matching applicable passing observations and competent authority required.",
+        "evidence": [
+          "E36:A01–A08,J01",
+          "E38:J01–J02"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Complete assessment/control population, qualified warrants and noncircular justification graph, independent trust.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "GOV-005",
+      "parentPredicate": "Migration or changed baseline requires applicability review and requalification of affected criteria; old evidence retained.",
+      "negativeObligation": "A new baseline cannot silently inherit evidence qualified only for an old baseline.",
+      "normativeContracts": [
+        "C09",
+        "C14",
+        "C15",
+        "C18"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Later-recorded or different-key evidence cannot be used in profile.",
+        "evidence": [
+          "E36:A04–A06"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Actual baseline migration, change impact and requalification of all affected criteria.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "GOV-006",
+      "parentPredicate": "Isolated qualification replica has explicit isolation, scoped authority and fidelity preservation/deviation conditions.",
+      "negativeObligation": "An isolated replica with inadequate representation or absent authority cannot qualify.",
+      "normativeContracts": [
+        "C08",
+        "C12"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Selected authority cannot exercise outside exact partition.",
+        "evidence": [
+          "E38:H16,L02"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Isolation and fidelity semantics, exact permitted replica and independent observation.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "GOV-007",
+      "parentPredicate": "Non-applicability and exception are distinct; exclusion needs evidence and authority, residual failure remains recorded.",
+      "negativeObligation": "Applicable failure cannot be relabelled non-applicable to make an admission pass.",
+      "normativeContracts": [
+        "C09",
+        "C17",
+        "C18"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Applicable exclusion cannot establish complete passing coverage.",
+        "evidence": [
+          "E36:A03"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Full nonapplicability evidence, exception authority, residual risk and failure preservation.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "GOV-008",
+      "parentPredicate": "Governance artifacts are subject to the same baseline and acceptance mechanism as other realisations.",
+      "negativeObligation": "A governance package cannot approve itself merely because it defines an admission policy.",
+      "normativeContracts": [
+        "C13",
+        "C16",
+        "C17"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Admission requires independently selected prior/seed trust and exact grant record.",
+        "evidence": [
+          "E35:Q09–Q10",
+          "E38:H14,H19"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Governance package self-reference, common baseline acceptance and trusted profile selection.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "OPS-001",
+      "parentPredicate": "Observations pin measured property, subject, observer, context, time and baseline; independence can be required.",
+      "negativeObligation": "A desired state or inferred claim cannot replace an independently required observation.",
+      "normativeContracts": [
+        "C09",
+        "C15"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Exact observation key, time, verification and independence necessary in profile.",
+        "evidence": [
+          "E36:A04–A07",
+          "E38:J01"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Full measured property, observer/procedure/context/baseline and independent provenance.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "OPS-002",
+      "parentPredicate": "A gap distinguishes missing information, drift and missing capability and ties them to expected predicates and observations.",
+      "negativeObligation": "Unknown observed state cannot be classified as established drift or missing capability.",
+      "normativeContracts": [
+        "C07",
+        "C12",
+        "C15",
+        "C16"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Model gap classification and capability/drift/unknown semantics from complete observed predicates.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "OPS-003",
+      "parentPredicate": "Remediation is an authorised transformation responding to a scoped obligation and bounded by conditions.",
+      "negativeObligation": "An out-of-scope change cannot be admitted even when the outcome is desirable.",
+      "normativeContracts": [
+        "C08",
+        "C10",
+        "C20"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Wrong actor or partition cannot exercise selected admission right.",
+        "evidence": [
+          "E38:H15–H16,J02"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Actual scoped remediation transformation, obligations, conditions and atomic write semantics.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "OPS-004",
+      "parentPredicate": "Exceptions have explicit subject, authority, rationale and validity; closure does not erase noncompliance.",
+      "negativeObligation": "Expired or out-of-scope exception cannot stand in for a valid pass.",
+      "normativeContracts": [
+        "C09",
+        "C15",
+        "C17"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Applicable exclusion cannot pass, expired grant cannot exercise.",
+        "evidence": [
+          "E36:A03",
+          "E38:H13"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Exact exception validity/subject/rationale/authority and retained noncompliance.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "OPS-005",
+      "parentPredicate": "Trust anchor is independently selected and recovery pins accepted baseline, manifest and qualification criteria.",
+      "negativeObligation": "Restoration from corrupted or unqualified inputs must not establish trusted authority.",
+      "normativeContracts": [
+        "C02",
+        "C13"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Chain root and each supplied grant record match external pins.",
+        "evidence": [
+          "E38:H14,H19"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Full recovery, accepted baseline and complete manifest integrity.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "OPS-006",
+      "parentPredicate": "Provider/adapter capability explicitly declares input/output and conditions, with implementation binding and mapped properties.",
+      "negativeObligation": "A provider that cannot preserve required properties cannot be considered interchangeable.",
+      "normativeContracts": [
+        "C12",
+        "C16"
+      ],
+      "proof": {
+        "scope": "OPEN — no new scoped proof",
+        "scopedClaim": null,
+        "evidence": [],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Exact capability I/O and preservation/reflection of mapped implementation semantics.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "OPS-007",
+      "parentPredicate": "Delegation pins parent and child grant, actor, validity, subset restrictions and revocation.",
+      "negativeObligation": "A nondelegable or revoked grant cannot authorise a derived grant.",
+      "normativeContracts": [
+        "C08",
+        "C13",
+        "C20"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Within finite action/partition profile, recursive chain requires exact manifest, issuance actor, subset, validity and bitemporal revocation.",
+        "evidence": [
+          "E38:H01–H19"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Arbitrary action/scope algebra, conditions, exact authority revisions and complete independently authenticated revocation/issuance populations.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    },
+    {
+      "id": "OPS-008",
+      "parentPredicate": "Resource policies can express capacity and lifetime, with explicit units and scoped lease quantities; economic budgets require explicit value domain and contract.",
+      "negativeObligation": "Overcapacity or expired lifetime must fail; cost budget needs a qualified measurement and constraint, not a provider label.",
+      "normativeContracts": [
+        "C03",
+        "C11",
+        "C12"
+      ],
+      "proof": {
+        "scope": "PARTIAL — scoped SMT or checked representation evidence",
+        "scopedClaim": "Expired authority cannot exercise selected action.",
+        "evidence": [
+          "E38:H13"
+        ],
+        "parentPremises": "Complete jointly interpreted normative contracts, independent scope/selection and exact mandatory decomposition, with SAT premise witness.",
+        "parentCounterexampleQuery": "SAT(qualified theory AND established assumptions AND complete mandatory decomposition AND NOT exact parent predicate); must be UNSAT under the exact claimed scope.",
+        "untranslatedOrUnproved": "Resource capacity/lease/lifetime, dimensions and economic budget measurement.",
+        "parentDisposition": "OPEN — no full parent entailment established"
+      }
+    }
+  ],
+  "contracts": [
+    {
+      "id": "C01",
+      "normativeText": "One canonical logical identity and declaring namespace/package per declaration. Exact import revisions. Alias uniqueness within resolution scope. Finite recursive type declarations allowed; cyclic import resolution is not.",
+      "relatedNewEvidence": "E35:Q16",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C02",
+      "normativeText": "BootstrapSeed explicitly selects initial identity, scope, primitive interpretation and trust outside candidate recursion. Preassigned stable and revision identifiers, not recursive content hashes. Ordinary records use envelope; envelope, revision descriptor, primitive/composite values, typed references, expression nodes and seed exempt. Detached attestations and acceptance are not hashed into the subject. Derived fields and transaction backlinks excluded from subject payload digest. Candidate baseline selection precedes admission. Baseline.selectionDigest commits all exact package pins and normalized membership entries including selected revision payload digests. Root selection record, its membership descriptors and detached assessment/acceptance overlays cannot be members of that very selection; historical baseline descriptors may be selected if acyclic. Profile populationManifest similarly binds child claim and spec pins; seed/prior authority pins both manifests. Preassigned references, detached hashes and explicit acyclic selection dependency prevent self-digest cycles. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": "E38:H14,H19",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C03",
+      "normativeText": "Tagged values: known carries typed payload; non-known cannot be used as value. Domain sort determines required type, enum or collection components. Defaults only on applicable omitted initial features. Record attributes keyed by exact feature identity; no duplicate keys. Reference-valued features require ReferenceContract. Enum scalar holds one code; sets of codes explicit. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": "E36:T01–T10; E37:N01–N09",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C04",
+      "normativeText": "Authoritative reference per declared field or role: forward/inverse bounds, target type, ownership, reference mode, scope, applicability, time and deletion. Default exact revision; logical requires explicit baseline/time. External qualified references distinct from URI locators. Owned child exactly one owner across union; inverse derived; no implicit cascade. Scope association does not itself grant access.",
+      "relatedNewEvidence": "E35:Q08; E38:H16",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C05",
+      "normativeText": "Finite nonnegative bounds or explicit unbounded; distinct-count unit, grouping, applicable zero-edge anchors and all affected half-open segments checked. Per-relation role bounds separate from cross-instance participation. Parent minima/invariants not weakened without authorised migration.",
+      "relatedNewEvidence": "E40:declaration signature only",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C06",
+      "normativeText": "N-ary tuple identity and role correlation preserved; role belongs to relation type; participant conforms; ordered positions unique. Binary/n-ary core requires at least two roles and at least two bindings; nullable positions only where declared. Nullary/unary propositions independent of realised relation. Predicate argument order/arity/domain and qualifiers declared; assertion not mutation.",
+      "relatedNewEvidence": "E39:representation theorem only",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C07",
+      "normativeText": "One effective state per applicable dimension and subject/machine/context/view/baseline/valid segment. Observed view requires observation instant. Initial and transition endpoints in same dimension. Effective lifecycle dispositions distinct; health and progress independent, shared resource capacity separate from allocation status.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C08",
+      "normativeText": "Finite typed expressions, bound variables, explicit domains and no coercion. Rules derive claims, never mutate; negative absence inference requires completeness; stratified finite evaluation. Policy rule only permit/deny when condition established true. Nonempty applicable permit set, no indeterminate permission. Core denyOverrides; alternative combining policy explicit. Grant issuer, action, scope, conditions, interval, delegation subset and revocation apply. Rules use explicit finite VariableRange list and EvaluationFrame; no undeclared free variables or implicit global facts. C31–C40 are normative refinements and govern conflicting earlier general wording.",
+      "relatedNewEvidence": "E38:H01–H19",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C09",
+      "normativeText": "Passing assessment requires verified applicable current sufficient evidence, exact criterion/candidate/context, established independence and authority and no conflict. C17/C18 define complete mandatory population and effective assessment selection. Unknown/notAssessed may lack evidence; justified non-applicability separate. Work completion, satisfaction, closure independent. Exceptions preserve noncompliance; not pass. No vacuous satisfied result. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": "E36:A01–A08",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C10",
+      "normativeText": "Operation key unique in actor/scope/action; input digest mismatch conflict. Bounded retry policy; reconcile uncertain effects before retry. Positive unique attempt ordinal; settled exactly one receipt. Protect revision and predicate reads including phantom cardinality changes; atomic candidate validation. Rejected commit leaves authority unchanged; committed requires before/after pins, instant, admitted revisions. External effects and semantic commit separate; compensation separate linked operation. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C11",
+      "normativeText": "Exclusive allocation domains reject overlapping valid grants; divisible capacity sums compatible positive quantities on every affected segment. Fencing monotonic per domain. Expired/revoked/released grants cannot exercise new authority; expiry is not destructive action.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C12",
+      "normativeText": "Realisation binds exact artifacts to intent, baseline and criteria. Bootstrap manifest entrypoint and mandatory transitive inputs pinned, including tooling/configuration; finite dependency closure. Isolation, permitted data, retention and teardown predicates; no raw secret values. Provider capabilities declared. Fidelity labels not evidence; preserved properties and deviations assessed against criterion.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C13",
+      "normativeText": "Initial admission only under explicitly selected external BootstrapSeed and materialised matching bounded author grant, pinned profile and candidate. No prior baseline or independent initial reviewer; grant nondelegable, fixed scope/actions/time. Assessment, warrant, exclusion and attestation require that same grant or narrower seed-bound permission. Evolution requires prior admitted baseline, prior-authority grant, candidate-independent assessment, no seed bypass. Candidate/evidence overlay cannot authorise itself or change trusted profile. Recovery uses known accepted baseline and pinned manifest, verifies integrity and reconciles unsettled effects. C31–C40 are normative refinements and govern conflicting earlier general wording.",
+      "relatedNewEvidence": "E35:Q09–Q10; E38:J01",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C14",
+      "normativeText": "Projection stable key unique per target system/scope/source identity; external object absent until allocated; source revision matches source reference. External workflow status cannot override satisfaction. Migration exact source/target, affected meaning, explicit compatibility/loss and requalification; unknown compatibility not automatic acceptance.",
+      "relatedNewEvidence": "E39:constructor representation only",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C15",
+      "normativeText": "Record, observation, occurrence, valid, commit and admission instants distinct. Half-open valid time; retroactive/future change checks all affected segments. Historical resolution retained. Unknown not false; invalid not unknown; opposing support retained as conflict. Status labels interpreted within declared dimension. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": "E35:Q05–Q07; E38:H07–H13",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C16",
+      "normativeText": "Core semantics, assurance, provenance, execution and realisation profiles have distinct owning packages. Provider and enterprise business/application/data/topology/control/risk types are domain extensions. New types use existing type, feature, relation and constraint contracts; no provider-specific primitive or storage choice.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C17",
+      "normativeText": "Trusted profile resolves exact required claim population independently of submitted evidence; population includes approved applicable normative requirements from prior authority or explicit seed scope; removal needs prior authority. Profile claims exactly equal selected requirements. For each applicable claim, criteria exactly equal fixed mandatory specs, with a nonempty applicable set. Every spec entry exists even if missing. Exclusions require established false applicability and trusted policy; applicable failure cannot be excluded. Assessments must be complete in detached overlay, exact candidate/context/time and unsuperseded, with adequate verified applicable current evidence, authority and required independence. Unresolved conflict/missing/unknown blocks. A valid warrant establishes H ∧ D ⇒ parent; require satisfiable premises H ∧ D, established assumptions H, qualified decomposition D with all applicable mandatory criteria, and no circular warrant. Root must contain at least one applicable passing claim. Acceptance accepts iff exact pinned profile, coverage completePass, matching candidate/context/time, correct trust and grant. Coverage is derived, not asserted by candidate. Excluded is not pass; zero-applicable obligation is notApplicable only with justified exclusion, never satisfied. C22 fixes the exact control population and criterion responsibility; C24 supersession and C25 warrant qualification are mandatory. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": "E36:A01–A08; E38:J01",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C18",
+      "normativeText": "Classical Boolean and LogicalSupport are distinct. For x=(p,n), supportNot=(n,p), supportAnd=(p₁∧p₂,n₁∨n₂), supportOr=(p₁∨p₂,n₁∧n₂). Knowledge order componentwise. Only (1,0) qualifies; support conflict does not explode. Explicit known Boolean lift only. Quantification finite and completeness-aware; ordinary Boolean quantifiers only on established values. Assessment effective key criterion logical identity + exact criterion revision + candidate + context + valid segment; effective set from complete overlay, explicit valid supersession same key; incompatible dispositions or uncertain supersession block. assessedAt≤decision time; half-open validity contains decision time. Exclusion decisions are separate, not notApplicable assessment alone. C24 is the normative supersession ordering and no-resurrection rule. Completely evaluated supports query with neither established polarity returns known LogicalSupport(0,0); incomplete or unresolved evaluation returns nonknown ValueStatus, not a completed zero-support result. Neither is a false Boolean or evidence of completeness.",
+      "relatedNewEvidence": "E36:T10",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C19",
+      "normativeText": "Each standard dimension has exact enumeration binding, allowed subject kind, initial member, applicability and deterministic ordered precedence. State.memberCode unique and exhaustive within template-bound dimension; initial state matches template. One effective state per dimension and applicable segment. Conflicting current facts resolve to unknown/uncertain, not pass. Priority classifier assumes input flags established; missing evidence is unknown, not false. Transition reachability deferred to Phase 3. C23 defines exact contextual lifecycle subject keys. C31–C40 are normative refinements and govern conflicting earlier general wording.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C20",
+      "normativeText": "All fixed references use the attached per-field resolved policy register. Default restrict-retire: cannot remove target from effective selection if it leaves any applicable active reference unresolved; retire dependents only in explicitly authorised atomic transformation; retain immutable historical revisions and exact historical resolution; physical purge separately authorised and cannot invalidate retained references. Counts use distinct exact target/source revisions unless logical-at-baseline resolution then distinct logical identity; aggregate over union, not per union branch. Inverse anchor default every applicable active target in same declared context/baseline/segment; field overrides constrain exact anchor and conditions. Typed references resolve to declared permitted record kind; RoleBinding participant conforms to role type. Owned by target means targetOwnsSource; no child has two distinct exclusive owners across fields. Owner graph acyclic at every affected segment, including dynamic owner unions. Scope association not permission; historical reading does not confer mutation authority. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": "E40:declaration signature only",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C21",
+      "normativeText": "TypeKind is representation kind, TypeClassification is ontological category. Proper parent relation is irreflexive and acyclic; reflexive transitive closure is a partial order. Recursive feature/value declarations are separate and require finite values, never justify subtype cycles. Equivalent types may be proven mutually extensionally equivalent in a qualified mapping, but no implicit identity collapse, parent cycle or canonical alias; use explicit identity-preserving migration/alias where same meaning is intended. Child entity/relation/value may inherit same representation kind or abstract interface; interface inherits interface only. Interface is abstract, never directly instantiated. Instance.type admits concrete entity; RelationType.type relation; realised relation concrete; value record domain concrete value type; reference targets resolve concrete entity/relation subtype or qualified interface conformance. No implicit coercion or cross-kind inheritance. Every inherited identity scheme must be identical or explicitly qualified compatible refinement; nonidentity-bearing value types use structural identity; abstract identity-neutral interface may impose none. Multiple inheritance conjoins all applicable inherited constraints, features, role restrictions, dependence and unity, with no weakening. Inherited disjointness forbids common conforming subject; intentional concrete type requires feasible witness. Rigid type cannot specialise anti-rigid type; anti-rigid role/phase does not supply new identity; unknown rigidity or unity blocks claims that depend on it, not silent acceptance. Principal.kind is representation label, not essential category or permission; contingent roles/capabilities represented through declared typed relations. Subject identity stable across lifecycle, role and capability changes. C28 fixes identity compatibility (same scheme), canonical disjoint declaration, explicit unity predicate and representation of attribute occurrence populations. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": "E37:N09; structural types only",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C22",
+      "normativeText": "Trust fixes complete requirement and control inventories, selectors, applicable context and exact specifications independently of supplied evidence. AdmissionProfile.populationManifest commits the normalized selected population source, claim identities/specification pins, selectors and control identities, not merely profile parent payload. Seed or prior authority pins manifest and selection digests; no evidence-driven omission. Every approved required requirement has one AdmissionClaim; every selected control has one ControlCoverage including missing/excluded. Applicable standalone control must map via Control.requirement to a selected claim whose AdmissionClaim.controls contains it; valid control-specific warrant establishes that claim and established assumptions imply exact Control.outcome. Unknown applicability blocks; proven nonapplicability requires qualified exclusion and never waives applicable failure. For each mandatory expected specification per applicable claim require exactly one CriterionCoverage and candidate-specific Criterion instance with exact Criterion.specification, context, mandatory status and applicability consistent with specification. Criterion.obligation baseline equals candidate; typed OriginBinding ties that obligation to exact claim requirement or separately qualified decomposition; no unrelated matching predicate substitution. Excluded specs preserve entries and cannot cover applicable failure. Effective assessment selection follows C24. Applicable control completePass requires mapped claim completePass and valid exact control warrant. Root admission requires all expected claim/control entries pass or justified exclusion, nonempty applicable passing claim population. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": "E36:A02–A03",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C23",
+      "normativeText": "Each standard template binds exact enum, anchor-kind set and qualifier domains. Qualification anchor Baseline, Artifact or RealisationBinding; deployment anchor Environment or RealisationBinding; health anchor Resource, Environment or RealisationBinding; resource anchor Resource plus immutable allocationDomain identifier (wrapper denotes allocatable partition; shared capacity is separate); compliance anchor Control plus exact evaluatedSubject reference. Snapshot has one exact anchor, compatible template subject keys, context, baseline, view and interval; template qualifier tuples are part of effective state identity. A standard snapshot must use one dimension or compatible dimensions sharing identical key structure; separate snapshots for incompatible keys. State.memberCode exact and complete for template, initial member explicitly declared. Effective classification is deterministic only on established inputs; incompatible evidence yields unknown/uncertain (not priority-selected pass); unresolved applicability blocks qualification. Role or lifecycle classification never changes underlying subject identity. Compliance not a property of abstract Control alone. Domain-specific templates may declare typed key extensions without changing core. C31–C40 are normative refinements and govern conflicting earlier general wording.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C24",
+      "normativeText": "At exact criterion revision, candidate and context, supersession must identify existing older determinations with strictly later assessedAt, authorised replacement and effective boundary supersessionFrom ≥ assessedAt. Supersession graph acyclic; no self or cross-key edges. Valid replacement suppresses named predecessor for all evaluation instants at or after effective boundary even when replacement expires or later is itself superseded. Keep immutable history for earlier valid intervals. Future replacement not effective before boundary. Invalid or uncertain supersession blocks impacted current qualification rather than silently picking latest; conflicting effective assessments block. If all unsuppressed current assessments missing/expired, result unknown/incomplete; no silent reactivation. A new authorised current assessment may establish pass again. Effective population independently closed includes historical supersession chain and all eligible conflicting results. Distinguish assessment time, recording time, effective start and validity. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": "E35:Q07",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C25",
+      "normativeText": "Each AssuranceWarrant binds exact claim, candidate, context, valid interval, method and proofBinding. Conclusion is exact required requirement predicate, or exact control outcome if control set; premises include exact mandatory decomposition and independently established assumptions. Deductive validity requires SAT(premises) and UNSAT(premises ∧ ¬conclusion) under the same qualified theory and scope, or checked mathematical proof with demonstrated non-vacuity. Finite exhaustive validity limited to recorded bound and declared abstraction; unknown/timeouts not pass. Empirical/author-review warrants require explicit method, observations, limitations and qualified justification, not deductive claim. Verify exact theory/protocol, premises, conclusion, tool/proof checker/version, results and referenced artifact digests; validity cannot arise from candidate assertion or artifact existence. Warrant dependency graph acyclic and every dependency independently applicable. Later-stage implementation properties need their own actual evidence; Phase 1 proves only its scoped foundational claims. C31–C40 are normative refinements and govern conflicting earlier general wording.",
+      "relatedNewEvidence": "E39:restricted proof certificate only",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C26",
+      "normativeText": "Content identity is equality of exact octet content under declared interpretation. A digest under a pinned algorithm is a computational fingerprint, not mathematical identity; known collisions prevent aliasing. Artifact locator and provenance do not establish byte identity. Evidence identity is contextual occurrence with exact subject/procedure/baseline/context; distinct evidence may reference identical content. Proposition structural identity is exact predicate signature, ordered typed arguments and typed qualifier values under declared equality; assertion and observation occurrence identities are independent. Scope overlap/disjoint symmetric endpoints use canonical order by stable scoped identities; contradictory applicable assertions conflict; directed ScopeAccess is distinct authority. No type identity changes due to resource allocation, capability or state changes. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": "E36:T08",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C27",
+      "normativeText": "All accepted package interpretations pin equality and domain parameters, not implicit host defaults. Identifiers opaque exact scoped identities; text Unicode scalar equality by declared profile, no implicit normalization or case folding; integers mathematical within declared bounds; decimals finite exact base ten with declared precision and rounding for operations, no float coercion; units need explicit compatible dimension/conversion. Intervals half-open at declared precision, unbounded end explicit. Known values carry valid typed payload; other statuses no usable payload. Collections set equality independent of order, list equality ordered, maps unique declared keys, records exact declared feature identity; equivalence preserves type, identity, context, valid time, polarity, value status, role binding and authority. Projection equivalence requires qualified forward/inverse meaning preservation on declared domain; lossy mapping explicitly rejected or scoped and authorised, never silent. Canonical byte encoding remains a potential later deliverable composed from these semantic equality contracts. C28 and the complete abstract structure register bind each composite and nested reference; primitive interpretation and operator overloads must not rely on implementation defaults. Bag equality is equality of element multiplicities; set equality ignores order, list equality retains it. Digest bytes are an octet sequence, never text identity. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": "E37:all inverse cases; E39",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C28",
+      "normativeText": "The complete abstract structure register is normative, including tagged alternatives, components, finite recursive value/AST interpretation, typed nested references and conditions. Every embedded reference is resolved under its declared exact or qualified mode; never treat nested values as opaque JSON. The containing record scope, temporal applicability, integrity and historical reference policy apply recursively. Identity-bearing nested references do not create exclusive ownership absent an explicit reference contract. Attribute feature bindings distinguish population status, occurrences and value status; count declared occurrences, not collection elements; mandatory applicable counts require established complete population. Ordered and distinct flags are independent. For unknown equality, no distinctness claim. Predicate/role and type instantiation constraints apply recursively. Unity predicates required for integral/aggregate; rigidity quantified over declared admissible existence contexts. Canonical disjoint declaration stored once; symmetric inference derived. Identity-bearing supertypes share the identical declared identity scheme unless explicitly migrated; narrower membership conditions preserve identity. All composite recursion is finite at value level. C28 refines C03/C21/C27; schema syntax and executable evaluation are potential later compositions, not new semantic interpretation. Feature collection semantics include unordered bag for repeated values; list, set and bag are distinct, nested value lengths never substitute for occurrence count. Schema.recordKind binds envelope kind to exact payload type. Enum value payload uses code only under exact declared enum domain. OctetSequence equality independent of byte-to-text encoding. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": "E37:N01–N09; E39",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C29",
+      "normativeText": "Exact OperatorCode and signature register is normative. Expressions are typed finite syntax; evaluation may be potential later delivery but denotational interpretation, arity, domain compatibility, status and invalidity behavior fixed here. No implicit coercion, default sort, floating-point behavior or permission from absence. For Boolean and/or use strict known inputs in core; short-circuit result on nonknown inputs only if separately qualified language profile states equivalent truth condition; unresolved otherwise. Quantifiers use explicitly closed finite domain, empty identities do not grant admission. Arithmetic overflow/precision/domain errors invalid; unknown operands unknown except explicit established result rule. Every applicable Constraint, Rule, Criterion, PolicyRule, Warrant and value domain predicate must resolve exact LanguageProfile and input context; unsupported operator/domain blocks qualification. Meta-proof claims bind exact axioms and scope via WarrantProofBinding. Actual runtime refinement is a potential later deliverable, not an unresolved foundational definition. Exact expression language, lexical parameter/range binding and canonical proposition construction follow C30. C31–C40 are normative refinements and govern conflicting earlier general wording.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C30",
+      "normativeText": "Expressions use exact LanguageProfile, root lexical parameters and explicit finite EvaluationFrame fixing selected baseline, context, valid time, transaction visibility cutoff and complete datasets. No ambient mutable state, implicit current time, hidden variables or untyped host expression. Nested lexical binders only via declared finite quantification/range. Rule.bindings ordered finite ranges; no free/existential head variables, no generation of undeclared symbols, no unbounded domain enumeration; negative absence inference only with completeness. Canonical proposition construction uses exact predicate signature, known typed ordered arguments and qualified known qualifiers; construction does not assert truth. Values and propositions distinguish structural identity from claims. Evaluation of domain refinements checks structural type first, then predicate, with finite/well-founded dependency; circular predicate invocation not accepted merely because AST is finite. Unsupported, invalid, unbound or cyclic evaluation is invalid; nonknown inputs cannot establish known result except an explicit operator rule. Withheld remains protected; other nonknown inputs produce unresolved unknown unless operator defines established absent or notApplicable under declared complete applicability. Boolean classical and four-valued support remain separate. Policy only grants on established applicable permit, never from nonknown values. These are foundational denotational and binding contracts; a potential later execution deliverable composes and qualifies an evaluator against them. C31–C40 are normative refinements and govern conflicting earlier general wording. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C31",
+      "normativeText": "Value reference domain requires exactly one of recordType or nonempty recordKinds; recordKinds applies to exact meta-record kinds such as Baseline, Context, Action, Capability, Proposition, Constraint, CriterionSpecification, TypeDefinition; no bare identity-bearing payload. Value record sort remains nonidentity-bearing. lookup returns exact TypedReference in a reference domain; feature dereferences internally against frame. supports consumes PropositionKey or exact Proposition reference plus exact Context, Baseline and Instant; status returns known enum ValueStatus even for nonknown operand; policyDecision returns known enum PolicyDecision, indeterminate when permission unresolved; isApplicable uses exact allowed contract reference and typed subject/context. No ambient object carriers. For all strict ordinary operators, invalid dominates, then withheld, then unknown (including absent/notApplicable in a value-required position); known operands evaluate only under exact signature. status is explicit introspection; if requires known Boolean and evaluates selected branch only, nonknown condition returns invalid/withheld/unknown by same reduction; no equal-branch shortcut in core. Quantifier requires complete known range and complete well-typed predicates; nonknown reduction as above. LogicalSupport operations apply only to known support values, not ValueStatus. Arithmetic exact rational intermediates then declared precision/bounds/rounding; zero divisor invalid. No implicit host coercion.",
+      "relatedNewEvidence": "E36:T10",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C32",
+      "normativeText": "Effective inherited feature identity is the original declaring AttributeDefinition logical identity; refines links to exact inherited editions of that same identity only, with acyclic ancestry. Same-name unrelated features remain distinct and unqualified lookup ambiguous. Effective domain is intersection of all inherited and refining predicates; applicable bounds intersect (max of minima, min of maxima), empty intersection infeasible; applicability evaluated independently for each inherited contract, never weakened by child; unresolved applicability blocks acceptance. Ordered/distinct constraints and identity cannot weaken; refinement cannot change occurrence representation without qualified migration. Feature access follows the explicit immutable root-declared representation under C41, independent of a narrowed bound: scalar known zero occurrences→absent, one→its Value status, incomplete population→nonknown; list/set/bag retain their respective ordering and distinctness semantics; known zero occurrences→known empty collection; nested element collection remains nested. Exact occurrenceDomain declares result type; concrete type requires witness for conjunction of inherited contracts. Outer ValueDomain sort exactly equals ValueSequence.kind for list/set/bag; element/key domains exact, set and map key equality established, map keys known. count basis explicitly occurrence or distinct logical/revision/typed-value identity; no flattening. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": "E37:N05–N09",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C33",
+      "normativeText": "Active selection is a finite map from partition-qualified scoped logical identity to exact revision. Create requires absent key; replace and retire require exact expected active revision. Replace inserts proposed revision, retire removes active key but retains historical content. A fresh committed receipt binds before/after distinct selection digests, exact nonempty changed-key delta, commit instant, resultingRevisions equal new active revisions and retiredRevisions equal removed predecessors (including replaced editions). A retirement-only delta may have zero new revisions. A no-op is not fresh commit. Replay returns prior immutable receipt and no new state change; rejected and notAttempted do not claim new selection. Semantic commitment and external effect are independent. Write-set uniqueness and expected-selection checks atomic; any invalid operation rejects whole delta. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C34",
+      "normativeText": "Canonical subject identity=(namespace,recordKind,logicalId); exact revision identity additionally includes revisionId. Baseline membership key=(baseline,partition,subject identity). At most one exact active revision per key, including every selected member recorded in independently pinned manifest. Logical reference requires explicit partition, baseline, validAt and knownAt, resolves exactly one visible revision; no fallback across partitions/namespaces. Exact references preserve historical revision and validate kind and namespace. Selection digest covers normalized complete member keys, exact payload digests, package pins and interpretation; detached baseline root and membership descriptors excluded from their own payload selection to avoid digest cycles.",
+      "relatedNewEvidence": "E35:Q08,Q16",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C35",
+      "normativeText": "MetaInterpretation is an external finite axiom tuple: unbounded mathematical integers for parameter interpretation, exact reduced rationals, positive time quantum in SI seconds, fixed epoch/time scale, declared Unicode and digest algorithm. Ordinary finite integer/decimal bounds derived only after meta parameters are interpreted. Unit canonical magnitude = scale*x+offset; scale positive, same dimension and canonical basis required for conversion, exact rational arithmetic followed by declared rounding and bounds. Absolute affine quantities and differences distinguished: differences ignore offset, products/division require zero-offset multiplicative units or explicit conversion to canonical basis. Duration uses nonnegative difference in time dimension. No recursive Unit lookup for metaprecision. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C36",
+      "normativeText": "Traverse every finite typed composite by exact component path and declared variant, recording all internal/external references including TypedReference target and nested values. Metadata dependencies use distinct role from participant edges; count unit must explicitly identify distinct target identity or occurrences. Direct fixed policies and owning feature/role reference contracts apply; nesting alone confers no ownership. Exact historical references remain resolvable; retired active targets rejected where contract requires active target. Independently construct justification graph from all actual derivational dependencies across warrants, assessments, evidence validity, completeness, exclusions, verification, acceptance and their trust anchors. Graph finite, acyclic and closed, every leaf independently established observation, trusted axiom or prior qualified authority. Descriptive references do not establish derivation. No conclusion may directly or transitively justify its own premises, evidence validity or complete population. Submitted graph must equal derived graph; missing edges block admission. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C37",
+      "normativeText": "Trusted profile pins exact expected AssuranceSubjectKey population independently of candidate supplied evidence. Exactly one coverage entry per expected requirement/control instance key, including excluded/missing; no collapse of two subjects with same normative definition. Claim/criterion origin, applicable obligation, candidate/context/partition and segment must match exact subject key; control-specific warrant covers same evaluated subject or qualified universally quantified complete subject domain. No mandatory applicable instance omitted. Warrant exact method must be allowed by profile; exact theory, premise, conclusion, artifact digests, verifier and scope match independently expected binding. Formal result requires qualified feasible premise witness and no-counterexample proof under same scope. finiteExhaustive needs explicit bound and cannot establish unbounded claim; empirical/authorReview only scoped reviewed, not proved. Conflicting artifacts, unknown, counterexample, unverified artifact or mismatched binding prevent valid disposition. No reliance on candidate-supplied pass flags. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": "E36:A02–A08",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C38",
+      "normativeText": "Evaluate facts at validAt and inclusive knownAt against independently pinned overlay digest; historical acceptance reconstructs identical original visible set, later retroactive correction produces new determination not rewrite. Supersession effective only once recorded and authorised, never before effective boundary; prior result permanently suppressed after effective boundary at a view that includes replacement even if replacement expires. Authority chain rooted in external seed or prior accepted authority; issuance grant, principal, action, scope, validity, delegation permission and revocation checked at bitemporal view. Effective revocation of ancestor invalidates descendant exercise; no self/cyclic issuance or delegation. Policy evaluates complete applicable rule population; unknown applicability gives indeterminate, known false notApplicable. denyOverrides: any deny→deny, else indeterminate→indeterminate, else nonempty permit→permit, else notApplicable. allPermit: any deny→deny, else indeterminate→indeterminate, else all applicable nonempty permits→permit, else notApplicable. explicitPriority: highest priority applicable rules only; unknown applicability that could tie/outrank highest gives indeterminate; tie deny dominates, then indeterminate, then permit; no applicable rule→notApplicable. No indeterminate/notApplicable grants permission. Only exact qualified applicable permit plus competent grant authorises. C41–C50 refine this contract and govern any conflicting earlier wording. A declared PolicyRule.decision is permit or deny; notApplicable and indeterminate are derived evaluation results, never valid declared effect alternatives for an established true clause.",
+      "relatedNewEvidence": "E35:Q11–Q12,Q18; E38:H01–H19",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C39",
+      "normativeText": "Standard snapshot selects exactly one standard template and exact key; separate snapshots across templates. Initial declaration uses initial member and is not observed fact. Effective classifier input registry closed: each fact known true, known false, unknown, conflict; missing input unknown, any contradictory support or incompatible established true facts yields declared unknown/uncertain, not priority-selected pass. Otherwise highest applicable established predicate may classify only if no unknown predicate could change outcome; evaluate all completions of unknowns and return common status if unique, else unknown/uncertain. Qualification, compliance and health cannot infer pass from absent failures. Explicit classifiers and incompatibility pairs in lifecycleRules register. Qualification of transition reachability is potential later composition, not change to these meaning rules.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C40",
+      "normativeText": "Rules use finite explicitly closed active typed domain, finite predicate ground atoms and finite lexical assignments. No fresh values or unbounded generation in head; every derived ground head belongs to declared active domain. Exact signed predicate dependencies complete, positive dependencies may share or lower stratum, negative absence dependencies strictly lower stratum and require qualified completeness. For each stratum, knowledge-order monotone immediate-consequence operator unions positive/negative support bits; least fixed point from empty support for derived facts plus independently established inputs, lower strata fixed. Finite bound at most twice ground atom count strict support additions; least fixed point independent of fair evaluation order. Explicit negative support is not negation by absence. Budget exhaustion, missing dependencies or incomplete domain gives unresolved/incomplete result, never completeness. Rule execution is potential later deliverable composed from this denotation. C41–C50 refine this contract and govern any conflicting earlier wording.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C41",
+      "normativeText": "A root AttributeDefinition owns an immutable feature key (root exact scoped logical identity). Refinements are distinct declarations with own identities and owner; featureOrigin points exact root, refines exact inherited declarations sharing that root, ancestry acyclic and within permitted type hierarchy. Effective constraints intersect over applicable declarations of root; no duplicated binding for same root key. Conflicting applicable predicates or empty feasible bounds reject concrete type. Explicit representation scalar/list/set/bag fixed by root; scalar maximum ≤1, non-scalar may narrow to max=1 without changing representation; ordered/distinct settings consistent with declared representation, ordered list may separately require distinctness. No implicit representation change from a child narrowing; qualified migration required. Feature access uses effective representation and exact occurrenceDomain, not current bound alone. Zero scalar occurrences absent, complete zero collection occurrences known empty.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C42",
+      "normativeText": "Every WriteIntent identifies partition and ScopedIdentity; logicalId is redundant and must equal subject.logicalId. Exact expected/proposed Revision namespace, kind and subjectId match target; distinct proposed revision, no alias fallback. Replay checked by logical operation scoped identity and input fingerprint before fresh attempt allocation; successful replay returns ReplayResult referencing prior immutable receipt and no new Attempt/Receipt/delta. Unknown effect remains unresolved, not a replay pass. CommitDisposition retains only actual commitment/rejection/notAttempted.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C43",
+      "normativeText": "MetaInterpretation fixes external epoch, time scale and positive SI-second quantum using mathematical rationals. Unit.dimension resolves canonical dimensionVector (unique nonzero integer powers of pinned base dimensions) and canonical basis. Exact conversion only matching dimension vector and basis; absolute affine point x→scale*x+offset; difference x→scale*x. Quantity.kind explicit; do not equate absolute point and difference even same magnitude. Absolute+absolute invalid for affine dimensions; absolute−absolute yields difference; absolute±difference yields absolute, difference±difference yields difference. Product/division require difference/linear quantities and explicitly declared result dimension vector and unit; no affine origin multiplication. Duration is nonnegative elapsed difference. Rounding/bounds only after exact rational calculation under pinned profile.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C44",
+      "normativeText": "Each authoritative recording journal assigns unique strictly increasing sequence to immutable record revisions; sequence determines recording visibility within journal, Instant remains actual recording timestamp. TemporalView pins journal, inclusive sequence watermark, knownAt and exact visible revision member set/digest selected independently of candidate. Visible only if sequence and recorded time within cutoffs; completeness requires trusted eligibility selection, not digest alone. Equal-time later entries excluded by watermark. Cross-journal population requires explicit independently qualified composition; single-journal core does not silently merge incomparable sequences. Preserve original acceptance view; subsequent corrections produce new derived determinations. Detached qualification records still have recording metadata, not part of candidate hash.",
+      "relatedNewEvidence": "E35:Q05–Q06; E36:A04–A05; E38:H07–H12",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C45",
+      "normativeText": "AdmissionProfile.requiredSubjects independently fixes exact normative revision/subject/partition/candidate/context/segment keys. Claim and ControlCoverage subject keys exact. An applicable Criterion admissionClaim pins the exact claim instance and its declared spec, obligation origin/subject/baseline and context. ExclusionDecision.subjectKey required for admission and must match exact required claim/control instance; criterion exclusion additionally binds exact spec/criterion in that claim. Definition-level exclusion cannot suppress another subject. CoverageAttestation.expectedControls is derived navigation only; complete coverage is equality of expected and actual instance keys with exactly one entry each. No universal aggregation unless scope enumerated and qualified.",
+      "relatedNewEvidence": "E36:A02–A08",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C46",
+      "normativeText": "Reference traversal uses ordered typed path segments, preserving list indices, map keys, set element identities and bag multiplicities; never count metadata paths as participant edges absent explicit contract. ReferenceOccurrence is derived metadata excluded from recursive re-traversal. JustificationPurpose closed; construct actual derivational dependencies according to justificationRules for every derived qualification record. Preserve exact record revisions, trust/context and bitemporal eligibility. Submitted graph equals independently resolved dependencies, including evidence fitness and population completeness; do not infer derivation from arbitrary descriptive reference. DAG leaves require independently established observation, externally fixed axiom/seed or prior accepted authority, not candidate pass flag.",
+      "relatedNewEvidence": "E39:typed constructor representation only",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C47",
+      "normativeText": "EvaluationFrame pins complete trusted policy population for action/subject/principal/context and bitemporal view, selected independently of submitted candidate. Evaluate each policy's own applicable clauses by C38 combiner. Core combines policy-level results by conservative denyOverrides: deny dominates indeterminate, then at least one permit, otherwise notApplicable; empty never permits. Policy.precedence has no effect on core cross-policy denyOverrides; alternative cross-policy order requires distinct qualified language profile and cannot be implicit. Grant chain and applicable policy decision are separate necessary conditions. Unknown applicability never silently omitted.",
+      "relatedNewEvidence": "E35:Q11–Q12,Q18",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C48",
+      "normativeText": "Dependency kind monotone, nonMonotone or absence. Positive or explicit negative support accumulation may be monotone in knowledge order. Operators such as qualifies(support), exact absence, equality or cardinality of growing derivation sets may be nonMonotone; recursively used expression must be proved knowledge-monotone in its dependencies or conservatively classify nonMonotone. Both nonMonotone and absence edges strictly lower stratum, absence additionally requires completeness. No nonmonotone dependency cycle. Fixed point C40 operates only on monotone within-stratum consequence rules, finite active ground domain and explicit support bits. Budget exhaustion incomplete. Negative flag denotes absence only, kind is normative.",
+      "relatedNewEvidence": null,
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C49",
+      "normativeText": "Signature actual octets and exact algorithm/parameter profile required; signed statement domain-separates purpose, exact subject identity/revision, content digest, key identity and signing instant. Verify observed signature against exact statement under selected trusted key/algorithm and qualified procedure; signature valid does not establish authority, truth or applicability. Verification pins procedure, observed result artifact, context and valid interval. No candidate-supplied valid flag alone. Digest equality is computational fingerprint under stated collision-resistance assumptions, not a mathematical identity proof; independently established collision blocks aliasing. Content and evidence occurrence identities remain distinct.",
+      "relatedNewEvidence": "E36:A04–A07",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C50",
+      "normativeText": "Completeness pins exact trusted view, independently resolved eligible population/selector and digest plus evidence; no circular proof of own population. Effective EvidenceApplicability and Verification determinations select complete bitemporal population by exact subject/evidence/criterion/context/baseline as applicable, procedure/trust policy and effective segment. Same-key strictly later authorised supersession with explicit boundary suppresses prior result permanently after boundary at visible view, no resurrection on expiry; conflicting effective determinations block. No latest-wins without qualified supersession. Applicability/verification artifacts must establish exact context and validity. Derived satisfaction and coverage recomputed for exact pinned view, never rewrite original acceptance.",
+      "relatedNewEvidence": "E35:Q07; E36:A04–A07",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    },
+    {
+      "id": "C51",
+      "normativeText": "Internal semantic truth, identity and completeness are independent of disclosure. A DisclosureFrame pins observer, action, source and destination scopes, exact EvaluationFrame, internal target, typed path and disclosure facet. Release is independently selected from competent grant, exact complete policy decision, required scope access, and applicable sensitivity/obligation constraints; absent, unknown, conflicting or incomplete release authority does not release. A sensitivity label or successful internal read alone is not permission. Existence, identity, payload, status, cardinality, provenance, digest, relationship and derivedResult are separately qualified facets; release of a dependent facet requires release of existence and any information necessarily entailed by that output or an explicit separately authorised release of the whole derived result. An externally fixed public query slot may return an invariant withheld response without confirming existence; absent is disclosed only where existence inspection is independently authorised and complete. Hidden entries do not establish absence, completeness or total counts. Derived result release binds exact expression, profile, inputs/scope, observer and permitted information; require a qualified proof of observer-equivalence preservation or explicitly authorised release under the trusted policy, including aggregate and metadata disclosures. For fixed authorised observation interface and frame, define x≈o y iff x and y agree on all independently permitted input observations and explicitly authorised release values; require Obs_o(x)=Obs_o(y), including visible shape, identities, status, cardinality, references, errors, derived results, provenance and fingerprints, modulo declared equality. This does not require equality of internal states. Unknown/invalid internal details are not exposed merely by status precedence. Evidence, audit and projection artifacts are subject to the same release relation; no raw secret values in published material. Candidate cannot define its own release population or weaken trusted authority. Operational timing, resource, transport and implementation channels require later refinement and authorised testing; Phase 1 must define the observation boundary and prove the declared semantic property.",
+      "relatedNewEvidence": "E36:D01–D10; E38:L01–L06; E39:closure",
+      "signatureStatus": "declarations generated (E40); conditional applicability/anchor semantics not interpreted",
+      "semanticTranslation": "OPEN — exact whole clause interpretation and correspondence not demonstrated"
+    }
+  ],
+  "stats": {
+    "parentRequirements": 52,
+    "withNewScopedEvidence": 36,
+    "fullParentWarrants": 0,
+    "contractDispositions": 51,
+    "completeContractTranslations": 0
+  },
+  "disposition": "HOLD"
+}
