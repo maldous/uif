@@ -48,10 +48,36 @@ def _paused_holds(state, issue, identifier):
     names = sorted(p['name'] for p in projects)
     require('UIF' in names and len(names) == len(set(names))
             and all(p['paused'] is True and p['counts']['tracked_tasks'] == 0
-                    and p['counts']['gates'] == p['counts']['queued'] == 0 for p in projects)
-            and state['gates'] == state['queued'] == [] and state['counts']['gates'] == 0 and pool['global_running'] == 0
+                    and p['counts']['queued'] == 0 for p in projects)
+            and state['queued'] == [] and pool['global_running'] == 0
             and sorted(p['name'] for p in pool['projects']) == names
             and all(p['paused'] is True and p['running'] == 0 for p in pool['projects']), 'foo_retirement_reservations')
+    # Core reports pending Linear decisions separately from Pool reservations.
+    # Bind every unrelated parked gate to the same independent clearance.
+    gates = state['gates']
+    require(type(gates) is list and type(state['counts']['gates']) is int
+            and len(gates) == state['counts']['gates'], 'foo_retirement_reservations')
+    counts = dict.fromkeys(names, 0)
+    seen, labels = set(), set()
+    for row in gates:
+        require(type(row) is dict and set(row) == {
+                    'issue_id', 'issue_identifier', 'project_name', 'gate_state', 'run'}
+                and type(row['project_name']) is str and row['project_name'] in counts
+                and type(row['issue_id']) is str and re.fullmatch(
+                    r'[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}', row['issue_id'])
+                and type(row['issue_identifier']) is str
+                and re.fullmatch(r'[A-Z][A-Z0-9]*-[1-9][0-9]*', row['issue_identifier'])
+                and row['gate_state'] in ('deferred', 'delivery-exception')
+                and type(row['run']) is int and row['run'] > 0
+                and row['issue_id'] not in seen and row['issue_identifier'] not in labels,
+                'foo_retirement_gate')
+        require(row['issue_id'] != issue and row['issue_identifier'] != identifier,
+                'foo_retirement_pending')
+        seen.add(row['issue_id'])
+        labels.add(row['issue_identifier'])
+        counts[row['project_name']] += 1
+    require(all(type(p['counts']['gates']) is int and p['counts']['gates'] == counts[p['name']]
+                for p in projects), 'foo_retirement_reservations')
     running, retries = state['running'], state['retrying']
     require(type(running) is list and type(retries) is list
             and all(row['status'] == 'settling' for row in running)
@@ -61,7 +87,10 @@ def _paused_holds(state, issue, identifier):
                    r['status'], r['state_name']] for r in running)
     saved = sorted([r['project_name'], r['issue_id'], r['issue_identifier'], r['attempt'],
                     r['error']] for r in retries)
-    return dict(projects=names, settling=held, retries=saved)
+    result = dict(projects=names, settling=held, retries=saved)
+    if gates:
+        result['gates'] = sorted(gates, key=lambda row: row['issue_id'])
+    return result
 
 
 def _request(pid, installation, release, fence, issue, identifier, nonce):
