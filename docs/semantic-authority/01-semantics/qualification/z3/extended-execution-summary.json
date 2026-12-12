@@ -1,0 +1,626 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "engine": "Z3 4.13.3.0 native C API",
+  "sourceBlobsVerified": {
+    "shared.smt2": "995ee17921fd23fdd66283778065b57b464b77e5",
+    "extension.smt2": "204b009483f3a36f2256e6f785a05284fc14e78b",
+    "nested-equality.smt2": "055f03c0ff4a2e3acb831d4fdb6944cadd972e99",
+    "authority-history.smt2": "3da726d3af98a7137245fd3d18e1a95deb5f6276"
+  },
+  "localArtifactSHA256": {
+    "extension.smt2": "fecf1690bb1304ece8cf5cc8583461a1796127c964e7150bc45f996db3f903cd",
+    "nested-equality.smt2": "24397c1095e67505df032dbefc6538a23efdbd8379b1f08ae8be45565bd42bf4",
+    "authority-history.smt2": "994672354555eb24b3b2c2dabc46489dd9cc079a7e2ef37f8b90661790f5e003",
+    "qualify_extended.py": "750d54e02355363b452c15260cf34217d7bdc38a0d4d0d4a0fd93a5add0d66b0",
+    "qualify_recursive.py": "a94554967eac41a950a14015b2e50e104ea2620411ea7bfb1814a4f8d26fa95d",
+    "qualify_authority.py": "d3a1ce4b9f28e4207a345c667e5c1dfe9f1239c324b899aa35a959507c234dff",
+    "extended-results.json": "6c9db687628d73855f9782fd40969c5956b6b9bfb2214ac9608714e802fc2d1f",
+    "recursive-results.json": "0d2373cf041b7df55ee7ea38d8d8a54b1558ee15d8cf4f0320920b1a25c2a1eb",
+    "authority-results.json": "638d1e7e5f98412b4da85a3e94a1e4773ff1293ad7945a7ba6bcc217f0fe20c5",
+    "authority-initial-results.json": "8c56678404eeca83f6a44616780cec84e8ada6ad1532a732963ae78a023baf55",
+    "authority-before-manifest-results.json": "570423e75b5ff82bea1c13509584ee61ef908898d1c0afc52f6d2588de28c0b3",
+    "certificate.json": "d5c81df675073e3c0be6bfdfc251e6ae82f64e92b8f6c4b5d11da52baab5ffdb",
+    "certificate-check-results.json": "1c0dd3eaa5bb88c60d6a68c29a60ba57bdf9b156c7a3cb707613107c31552eef",
+    "check_certificates.py": "e98e87785f90245a4abcfaf56c425f736e86f806e4fa36fb338f0b1c81bcbc17",
+    "make_certificates.py": "e56239fd03620f91628594f31bd9970a0fdf350a8f320e66a80eaf99eeb2f71d",
+    "native-proof-objects.json": "af497e3dd1dd4bc1c2d555377cabab6bf507ca677995ae244d4b776feb78b677"
+  },
+  "archive": {
+    "name": "rc42-z3-formal-qualification.zip",
+    "sha256": "ee3f227a38e95fbb6a70c2e5ca861c9041ba6c1371c8239194fe3945d99a1937",
+    "gitBlob": "a009db07544f02a1b68683a0cc3c4dcaa96795b5",
+    "bytes": 71412,
+    "persistence": "Delivered conversation archive contains complete raw result JSON, proof objects, all source and runners; only three new SMT source files plus summary committed here. Raw execution bundle not itself uploaded to GitHub."
+  },
+  "runs": [
+    {
+      "evidence": "E36",
+      "file": "extended-results.json",
+      "base": "sat",
+      "jointWitness": "sat",
+      "obligations": [
+        {
+          "id": "T01",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "T02",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "T03",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "T04",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "T05",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "T06",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "T07",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "T08",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "T09",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "T10",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "G01",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "G02",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "G03",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "G04",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "G05",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "G06",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "G07",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "G08",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "A01",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "A02",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "A03",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "A04",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "A05",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "A06",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "A07",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "A08",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "D01",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "D02",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "D03",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "D04",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "D05",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "D06",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "D07",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "D08",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "D09",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "D10",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "J01",
+          "premise": "sat",
+          "counterexample": "unsat"
+        }
+      ],
+      "challenges": [
+        {
+          "id": "X01",
+          "premise": "sat",
+          "counterexample": "sat"
+        },
+        {
+          "id": "X02",
+          "premise": "sat",
+          "counterexample": "sat"
+        },
+        {
+          "id": "X03",
+          "premise": "sat",
+          "counterexample": "sat"
+        }
+      ],
+      "scope": "Recursive value constructors, restricted grant chain, independently represented required/offered arrays, exact observed evidence, nine facet profile."
+    },
+    {
+      "evidence": "E37",
+      "file": "recursive-results.json",
+      "obligations": [
+        {
+          "id": "N01",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "N02",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "N03",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "N04",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "N05",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "N06",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "N07",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "N08",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "N09",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IV-intV",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IV-boolV",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IV-refV",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IV-listV",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IV-bagV",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IV-setV",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IV-mapV",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IV-unknownV",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IV-absentV",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IV-withheldV",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IV-invalidV",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IV-inapplicableV",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IT-atomInt",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IT-atomBool",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IT-atomRef",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IT-treeList",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IT-treeBag",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IT-treeSet",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IT-treeMap",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IT-tagUnknown",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IT-tagAbsent",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IT-tagWithheld",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IT-tagInvalid",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "IT-tagInapplicable",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "I-nilV",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "I-consV",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "I-nilP",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "I-consP",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "I-tnil",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "I-tcons",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "I-tpnil",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "I-tpcons",
+          "premise": "sat",
+          "counterexample": "unsat"
+        }
+      ],
+      "scope": "Arbitrary finite terms of seven structural type constructors, recursive conformance/equality, selected extensional equality tests, mutual induction inverse-law steps."
+    },
+    {
+      "evidence": "E38",
+      "file": "authority-results.json",
+      "obligations": [
+        {
+          "id": "H01",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H02",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H03",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H04",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H05",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H06",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H07",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H08",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H09",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H10",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H11",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H12",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H13",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H14",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H15",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H16",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H17",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H18",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "H19",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "L01",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "L02",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "L03",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "L04",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "L05",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "L06",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "J01",
+          "premise": "sat",
+          "counterexample": "unsat"
+        },
+        {
+          "id": "J02",
+          "premise": "sat",
+          "counterexample": "unsat"
+        }
+      ],
+      "scope": "Exact actor, independently supplied trusted grant manifest, recursive unique grant IDs, rights and validity subset, one bitemporal revocation per grant, fixed public observation frame. J01 SAT witness obtained with explicit finite constraints; unrestricted counterexample query UNSAT. Initial J01 unrestricted premise returned UNKNOWN, retained. Subsequent manifest correction independently binds supplied grant records."
+    }
+  ],
+  "certificates": {
+    "evidence": "E39",
+    "constructorCases": 32,
+    "facetMasks": 512,
+    "closedCandidateComparisons": 52224,
+    "independentOfZ3": true,
+    "checkerStatus": "PASS",
+    "proofObjects": [
+      "D01",
+      "D02",
+      "D03"
+    ],
+    "scope": "Author-written restricted checker independently verifies structural constructor bijections and immediate recursion from exact SMT source, and all nine-bit masks against independently defined finite dependency graph. Native Z3 proof objects retained but general proof calculus not independently checked. No external independent assessor."
+  },
+  "limitations": [
+    "No arbitrary complete catalogue TypeDefinition constraints or all primitive/nested sorts.",
+    "Required and grant populations are independent symbolic arrays; their operational authentication/completeness and finite-population closure not proved.",
+    "Grant conditions, arbitrary scope subset algebra, all action types, multiple revocations and issuance-authority selection remain open.",
+    "All nine facet names interpreted within a fixed synthetic interface; exact information entailment, comprehensive observer output shape, unrestricted derived-expression language and declassification proofs remain open.",
+    "Lossless constructor projection does not prove extensional canonicalization, actual external projection or whole-catalogue translation.",
+    "All 52 full parent warrants and independent acceptance remain open."
+  ],
+  "totalCurrentSMTQueries": 105,
+  "accepted": "HOLD"
+}
