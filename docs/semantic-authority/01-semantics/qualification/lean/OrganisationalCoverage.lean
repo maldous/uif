@@ -16,7 +16,7 @@ structure OutcomeRow where
   deriving DecidableEq
 
 inductive Coverage where
-  | incomplete | notApplicable | conflict | unknown | full | zero | partial
+  | incomplete | notApplicable | conflict | unknown | full | zero | partiallyCovered
   deriving DecidableEq, Repr
 
 def positiveOnly (r : OutcomeRow) : Bool := qualifies r.support
@@ -38,7 +38,7 @@ noncomputable def evaluate (expected : List Nat) (rows : List OutcomeRow) : Cove
     else if rows.any unresolved then .unknown
     else if rows.all positiveOnly then .full
     else if rows.all negativeOnly then .zero
-    else .partial
+    else .partiallyCovered
 
 def establishedResidual (rows : List OutcomeRow) : List Nat :=
   (rows.filter negativeOnly).map OutcomeRow.outcome
@@ -80,7 +80,7 @@ theorem fullRequiresAll (expected : List Nat) (rows : List OutcomeRow)
     cases hu : rows.any unresolved <;>
     cases hp : rows.all positiveOnly <;>
     cases hn : rows.all negativeOnly <;>
-    simp_all [evaluate]
+    simp [evaluate,hc,he,hd,hu,hp,hn] at h ⊢
 
 theorem fullRequiresEveryOutcome (expected : List Nat) (rows : List OutcomeRow)
     (h : evaluate expected rows = .full) (x : Nat) (hx : x ∈ expected) :
