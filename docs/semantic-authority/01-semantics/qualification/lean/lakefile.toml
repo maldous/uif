@@ -85,3 +85,6 @@ name = "E67NamedParameters"
 
 [[lean_lib]]
 name = "E67NamedLowering"
+
+[[lean_lib]]
+name = "E67BindingProjection"
