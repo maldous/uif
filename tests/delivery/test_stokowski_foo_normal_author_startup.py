@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import TestCase
@@ -13,6 +14,12 @@ from uif.stokowski_foo_ordinary_stock_policy import OrdinaryStockHost
 
 class NormalAuthorStartup(TestCase):
     def test_one_enrolled_author_supplies_dispatch_checkpoint_and_review_readers(self):
+        self.exercise()
+
+    def test_extra_owner_readers_reach_candidate_review_and_publication(self):
+        self.exercise((object(),))
+
+    def exercise(self, additional=()):
         root = Path("/test-normal")
         config = FooNormalOwnerConfiguration("a"*64, "b"*64, *(root/name for name in (
             "workspace", "heads", "plans", "stages", "admissions", "journal")),
@@ -24,6 +31,15 @@ class NormalAuthorStartup(TestCase):
                                          "observe_workspace", "observe_retained_workspace")}
         stock = NS(sender_ports=NS(enrollment=object()), prepare_candidate=Mock(),
                    read_author=Mock(), read_author_original=Mock())
+        expected_prepare = Mock() if additional else stock.prepare_candidate
+        expected_history = Mock() if additional else stock.read_author_original
+        expected_review = Mock() if additional else stock.read_author
+        expected_verify = Mock()
+        expected_senders = (stock.sender_ports, *additional)
+        owner_composition = Mock(return_value=(expected_senders, expected_review,
+            expected_history, expected_prepare, expected_verify))
+        owner_patch = (patch('uif.stokowski_foo_normal_author_owners.compose_normal_author_owners',
+                             owner_composition) if additional else nullcontext())
         source, historical = Mock(), Mock()
         runtime = NS(continue_dispatch=Mock(), normal_delivery_ready=Mock(), restore=Mock())
         publication = NS(scope=Mock())
@@ -31,7 +47,7 @@ class NormalAuthorStartup(TestCase):
         ports, candidate = object(), object()
         composition, orchestration = NS(install_normal_delivery_retained_workspace=Mock()), object()
         prefix = "uif.stokowski_foo_normal_author_startup."
-        with (patch(prefix+"bind_foo_author_attempt_readers", return_value=read) as readers,
+        with (owner_patch, patch(prefix+"bind_foo_author_attempt_readers", return_value=read) as readers,
               patch(prefix+"bind_foo_normal_stock_owner", return_value=stock) as writer,
               patch(prefix+"bind_normal_delivery_runtime", return_value=runtime) as continuation,
               patch(prefix+"bind_pinned_foo_author_site", return_value=Mock(return_value=ports)) as author,
@@ -45,18 +61,22 @@ class NormalAuthorStartup(TestCase):
                 class_policy_path=root/"class.json", class_policy_sha256="f"*64, journal_root=root/"workspace-journal",
                 observe_source=source, observe_retained_source=historical,
                 control_identity=object.__new__(AuthorityIdentity), review_owner_ready=Mock(),
-                publisher_owner_ready=Mock())
+                publisher_owner_ready=Mock(), additional_author_owners=additional)
         self.assertEqual(readers.call_args.kwargs["issue_policies"].policies, config.plan_records)
         self.assertIs(writer.call_args.kwargs["read_control_decision"], read["read_control_decision"])
-        self.assertIs(continuation.call_args.kwargs["prepare_author_candidate"], stock.prepare_candidate)
+        self.assertIs(continuation.call_args.kwargs["prepare_author_candidate"], expected_prepare)
         self.assertIs(continuation.call_args.kwargs["read_retained_admission"], read["read_retained_control_decision"])
         self.assertIs(author.call_args.kwargs["manifest"], manifest)
-        self.assertEqual(author.call_args.kwargs["senders"], (stock.sender_ports,))
+        self.assertEqual(author.call_args.kwargs["senders"], expected_senders)
         self.assertIs(observer.call_args.kwargs["read_retained_admission"], read["read_retained_control_decision"])
         self.assertIs(retention.call_args.kwargs["sender_ports"], stock.sender_ports)
         reuse.assert_called_once_with(publication, composition)
         self.assertIs(selected.author_ports, ports)
-        self.assertIs(selected.read_author_original, stock.read_author_original)
+        self.assertIs(selected.read_author_original, expected_history)
+        self.assertIs(selected.read_author, expected_review)
+        if additional:
+            self.assertEqual(owner_composition.call_args.kwargs['additional'], additional)
+            self.assertIs(observer.call_args.kwargs['verify_provider'], expected_verify)
         self.assertIs(selected.observe_delivery_candidate, candidate)
         observe_placement = composition.install_normal_delivery_retained_workspace.call_args.args[0]
         original = NS(assignment=object())

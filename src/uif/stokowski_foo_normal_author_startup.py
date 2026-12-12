@@ -9,7 +9,6 @@ from .stokowski_foo_author_owner_site import bind_foo_author_attempt_readers
 from .stokowski_foo_author_roster_site import compose_foo_author_sender_ports
 from .stokowski_foo_normal_candidate_reader import (
     bind_existing_foo_author_receipt, bind_foo_normal_candidate_observer,
-    verify_existing_foo_author_provider,
 )
 from .stokowski_foo_normal_control_readers import bind_foo_stage_policy_head
 from .stokowski_foo_normal_owner_configuration import FooNormalOwnerConfiguration
@@ -35,8 +34,12 @@ class FooNormalAuthorStartup:
 def bind_foo_normal_author_startup(*, config, composition, orchestration, publication,
         manifest, manifest_sha256, host, metadata_path, class_policy_path, class_policy_sha256,
         journal_root, observe_source, observe_retained_source, control_identity,
-        review_owner_ready, publisher_owner_ready):
-    """Give the launcher exact owner callbacks, without starting any work."""
+        review_owner_ready, publisher_owner_ready, additional_author_owners=()):
+    """Give the launcher exact owner callbacks, without starting any work.
+
+    Added provider readers must be supplied by their enrolled owner and their
+    sender must also appear in the independently pinned Author manifest.
+    """
     require(type(config) is FooNormalOwnerConfiguration and type(host) is OrdinaryStockHost
             and (host.workspace_root, host.uid) == (config.workspace_root, config.native_workspace_endpoint.uid)
             and type(control_identity) is AuthorityIdentity
@@ -67,7 +70,11 @@ def bind_foo_normal_author_startup(*, config, composition, orchestration, public
         metadata_path=metadata_path, class_policy_path=class_policy_path,
         class_policy_sha256=class_policy_sha256, read_control_decision=fresh,
         observe_workspace=readers["observe_retained_workspace"])
-    senders = (stock.sender_ports,)
+    from .stokowski_foo_normal_author_owners import compose_normal_author_owners
+
+    senders, read_author, read_author_original, prepare_candidate, verify_provider = compose_normal_author_owners(
+        stock=stock, additional=additional_author_owners, publication=publication,
+        read_retained_admission=retained)
     policy = select_foo_writable_policy(policy_path=None, policy_sha256=None,
         installation_sha256=config.installation_sha256, workspace_root=config.workspace_root,
         observe_source=observe_source, issue_policies=policies)
@@ -85,7 +92,7 @@ def bind_foo_normal_author_startup(*, config, composition, orchestration, public
         read_approved_plan=read_approved_plan, review_owner_ready=review_owner_ready,
         publisher_owner_ready=publisher_owner_ready, read_control=read_control,
         read_admission=fresh, read_retained_admission=retained, scope_for=publication.scope,
-        prepare_author_candidate=stock.prepare_candidate)
+        prepare_author_candidate=prepare_candidate)
     build = bind_pinned_foo_author_site(manifest=manifest, manifest_sha256=manifest_sha256,
         installation_sha256=config.installation_sha256, release_sha256=config.release_sha256,
         read_control_decision=fresh, read_retained_control_decision=retained,
@@ -97,9 +104,9 @@ def bind_foo_normal_author_startup(*, config, composition, orchestration, public
     observe = bind_foo_normal_candidate_observer(publication=publication,
         read_current_admission=fresh, read_retained_admission=retained,
         read_author_receipt=bind_existing_foo_author_receipt(publication),
-        resolve_terminal_route=route_for, verify_provider=verify_existing_foo_author_provider)
+        resolve_terminal_route=route_for, verify_provider=verify_provider)
     install_stock_author_original_retention(orchestration, publication, composition,
                                             sender_ports=stock.sender_ports, read_admission=retained)
     install_normal_checkpoint_reuse(publication, composition)
-    return FooNormalAuthorStartup(ports, observe, stock.read_author,
-                                  stock.read_author_original, stock.sender_ports.enrollment)
+    return FooNormalAuthorStartup(ports, observe, read_author,
+                                  read_author_original, stock.sender_ports.enrollment)
