@@ -1,0 +1,316 @@
+{
+  "target": "C51 / P0-DISC-001",
+  "toolchain": "Lean 4.36.0",
+  "strictBuild": "pass",
+  "auditedStatements": 70,
+  "axiomsByModule": {
+    "C51Authority": {
+      "noSelfApprovedSlot": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "openSlotNeverApproves": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "gateChecksAreNecessary": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "approvedPolicyIsExactPermit": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "missingPriorCannotGrant": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "approvedPriorDistinct": [
+        "propext",
+        "Quot.sound"
+      ],
+      "secretOrUnresolvedCannotApprove": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "rejectedGateReturnsOneWithheld": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "instantiatedTranscriptNoninterference": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    "C51AuthorityWitnesses": {
+      "directScopeReleased": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "actualPayloadRelease": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "allEightExactComponentsAreProtected": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "candidateCannotSupplyItsOwnSlotOrPolicy": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "positivePolicyWithoutPriorDoesNotAuthorize": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "selfCandidateIsNotPriorAuthority": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "reverseAndUnboundScopeAccessBlock": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "unsupportedAndInvalidObligationsBlock": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "rawAndConflictingClassificationBlock": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "laterEqualTimePolicyConflictCannotPermit": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "laterVisibleRevocationCannotGrant": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "oldInterfaceCannotAliasIncompatibleViews": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "missingExistenceCannotExposePayload": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "omittedOverlayBlocksEvenWithPermit": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    "DisclosureAggregate": {
+      "censusExact": [
+        "propext",
+        "Quot.sound"
+      ],
+      "independentCompleteClass": [
+        "propext",
+        "Quot.sound"
+      ],
+      "forbiddenDistinctionRejects": [
+        "propext",
+        "Quot.sound"
+      ],
+      "qualifiedPinsExact": [
+        "propext"
+      ],
+      "invalidPermitNeverBinds": [
+        "propext"
+      ],
+      "matchWholeManifest": [
+        "propext"
+      ],
+      "publicationRefinesApproved": [
+        "propext",
+        "Quot.sound"
+      ],
+      "fixedPublicSlotCount": [
+        "propext"
+      ],
+      "deniedBundleDoesNotInspectHigh": [
+        "propext"
+      ],
+      "d01WithheldNotAbsent": [
+        "propext"
+      ],
+      "d02CountCanVaryWithoutRawRelease": [
+        "propext"
+      ],
+      "wrongObserverActionScopeDecisionRejected": [
+        "propext"
+      ],
+      "wrongExprProfileInputsOrCutRejected": [
+        "propext"
+      ],
+      "unclosedUncertainOrDuplicateBundleWithholds": [
+        "propext"
+      ],
+      "eachViewAmbiguousInIsolation": [],
+      "pairAddsWithheldDistinction": [],
+      "jointExactRequestStillRejected": [
+        "propext"
+      ],
+      "d03CommonMeaningPreserved": [
+        "propext"
+      ],
+      "statusDimensionsNotPromoted": [
+        "propext"
+      ]
+    },
+    "DisclosureBundleReview": {
+      "completeBoundaryRefines": [
+        "propext",
+        "Quot.sound"
+      ],
+      "noCompleteClassNoRelease": [
+        "propext"
+      ],
+      "sameBasisComposition": [],
+      "untrustedSubpopulationCanMaskExcess": [
+        "propext"
+      ],
+      "aggregateMayInherentlyRevealOnRestrictedClass": [
+        "propext"
+      ],
+      "countAuthorityCannotMintPayload": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "separatelyEntitledDetailAndExecutiveAgreeOnlyOnSharedMeaning": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "filteredDetailCannotDistinguishHiddenRecords": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "pairDeterminesDesignatedFactInFiniteClass": [
+        "propext"
+      ]
+    },
+    "C51DetailedViewProjection": {
+      "gateBitExact": [
+        "propext"
+      ],
+      "observeIsModel": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "normalizationRetainsModelValue": [
+        "propext"
+      ],
+      "projectionIsModel": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "projectionExactInventory": [
+        "propext"
+      ],
+      "humanRoundTrip": [
+        "propext"
+      ],
+      "machineRoundTrip": [
+        "propext"
+      ],
+      "verifiedViewsCorrespond": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "verifiedViewMetadataExactlyPinned": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "exactRenderingValidates": [
+        "propext"
+      ],
+      "bothViewsReadBackExactModelObservations": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    },
+    "C51DetailedViewControls": {
+      "catalogueNineObservedExactly": [
+        "propext"
+      ],
+      "exactHumanAndMachineBothVerified": [
+        "propext"
+      ],
+      "deniedMalformedInternalDataDoesNotChangeReports": [
+        "propext"
+      ],
+      "incompleteDoesNotExposeAbsence": [
+        "propext"
+      ],
+      "rejectRawErrorText": [
+        "propext"
+      ],
+      "rejectCandidateCardinality": [
+        "propext"
+      ]
+    },
+    "C51DirectViewBridge": {
+      "authorisedDirectViewsReadBack": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "authorityAndViewsComposeForDirectDisclosure": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    }
+  },
+  "freshReplays": {
+    "C51AuthorityWitnesses": {
+      "status": "pass",
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "DisclosureBundleReview": {
+      "status": "pass",
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "C51DetailedViewControls": {
+      "status": "pass",
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "C51DirectViewBridge": {
+      "status": "pass",
+      "logSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "catalogueVocabularyRegeneration": "byte-identical",
+  "acceptance": "open; no exact aggregate-to-transcript-and-view join yet"
+}
