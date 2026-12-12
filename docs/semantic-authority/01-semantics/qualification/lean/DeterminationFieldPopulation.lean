@@ -32,11 +32,20 @@ def validEdge (f : Frame) (journal : List Record)
     linkOK (fun _ => qualified e.source e.target b)
       ⟨e.source.identity,e.target,b⟩ e.source old
 
+-- Closure is structural, relative to the independent journal; it does
+-- not assert authenticity of the underlying field payload or trust root.
+def fieldRowsOK (rows : List FieldRow) (journal : List Record) : Prop :=
+  journalOK journal ∧
+  (rows.map (fun row => row.source.identity)).Nodup ∧
+  (∀ r, r ∈ journal ↔ ∃ row, row ∈ rows ∧ row.source = r) ∧
+  (∀ row, row ∈ rows → row.supersedes.Nodup)
+
 def complete (f : Frame) (rows : List FieldRow) (journal : List Record)
     (qualified : Record → Nat → Int → Prop) (submitted : List RawEdge) : Prop :=
   submitted.Nodup ∧
   (∀ e, derived f rows e ↔ e ∈ submitted) ∧
-  (∀ e, derived f rows e → validEdge f journal qualified e)
+  (∀ e, derived f rows e → validEdge f journal qualified e) ∧
+  fieldRowsOK rows journal
 
 def suppressed (f : Frame) (rows : List FieldRow) (journal : List Record)
     (qualified : Record → Nat → Int → Prop) (r : Record) : Prop :=
@@ -48,9 +57,11 @@ def effective (f : Frame) (rows : List FieldRow) (journal : List Record)
   r ∈ journal ∧ current f r ∧ ¬ suppressed f rows journal qualified r
 
 theorem sourceRelevant (f : Frame) (rows : List FieldRow) (e : RawEdge)
-    (h : derived f rows e) : relevant f e.source := by
-  obtain ⟨row,_,hr,he,_,_⟩ := h
-  exact he.symm ▸ hr
+    (journal : List Record) (hc : fieldRowsOK rows journal)
+    (h : derived f rows e) : relevant f e.source ∧ e.source ∈ journal := by
+  obtain ⟨row,hm,hr,he,_,_⟩ := h
+  have hj : e.source ∈ journal := (hc.2.2.1 e.source).mpr ⟨row,hm,he.symm⟩
+  exact ⟨he.symm ▸ hr,hj⟩
 
 theorem declarationIncluded (f : Frame) (rows : List FieldRow)
     (row : FieldRow) (target : Nat) (hr : row ∈ rows)
@@ -76,9 +87,8 @@ theorem missingBoundaryBlocks (f : Frame) (rows : List FieldRow)
     (hd : derived f rows e) (hn : e.boundary = none) :
     ¬ complete f rows journal q submitted := by
   intro h
-  obtain ⟨old,b,_,_,_,hb,_⟩ := h.2.2 e hd
-  rw [hn] at hb
-  contradiction
+  obtain ⟨old,b,_,_,_,hb,_⟩ := h.2.2.1 e hd
+  simp [hn] at hb
 
 theorem invalidEdgeBlocks (f : Frame) (rows : List FieldRow) (journal : List Record)
     (q : Record → Nat → Int → Prop) (submitted : List RawEdge) (e : RawEdge)
