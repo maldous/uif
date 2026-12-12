@@ -17,8 +17,11 @@
     "runId": 48943803680,
     "jobId": 150534764008,
     "statements": 9,
-    "statusAtObservation": "in_progress",
-    "scope": "abstract exact names, domain revision identity, two scalar sorts; checks population but not actual named expression lookup, domain predicate conformance or catalogue projection"
+    "statusAtObservation": "completed",
+    "scope": "abstract exact names, domain revision identity, two scalar sorts; checks population but not actual named expression lookup, domain predicate conformance or catalogue projection",
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass"
   },
   "solver": {
     "sourceBlob": "dd17a6aca79828c5e749042b9b9d8abf76704997",
@@ -35,9 +38,10 @@
     "jobId": 150535040112,
     "ciReplay": "success; byte-identical result SHA-256",
     "scope": "0..3 declaration and binding slots independently; abstract domain identities and scalar sorts",
-    "rawResultLocation": "local execution artifact; not yet committed"
+    "rawResultLocation": "qualification/z3/e67/named-parameters-results.json",
+    "resultsBlob": "8579699f57493cc022b21d2f97cc1c1c70b7d3eb"
   },
-  "cumulativeScopedLeanStatements": 328,
+  "cumulativeScopedLeanStatements": 337,
   "completeParentWarrants": 0,
   "open": [
     "Named lookup and exact positional lowering correspondence; complete typed domain predicates and 35-signature expression denotation",
