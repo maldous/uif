@@ -109,3 +109,6 @@ name = "E67DomainExpression"
 
 [[lean_lib]]
 name = "E67DomainTags"
+
+[[lean_lib]]
+name = "E67ExactArithmetic"
