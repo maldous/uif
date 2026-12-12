@@ -370,6 +370,17 @@ only inert policy bytes. Resume the same original; never substitute a
 different approval. Neither action approves a decision, prepares a
 checkout, or issues a grant.
 
+### Carry forward the enrolled Control import closure
+
+When the live role entry pins a source table, replacing its site file alone
+cannot load the new bindings. `render_foo_control_entry_overlay.render`
+checks the exact predecessor entry fingerprint and renders only the
+explicitly selected leaf changes. The existing closed importer and
+protected file verification remain unchanged. Stage the successor module
+bytes at their reviewed paths and perform the entry's import-only
+readback under the enrolled Control identity before a cutover. A rendered
+entry is not a successful import readback.
+
 ### Coordinated normal cutover on Foo
 
 The existing normal upgrade transaction commits the Native selector and unit
