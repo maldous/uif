@@ -1,0 +1,104 @@
+"""Read-only custody evidence over the enrolled Native workspace socket."""
+import asyncio
+from hashlib import sha256
+import os
+import socket
+import struct
+
+from .effect_authority import pinned_sha
+from .handoff_store import decode, require, wire
+from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _read_deadline
+from .stokowski_foo_admission_publication_transport import ControlProcessIdentity
+from .stokowski_foo_normal_git_custody_ingress import custody_locator
+from .stokowski_normal_delivery_transport import continuation_document, parse_continuation
+
+SCHEMA = "uif.foo-normal-git-custody-evidence/1"
+LIMIT = 65536
+
+
+def _request(release, issue, operation):
+    selected = decode(custody_locator(release_sha256=release, issue_id=issue, operation=operation), limit=4096)
+    return wire({**selected, "schema": SCHEMA})
+
+
+def _reply(request, proof, *, operation, record_sha256, author_original_sha256):
+    return wire({"schema": SCHEMA, "request_sha256": sha256(request).hexdigest(),
+                 "continuation": continuation_document(proof), "operation": operation,
+                 "record_sha256": pinned_sha(record_sha256),
+                 "author_original_sha256": pinned_sha(author_original_sha256)})
+
+
+def _credentials(socket_):
+    pid, uid, _ = struct.unpack("iII", socket_.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
+                                                        struct.calcsize("iII")))
+    return pid, uid
+
+
+def bind_native_custody_evidence(*, native_uid, release_sha256, observe_root_process, observe, prior):
+    """Only the selected root custody process can read the approved operation."""
+    release = pinned_sha(release_sha256)
+    require(type(native_uid) is int and native_uid > 0
+            and all(callable(port) for port in (observe_root_process, observe, prior)),
+            "foo_git_custody_evidence_binding")
+
+    def receive(peer, raw, record):
+        if type(record) is not dict or record.get("schema") != SCHEMA:
+            return prior(peer, raw, record)
+        require(os.geteuid() == native_uid and peer.family == socket.AF_UNIX
+                and peer.type == socket.SOCK_STREAM, "foo_git_custody_evidence_receiver")
+        selected = observe_root_process()
+        require(type(selected) is ControlProcessIdentity and _credentials(peer) == (selected.pid, 0),
+                "foo_git_custody_evidence_peer")
+        require(set(record) == {"schema", "release_sha256", "issue_id", "operation"}
+                and raw == _request(release, record["issue_id"], record["operation"]),
+                "foo_git_custody_evidence_request")
+        proof, operation, record_pin, author_pin = observe(record["issue_id"], record["operation"])
+        require(proof.assignment.scope.key.issue_id == record["issue_id"]
+                and proof.claim.attempt_id == dict(proof.stage_attempts)["publish"]
+                and operation == record["operation"] and observe_root_process() == selected,
+                "foo_git_custody_evidence_original")
+        reply = _reply(raw, proof, operation=operation, record_sha256=record_pin,
+                       author_original_sha256=author_pin)
+        require(len(reply) <= LIMIT, "foo_git_custody_evidence_size")
+        peer.sendall(reply)
+        return True
+
+    return receive
+
+
+def bind_root_custody_evidence_reader(*, endpoint, release_sha256, observe_native_process):
+    """Read only from the pinned current Native owner, with no fallback reader."""
+    release = pinned_sha(release_sha256)
+    require(type(endpoint) is OwnerEndpoint and endpoint.uid > 0 and callable(observe_native_process),
+            "foo_git_custody_evidence_client")
+
+    def exchange(raw):
+        require(os.geteuid() == 0, "foo_git_custody_evidence_root")
+        selected = observe_native_process()
+        require(type(selected) is ControlProcessIdentity, "foo_git_custody_evidence_native")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+            peer.settimeout(25)
+            peer.connect(str(endpoint.path))
+            require(_credentials(peer) == (selected.pid, endpoint.uid), "foo_git_custody_evidence_native")
+            peer.sendall(raw)
+            peer.shutdown(socket.SHUT_WR)
+            result = _read_deadline(peer, 25, limit=LIMIT)
+        require(observe_native_process() == selected, "foo_git_custody_evidence_native_changed")
+        return result
+
+    async def read(issue_id, operation):
+        raw = _request(release, issue_id, operation)
+        response = await asyncio.to_thread(exchange, raw)
+        row = decode(response, limit=LIMIT)
+        require(type(row) is dict and set(row) == {"schema", "request_sha256", "continuation",
+                "operation", "record_sha256", "author_original_sha256"},
+                "foo_git_custody_evidence_response")
+        proof = parse_continuation(row["continuation"])
+        require(proof.assignment.scope.key.issue_id == issue_id and row["operation"] == operation
+                and proof.claim.attempt_id == dict(proof.stage_attempts)["publish"]
+                and response == _reply(raw, proof, operation=operation,
+                    record_sha256=row["record_sha256"], author_original_sha256=row["author_original_sha256"]),
+                "foo_git_custody_evidence_original")
+        return proof, operation, row["record_sha256"], row["author_original_sha256"]
+
+    return read
