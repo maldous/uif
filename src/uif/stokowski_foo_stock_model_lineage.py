@@ -107,7 +107,14 @@ def bind_stock_model_lineage(models, publication, *, composition=None):
         await request.assert_current()
         if result is None:
             raise Unavailable('Stock model original is absent')
-        return sha256(json.dumps(result[0],sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        original = result[0]
+        author_pin = sha256(json.dumps(original,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        retained = StockNativeAuthorProof(**original["receipt"]["stock_author_proof"])
+        if retained.writer_incarnation is None:
+            return author_pin
+        return author_pin, (dict(retained.writer_incarnation) |
+            {key:getattr(retained,key) for key in
+             ("account_sha256", "credential_epoch_sha256", "client_build_sha256")})
 
     def read_candidate(hint, admission):
         if (admission.assignment.scope.key.issue_id!=hint.issue_id

@@ -38,6 +38,18 @@ class CustodyEvidence(unittest.TestCase):
         self.assertEqual(result['record_sha256'], 'd' * 64)
         self.observe.assert_called_once_with(self.proof.candidate.binding.issue_id, self.operation)
 
+    def test_writer_incarnation_is_carried_only_by_the_authenticated_original(self):
+        writer = {"service":"enrolled.service", "uid":1000, "pid":42, "invocation":"a"*32,
+                  "account_sha256":"b"*64, "credential_epoch_sha256":"c"*64, "client_build_sha256":"d"*64}
+        self.observe.return_value = (*self.observe.return_value, writer)
+        with patch('uif.stokowski_foo_normal_git_custody_evidence._credentials', return_value=(42, 0)):
+            self.assertTrue(self.receive(self.server, self.raw, self.packet))
+        self.assertEqual(decode(self.client.recv(65536), limit=65536)['writer_proof'],writer)
+        self.observe.return_value = (*self.observe.return_value[:4], writer|{"uid":0})
+        with patch('uif.stokowski_foo_normal_git_custody_evidence._credentials', return_value=(42, 0)):
+            with self.assertRaisesRegex(Hold,"writer_proof"):
+                self.receive(self.server, self.raw, self.packet)
+
     def test_different_root_process_and_changed_service_are_refused(self):
         with patch('uif.stokowski_foo_normal_git_custody_evidence._credentials', return_value=(43, 0)):
             with self.assertRaisesRegex(Hold, 'peer'):

@@ -3,7 +3,7 @@
 The owner supplies the same socket peer and claim verification used by its
 existing effect boundary. This function never changes workspace permissions.
 """
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 import re
 
@@ -24,10 +24,31 @@ class NormalGitCustodyOriginal:
     operation: str
     record_sha256: str
     author_original_sha256: str
+    writer_proof: dict | None = None
+
+
+def custody_original_document(original):
+    row = asdict(original) | {"workspace": str(original.workspace)}
+    if row["writer_proof"] is None:
+        row.pop("writer_proof")
+    return row
+
+
+def writer_proof_pin(proof):
+    if proof is None:
+        return None
+    from .stokowski_native_stock_author import _writer_incarnation
+    keys = {"account_sha256", "credential_epoch_sha256", "client_build_sha256"}
+    require(type(proof) is dict and keys <= set(proof)
+            and _writer_incarnation({name:value for name,value in proof.items() if name not in keys}),
+            "foo_normal_git_custody_writer_proof")
+    for key in keys:
+        pinned_sha(proof[key])
+    return dict(proof)
 
 
 def authorize_normal_git_custody(request, *, continuation, current, author_original_sha256,
-                                 observed_operation, observed_record_sha256, now):
+                                 observed_operation, observed_record_sha256, now, writer_proof=None):
     """Derive the original from verified owner reads, never request credentials."""
     require(type(request) is ProtectedGitPublicationRequest
             and type(continuation) is NormalDeliveryContinuation and type(current) is NativeClaim,
@@ -50,7 +71,7 @@ def authorize_normal_git_custody(request, *, continuation, current, author_origi
             "foo_normal_git_custody_publication_changed")
     return NormalGitCustodyOriginal(continuation.workspace, continuation.workspace_directory,
         issue_id, assignment.scope_sha256, current.attempt_id, observed_operation,
-        observed_record_sha256, pinned_sha(author_original_sha256))
+        observed_record_sha256, pinned_sha(author_original_sha256), writer_proof_pin(writer_proof))
 
 
 def bind_normal_git_custody_owner(*, read_current, observe_transfer, freeze_original, clock):
@@ -115,7 +136,7 @@ def build_ordinary_git_custody_receiver(*, native_uid, native_endpoint, release_
 
     async def read_request(issue_id, operation):
         original = await read(issue_id, operation)
-        proof, selected_operation, record_pin, author_pin = original
+        proof, selected_operation, record_pin, author_pin = original[:4]
         require(selected_operation == operation, "foo_normal_git_custody_publication_changed")
 
         async def assert_current():
@@ -128,9 +149,11 @@ def build_ordinary_git_custody_receiver(*, native_uid, native_endpoint, release_
 
     async def transfer(request):
         async def read_current(issue_id):
-            proof, operation, record_pin, author_pin = await read(issue_id, request.operation)
+            original = await read(issue_id, request.operation)
+            proof, operation, record_pin, author_pin = original[:4]
             return {"continuation": proof, "current": proof.claim, "author_original_sha256": author_pin,
-                    "observed_operation": operation, "observed_record_sha256": record_pin}
+                    "observed_operation": operation, "observed_record_sha256": record_pin,
+                    "writer_proof": original[4] if len(original) == 5 else None}
 
         owner = bind_normal_git_custody_owner(read_current=read_current, observe_transfer=observe_transfer,
             freeze_original=freeze_original, clock=clock)

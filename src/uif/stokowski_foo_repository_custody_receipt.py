@@ -11,7 +11,7 @@ from .handoff_store import digest, require, wire
 from .stokowski_cloudflare.native_composition import _retain_handoff_original
 from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_foo_admission_publication_transport import ControlProcessIdentity
-from .stokowski_foo_normal_git_custody import NormalGitCustodyOriginal
+from .stokowski_foo_normal_git_custody import NormalGitCustodyOriginal, custody_original_document
 from .stokowski_foo_publisher_isolation import PublisherIsolationReadback
 from .stokowski_github_publisher_runtime import RepositoryMetadataReceipt
 
@@ -92,7 +92,7 @@ def bind_foo_repository_custody_receipt(*, configuration, enrollment, publisher_
         # publisher view is writable, and both enrolled identities are current.
         assert_current()
         receipt = RepositoryMetadataReceipt(original.workspace, native_uid, pin, *actual, True, True, True)
-        subject = asdict(original) | {"workspace": str(original.workspace),
+        subject = custody_original_document(original) | {
             "native_invocation": native.invocation, "installation_sha256": configuration.installation_sha256}
         key = digest(subject)
         name = "custody-" + key + ".json"

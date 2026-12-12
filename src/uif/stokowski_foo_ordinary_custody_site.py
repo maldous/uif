@@ -30,7 +30,7 @@ def bind_ordinary_custody_site(*, native_endpoint, native_uid, native_gid, relea
         observe_native_process, read_enrolled_writer, namespace_site, journal_root,
         read_repository_receipt, clock, observe_mount_namespace=None,
         writer_identity_for=bind_control_systemd_identity, read_publisher_isolation=None,
-        retain_repository_receipt=None):
+        retain_repository_receipt=None, resolve_writer_proof=None):
     """The socket selects an original, which selects the enrolled writer.
 
     Only the protected repository reader can attest the publisher's Git and
@@ -43,7 +43,8 @@ def bind_ordinary_custody_site(*, native_endpoint, native_uid, native_gid, relea
                          read_repository_receipt, writer_identity_for, clock))
             and (read_publisher_isolation is None or callable(read_publisher_isolation))
             and (retain_repository_receipt is None
-                 or read_publisher_isolation is not None and callable(retain_repository_receipt)),
+                 or read_publisher_isolation is not None and callable(retain_repository_receipt))
+            and (resolve_writer_proof is None or callable(resolve_writer_proof)),
             "foo_ordinary_custody_binding")
     require(isinstance(namespace_site.Refused, type) and issubclass(namespace_site.Refused, ValueError),
             "foo_ordinary_custody_namespace_port")
@@ -55,9 +56,14 @@ def bind_ordinary_custody_site(*, native_endpoint, native_uid, native_gid, relea
         require(type(selected) is ControlProcessIdentity, "foo_ordinary_custody_native")
         return selected
 
+    def writer_binding(original):
+        if original.writer_proof is not None and resolve_writer_proof is not None:
+            return resolve_writer_proof(original)
+        return read_enrolled_writer(original.author_original_sha256)
+
     @contextmanager
     def selected(original, *, quiet):
-        binding = read_enrolled_writer(original.author_original_sha256)
+        binding = writer_binding(original)
         require(type(binding) is EnrolledStockWriter
                 and pinned_sha(binding.author_original_sha256) == original.author_original_sha256
                 and type(binding.unit) is str and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@-]*[.]service", binding.unit)
@@ -79,7 +85,7 @@ def bind_ordinary_custody_site(*, native_endpoint, native_uid, native_gid, relea
             def assert_current():
                 require(observe_writer() == writer and native_process() == native
                         and native_mount(native.pid) == publisher_namespace
-                        and read_enrolled_writer(original.author_original_sha256) == binding,
+                        and writer_binding(original) == binding,
                         "foo_ordinary_custody_incarnation_changed")
 
             require(view.pid == writer.pid

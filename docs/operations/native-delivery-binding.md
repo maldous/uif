@@ -264,6 +264,23 @@ reviewer's exact-candidate binding, and the terminal Linear effect and
 same-original reader. A running process or a matching file hash alone is
 not proof of any of those connections.
 
+### Git custody and writer incarnation
+
+Stock Author captures the approved systemd writer incarnation before the
+turn is sent and verifies it again before retaining the original receipt.
+Native can expose the verified original and its writer proof only to the
+enrolled root custody peer, on the exact accepted publication operation.
+The root owner validates the writer against the same protected launcher and
+account configuration, then checks the live process and the workspace's
+read-only writer and writable Publisher views. It verifies separate
+Publisher credential/configuration isolation before recording the exact
+repository receipt.
+
+Older originals remain readable. Missing writer provenance does not justify
+binding a saved original to whichever writer is running now. Reuse only an
+independently retained exact enrollment for that original, or hold it for
+reconciliation without replaying Author.
+
 ### Retained terminal completion and refill
 
 Use the independently observed retired terminal original to attest completion

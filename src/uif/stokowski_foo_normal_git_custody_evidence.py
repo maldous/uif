@@ -21,11 +21,15 @@ def _request(release, issue, operation):
     return wire({**selected, "schema": SCHEMA})
 
 
-def _reply(request, proof, *, operation, record_sha256, author_original_sha256):
-    return wire({"schema": SCHEMA, "request_sha256": sha256(request).hexdigest(),
-                 "continuation": continuation_document(proof), "operation": operation,
-                 "record_sha256": pinned_sha(record_sha256),
-                 "author_original_sha256": pinned_sha(author_original_sha256)})
+def _reply(request, proof, *, operation, record_sha256, author_original_sha256, writer_proof=None):
+    from .stokowski_foo_normal_git_custody import writer_proof_pin
+    row = {"schema": SCHEMA, "request_sha256": sha256(request).hexdigest(),
+           "continuation": continuation_document(proof), "operation": operation,
+           "record_sha256": pinned_sha(record_sha256),
+           "author_original_sha256": pinned_sha(author_original_sha256)}
+    if writer_proof is not None:
+        row["writer_proof"] = writer_proof_pin(writer_proof)
+    return wire(row)
 
 
 def _credentials(socket_):
@@ -52,13 +56,14 @@ def bind_native_custody_evidence(*, native_uid, release_sha256, observe_root_pro
         require(set(record) == {"schema", "release_sha256", "issue_id", "operation"}
                 and raw == _request(release, record["issue_id"], record["operation"]),
                 "foo_git_custody_evidence_request")
-        proof, operation, record_pin, author_pin = observe(record["issue_id"], record["operation"])
+        observed = observe(record["issue_id"], record["operation"])
+        proof, operation, record_pin, author_pin = observed[:4]
         require(proof.assignment.scope.key.issue_id == record["issue_id"]
                 and proof.claim.attempt_id == dict(proof.stage_attempts)["publish"]
                 and operation == record["operation"] and observe_root_process() == selected,
                 "foo_git_custody_evidence_original")
         reply = _reply(raw, proof, operation=operation, record_sha256=record_pin,
-                       author_original_sha256=author_pin)
+                       author_original_sha256=author_pin, writer_proof=observed[4] if len(observed) == 5 else None)
         require(len(reply) <= LIMIT, "foo_git_custody_evidence_size")
         peer.sendall(reply)
         return True
@@ -90,16 +95,18 @@ def bind_root_custody_evidence_reader(*, endpoint, release_sha256, observe_nativ
         raw = _request(release, issue_id, operation)
         response = await asyncio.to_thread(exchange, raw)
         row = decode(response, limit=LIMIT)
-        require(type(row) is dict and set(row) == {"schema", "request_sha256", "continuation",
-                "operation", "record_sha256", "author_original_sha256"},
+        names = {"schema", "request_sha256", "continuation", "operation", "record_sha256", "author_original_sha256"}
+        require(type(row) is dict and set(row) in (names, names | {"writer_proof"}),
                 "foo_git_custody_evidence_response")
         proof = parse_continuation(row["continuation"])
         require(proof.assignment.scope.key.issue_id == issue_id and row["operation"] == operation
                 and proof.claim.attempt_id == dict(proof.stage_attempts)["publish"]
                 and response == _reply(raw, proof, operation=operation,
-                    record_sha256=row["record_sha256"], author_original_sha256=row["author_original_sha256"]),
+                    record_sha256=row["record_sha256"], author_original_sha256=row["author_original_sha256"],
+                    writer_proof=row.get("writer_proof")),
                 "foo_git_custody_evidence_original")
-        return proof, operation, row["record_sha256"], row["author_original_sha256"]
+        result = (proof, operation, row["record_sha256"], row["author_original_sha256"])
+        return (*result, row["writer_proof"]) if "writer_proof" in row else result
 
     return read
 
@@ -155,9 +162,15 @@ def bind_native_publication_custody_observer(*, composition, publication, owner_
                               "operation": operation, "record_sha256": record_pin})
         request = ProtectedGitPublicationRequest(proof.workspace, binding, operation,
                                                  record_pin, observation, assert_current)
-        author_pin = pinned_sha(await read_author_original(request))
+        retained = await read_author_original(request)
+        from .stokowski_foo_normal_git_custody import writer_proof_pin
+        if type(retained) is tuple:
+            author_pin, writer = pinned_sha(retained[0]), writer_proof_pin(retained[1])
+        else:
+            author_pin, writer = pinned_sha(retained), None
         await assert_current()
-        return proof, operation, record_pin, author_pin
+        return (proof, operation, record_pin, author_pin, writer) if writer is not None else (
+            proof, operation, record_pin, author_pin)
 
     def observe(issue_id, operation):
         _, loop = owner_for(issue_id)

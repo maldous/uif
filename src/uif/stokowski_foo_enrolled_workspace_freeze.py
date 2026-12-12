@@ -4,7 +4,7 @@ The enrolled host adapters supply the real process, mount and receipt
 observations. This module has no generic mount or command interface.
 """
 import asyncio
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 
 from .effect_authority import pinned_sha
@@ -12,7 +12,7 @@ from .handoff_store import decode, digest, require, wire
 from .stokowski_cloudflare.native_composition import (
     _handoff_directory, _retain_handoff_original, _retained_handoff_bytes,
 )
-from .stokowski_foo_normal_git_custody import NormalGitCustodyOriginal
+from .stokowski_foo_normal_git_custody import NormalGitCustodyOriginal, custody_original_document
 from .stokowski_github_publisher_runtime import RepositoryMetadataReceipt
 
 
@@ -47,7 +47,7 @@ def bind_foo_enrolled_workspace_freeze(*, journal_root, observe_writer, freeze_e
 
     def location(original):
         require(type(original) is NormalGitCustodyOriginal, "foo_workspace_freeze_original")
-        return digest(asdict(original) | {"workspace": str(original.workspace)}) + ".freeze"
+        return digest(custody_original_document(original)) + ".freeze"
 
     def read_intent(name):
         try:
