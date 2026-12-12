@@ -12,6 +12,8 @@ The numbered directories match the programme phases. The three deliverables are 
 
 Define the language-independent capabilities UIF must support, why they are needed, the required scope and exclusions, and what would count as sufficient evidence. The deliverable is the programme requirements and their traceability: requirement identifiers and intent, representative examples and counterexamples, qualification objectives, and unresolved questions. The programme register and its evidence index live in `00-program/`; the index links to evidence in the phase that produces it.
 
+The [Phase 0 requirements baseline](requirements.md) records the 52 current requirements, their falsifiers, representative scenarios, open scope questions and the Phase 1 handoff.
+
 Phase 0 does not select a language or schema dialect, specify the full formal interpretation, or deliver an evaluator or runtime. Its requirements describe the capabilities Phase 1 must formalise and Phase 2 must represent; a schema field or a passing proof never substitutes for the requirement itself.
 
 ### Phase 1 charter: Formal semantics
@@ -49,7 +51,7 @@ Evidence kinds: P mathematical proof (state whether machine-checked), B bounded 
 - **Claims:** PRG-01 known requirements indexed and traceable; PRG-02 evidence scope explicit; PRG-03 later artifacts compose accepted semantics; PRG-04 bootstrap independent of legacy artifacts.
 - **Evidence:** S/R — [requirement decompositions](../01-semantics/qualification/a08-requirement-warrants.json), 52/52 proposed decompositions, 265/265 RC2 carrier checks; not 52 logical proofs.
 - **Ancillary support:** stable requirement IDs, dependency mapping, scope, evidence kinds, reporting format, exact candidate pins, acceptance policy.
-- **Open/disposition:** actual scoped requirement warrants outstanding; no programme-wide acceptance.
+- **Open/disposition:** the requirements baseline records open scope questions. Programme acceptance is not claimed; scoped formal warrants are tracked under Phase 1.
 
 ### Phase 1: Formal semantics
 
@@ -106,6 +108,8 @@ Evidence kinds: P mathematical proof (state whether machine-checked), B bounded 
 - **Open/disposition:** qualify real successor admission and operation; no automatic promotion.
 
 ## Evidence ledger — Phase 1 formal semantics
+
+Historical entries retain their original phase labels. Older E-series entries may use “Phase 0” for semantic qualification; that historical label is not a present Phase 0 requirements disposition. Organisational scope discovery is Phase 0; its mathematical qualification is Phase 1. The [current charter](#programme-phase-definitions) controls both.
 
 | ID | Artifact and pin | Actual evidence | Limitation |
 |---|---|---|---|
@@ -401,7 +405,7 @@ The owner-directed 12 December 2026 discovery is a parallel Phase 0 representabi
 
 [OrganisationalRelations.lean](../01-semantics/qualification/lean/OrganisationalRelations.lean) passed 13 scoped statements, strict audit and fresh kernel replay ([run 48953636704](https://github.com/maldous/uif/actions/runs/48953636704)); failed run 48953425635 retained. General round trip and injectivity for selected typed relation occurrences, exact abstract metadata, retained-claim inclusion, historical eight-relation shape and non-seven-function witness. Target generic role rows are not actual decoded RC4.2 relations; exact domain/identity/reference contracts, compatibility, independent authority/evidence, complete temporal and C51 observer-scoped disclosure semantics remain open. 36 discoveries linked to scoped evidence, zero completed.
 
-[Read-back inventory reconciliation](../01-semantics/qualification/organisational-discovery/inventory-reconciliation.json) passed 17/17 checks, including exact anchors and unchanged original E67 checkpoint, coverage register and catalogue. [Baseline regression run 48953636686](https://github.com/maldous/uif/actions/runs/48953636686) succeeded. [Supplemental execution checkpoint](../01-semantics/qualification/organisational-discovery/qualification-checkpoint.json) pins evidence and scope. Original 531 E67 scoped statements remain separate from 25 verified supplemental statements. 0/35 complete operator denotations; 0/52 complete parent warrants; 0/128 fully qualified/admitted discoveries. Complete actual catalogue translation, general organisational expressibility, joint T+B satisfiability, normative entailment, conservativity and human/machine observer correspondence are outstanding. Continue existing E67 critical path without restart and qualify supplemental discoveries through controlled change governance. **Phase 0 HOLD; no normative admission or production rollout.**
+[Read-back inventory reconciliation](../01-semantics/qualification/organisational-discovery/inventory-reconciliation.json) passed 17/17 checks, including exact anchors and unchanged original E67 checkpoint, coverage register and catalogue. [Baseline regression run 48953636686](https://github.com/maldous/uif/actions/runs/48953636686) succeeded. [Supplemental execution checkpoint](../01-semantics/qualification/organisational-discovery/qualification-checkpoint.json) pins evidence and scope. Original 531 E67 scoped statements remain separate from 25 verified supplemental statements. 0/35 complete operator denotations; 0/52 complete parent warrants; 0/128 fully qualified/admitted discoveries. Complete actual catalogue translation, general organisational expressibility, joint T+B satisfiability, normative entailment, conservativity and human/machine observer correspondence are outstanding. Continue existing E67 critical path without restart and qualify supplemental discoveries through controlled change governance. **Phase 0 discovery remains provisional; Phase 1 semantic qualification and admission remain open. No production rollout.**
 
 ### Shared C06 relation population and organisational bridge qualification
 
@@ -411,4 +415,4 @@ The owner-directed 12 December 2026 discovery is a parallel Phase 0 representabi
 
 [Relation bridge checkpoint](../01-semantics/qualification/organisational-discovery/relation-bridge-checkpoint.json) pins the results and 22 exact catalogue field anchors. Principal.kind is not a TypeDefinition conformance assertion; participant type resolution, ReferenceContract semantics, actual package/envelope/context decoding, uniqueness expressions and full normative interpretation remain open. Synthetic identifiers, natural positions and logical-subject distinctness are scoped choices, not admitted norms. No complete Lean/SMT correspondence or independent certificate validation is claimed.
 
-Totals: 544 shared E67 scoped Lean statements; 43 supplemental scoped Lean statements. 0/35 complete operator denotations, 0/52 complete parent warrants, 0/128 admitted supplemental discoveries. Existing catalogue unchanged. **Phase 0 HOLD; no normative admission or production rollout.** The next dependency is exact catalogue type and reference interpretation, including independently derived Principal conformance, before actual domain-package qualification.
+Totals: 544 shared E67 scoped Lean statements; 43 supplemental scoped Lean statements. 0/35 complete operator denotations, 0/52 complete parent warrants, 0/128 admitted supplemental discoveries. Existing catalogue unchanged. **Phase 0 discovery remains provisional; Phase 1 semantic qualification and admission remain open. No production rollout.** The next dependency is exact catalogue type and reference interpretation, including independently derived Principal conformance, before actual domain-package qualification.
