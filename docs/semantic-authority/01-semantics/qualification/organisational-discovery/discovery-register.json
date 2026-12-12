@@ -41,7 +41,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-002",
@@ -79,7 +80,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-003",
@@ -115,7 +117,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-004",
@@ -152,7 +155,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-005",
@@ -190,7 +200,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-006",
@@ -226,7 +243,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-007",
@@ -265,7 +289,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-008",
@@ -306,7 +337,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-009",
@@ -342,7 +380,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-010",
@@ -379,7 +418,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-011",
@@ -415,7 +455,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-012",
@@ -452,7 +499,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-013",
@@ -491,7 +545,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-014",
@@ -527,7 +588,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-015",
@@ -561,7 +629,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-016",
@@ -598,7 +673,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-017",
@@ -639,7 +721,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-018",
@@ -671,7 +760,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-019",
@@ -706,7 +796,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-020",
@@ -748,7 +845,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-021",
@@ -784,7 +888,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-022",
@@ -818,7 +929,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-023",
@@ -848,7 +960,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-024",
@@ -880,7 +993,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-025",
@@ -915,7 +1029,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-026",
@@ -952,7 +1067,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-027",
@@ -992,7 +1108,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-028",
@@ -1032,7 +1149,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-029",
@@ -1070,7 +1188,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-030",
@@ -1107,7 +1232,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-031",
@@ -1143,7 +1275,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-032",
@@ -1177,7 +1310,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-033",
@@ -1212,7 +1346,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-034",
@@ -1247,7 +1382,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-035",
@@ -1285,7 +1421,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-036",
@@ -1323,7 +1460,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-037",
@@ -1361,7 +1499,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-038",
@@ -1397,7 +1536,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-039",
@@ -1434,7 +1574,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-040",
@@ -1470,7 +1611,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-041",
@@ -1509,7 +1651,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-042",
@@ -1543,7 +1686,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-043",
@@ -1578,7 +1722,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-044",
@@ -1618,7 +1763,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-045",
@@ -1658,7 +1804,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-046",
@@ -1694,7 +1841,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-047",
@@ -1731,7 +1879,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-048",
@@ -1763,7 +1912,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-049",
@@ -1794,7 +1944,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-050",
@@ -1831,7 +1982,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-051",
@@ -1864,7 +2016,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-052",
@@ -1903,7 +2056,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-053",
@@ -1941,7 +2095,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-054",
@@ -1976,7 +2131,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-055",
@@ -2014,7 +2170,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-056",
@@ -2045,7 +2202,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-057",
@@ -2088,7 +2246,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-058",
@@ -2122,7 +2281,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-059",
@@ -2154,7 +2314,15 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalCoverage.lean",
+          "runId": 48953022451,
+          "solverRunId": 48953166676,
+          "scope": "Exact independently supplied outcome population and positive/negative support; general full-coverage/residual conditions and finite classification. Does not derive selected-combination support or independently authenticated source, establish arbitrary compatibility or qualify catalogue interpretation."
+        }
+      ]
     },
     {
       "id": "NDR-060",
@@ -2195,7 +2363,15 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalCoverage.lean",
+          "runId": 48953022451,
+          "solverRunId": 48953166676,
+          "scope": "Exact independently supplied outcome population and positive/negative support; general full-coverage/residual conditions and finite classification. Does not derive selected-combination support or independently authenticated source, establish arbitrary compatibility or qualify catalogue interpretation."
+        }
+      ]
     },
     {
       "id": "NDR-061",
@@ -2228,7 +2404,15 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalCoverage.lean",
+          "runId": 48953022451,
+          "solverRunId": 48953166676,
+          "scope": "Exact independently supplied outcome population and positive/negative support; general full-coverage/residual conditions and finite classification. Does not derive selected-combination support or independently authenticated source, establish arbitrary compatibility or qualify catalogue interpretation."
+        }
+      ]
     },
     {
       "id": "NDR-062",
@@ -2263,7 +2447,15 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalCoverage.lean",
+          "runId": 48953022451,
+          "solverRunId": 48953166676,
+          "scope": "Exact independently supplied outcome population and positive/negative support; general full-coverage/residual conditions and finite classification. Does not derive selected-combination support or independently authenticated source, establish arbitrary compatibility or qualify catalogue interpretation."
+        }
+      ]
     },
     {
       "id": "NDR-063",
@@ -2298,7 +2490,15 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalCoverage.lean",
+          "runId": 48953022451,
+          "solverRunId": 48953166676,
+          "scope": "Exact independently supplied outcome population and positive/negative support; general full-coverage/residual conditions and finite classification. Does not derive selected-combination support or independently authenticated source, establish arbitrary compatibility or qualify catalogue interpretation."
+        }
+      ]
     },
     {
       "id": "NDR-064",
@@ -2335,7 +2535,15 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalCoverage.lean",
+          "runId": 48953022451,
+          "solverRunId": 48953166676,
+          "scope": "Exact independently supplied outcome population and positive/negative support; general full-coverage/residual conditions and finite classification. Does not derive selected-combination support or independently authenticated source, establish arbitrary compatibility or qualify catalogue interpretation."
+        }
+      ]
     },
     {
       "id": "NDR-065",
@@ -2374,7 +2582,15 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalCoverage.lean",
+          "runId": 48953022451,
+          "solverRunId": 48953166676,
+          "scope": "Exact independently supplied outcome population and positive/negative support; general full-coverage/residual conditions and finite classification. Does not derive selected-combination support or independently authenticated source, establish arbitrary compatibility or qualify catalogue interpretation."
+        }
+      ]
     },
     {
       "id": "NDR-066",
@@ -2412,7 +2628,15 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalCoverage.lean",
+          "runId": 48953022451,
+          "solverRunId": 48953166676,
+          "scope": "Exact independently supplied outcome population and positive/negative support; general full-coverage/residual conditions and finite classification. Does not derive selected-combination support or independently authenticated source, establish arbitrary compatibility or qualify catalogue interpretation."
+        }
+      ]
     },
     {
       "id": "NDR-067",
@@ -2451,7 +2675,15 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalCoverage.lean",
+          "runId": 48953022451,
+          "solverRunId": 48953166676,
+          "scope": "Exact independently supplied outcome population and positive/negative support; general full-coverage/residual conditions and finite classification. Does not derive selected-combination support or independently authenticated source, establish arbitrary compatibility or qualify catalogue interpretation."
+        }
+      ]
     },
     {
       "id": "NDR-068",
@@ -2490,7 +2722,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-069",
@@ -2533,7 +2766,15 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalCoverage.lean",
+          "runId": 48953022451,
+          "solverRunId": 48953166676,
+          "scope": "Exact independently supplied outcome population and positive/negative support; general full-coverage/residual conditions and finite classification. Does not derive selected-combination support or independently authenticated source, establish arbitrary compatibility or qualify catalogue interpretation."
+        }
+      ]
     },
     {
       "id": "NDR-070",
@@ -2569,7 +2810,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-071",
@@ -2604,7 +2846,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-072",
@@ -2639,7 +2882,15 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalCoverage.lean",
+          "runId": 48953022451,
+          "solverRunId": 48953166676,
+          "scope": "Exact independently supplied outcome population and positive/negative support; general full-coverage/residual conditions and finite classification. Does not derive selected-combination support or independently authenticated source, establish arbitrary compatibility or qualify catalogue interpretation."
+        }
+      ]
     },
     {
       "id": "NDR-073",
@@ -2683,7 +2934,15 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalCoverage.lean",
+          "runId": 48953022451,
+          "solverRunId": 48953166676,
+          "scope": "Exact independently supplied outcome population and positive/negative support; general full-coverage/residual conditions and finite classification. Does not derive selected-combination support or independently authenticated source, establish arbitrary compatibility or qualify catalogue interpretation."
+        }
+      ]
     },
     {
       "id": "NDR-074",
@@ -2718,7 +2977,15 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalCoverage.lean",
+          "runId": 48953022451,
+          "solverRunId": 48953166676,
+          "scope": "Exact independently supplied outcome population and positive/negative support; general full-coverage/residual conditions and finite classification. Does not derive selected-combination support or independently authenticated source, establish arbitrary compatibility or qualify catalogue interpretation."
+        }
+      ]
     },
     {
       "id": "NDR-075",
@@ -2757,7 +3024,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-076",
@@ -2793,7 +3061,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-077",
@@ -2832,7 +3107,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-078",
@@ -2870,7 +3146,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-079",
@@ -2906,7 +3183,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-080",
@@ -2940,7 +3218,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-081",
@@ -2971,7 +3250,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-082",
@@ -3005,7 +3285,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-083",
@@ -3042,7 +3323,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-084",
@@ -3080,7 +3362,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-085",
@@ -3115,7 +3398,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-086",
@@ -3154,7 +3438,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-087",
@@ -3194,7 +3479,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-088",
@@ -3226,7 +3512,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-089",
@@ -3266,7 +3553,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-090",
@@ -3303,7 +3591,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-091",
@@ -3340,7 +3629,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-092",
@@ -3377,7 +3667,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-093",
@@ -3410,7 +3701,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-094",
@@ -3449,7 +3741,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-095",
@@ -3481,7 +3774,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-096",
@@ -3520,7 +3814,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-097",
@@ -3554,7 +3849,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-098",
@@ -3592,7 +3888,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-099",
@@ -3623,7 +3920,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-100",
@@ -3660,7 +3958,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-101",
@@ -3696,7 +3995,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-102",
@@ -3730,7 +4030,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-103",
@@ -3766,7 +4067,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-104",
@@ -3801,7 +4103,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-105",
@@ -3836,7 +4139,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-106",
@@ -3869,7 +4173,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-107",
@@ -3905,7 +4210,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-108",
@@ -3939,7 +4245,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-109",
@@ -3975,7 +4282,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-110",
@@ -4013,7 +4321,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-111",
@@ -4051,7 +4360,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-112",
@@ -4092,7 +4402,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-113",
@@ -4129,7 +4440,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-114",
@@ -4162,7 +4474,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-115",
@@ -4195,7 +4508,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-116",
@@ -4238,7 +4552,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-117",
@@ -4274,7 +4589,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-118",
@@ -4317,7 +4633,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-119",
@@ -4354,7 +4677,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-120",
@@ -4395,7 +4725,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-121",
@@ -4432,7 +4763,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-122",
@@ -4462,7 +4800,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-123",
@@ -4498,7 +4837,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-124",
@@ -4534,7 +4880,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-125",
@@ -4570,7 +4917,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-126",
@@ -4608,7 +4956,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     },
     {
       "id": "NDR-127",
@@ -4641,7 +4990,14 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": [
+        {
+          "module": "OrganisationalRelations.lean",
+          "runId": 48953636704,
+          "scope": "Typed relation encoding, exact metadata, round-trip on proposed role rows, selected claim inclusion and illustrative witnesses. Does not establish actual catalogue mapping, compatibility, independent authority, temporal or disclosure semantics."
+        }
+      ]
     },
     {
       "id": "NDR-128",
@@ -4682,7 +5038,8 @@
       "entailment": "OPEN",
       "generalProof": "OPEN",
       "correspondence": "OPEN",
-      "admission": "PROVISIONAL_NOT_ADMITTED"
+      "admission": "PROVISIONAL_NOT_ADMITTED",
+      "scopedEvidence": []
     }
   ],
   "summary": {
@@ -4690,6 +5047,7 @@
     "unqualified": 128,
     "admitted": 0,
     "domainCandidates": 42,
-    "compositionCandidates": 86
+    "compositionCandidates": 86,
+    "scopedEvidenceLinked": 36
   }
 }
