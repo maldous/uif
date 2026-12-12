@@ -503,3 +503,35 @@ and the saved candidate checkout before restoring continuation. This read
 does not acquire a claim, run Author again, or publish a provisioning record.
 A mismatching or missing original remains held. The separate legacy
 provisioning route still applies to work without a verified writable decision.
+
+### Qualification components for normal Publish owners
+
+The normal installer handoff, restarted-Native readback, independent probe,
+and plan-ready replay are separate bindings. Source presence does not enroll
+an owner or select the binding in a running unit.
+
+- The installer owner consumes the authorized exact merge and its registered
+  Publish continuation. It pins the approved selector bytes as well as the
+  release, launcher and entry point. It retains intent before activation and reconciles
+  the same operation after an uncertain response. Only an authenticated, exact
+  activation original can support completing a lost activation reply. Without
+  that original, a matching running service never permits replay or rollback.
+  A restarted Native can
+  read and verify the exact retained checkpoint, Control request and receipt,
+  and still-current Publish claim. The installer readback verifies the
+  enrolled Native and installer process identities; it does not rehydrate a
+  claim, admit work, or run Publish. The installer supplies the existing
+  authenticated restoration path and verified installation inputs.
+- The independent probe reads the exact enrolled install original, actual
+  selected invocation, installed revision, current claim and bounded health
+  observations. Its observer must prove the absence of model calls and live
+  effects rather than infer that from a healthy process. The enrolled probe
+  writes the backing health record and probe original under separate
+  create-only custody. The final deployment readback consumes those originals;
+  it is not used to manufacture the first probe verdict.
+- The enrolled plan metadata owner can retain a plan-ready notice only once
+  both source-bound heads are visible and their release/source originals match.
+  Replay is a separate Native path. Its durable acknowledgement means the
+  existing scheduler actually queued or coalesced a scan, not that it picked
+  up an issue. No notice, probe or replay path changes the meaning of the
+  original claim release or updates Linear Done.

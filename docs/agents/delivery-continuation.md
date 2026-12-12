@@ -30,7 +30,9 @@ existing authorization; the guide adds no approval or deployment condition.
 | Submission or outcome uncertain | Resolve the same original in the system that owns it. Do not replay an ambiguous effect. Keep helping on independent parts; escalate only the precise unresolved dependency or permission. |
 | Required outcome verified | Record the evidence and how to repeat or recover it. Move non-blocking edge cases to follow-up; do not keep the requested work open for unrelated improvements. |
 
-Use the local runbook for exact commands and receipt formats. Inspecting
+For Foo, [extract recovery evidence from the owning systems](ordinary-issue-pickup.md#extracting-foo-recovery-evidence)
+before classifying a missing input. Use the local runbook for exact commands
+and receipt formats. Inspecting
 rollback inputs, testing recovery offline, and actually restoring a previous
 release are different results; claim only what was exercised.
 

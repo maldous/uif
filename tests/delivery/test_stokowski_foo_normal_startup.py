@@ -38,6 +38,20 @@ class Startup(unittest.TestCase):
                                                observe_publication_completion=Mock()),{'normal':'native'})
             self.assertEqual(len(site.call_args.kwargs['custody_evidence']),2)
             author.assert_called_once()
+        with (patch(m+'bind_bounded_foo_deployment_verifier'),
+              patch(m+'bind_foo_publication_runtime',return_value=('settlement','refill',lambda x:x)),
+              patch('uif.stokowski_cloudflare.ordinary_foo_native_site.get_inputs',
+                    return_value={'normal_workspace':('path','pin',source := Mock())}),
+              patch('uif.stokowski_foo_plan_ready_binding.bind_foo_enrolled_plan_ready_native') as replay):
+            outbox, ack = Mock(), Path('/acks')
+            result = bind_foo_normal_native_startup(**args, plan_ready_outbox=outbox,
+                                                   plan_ready_ack_root=ack)
+            for _ in range(2):
+                result.native_site(assembly=Mock(),stop=Mock(),composition=args['composition'],
+                                   observe_publication_completion=Mock())
+            replay.assert_called_once_with(composition=args['composition'],config=config,
+                observe_source=source,ports='refill',project='UIF',repository='maldous/uif',
+                outbox=outbox,ack_root=ack)
         with self.assertRaisesRegex(Hold,'normal_native_startup'):
             bind_foo_normal_native_startup(**(args|{'reviewers':()}))
 
@@ -122,3 +136,34 @@ class Startup(unittest.TestCase):
                                                 profile_sha256='1'*64)
             record.assert_called_once()
             read.assert_not_called()
+
+    def test_configured_recovery_uses_publisher_native_and_separate_protected_roots(self):
+        from uif.handoff_store import digest
+        from uif.stokowski_foo_configured_normal_launcher import _recovery
+        config = FooNormalOwnerConfiguration('1'*64,'2'*64,
+            *(Path('/example')/x for x in ('work','heads','records','stages','leaves','publisher')),
+            OwnerEndpoint(Path('/run/p.sock'),0),OwnerEndpoint(Path('/run/c.sock'),983),
+            OwnerEndpoint(Path('/run/n.sock'),1000),'control.service')
+        self.assertEqual(_recovery({}, config), (None, {}))
+        publisher = dict(native_unit="native.service")
+        recovery = dict(native_unit="native.service", installer_unit="installer.service",
+                        seal_root="/seal", seal_device=1, seal_inode=2,
+                        plan_outbox="/outbox", plan_ack_root="/ack")
+        profile = dict(publish_recovery=recovery, deployment_unit="verify.service",
+                       custody_unit="custody.service", journal_root="/journal", event_root="/events",
+                       evidence_root="/evidence", publisher=dict(path="/publisher.json", sha256=digest(publisher)))
+        with patch("uif.stokowski_foo_configured_normal_launcher.protected_record",return_value=publisher):
+            fence, options = _recovery(profile, config)
+            self.assertEqual(fence.installation_sha256, config.installation_sha256)
+            self.assertEqual(options["restart_units"], ("native.service","installer.service"))
+            self.assertEqual(options["plan_ready_outbox"].root, Path("/outbox"))
+            self.assertEqual(options["plan_ready_ack_root"], Path("/ack"))
+            self.assertNotIn("install_notice", options)
+            profile["deployment_socket"] = "/run/deploy.sock"
+            recovery["installer_socket"] = "/run/installer.sock"
+            self.assertEqual(_recovery(profile, config)[1]["install_notice"],
+                (OwnerEndpoint(Path("/run/installer.sock"), 0), digest(publisher)))
+            for change in (dict(installer_socket="/run/deploy.sock"), dict(native_unit="other.service"), dict(installer_unit="verify.service"),
+                           dict(plan_outbox="/seal"),dict(seal_root="/example/work")):
+                with self.assertRaises(Hold):
+                    _recovery(dict(profile,publish_recovery=recovery | change), config)

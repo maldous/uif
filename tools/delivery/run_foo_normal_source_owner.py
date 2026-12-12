@@ -8,7 +8,7 @@ import socket
 import stat
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from uif.effect_authority import SourcePin, pinned_sha
 from uif.handoff_store import Hold, digest, require
 from uif.stokowski_cloudflare.ordinary_native_evidence_transport import bind_native_publisher_source_client
@@ -24,7 +24,7 @@ from uif.stokowski_foo_normal_source_transport import (
 )
 
 
-def bind_service(config, profile, pin):
+def bind_service(config, profile, pin, *, metadata=None):
     require(type(profile) is dict and set(profile) == {"schema", "installation_sha256", "release_sha256",
             "socket", "source_unit", "native_unit", "native_gid", "source_root", "approval_root",
             "publication_journal", "refresh_journal"}
@@ -73,7 +73,7 @@ def bind_service(config, profile, pin):
         observe_native=native)
     source = bind_native_publisher_source_client(endpoint=config.native_workspace_endpoint,
                                                 release_sha256=config.release_sha256)
-    refresh, observe, _ = bind_foo_enrolled_source_refresh(project="UIF",authority=authority,
+    refresh, observe, select_async = bind_foo_enrolled_source_refresh(project="UIF",authority=authority,
         source_root=roots["source_root"],source_records=None,publication_journal=roots["publication_journal"],
         refresh_journal=roots["refresh_journal"],read_approval=read_approval,observe_enrolled_source=source)
     checkout = bind_foo_source_checkout_reader(endpoint=config.native_workspace_endpoint,
@@ -92,7 +92,24 @@ def bind_service(config, profile, pin):
         release_sha256=config.release_sha256,repository=authority.repository,
         native_uid=config.native_workspace_endpoint.uid,observe_native=native,
         observe_release=observe_release,refresh_source=prepare_and_refresh,observe_refresh=observe)
-    return endpoint, owner, receive
+    if metadata is None:
+        return endpoint, owner, receive
+    from uif.stokowski_foo_metadata_site import bind_foo_source_metadata_site
+    row, verify = metadata
+    require(set(row) == {"schema", "source_profile_sha256", "owner_sha256", "approval_root",
+                         "stage_approval_root", "outbox", "event_root"}
+            and row["schema"] == "uif.foo-source-metadata/1" and row["source_profile_sha256"] == pin,
+            "foo_source_metadata_profile")
+    paths = [Path(row[k]) for k in ("approval_root", "stage_approval_root", "outbox", "event_root")]
+    require(all(path.is_absolute() and path != Path("/") and ".." not in path.parts
+                and not path.is_relative_to(other) and not other.is_relative_to(path)
+                for i,path in enumerate(paths) for other in paths[i+1:] + list(roots.values())),
+            "foo_source_metadata_overlap")
+    site = bind_foo_source_metadata_site(config=config, approval_root=paths[0],
+        stage_approval_root=paths[1], outbox_root=paths[2], observe_source=source,
+        observe_release=observe_release, observe_refresh=observe, select_standing_source=select_async,
+        observe_identity=owner, verify_configuration=verify)
+    return endpoint, owner, receive, site, paths[3]
 
 
 def main():
@@ -100,25 +117,39 @@ def main():
     for argument in ("configuration","profile"):
         parser.add_argument("--"+argument,type=Path,required=True)
         parser.add_argument("--"+argument+"-sha256",required=True)
+    parser.add_argument("--metadata", type=Path)
+    parser.add_argument("--metadata-sha256")
+    parser.add_argument("--process-listener", action="store_true")
     parser.add_argument("--check",action="store_true")
     args=parser.parse_args()
     config=read_foo_normal_owner_configuration(args.configuration,args.configuration_sha256)
     profile=protected_record(args.profile)
-    endpoint,owner,receive=bind_service(config,profile,args.profile_sha256)
+    require((args.metadata is None) == (args.metadata_sha256 is None), "foo_source_metadata_pin")
+    site = None
+    if args.metadata is None:
+        endpoint,owner,receive=bind_service(config,profile,args.profile_sha256)
+    else:
+        row = protected_record(args.metadata)
+        def verify():
+            require(digest(row) == pinned_sha(args.metadata_sha256) and row["owner_sha256"] == args.configuration_sha256
+                    and protected_record(args.metadata) == row and protected_record(args.profile) == profile
+                    and read_foo_normal_owner_configuration(args.configuration,args.configuration_sha256) == config,
+                    "foo_source_metadata_changed")
+        verify()
+        endpoint,owner,receive,site,events=bind_service(config,profile,args.profile_sha256,metadata=(row,verify))
     if args.check:
         print(json.dumps({"status":"source-owner-configured","effects":False}))
         return
-    require(os.getresuid()==(0,0,0) and os.environ.get("LISTEN_PID")==str(os.getpid())
-            and os.environ.get("LISTEN_FDS")=="1" and owner().pid==os.getpid(),
-            "foo_source_service_owner")
-    directory, node=endpoint.parent.lstat(),endpoint.lstat()
-    require(stat.S_ISDIR(directory.st_mode) and stat.S_ISSOCK(node.st_mode)
-            and (directory.st_uid,directory.st_gid,stat.S_IMODE(directory.st_mode)) ==
-                (0,profile["native_gid"],0o710)
-            and (node.st_uid,node.st_gid,stat.S_IMODE(node.st_mode)) ==
-                (0,profile["native_gid"],0o660), "foo_source_service_socket_owner")
+    require(os.getresuid()==(0,0,0) and owner().pid==os.getpid(), "foo_source_service_owner")
+    if args.process_listener:
+        from uif.stokowski_foo_process_listener import owner_listener, OwnerEndpoint
+        listener = owner_listener(OwnerEndpoint(endpoint, 0), profile["native_gid"])
+    else:
+        require(os.environ.get("LISTEN_PID")==str(os.getpid()) and os.environ.get("LISTEN_FDS")=="1",
+                "foo_source_service_activation")
+        listener = socket.socket(fileno=3)
 
-    async def run(server):
+    async def serve(server):
         while True:
             connection,_=await asyncio.to_thread(server.accept)
             with connection:
@@ -129,7 +160,26 @@ def main():
                     await asyncio.to_thread(connection.sendall,reply)
                 except (Hold,OSError,ValueError,KeyError,TypeError,TimeoutError):
                     pass
-    with socket.socket(fileno=3) as server:
+    async def run(server):
+        if site is None:
+            return await serve(server)
+        # Run alongside the socket loop. Never hold a refresh reply while
+        # waiting for Native. Its durable notices also survive a lost reply.
+        async def reconcile():
+            await site.prelaunch()
+            await site.run(asyncio.Event(), event_root=events)
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(serve(server))
+            tasks.create_task(reconcile())
+
+    with listener as server:
+        directory, node=endpoint.parent.lstat(),endpoint.lstat()
+        require(stat.S_ISDIR(directory.st_mode) and stat.S_ISSOCK(node.st_mode)
+                and (directory.st_uid,directory.st_gid,stat.S_IMODE(directory.st_mode)) ==
+                    (0,profile["native_gid"],0o710)
+                and (node.st_uid,node.st_gid,stat.S_IMODE(node.st_mode)) ==
+                    (0,profile["native_gid"],0o660), "foo_source_service_socket_owner")
+        require(owner().pid == os.getpid(), "foo_source_service_owner")
         require(server.family==socket.AF_UNIX and server.type==socket.SOCK_STREAM
                 and server.getsockname()==str(endpoint)
                 and server.getsockopt(socket.SOL_SOCKET,socket.SO_ACCEPTCONN),

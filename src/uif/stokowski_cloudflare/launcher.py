@@ -2099,13 +2099,13 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         def request_refill(owner):
             if (owner in stopping_owners or owner.pool is None
                     or owner.pool.is_paused(owner.project_name)):
-                return
+                return False
             # A second release/publication can arrive while a tick is reading
             # Linear. Retain that wake until a scan beginning after it runs;
             # dropping it here can strand an admitted successor until polling.
             refill_requested.add(owner)
             if owner in refill_tasks:
-                return
+                return True
 
             async def refill():
                 try:
@@ -2122,6 +2122,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     refill_tasks.pop(owner, None)
 
             refill_tasks[owner] = asyncio.create_task(refill())
+            return True
 
         async def refresh(owner, candidates, *, snapshots=None):
             await original_refresh(owner, candidates, snapshots=snapshots)

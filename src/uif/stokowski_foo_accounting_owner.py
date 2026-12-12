@@ -1,0 +1,198 @@
+"""Independent Unix accounting owner; never performs model or external effects.
+
+Feed owners must instrument *all* admissions and effect attempts, including
+failures, and publish a barrier only after draining their lossless observations.
+A barrier is affirmative evidence, never inferred from silence or elapsed time.
+"""
+from dataclasses import asdict
+import os
+import secrets
+import socket
+import struct
+from threading import Condition, RLock
+from time import monotonic_ns
+
+from .handoff_store import Hold, decode, digest, require, wire
+from .effect_authority import pinned_sha
+from .stokowski_cloudflare.ordinary_owner_transport import _read_deadline
+from .stokowski_cloudflare.remote_authority import protected_record
+from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+
+SNAPSHOT = 'uif.foo-effect-accounting-snapshot/1'
+INGEST = 'uif.foo-effect-accounting-observation/1'
+COVERAGE = ['model-admission', 'external-effect-attempt']
+COUNTERS = ('model_calls', 'live_effects', 'pending_model_calls', 'pending_live_effects')
+
+
+class FooAccountingOwner:
+    """Enrolled readers resolve live systemd identities on every operation.
+
+    Construction is not coverage. Both subjects need explicit initial cumulative
+    baselines and contiguous observations from their independent enrolled feed.
+    Restarting this owner loses coverage and generates a new epoch.
+    """
+    def __init__(self, *, owner, native, probe, feed, probe_uid, feed_uid, check_enrollment):
+        require(all(callable(x) for x in (owner, native, probe, feed, check_enrollment))
+                and all(type(x) is int and x >= 0 for x in (probe_uid, feed_uid)),
+                'accounting_binding')
+        self.owner, self.native, self.probe, self.feed = owner, native, probe, feed
+        self.probe_uid, self.feed_uid = probe_uid, feed_uid
+        self.check_enrollment = check_enrollment
+        self.epoch = secrets.token_hex(32)
+        self.rows, self.brackets = {}, {}
+        self.generation = None
+        self.sequence = 0
+        self.lock = RLock()
+        self.progress = Condition(self.lock)
+
+    def _identities(self):
+        self.check_enrollment()
+        identities = self.owner(), self.native(), self.probe(), self.feed()
+        require(len({x.pid for x in identities}) == 4, 'accounting_independence')
+        require(identities[0].pid == os.getpid(), 'accounting_owner_process')
+        return identities
+
+    def ingest(self, packet, peer):
+        with self.lock:
+            identities = self._identities()
+            owner, native, probe, feed = identities
+            require(peer == (feed.pid, self.feed_uid), 'accounting_feed_peer')
+            require(type(packet) is dict and set(packet) == {'schema', 'subject', 'selected',
+                    'sequence', 'coverage', 'coverage_start_ns', 'from_ns', 'through_ns',
+                    'lost_events', *COUNTERS} and packet['schema'] == INGEST
+                    and packet['subject'] in ('native', 'probe') and packet['coverage'] == COVERAGE,
+                    'accounting_feed_shape')
+            subject = native if packet['subject'] == 'native' else probe
+            require(packet['selected'] == asdict(subject), 'accounting_feed_subject')
+            numbers = ('sequence', 'coverage_start_ns', 'from_ns', 'through_ns', 'lost_events', *COUNTERS)
+            require(all(type(packet[k]) is int and packet[k] >= 0 for k in numbers)
+                    and packet['coverage_start_ns'] <= packet['from_ns'] <= packet['through_ns'] <= monotonic_ns(),
+                    'accounting_feed_numbers')
+            # Only authenticated initial observations for the live systemd
+            # identities can open a new measurement epoch. Neither subject
+            # carries counters, pending brackets or coverage across restart.
+            changed = identities != self.generation
+            old = None if changed else self.rows.get(packet['subject'])
+            if old is None:
+                require(packet['sequence'] == 1 and packet['from_ns'] == packet['coverage_start_ns'],
+                        'accounting_feed_initial')
+            else:
+                require(old['selected'] == packet['selected'] and old['_feed'] == asdict(feed)
+                        and packet['sequence'] == old['sequence'] + 1
+                        and packet['coverage_start_ns'] == old['coverage_start_ns']
+                        and packet['from_ns'] == old['through_ns']
+                        and all(packet[k] >= old[k] for k in ('model_calls', 'live_effects', 'lost_events')),
+                        'accounting_feed_discontinuity')
+            require(self._identities() == identities, 'accounting_identity_changed')
+            if changed:
+                self.generation = identities
+                self.rows.clear()
+                self.brackets.clear()
+                self.epoch = secrets.token_hex(32)
+                self.sequence = 0
+            self.rows[packet['subject']] = dict(packet, _feed=asdict(feed))
+            self.progress.notify_all()
+
+    def snapshot(self, request, peer):
+        with self.lock:
+            identities = self._identities()
+            owner, native, probe, feed = identities
+            require(peer == (probe.pid, self.probe_uid), 'accounting_probe_peer')
+            require(type(request) is dict and set(request) == {'schema', 'nonce', 'phase',
+                    'continuation_sha256', 'deployment_sha256', 'selected', 'probe_pid', 'through_ns'}
+                    and request['schema'] == SNAPSHOT and request['phase'] in ('before', 'after')
+                    and type(request['nonce']) is str and len(request['nonce']) == 32
+                    and all(c in '0123456789abcdef' for c in request['nonce'])
+                    and request['selected'] == asdict(native) and request['probe_pid'] == probe.pid
+                    and type(request['through_ns']) is int and 0 <= request['through_ns'] <= monotonic_ns(),
+                    'accounting_snapshot_request')
+            pinned_sha(request['continuation_sha256'])
+            pinned_sha(request['deployment_sha256'])
+            require(self.generation == identities and set(self.rows) == {'native', 'probe'},
+                    'accounting_missing_coverage')
+            # The client timestamps the barrier immediately before sending.
+            # Let the independent ingestion thread actually cover it.
+            require(self.progress.wait_for(lambda: self.generation != identities or all(
+                r['through_ns'] >= request['through_ns'] for r in self.rows.values()), 2)
+                and self.generation == identities,
+                'accounting_incomplete_coverage')
+            rows = [self.rows['native'], self.rows['probe']]
+            for row, subject in zip(rows, (native, probe)):
+                require(row['selected'] == asdict(subject) and row['_feed'] == asdict(feed)
+                        and row['coverage_start_ns'] <= request['through_ns'] <= row['through_ns']
+                        and row['lost_events'] == 0, 'accounting_incomplete_coverage')
+            key = request['nonce']
+            binding = (request['continuation_sha256'], request['deployment_sha256'], identities)
+            if request['phase'] == 'before':
+                require(key not in self.brackets and len(self.brackets) < 1024, 'accounting_bracket')
+            else:
+                require(key in self.brackets and self.brackets[key][0] == binding
+                        and request['through_ns'] >= self.brackets[key][1], 'accounting_bracket')
+            require(self._identities() == identities, 'accounting_identity_changed')
+            self.sequence += 1
+            result = dict(schema=SNAPSHOT, request_sha256=digest(request), owner=asdict(owner),
+                          selected=asdict(native), probe_pid=probe.pid, coverage=list(COVERAGE),
+                          epoch=self.epoch, sequence=self.sequence,
+                          coverage_start_ns=max(r['coverage_start_ns'] for r in rows),
+                          covered_through_ns=min(r['through_ns'] for r in rows), lost_events=0,
+                          **{k: sum(r[k] for r in rows) for k in COUNTERS})
+            if request['phase'] == 'before':
+                self.brackets[key] = binding, request['through_ns']
+            else:
+                del self.brackets[key]
+            return result
+
+    def serve_connection(self, connection, *, ingest=False):
+        """Serve one real Unix peer on separately mounted read or ingest sockets."""
+        with connection:
+            require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM,
+                    'accounting_unix_socket')
+            connection.settimeout(5)
+            pid, uid, _ = struct.unpack('iII', connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            raw = _read_deadline(connection, 5, limit=8192)
+            packet = decode(raw, limit=8192)
+            require(raw == wire(packet), 'accounting_canonical_packet')
+            if ingest:
+                self.ingest(packet, (pid, uid))
+                reply = {'schema': INGEST, 'request_sha256': digest(packet)}
+            else:
+                reply = self.snapshot(packet, (pid, uid))
+            connection.sendall(wire(reply))
+
+    def serve(self, listener, *, ingest=False, stopped):
+        """Run on an already bound owner socket; no installation or service control."""
+        listener.settimeout(0.2)
+        while not stopped.is_set():
+            try:
+                connection, _ = listener.accept()
+            except socket.timeout:
+                continue
+            try:
+                self.serve_connection(connection, ingest=ingest)
+            except (Hold, OSError, ValueError):
+                # An invalid/unavailable feed never receives a fabricated snapshot.
+                continue
+
+
+def bind_foo_accounting_owner(*, enrollment_path, enrollment_sha256, feed_path, feed_sha256):
+    """Bind protected immutable owner/feed enrollments without starting a service."""
+    pin, feed_pin = pinned_sha(enrollment_sha256), pinned_sha(feed_sha256)
+    enrollment, feed = protected_record(enrollment_path), protected_record(feed_path)
+    require(digest(enrollment) == pin and digest(feed) == feed_pin
+            and set(enrollment) == {'schema', 'unit', 'uid', 'socket', 'destination_unit', 'coverage'}
+            and enrollment['schema'] == 'uif.foo-effect-accounting-enrollment/1'
+            and enrollment['coverage'] == COVERAGE
+            and set(feed) == {'schema', 'unit', 'uid', 'probe_unit', 'probe_uid'}
+            and feed['schema'] == 'uif.foo-effect-accounting-feed-enrollment/1'
+            and len({enrollment['unit'], enrollment['destination_unit'], feed['unit'], feed['probe_unit']}) == 4,
+            'accounting_enrollment')
+
+    def check():
+        require(protected_record(enrollment_path) == enrollment and protected_record(feed_path) == feed
+                and os.geteuid() == enrollment['uid'], 'accounting_enrollment_changed')
+
+    return FooAccountingOwner(owner=bind_control_systemd_identity(enrollment['unit']),
+        native=bind_control_systemd_identity(enrollment['destination_unit']),
+        probe=bind_control_systemd_identity(feed['probe_unit']),
+        feed=bind_control_systemd_identity(feed['unit']), probe_uid=feed['probe_uid'],
+        feed_uid=feed['uid'], check_enrollment=check)
