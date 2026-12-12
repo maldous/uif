@@ -66,12 +66,15 @@ def _document(admission, hint):
     return asdict(admission) | {"workspace": str(admission.workspace)}
 
 
-def _parse(document, hint):
+def _parse(document, hint, *, retained=False):
     require(type(document) is dict and set(document) == {f.name for f in fields(WritableNativeAuthorAdmission)},
             "foo_admission_publication_shape")
     data = dict(document)
     assignment = dict(data["assignment"])
-    require(assignment["previous"] is None, "foo_admission_publication_predecessor")
+    if assignment["previous"] is not None:
+        require(retained is True, "foo_admission_publication_predecessor")
+        from .stokowski_cloudflare.remote_authority import _lease
+        assignment["previous"] = _lease(assignment["previous"])
     assignment.update(scope=_scope(assignment["scope"]), source=SourcePin(**assignment["source"]),
                       attempts=tuple(assignment["attempts"]))
     data.update(assignment=NativeAssignment(**assignment), workspace=Path(data["workspace"]),

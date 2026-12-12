@@ -212,3 +212,37 @@ class NormalDeliveryControlTest(TestCase):
         with self.assertRaisesRegex(Hold, "original_reservation"):
             port.read_original(self.p.hint)
         candidate.assert_not_called()
+
+    def test_reclaimed_plan_round_trips_only_via_retained_original(self):
+        from uif.effect_authority import Completion, ReleaseReceipt, ReleaseRequest, transition_request_sha256
+        from uif.handoff_store import decode, wire
+        from uif.stokowski_control_normal_delivery import (
+            ReclaimedOrdinaryGrant, _parse_first_grant, _read_plan_original, _retain_plan_original)
+        from uif.stokowski_foo_admission_publication_transport import _parse
+
+        old = self.claim.lease
+        before = {"schema": "uif.claimed-author-stopped-completion/1",
+                  "disposition": "stopped-before-author", "fence": asdict(old.fence),
+                  "attempt_id": "previous-attempt", "claim_request_id": "previous-request",
+                  "grant_sha256": "a"*64, "admission_original_sha256": "b"*64,
+                  "before_author_evidence_sha256": "c"*64, "workspace_quiescence_sha256": "d"*64}
+        completion = Completion(old.fence, False, digest(before))
+        request = ReleaseRequest(self.native, completion, digest({"release": asdict(completion)}))
+        released = ReleaseReceipt(request.kind, request.request_id,
+                                  transition_request_sha256(request), completion)
+        first = ReclaimedOrdinaryGrant(**vars(self.grant.first), previous=old,
+            previous_release=released, previous_grant_sha256="a"*64, stopped_predecessor=before)
+        document = decode(wire(asdict(first)))
+        self.assertEqual(_parse_first_grant(document), first)
+        with self.assertRaisesRegex(Hold, "first_grant_kind"):
+            _parse_first_grant(document | {"unexpected": True})
+        assignment = replace(self.p.admission.assignment, previous=old,
+            previous_completion_sha256=completion.receipt_sha256, expected_grant_sha256=None)
+        admission = replace(self.p.admission, assignment=assignment)
+        plan = ApprovedNormalDeliveryPlan(admission, replace(self.grant, first=first))
+        _retain_plan_original(self.directory, plan, self.control, self.p.installation)
+        self.assertEqual(_read_plan_original(self.directory, self.p.hint, self.control,
+                                             self.p.installation), plan)
+        admission_doc = decode(wire(asdict(admission) | {"workspace": str(admission.workspace)}))
+        with self.assertRaisesRegex(Hold, "publication_predecessor"):
+            _parse(admission_doc, self.p.hint)

@@ -1,9 +1,9 @@
 """Control-owned exact-source continuation of an ordinary delivery original."""
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, fields, replace
 import os
 from pathlib import Path
 
-from .effect_authority import AuthorityIdentity, Lease, pinned_sha
+from .effect_authority import AuthorityIdentity, Completion, Lease, ReleaseReceipt, ReleaseRequest, transition_request_sha256, pinned_sha
 from .handoff_store import decode, digest, require, wire
 from .quota_handoff import token
 from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
@@ -111,8 +111,177 @@ def bind_per_issue_normal_delivery_plan_reader(*, policy_root, resolve_policy_pi
 
 
 @dataclass(frozen=True)
+class ReclaimedOrdinaryGrant(FirstOrdinaryGrant):
+    """Honest successor CAS original; never represented as a first claim."""
+    previous: Lease
+    previous_release: ReleaseReceipt
+    previous_grant_sha256: str
+    stopped_predecessor: dict
+
+    def __post_init__(self):
+        super().__post_init__()
+        pinned_sha(self.previous_grant_sha256)
+        require(type(self.previous) is Lease and type(self.previous_release) is ReleaseReceipt
+                and self.previous_release.completion.fence == self.previous.fence
+                and self.previous_release.completion.accepted is False
+                and self.previous.fence.scope == self.scope
+                and self.previous.fence.source == self.source
+                and self.previous.fence.owner_session == self.worker_session,
+                "normal_delivery_reclaimed_predecessor")
+        fence = self.previous.fence
+        identity = AuthorityIdentity(fence.authority_id, fence.deployment_sha256,
+                                     fence.policy_sha256, fence.owner_session)
+        completion = self.previous_release.completion
+        released = ReleaseRequest(identity, completion, digest({"release": asdict(completion)}))
+        require(self.previous_release.request_id == released.request_id
+                and self.previous_release.request_sha256 == transition_request_sha256(released),
+                "normal_delivery_reclaimed_release_original")
+        stopped = self.stopped_predecessor
+        require(type(stopped) is dict and set(stopped) == {
+            "schema", "disposition", "fence", "attempt_id", "claim_request_id", "grant_sha256",
+            "admission_original_sha256", "before_author_evidence_sha256", "workspace_quiescence_sha256"}
+            and stopped["schema"] == "uif.claimed-author-stopped-completion/1"
+            and stopped["disposition"] == "stopped-before-author"
+            and stopped["fence"] == asdict(self.previous.fence)
+            and stopped["grant_sha256"] == self.previous_grant_sha256
+            and digest(stopped) == self.previous_release.completion.receipt_sha256,
+            "normal_delivery_stopped_predecessor")
+        for name in ("admission_original_sha256", "before_author_evidence_sha256", "workspace_quiescence_sha256"):
+            pinned_sha(stopped[name])
+        token(stopped["attempt_id"])
+        token(stopped["claim_request_id"])
+
+    def body(self):
+        return {**super().body(), "previous_sha256": self.previous_grant_sha256}
+
+
+@dataclass(frozen=True)
+class DeclinedOrdinaryGrant(FirstOrdinaryGrant):
+    """Distinct post-send operator decline; retains the unknown counted launch."""
+    previous: Lease
+    previous_release: ReleaseReceipt
+    previous_grant_sha256: str
+    declined_predecessor: dict
+
+    def __post_init__(self):
+        super().__post_init__()
+        pinned_sha(self.previous_grant_sha256)
+        require(type(self.previous) is Lease and type(self.previous_release) is ReleaseReceipt
+                and self.previous_release.completion.fence == self.previous.fence
+                and self.previous_release.completion.accepted is False
+                and self.previous.fence.scope == self.scope
+                and self.previous.fence.source == self.source
+                and self.previous.fence.owner_session == self.worker_session,
+                "normal_delivery_reclaimed_predecessor")
+        fence = self.previous.fence
+        identity = AuthorityIdentity(fence.authority_id, fence.deployment_sha256,
+                                     fence.policy_sha256, fence.owner_session)
+        completion = self.previous_release.completion
+        released = ReleaseRequest(identity, completion, digest({"release": asdict(completion)}))
+        require(self.previous_release.request_id == released.request_id
+                and self.previous_release.request_sha256 == transition_request_sha256(released),
+                "normal_delivery_reclaimed_release_original")
+        stopped = self.declined_predecessor
+        require(type(stopped) is dict and set(stopped) == {
+            'schema','disposition','provider_outcome','launch_count','fence','attempt_id',
+            'claim_request_id','grant_sha256','admission_original_sha256','frame_sha256',
+            'provider_intent_sha256','invocation','route_id','model','thread_id','turn_id',
+            'operator_decision_sha256','provider_observation_sha256','workspace_quiescence_sha256'}
+            and stopped['schema']=='uif.claimed-author-operator-decline-completion/1'
+            and stopped['disposition']=='operator-declined-after-send'
+            and stopped['provider_outcome']=='unknown' and type(stopped['launch_count']) is int
+            and stopped['launch_count']==1 and stopped['fence']==asdict(self.previous.fence)
+            and stopped['grant_sha256']==self.previous_grant_sha256
+            and stopped['attempt_id']!=self.attempt_id
+            and digest(stopped)==completion.receipt_sha256,
+            'normal_delivery_operator_decline_predecessor')
+        require(self.previous_release.request_kind == released.kind,
+                'normal_delivery_declined_release_original')
+        for name in ('grant_sha256','admission_original_sha256','frame_sha256','provider_intent_sha256',
+                     'operator_decision_sha256','provider_observation_sha256','workspace_quiescence_sha256'):
+            pinned_sha(stopped[name])
+        require(len({stopped['operator_decision_sha256'],stopped['provider_observation_sha256'],
+                     stopped['workspace_quiescence_sha256']})==3,'normal_delivery_decline_independent_evidence')
+        for name in ('attempt_id','claim_request_id','invocation','route_id','thread_id'):
+            token(stopped[name])
+        if stopped['turn_id'] is not None:token(stopped['turn_id'])
+        require(type(stopped['model']) is str and 0<len(stopped['model'])<=256,
+                'normal_delivery_decline_model')
+
+    def body(self):
+        return {**super().body(), "previous_sha256": self.previous_grant_sha256}
+
+
+@dataclass(frozen=True)
+class AmendedOrdinaryGrant(FirstOrdinaryGrant):
+    """Fresh clean-placement authority after a qualified blocked original, never Review."""
+    previous: Lease
+    previous_release: ReleaseReceipt
+    previous_grant_sha256: str
+    blocked_original: dict
+    scope_amendment: dict
+
+    def __post_init__(self):
+        super().__post_init__()
+        from .stokowski_author_scope_amendment import validate_scope_amendment, amendment_reconstruction
+        m=validate_scope_amendment(self.scope_amendment,self.blocked_original,final_lease=self.previous)
+        pinned_sha(self.previous_grant_sha256)
+        require(type(self.previous) is Lease and type(self.previous_release) is ReleaseReceipt
+            and self.previous_release.completion.fence==self.previous.fence
+            and self.previous_release.completion.accepted is False
+            and self.previous_release.completion.receipt_sha256==digest(self.blocked_original)
+            and m['release_receipt_sha256']==digest(asdict(self.previous_release))
+            and m['grant_sha256']==self.previous_grant_sha256
+            and self.previous.fence.scope==self.scope and self.previous.fence.source==self.source
+            and self.previous.fence.owner_session==self.worker_session
+            and m['attempt_id']!=self.attempt_id
+            and self.reconstruction_sha256==amendment_reconstruction(m),
+            'normal_delivery_amended_predecessor')
+        f=self.previous.fence
+        identity=AuthorityIdentity(f.authority_id,f.deployment_sha256,f.policy_sha256,f.owner_session)
+        request=ReleaseRequest(identity,self.previous_release.completion,digest({'release':asdict(self.previous_release.completion)}))
+        require((self.previous_release.request_kind,self.previous_release.request_id,self.previous_release.request_sha256)
+            ==(request.kind,request.request_id,transition_request_sha256(request)),
+            'normal_delivery_amended_release_original')
+
+    def body(self):
+        return {**super().body(),'previous_sha256':self.previous_grant_sha256}
+
+
+@dataclass(frozen=True)
+class RetainedOrdinaryGrant(FirstOrdinaryGrant):
+    """Fresh deterministic receiving custody; grants no new Author send."""
+    previous: Lease
+    previous_release: ReleaseReceipt
+    previous_grant_sha256: str
+    retained_author_result: dict
+
+    def __post_init__(self):
+        super().__post_init__()
+        from .stokowski_retained_author_result import validate_retained_author_result,retained_reconstruction
+        pinned_sha(self.previous_grant_sha256)
+        require(type(self.previous)is Lease and type(self.previous_release)is ReleaseReceipt
+            and self.previous.fence.scope==self.scope and self.previous.fence.source==self.source
+            and self.previous.fence.owner_session==self.worker_session,"retained_author_predecessor")
+        m=validate_retained_author_result(self.retained_author_result,final_lease=self.previous)
+        require(m['grant_sha256']==self.previous_grant_sha256 and self.attempt_id!=m['attempt_id']
+            and self.reconstruction_sha256==retained_reconstruction(m,self.previous_release),"retained_author_receiving_grant")
+        fence=self.previous.fence
+        identity=AuthorityIdentity(fence.authority_id,fence.deployment_sha256,fence.policy_sha256,fence.owner_session)
+        completion=self.previous_release.completion
+        request=ReleaseRequest(identity,completion,digest({'release':asdict(completion)}))
+        require(self.previous_release.request_id==request.request_id
+            and self.previous_release.request_sha256==transition_request_sha256(request),"retained_author_release_original")
+
+    def body(self):
+        initial=super().body()
+        return {**initial,'previous_sha256':self.previous_grant_sha256,
+            'grant':{**initial['grant'],'allow_provider':False}}
+
+
+@dataclass(frozen=True)
 class NormalDeliveryGrant:
-    first: FirstOrdinaryGrant
+    first: FirstOrdinaryGrant | ReclaimedOrdinaryGrant | DeclinedOrdinaryGrant | AmendedOrdinaryGrant | RetainedOrdinaryGrant
     request_id: str
     stage_attempts: tuple
     allow_comments: bool
@@ -125,7 +294,7 @@ class NormalDeliveryGrant:
 
     def __post_init__(self):
         token(self.request_id)
-        require(type(self.first) is FirstOrdinaryGrant and type(self.stage_attempts) is tuple
+        require(type(self.first) in (FirstOrdinaryGrant, ReclaimedOrdinaryGrant, DeclinedOrdinaryGrant, AmendedOrdinaryGrant, RetainedOrdinaryGrant) and type(self.stage_attempts) is tuple
                 and len(self.stage_attempts) == 3
                 and all(type(row) is tuple and len(row) == 2 for row in self.stage_attempts)
                 and tuple(row[0] for row in self.stage_attempts) == STATES
@@ -151,9 +320,19 @@ class NormalDeliveryGrant:
             "result_retention": {**initial["result_retention"], "max_retained_results": 3,
                 "evidence_sha256": digest({"original_evidence": self.first.retention_evidence_sha256,
                     "candidate_sha256": self.candidate_sha256})}}}
+        if type(self.first) is ReclaimedOrdinaryGrant:
+            body["stopped_predecessor"] = self.first.stopped_predecessor
+        if type(self.first) is DeclinedOrdinaryGrant:
+            body["declined_predecessor"] = self.first.declined_predecessor
+        if type(self.first) is AmendedOrdinaryGrant:
+            body['blocked_original']=self.first.blocked_original
+            body['scope_amendment']=self.first.scope_amendment
+        if type(self.first) is RetainedOrdinaryGrant:
+            body['retained_author_result']=self.first.retained_author_result
+            body['grant']['allow_provider']=True  # only downstream Review/Publish; checkpoint sends denied by authority
         if self.candidate_sha256 is not None:
             require(type(self.current) is Lease, "normal_delivery_initial_lease")
-            require(type(self.candidate) is NativeNormalDeliveryCandidate
+            require(type(self.candidate) in (NativeNormalDeliveryCandidate, RetainedNativeNormalDeliveryCandidate)
                     and digest(asdict(self.candidate)) == self.candidate_sha256, "normal_delivery_candidate_capture")
             body.update(candidate=asdict(self.candidate), current=asdict(self.current), expected_attempt_id=self.first.attempt_id,
                 candidate_sha256=self.candidate_sha256, approval_sha256=pinned_sha(self.approval_sha256),
@@ -176,17 +355,53 @@ class ApprovedNormalDeliveryPlan:
         require(type(self.admission) is WritableNativeAuthorAdmission
                 and type(self.grant) is NormalDeliveryGrant, "normal_delivery_plan")
         old, first = self.admission.assignment, self.grant.first
+        if type(first) is AmendedOrdinaryGrant:
+            m=first.scope_amendment
+            require(str(self.admission.workspace)==m['workspace']
+                and self.admission.workspace_directory==tuple(m['workspace_directory_after'])
+                and self.admission.approved_paths==tuple(m['approved_paths_after'])
+                and self.admission.placement_sha256==m['new_placement_sha256'],
+                'normal_delivery_amended_placement')
         require(type(old) is NativeAssignment and self.admission.project == "UIF"
                 and old.attempts == (first.attempt_id,)
-                and old.previous is None and old.previous_completion_sha256 is None
                 and old.first_intent_sha256 is None
-                and old.expected_grant_sha256 == digest(first.body()["grant"])
+                and ((type(first) is FirstOrdinaryGrant
+                      and old.previous is None and old.previous_completion_sha256 is None
+                      and old.expected_grant_sha256 == digest(first.body()["grant"]))
+                     or (type(first) in (ReclaimedOrdinaryGrant, DeclinedOrdinaryGrant, AmendedOrdinaryGrant, RetainedOrdinaryGrant)
+                         and old.previous == first.previous
+                         and old.previous_completion_sha256 == first.previous_release.completion.receipt_sha256
+                         and old.expected_grant_sha256 is None))
                 and (old.scope, old.source, old.reconstruction_sha256)
                 == (first.scope, first.source, first.reconstruction_sha256)
                 and old.source.repository == "maldous/uif" and old.source.branch == "develop",
                 "normal_delivery_original_changed")
         return replace(old, attempts=tuple(row[1] for row in self.grant.stage_attempts),
                        expected_grant_sha256=None)
+
+
+def _parse_first_grant(document):
+    """Keep the incumbent recovery wire shapes distinct from a fresh grant."""
+    from .effect_authority import SourcePin
+    from .shared_issue_coordinator import _fence
+    from .stokowski_cloudflare.ordinary_control_inputs import _scope
+
+    require(type(document) is dict, "normal_delivery_first_grant_shape")
+    kind = next((candidate for candidate in (FirstOrdinaryGrant, ReclaimedOrdinaryGrant,
+                 DeclinedOrdinaryGrant, AmendedOrdinaryGrant, RetainedOrdinaryGrant)
+                 if set(document) == {item.name for item in fields(candidate)}), None)
+    require(kind is not None, "normal_delivery_first_grant_kind")
+    row = dict(document, scope=_scope(document["scope"]), source=SourcePin(**document["source"]))
+    if kind is not FirstOrdinaryGrant:
+        row["previous"] = _lease(row["previous"])
+        release = dict(row["previous_release"])
+        completion = dict(release["completion"])
+        completion["fence"] = _fence(completion["fence"])
+        release["completion"] = Completion(**completion)
+        row["previous_release"] = ReleaseReceipt(**release)
+    first = kind(**row)
+    require(wire(asdict(first)) == wire(document), "normal_delivery_first_grant_changed")
+    return first
 
 
 _PLAN_ORIGINAL = 'normal-delivery-plan.original'
@@ -200,8 +415,6 @@ def _plan_original_document(plan, identity, installation):
 
 
 def _read_plan_original(directory, hint, identity, installation):
-    from .effect_authority import SourcePin
-    from .stokowski_cloudflare.ordinary_control_inputs import _scope
     from .stokowski_foo_admission_publication_transport import _parse as parse_admission
 
     try:
@@ -214,11 +427,9 @@ def _read_plan_original(directory, hint, identity, installation):
             and document.get("installation_sha256") == installation,
             "normal_delivery_plan_original_owner")
     try:
-        admission = parse_admission(document["admission"], hint)
+        admission = parse_admission(document["admission"], hint, retained=True)
         row = dict(document["grant"])
-        first = dict(row["first"])
-        first.update(scope=_scope(first["scope"]), source=SourcePin(**first["source"]))
-        row.update(first=FirstOrdinaryGrant(**first),
+        row.update(first=_parse_first_grant(row["first"]),
                    stage_attempts=tuple(tuple(item) for item in row["stage_attempts"]))
         grant = NormalDeliveryGrant(**row)
         plan = ApprovedNormalDeliveryPlan(admission, grant)
@@ -254,6 +465,13 @@ class NativeNormalDeliveryCandidate:
 
 
 @dataclass(frozen=True)
+class RetainedNativeNormalDeliveryCandidate(NativeNormalDeliveryCandidate):
+    retained_author_result_sha256: str
+    donor_author_attempt_id: str
+    donor_author_terminal_sha256: str
+
+
+@dataclass(frozen=True)
 class NormalDeliveryContinuation:
     installation_sha256: str
     control_identity: AuthorityIdentity
@@ -274,7 +492,7 @@ class NormalDeliveryContinuation:
 
 def _candidate(plan, candidate):
     admission, first = plan.admission, plan.grant.first
-    require(type(candidate) is NativeNormalDeliveryCandidate
+    require(type(candidate) in (NativeNormalDeliveryCandidate, RetainedNativeNormalDeliveryCandidate)
             and type(candidate.binding) is GitPublicationBinding, "normal_delivery_candidate_unverified")
     binding = validated_git_publication_binding(asdict(candidate.binding))
     require((binding.issue, binding.issue_id, binding.scope_sha256, binding.repo, binding.base,
@@ -288,6 +506,14 @@ def _candidate(plan, candidate):
             and all(char in "0123456789abcdef" for char in candidate.candidate_tree),
             "normal_delivery_candidate_tree")
     pinned_sha(candidate.author_terminal_sha256)
+    if type(first)is RetainedOrdinaryGrant:
+        m=first.retained_author_result
+        require(type(candidate)is RetainedNativeNormalDeliveryCandidate
+            and candidate.retained_author_result_sha256==digest(m)
+            and candidate.donor_author_attempt_id==m['attempt_id']
+            and candidate.donor_author_terminal_sha256==m['author_workspace_receipt_sha256']
+            and candidate.author_attempt_id!=m['attempt_id'],"retained_author_candidate_provenance")
+    else:require(type(candidate)is NativeNormalDeliveryCandidate,"normal_delivery_unexpected_retained_candidate")
     return digest(asdict(candidate))
 
 
@@ -302,7 +528,12 @@ def _claim(plan, claim, native_identity, now):
             == (native_identity.authority_id, native_identity.deployment_sha256,
                 native_identity.policy_sha256, native_identity.session_id)
             and native_identity.session_id == plan.grant.worker_session
-            and claim.lease.expires_at > now, "normal_delivery_current_claim")
+            and claim.lease.expires_at > now
+            and ((type(plan.grant.first) is FirstOrdinaryGrant and claim.lease.fence.generation == 1)
+                 or (type(plan.grant.first) in (ReclaimedOrdinaryGrant, DeclinedOrdinaryGrant, AmendedOrdinaryGrant, RetainedOrdinaryGrant)
+                     and claim.lease.fence.generation == plan.grant.first.previous.fence.generation + 1
+                     and claim.lease.fence.lease_id != plan.grant.first.previous.fence.lease_id)),
+            "normal_delivery_current_claim")
 
 
 class NormalDeliveryGrantCaller(FixedOrdinaryGrantCaller):
@@ -441,7 +672,7 @@ def verify_normal_delivery_continuation(proof, *, admission, remote, control_ide
             and proof.stage_attempts == tuple(zip(STATES, new.attempts))
             and (proof.workspace, proof.workspace_directory, proof.approved_paths)
             == (admission.workspace, admission.workspace_directory, admission.approved_paths)
-            and proof.predecessor_grant_sha256 == old.expected_grant_sha256
+            and proof.predecessor_grant_sha256 == digest(plan.grant.first.body()["grant"])
             and proof.candidate_sha256 == proof.grant.candidate_sha256 == candidate_sha
             and proof.control_request_id == proof.grant.request_id
             and proof.grant.approval_sha256 == digest(plan.proof())
@@ -520,7 +751,7 @@ def bind_enrolled_foo_normal_delivery_control(*, material, read_approved_plan, p
             original=approved.admission.assignment
             value=transport.request('/v1/ordinary/delivery/current', {
                 'scope':asdict(original.scope),'source':asdict(original.source),
-                'original_grant_sha256':original.expected_grant_sha256})
+                'original_grant_sha256':digest(approved.grant.first.body()['grant'])})
             require(type(value) is dict and set(value)=={'project','attempt_id','lease'},
                     'normal_delivery_control_claim_reply')
             observed[0]=NativeClaim(value['project'],value['attempt_id'],_lease(value['lease']))
