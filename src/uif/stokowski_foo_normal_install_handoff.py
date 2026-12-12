@@ -136,6 +136,9 @@ class InstallerPorts:
     rollback: Callable[[Intent, RollbackAuthorization], Active]
     verify_effect_fence: Callable[[Intent], bool]
     clock: Callable[[], float]
+    # Read the effect owner's durable activation original for this exact intent.
+    # Host process status alone does not prove which operation installed it.
+    observe_activation_original: Callable[[Intent], Active | None] | None = None
 
 
 class OutcomeUnknown(RuntimeError):
@@ -212,6 +215,29 @@ def bind_foo_normal_install_handoff(*, enrollment_sha256, ports):
                     active.entry_sha256==intent.prepared.entry_sha256 and
                     active.process.invocation!=intent.prepared.prior.process.invocation)
 
+        def verify_successor(intent, selected):
+            require(selected_ok(intent,selected) and ports.observe_active()==selected,
+                    'install_candidate_selected_changed')
+            successor=ports.rehydrate(intent,selected)
+            require(type(successor) is Restored and successor.active==selected and
+                    successor.checkpoint_sha256==intent.prepared.checkpoint_sha256,
+                    'install_candidate_rehydration')
+            check_claim(successor.proof)
+            check_claim(ports.read_current(locator))
+            check_canonical()
+            require(ports.verify_effect_fence(intent) is True and ports.observe_active()==selected,
+                    'install_candidate_live_changed')
+
+        def retain_success(intent, selected):
+            original=complete_record(intent,selected)
+            try:
+                check_owner()
+                journal.create_original(locator,original)
+                require(journal.read_original(locator)==original,'install_candidate_original_readback')
+            except Exception as failure:
+                raise OutcomeUnknown('receipt outcome unknown; retain intent and read original') from failure
+            return original
+
         with journal.lock(locator):
             check_owner()
             check_canonical()
@@ -229,7 +255,21 @@ def bind_foo_normal_install_handoff(*, enrollment_sha256, ports):
             if intent is not None:
                 require(type(intent) is Intent and intent.locator==locator,
                         'install_candidate_operation_collision')
-                raise OutcomeUnknown('durable intent already exists; reconcile without replay')
+                observe=ports.observe_activation_original
+                if observe is None:
+                    raise OutcomeUnknown('durable intent already exists; reconcile without replay')
+                try:
+                    require(ports.verify_protected_prepared(locator,intent.prepared) is True
+                            and ports.verify_effect_fence(intent) is True,
+                            'install_candidate_retained_preparation_changed')
+                    selected=observe(intent)
+                    verify_successor(intent,selected)
+                    require(observe(intent)==selected and ports.observe_active()==selected,
+                            'install_candidate_retained_activation_changed')
+                    check_claim(ports.read_current(locator))
+                except Exception as failure:
+                    raise OutcomeUnknown('durable intent already exists; reconcile without replay') from failure
+                return retain_success(intent,selected)
             prior=ports.observe_active()
             require(type(prior) is Active,'install_candidate_prior')
             prepared=ports.prepare(locator,target,prior)
@@ -254,17 +294,7 @@ def bind_foo_normal_install_handoff(*, enrollment_sha256, ports):
             except Exception as failure:
                 raise OutcomeUnknown('activation outcome unknown; reconcile existing intent') from failure
             try:
-                require(selected_ok(intent,selected) and ports.observe_active()==selected,
-                        'install_candidate_selected_changed')
-                successor=ports.rehydrate(intent,selected)
-                require(type(successor) is Restored and successor.active==selected and
-                        successor.checkpoint_sha256==prepared.checkpoint_sha256,
-                        'install_candidate_rehydration')
-                check_claim(successor.proof)
-                check_claim(ports.read_current(locator))
-                check_canonical()
-                require(ports.verify_effect_fence(intent) is True and ports.observe_active()==selected,
-                        'install_candidate_live_changed')
+                verify_successor(intent,selected)
             except Exception as failure:
                 # The enrolled effects authority may return None for any
                 # uncertainty. It attests no effects after this intent, not
@@ -291,13 +321,6 @@ def bind_foo_normal_install_handoff(*, enrollment_sha256, ports):
                     check_claim(ports.read_current(locator))
                     journal.record_rollback(intent,restored)
                 raise OutcomeUnknown('successor not qualified; preserve and reconcile intent') from failure
-            original=complete_record(intent,selected)
-            try:
-                check_owner()
-                journal.create_original(locator,original)
-                require(journal.read_original(locator)==original,'install_candidate_original_readback')
-            except Exception as failure:
-                raise OutcomeUnknown('receipt outcome unknown; retain intent and read original') from failure
-            return original
+            return retain_success(intent,selected)
 
     return install

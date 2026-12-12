@@ -513,7 +513,10 @@ an owner or select the binding in a running unit.
 - The installer owner consumes the authorized exact merge and its registered
   Publish continuation. It pins the approved selector bytes as well as the
   release, launcher and entry point. It retains intent before activation and reconciles
-  the same operation after an uncertain response. A restarted Native can
+  the same operation after an uncertain response. Only an authenticated, exact
+  activation original can support completing a lost activation reply. Without
+  that original, a matching running service never permits replay or rollback.
+  A restarted Native can
   read and verify the exact retained checkpoint, Control request and receipt,
   and still-current Publish claim. The installer readback verifies the
   enrolled Native and installer process identities; it does not rehydrate a

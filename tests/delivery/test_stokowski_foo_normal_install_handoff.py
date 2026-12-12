@@ -138,6 +138,32 @@ class Regression(unittest.TestCase):
         with self.assertRaisesRegex(OutcomeUnknown,'already exists'):self.run_candidate()
         self.assertEqual((self.installs,self.rollbacks),(1,0))
 
+    def test_lost_activation_reply_reconciles_affirmative_original_without_replay(self):
+        self.lose_activation_response=True
+        with self.assertRaises(OutcomeUnknown):
+            self.run_candidate()
+        def read_original(intent):
+            self.assertEqual(self.journal.read_intent(intent.locator),intent)
+            return self.target
+        self.ports=replace(self.ports,observe_activation_original=read_original)
+        self.assertEqual(self.run_candidate()['selected'],asdict(self.target.process))
+        self.assertEqual((self.installs,self.rollbacks),(1,0))
+
+    def test_reconciliation_never_replays_without_matching_original_and_checkpoint(self):
+        self.lose_activation_response=True
+        with self.assertRaises(OutcomeUnknown):
+            self.run_candidate()
+        for observed, checkpoint in ((None,self.checkpoint),
+                                     (replace(self.target,selection_sha256='0'*64),self.checkpoint),
+                                     (self.target,'0'*64)):
+            with self.subTest(observed=observed, checkpoint=checkpoint):
+                self.checkpoint=checkpoint
+                self.ports=replace(self.ports,observe_activation_original=lambda _:observed)
+                with self.assertRaises(OutcomeUnknown):
+                    self.run_candidate()
+        self.assertEqual((self.installs,self.rollbacks),(1,0))
+        self.assertFalse((self.path/('install-'+self.op+'.json')).exists())
+
     def test_receipt_ack_loss_reads_back_without_installing_again(self):
         self.journal.lose_receipt_response=True
         with self.assertRaisesRegex(OutcomeUnknown,'receipt outcome unknown'):self.run_candidate()
