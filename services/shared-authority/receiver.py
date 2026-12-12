@@ -1,6 +1,7 @@
 """Foo-local receiver candidate: kernel-checked role sockets, single SQLite writer, no provider egress."""
 import base64, fcntl, hashlib, http.server, json, os, re, select, socket, socketserver
-import stat, struct, subprocess, sys, threading
+import stat, struct, subprocess, sys, threading, time
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
 from foo_normal_delivery_pins import ROLES as NORMAL_DELIVERY_ROLES, pinned_normal_delivery_original, normal_delivery_standing
 
@@ -17,6 +18,132 @@ def strict_dir(value, mode):
     if stat.S_IMODE(p.stat().st_mode)!=mode:
         raise ValueError('receiver directory mode')
     return p
+
+class RetirementFenceBusy(Exception):
+    pass
+
+def retirement_identity(meta):
+    return (meta.st_dev, meta.st_ino, meta.st_uid, meta.st_gid, meta.st_mode, meta.st_nlink,
+            meta.st_size, meta.st_ctime_ns, meta.st_mtime_ns)
+
+class RetirementFence:
+    def __init__(self, path, fd, meta, installation):
+        self.path = path
+        self.fd = fd
+        self.identity = retirement_identity(meta)
+        self.installation = installation
+
+    @classmethod
+    def from_environment(cls, environment):
+        value = environment.get('UIF_FOO_RETIREMENT_FENCE')
+        expected = environment.get('UIF_FOO_RETIREMENT_FENCE_SHA256')
+        if value is None and expected is None:
+            return None
+        if not value or not expected or re.fullmatch('[a-f0-9]{64}', expected) is None:
+            raise ValueError('retirement fence enrollment')
+        path = Path(value)
+        if not path.is_absolute() or str(path) != value or path.resolve(strict=True) != path:
+            raise ValueError('retirement fence path')
+        for parent in path.parents:
+            meta = parent.lstat()
+            if not stat.S_ISDIR(meta.st_mode) or meta.st_uid != 0 or meta.st_mode & 0o022:
+                raise ValueError('retirement fence directory custody')
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            meta = os.fstat(fd)
+            if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != 0 or meta.st_gid == 0
+                    or stat.S_IMODE(meta.st_mode) != 0o440 or meta.st_nlink != 1):
+                raise ValueError('retirement fence file custody')
+            raw = os.pread(fd, 257, 0)
+            if len(raw) > 256 or hashlib.sha256(raw).hexdigest() != expected:
+                raise ValueError('retirement fence digest')
+            manifest = json.loads(raw)
+            if (type(manifest) is not dict
+                    or set(manifest) != {'schema', 'installation_sha256', 'release_sha256'}
+                    or manifest['schema'] != 'uif.foo-retirement-fence/1'
+                    or any(type(manifest[key]) is not str or re.fullmatch('[a-f0-9]{64}', manifest[key]) is None
+                           for key in ('installation_sha256', 'release_sha256'))
+                    or raw != json.dumps(manifest, sort_keys=True, separators=(',', ':')).encode()):
+                raise ValueError('retirement fence manifest')
+            fence = cls(path, fd, meta, manifest['installation_sha256'])
+            fence.verify()
+            return fence
+        except BaseException:
+            os.close(fd)
+            raise
+
+    def verify(self):
+        if self.fd is None or retirement_identity(self.path.lstat()) != self.identity:
+            raise ValueError('retirement fence changed')
+
+    @contextmanager
+    def shared(self):
+        fd = self.fd
+        if fd is None:
+            raise ValueError('retirement fence unavailable')
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RetirementFenceBusy from error
+        try:
+            self.verify()
+            yield
+        finally:
+            if self.fd == fd:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+
+    def abandon(self):
+        # The engine inherits the same open file description. Closing our
+        # descriptor without LOCK_UN leaves any outstanding lock with it.
+        fd, self.fd = self.fd, None
+        if fd is not None:
+            os.close(fd)
+
+def engine_reply(child, timeout, limit):
+    deadline = time.monotonic() + timeout
+    fd = child.stdout.fileno()
+    os.set_blocking(fd, False)
+    line = bytearray()
+    while len(line) < limit:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
+            raise TimeoutError('local engine response timed out')
+        try:
+            chunk = os.read(fd, min(65536, limit - len(line)))
+        except BlockingIOError:
+            continue
+        if not chunk:
+            raise ValueError('local engine response incomplete')
+        line.extend(chunk)
+        newline = chunk.find(b'\n')
+        if newline >= 0:
+            # The receiver serializes calls and never queues a second reply.
+            if newline != len(chunk) - 1:
+                raise ValueError('local engine sent unexpected data')
+            return json.loads(line)
+    raise ValueError('local engine response exceeds limit')
+
+def start_engine(binary, state_dir, cfg, fence):
+    args = [binary, str(Path(__file__).with_name('engine-bridge.mjs')),
+            str(state_dir / 'authority.sqlite'), str(cfg)]
+    pass_fds = ()
+    child = None
+    with fence.shared() if fence is not None else nullcontext():
+        if fence is not None:
+            pass_fds = (fence.fd,)
+            args.extend((str(fence.fd), fence.installation))
+        try:
+            child = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                                     pass_fds=pass_fds)
+            if engine_reply(child, 5, 4096) != {'ready':True}:
+                raise RuntimeError('local engine did not start')
+        except BaseException:
+            if fence is not None:
+                fence.abandon()
+            if child is not None:
+                child.kill()
+            raise
+    return child
 
 class UnixReceiver(socketserver.ThreadingMixIn,socketserver.UnixStreamServer):
     daemon_threads=True
@@ -262,6 +389,15 @@ def service_pid(unit):
         '--value',unit),text=True,timeout=3).strip())
 
 LOCAL_LINEAR_ROUTES = frozenset({'/v1/linear/comment', '/v1/linear/receipt', '/v1/original'})
+# The installed recovery receiver can publish a stopped-release pin on
+# /v1/transition/original, so it is deliberately outside this allowlist.
+RETIREMENT_READS = frozenset({
+    '/v1/status', '/v1/project/read', '/v1/startup/read', '/v1/claim/read',
+    '/v1/claim/no-write', '/v1/native/assignment/read', '/v1/completion/read',
+    '/v1/review/read', '/v1/linear/receipt', '/v1/original',
+    '/v1/ordinary/delivery/read', '/v1/ordinary/delivery/current',
+    '/v1/ordinary/delivery/original', '/v1/ordinary/delivery/initial-original',
+})
 
 def local_linear_bound(envelope):
     value = envelope.get('local_effects')
@@ -389,18 +525,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         or re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}', request['identifier']) is None):
                     return self.fail(403,'candidate_claim_read_scope')
             body=base64.b64encode(data).decode('ascii')
-        with lock:
+        fence = getattr(self.server, 'retirement_fence', None)
+        read_only = fence is not None and path in RETIREMENT_READS
+        with lock, ExitStack() as request_scope:
             try:
+                if fence is not None and not read_only:
+                    request_scope.enter_context(fence.shared())
+
                 def call_engine(route, encoded, permit=None, *, peer=None, normal_only=False):
-                    child.stdin.write(json.dumps({'peer':self.server.role_peer if peer is None else peer,'path':route,
-                        'body':encoded,'permit':permit,'normal_only':normal_only})+'\n')
-                    child.stdin.flush()
-                    if not select.select([child.stdout],[],[],5)[0]:
-                        # A late reply cannot be paired with another request.
+                    try:
+                        child.stdin.write(json.dumps({'peer':self.server.role_peer if peer is None else peer,
+                            'path':route,'body':encoded,'permit':permit,'normal_only':normal_only,
+                            'read_only':read_only})+'\n')
+                        child.stdin.flush()
+                        result = engine_reply(child, 5, 24*1024*1024)
+                        return result,base64.b64decode(result['body'],validate=True)
+                    except BaseException:
+                        # An uncertain reply cannot prove that the engine finished.
+                        # Its inherited descriptor keeps the fence until it exits.
+                        if fence is not None:
+                            fence.abandon()
                         child.kill()
-                        raise TimeoutError
-                    result=json.loads(child.stdout.readline(24*1024*1024))
-                    return result,base64.b64decode(result['body'],validate=True)
+                        raise
                 if path in (ASSESS_REGISTER,AUTHOR_REGISTER):
                     if prepared_pin is None or caller_pid != service_pid('uif1348-control.service'):
                         return self.fail(403,'assess_register_peer')
@@ -440,6 +586,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         expected = None  # Native release replies have the release receipt, checked upstream.
                     if expected is not None and settlement_wire(settlement_json(blob)) != settlement_wire(expected):
                         return self.fail(409,'engineering_completion_unverified')
+            except RetirementFenceBusy:
+                return self.fail(503,'retirement_fence_busy')
             except (OSError,ValueError,KeyError):
                 return self.fail(503,'local_authority_unavailable')
         self.send_response(reply['status'])
@@ -456,6 +604,7 @@ if __name__=='__main__':
     if not stat.S_ISREG(st.st_mode) or st.st_uid!=0 or stat.S_IMODE(st.st_mode)!=0o600:
         raise ValueError('receiver envelope custody')
     envelope=json.loads(cfg.read_bytes()); roles=envelope['socket_roles']
+    retirement_fence = RetirementFence.from_environment(os.environ)
     if set(roles)!={'native','control'} or roles['native']['uid']==roles['control']['uid']:
         raise ValueError('receiver requires distinct native and control UIDs')
     for role,r in roles.items():
@@ -499,10 +648,7 @@ if __name__=='__main__':
     lock_fd=os.open(state_dir/'receiver.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
     fcntl.flock(lock_fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
     lock=threading.Lock()
-    child=subprocess.Popen([sys.argv[3],str(Path(__file__).with_name('engine-bridge.mjs')),
-         str(state_dir/'authority.sqlite'),str(cfg)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
-    if not select.select([child.stdout],[],[],5)[0] or json.loads(child.stdout.readline())!={'ready':True}:
-        child.kill();raise RuntimeError('local engine did not start')
+    child = start_engine(sys.argv[3], state_dir, cfg, retirement_fence)
     servers=[]
     try:
         for role,r in roles.items():
@@ -513,6 +659,7 @@ if __name__=='__main__':
             server.caller_uid=r['uid'];server.role_peer=r['peer']
             server.linear_bound=local_linear_bound(envelope)
             server.normal_delivery_bound=normal_delivery_standing(envelope)
+            server.retirement_fence = retirement_fence
             server.role_session=envelope['configuration']['peers'][r['peer']]['session_id']
             servers.append((server,member,st.st_ino))
             threading.Thread(target=server.serve_forever,daemon=True).start()

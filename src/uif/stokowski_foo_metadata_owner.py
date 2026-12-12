@@ -149,15 +149,21 @@ class FooMetadataOwner:
                     continue
             return count
 
-    async def run(self, stop, *, event_root, interval=5, reconcile_first=None):
+    async def run(self, stop, *, event_root, interval=5, reconcile_first=None,
+                  reconcile_retirement=None):
         """Read durable release locators, even after Native marked its scan delivered.
 
         Native owns the only release subscription. A notice cannot authorize
         adoption. The release, refreshed source and policy are independently
         read again on every reconciliation. The optional first-source reconciler
         is bound to the independently approved first transition only.
+        Retirement has its own callback on every tick, including when retained
+        release notices permanently exclude the first transition. Its owner
+        bounds attempted rotations; a timeout here cannot stop a mutation thread.
         """
         require(reconcile_first is None or callable(reconcile_first), 'foo_metadata_owner_first')
+        require(reconcile_retirement is None or callable(reconcile_retirement),
+                'foo_metadata_owner_retirement')
         require(type(interval) in (int, float) and 0 < interval <= 60
                 and isinstance(event_root, Path) and event_root.is_absolute()
                 and event_root != Path('/') and '..' not in event_root.parts,
@@ -173,6 +179,13 @@ class FooMetadataOwner:
                 names = sorted(os.listdir(fd))
             finally:
                 os.close(fd)
+            if reconcile_retirement is not None:
+                try:
+                    await reconcile_retirement()
+                except (OSError, ValueError, KeyError, TypeError):
+                    # Preserve pending originals; a held retirement does not
+                    # suppress the independent release-notice path.
+                    pass
             if reconcile_first is not None and not any(
                     re.fullmatch(r'[a-f0-9]{64}\.(notice|delivered)', name) for name in names):
                 try:

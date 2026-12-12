@@ -12,7 +12,9 @@ from .stokowski_cloudflare.native_composition import (
 )
 
 from .handoff_store import decode, require
-from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+from .stokowski_cloudflare.launcher import (
+    OrdinaryAdmissionCandidate, _guard_native_resume, _native_retirement_admission,
+)
 from .stokowski_foo_publication_completion import validate_publication_completion
 from .stokowski_foo_restarted_publish_owner import read_restarted_publish_settlement
 from .stokowski_foo_restarted_publish_readback import ExpectedRestart, bind_restarted_publish_readback
@@ -122,6 +124,8 @@ class RestartPause:
                 return method(instance, project_name, *args, **kwargs)
             return control
         self.controls = {name: wrap(getattr(manager, name)) for name in ('pause', 'resume', 'toggle')}
+        for name in ('resume', 'toggle'):
+            self.controls[name] = _guard_native_resume(self.controls[name], toggle=name == 'toggle')
         for name, method in self.controls.items():
             setattr(manager, name, method)
         manager._uif_pause_guard = self
@@ -186,16 +190,18 @@ class RestartPause:
                         return
                 if path.is_file():
                     result = await self.assess(expected)
-                    self._check()
                     if result.disposition != 'paused-authority-unavailable':
                         return
-                    with _handoff_directory(self.root) as fd:
-                        raw = self._read(fd)
-                        if raw != self._raw(expected) or not owner.pool.is_paused('UIF'):
+                    with _native_retirement_admission() as admitted:
+                        if admitted:
+                            self._check()
+                            with _handoff_directory(self.root) as fd:
+                                raw = self._read(fd)
+                                if raw != self._raw(expected) or not owner.pool.is_paused('UIF'):
+                                    return
+                                self._close(fd, raw, 'consumed')
+                            owner.pool.resume('UIF')
                             return
-                        self._close(fd, raw, 'consumed')
-                    owner.pool.resume('UIF')
-                    return
                 await asyncio.sleep(1)
         except (OSError, RuntimeError, ValueError):
             logging.getLogger(__name__).warning('UIF restart settlement held for original readback')

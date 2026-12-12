@@ -2,10 +2,11 @@
 
 import asyncio
 from collections import OrderedDict
-from contextlib import nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from functools import wraps
 from hashlib import sha256
 from inspect import getclosurevars, getsource, iscoroutinefunction
 import json
@@ -21,8 +22,9 @@ import subprocess
 import time
 
 from ..effect_authority import pinned_sha
-from ..handoff_store import decode, digest, require
+from ..handoff_store import Hold, decode, digest, require
 from ..quota_handoff import token
+from ..stokowski_foo_retirement_fence import FILE_ENV, PIN_ENV, shared_retirement_fence
 from .account_admission import FreeRoute
 from .budget import BudgetRefused, PAID_ACCOUNT, PROJECTS, ProjectAccountRouter
 from .client import MODEL, WorkersAIClient
@@ -71,6 +73,113 @@ def _handoff_stock_dispatch_reservation(owner, issue_id, previous, reservation, 
         return False
     task.add_done_callback(lambda _done: release(reservation))
     return True
+
+
+@contextmanager
+def _native_retirement_admission():
+    # Classify only a failure to enter the fence as a retirement hold. The
+    # selected dispatch still owns the meaning of holds raised inside it.
+    with ExitStack() as acquired:
+        try:
+            acquired.enter_context(shared_retirement_fence())
+        except Hold as error:
+            if error.args != ('foo_retirement_fence_busy',):
+                raise
+            yield False
+        else:
+            yield True
+
+
+def _guard_native_effect(operation, *, held=None, wait=False):
+    @wraps(operation)
+    async def guarded(*args, **kwargs):
+        while True:
+            with _native_retirement_admission() as admitted:
+                if admitted:
+                    return await operation(*args, **kwargs)
+            if not wait:
+                return held
+            # A dispatched gate already owns a registered task. Keep that
+            # exact gate parked until the brief retirement section is over.
+            await asyncio.sleep(0.1)
+
+    return guarded
+
+
+def _guard_native_resume(operation, *, toggle=False):
+    @wraps(operation)
+    def guarded(manager, project, *args, **kwargs):
+        with _native_retirement_admission() as admitted:
+            if admitted:
+                return operation(manager, project, *args, **kwargs)
+        if toggle:
+            # Preserve an operator's pause during maintenance. A toggle of
+            # an already paused project would reopen admission and must wait.
+            if manager.is_paused(project):
+                return True
+            return operation(manager, project, *args, **kwargs)
+        return False
+
+    return guarded
+
+
+def _install_native_retirement_admission(owner_type, *, guard_reconcile=False):
+    original_dispatch = owner_type._dispatch
+    original_claim_slot = getattr(owner_type, '_claim_slot', None)
+    original_retry = getattr(owner_type, '_handle_retry', None)
+    @wraps(original_dispatch)
+    def dispatch(owner, issue, attempt_num=None):
+        with _native_retirement_admission() as admitted:
+            if admitted:
+                return original_dispatch(owner, issue, attempt_num)
+        # Core reserves synchronously before invoking this boundary. Release
+        # only that provisional slot, never another task's existing custody.
+        task = owner._tasks.get(issue.id)
+        if issue.id not in owner.running and (task is None or task.done()):
+            owner._release_slot(issue.id)
+        return None
+
+    owner_type._dispatch = dispatch
+    if callable(original_claim_slot):
+        @wraps(original_claim_slot)
+        def claim_slot(owner, issue_id):
+            with _native_retirement_admission() as admitted:
+                return admitted and original_claim_slot(owner, issue_id)
+
+        owner_type._claim_slot = claim_slot
+    if callable(original_retry):
+        @wraps(original_retry)
+        async def handle_retry(owner, issue_id, expected=None):
+            with _native_retirement_admission() as admitted:
+                if admitted:
+                    # Core can retire or replace the row before it requests
+                    # a slot. Fence the read and its synchronous decision.
+                    return await original_retry(owner, issue_id, expected)
+            entry = owner.retry_attempts.get(issue_id)
+            if entry is not None and (expected is None or expected is entry):
+                # Match Core's delay for a temporarily unavailable read. Keep
+                # the original retry's context, attempt and claim.
+                loop = asyncio.get_running_loop()
+                timer = owner._retry_timers.get(issue_id)
+                if timer is not None:
+                    timer.cancel()
+                entry.due_at_ms = time.monotonic() * 1000 + 10_000
+                owner._retry_timers[issue_id] = loop.call_later(
+                    10, lambda: loop.create_task(owner._handle_retry(issue_id, entry)))
+            return None
+
+        owner_type._handle_retry = handle_retry
+
+    effects = ('_resume_settlement', '_handle_gate_responses', '_evict_terminal_gates',
+               '_rebuild_gates_from_linear', '_refresh_management_holds', '_enter_gate',
+               '_resolve_current_state')
+    if guard_reconcile:
+        effects += ('_reconcile',)
+    for name in effects:
+        operation = getattr(owner_type, name, None)
+        if iscoroutinefunction(operation):
+            wait = name in ('_enter_gate', '_resolve_current_state')
+            setattr(owner_type, name, _guard_native_effect(operation, held=False, wait=wait))
 
 
 def _recipient_native_prologue(orchestration, dispatch, worker, authority):
@@ -1768,8 +1877,10 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     and attempt.state_name == 'investigate'
                     and owner._issue_current_state.get(issue.id) == 'investigate',
                     'normal_delivery_native_owner_changed')
-            current = await asyncio.to_thread(
-                authority_lifecycle.install_normal_delivery, owner, issue, attempt, proof)
+            from ..stokowski_normal_candidate_checkpoint import _joined_read
+
+            current = await _joined_read(lambda: authority_lifecycle.install_normal_delivery(
+                owner, issue, attempt, proof))
             require(owner.running.get(issue.id) is attempt
                     and owner._tasks.get(issue.id) is asyncio.current_task(),
                     'normal_delivery_native_owner_changed')
@@ -1925,6 +2036,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
 
         orchestration.Orchestrator._handle_retry = handle_review_retry
 
+    admission_entries = {}
     if ordinary_owner_admission is not None:
         from .ordinary_owner_transport import ADMISSION_BATCH_LIMIT
 
@@ -1939,7 +2051,6 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         # for up to its transport deadline. Keep notifications outside the
         # intake tick, but use one shared FIFO drain so the two project scans
         # never create a fleet of slow owner calls.
-        admission_entries = {}
         admission_queue = OrderedDict()
         admission_drain_task = None
         stopping_owners = set()
@@ -1955,30 +2066,41 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             if type(configured) is int and configured > 0:
                 admission_capacity = min(admission_capacity, configured)
 
+        def select_owner_notifications():
+            batch_size = 1 if owner_admit_batch is None else ADMISSION_BATCH_LIMIT
+            batch = []
+            seen = set()
+            while admission_queue and len(batch) < batch_size:
+                key = next(iter(admission_queue))
+                if key[:2] in seen:
+                    break
+                owner, issue, hint, finished = admission_queue.pop(key)
+                # Recheck local eligibility immediately before the
+                # protected notification. Only the owner can act.
+                try:
+                    if owner not in stopping_owners and fresh_ordinary_candidate(owner, issue):
+                        batch.append((key, issue, hint, finished))
+                        seen.add(key[:2])
+                        continue
+                except Exception as error:
+                    logger.warning('Ordinary owner admission held for %s (%s)',
+                                   issue.identifier, type(error).__name__)
+                admission_entries.pop(key, None)
+                finished.set()
+            return batch
+
         async def drain_owner_notifications():
             nonlocal admission_drain_task
-            batch_size = 1 if owner_admit_batch is None else ADMISSION_BATCH_LIMIT
             try:
                 while admission_queue:
-                    batch = []
-                    seen = set()
-                    while admission_queue and len(batch) < batch_size:
-                        key = next(iter(admission_queue))
-                        if key[:2] in seen:
-                            break
-                        owner, issue, hint, finished = admission_queue.pop(key)
-                        # Recheck local eligibility immediately before the
-                        # protected notification. Only the owner can act.
-                        try:
-                            if owner not in stopping_owners and fresh_ordinary_candidate(owner, issue):
-                                batch.append((key, issue, hint, finished))
-                                seen.add(key[:2])
-                                continue
-                        except Exception as error:
-                            logger.warning('Ordinary owner admission held for %s (%s)',
-                                           issue.identifier, type(error).__name__)
-                        admission_entries.pop(key, None)
-                        finished.set()
+                    with _native_retirement_admission() as admitted:
+                        if admitted:
+                            batch = select_owner_notifications()
+                    if not admitted:
+                        # Retain the selected hints in their existing order.
+                        # The receiving Control action fences its own writes.
+                        await asyncio.sleep(0.1)
+                        continue
                     if not batch:
                         continue
                     try:
@@ -2195,6 +2317,35 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         owner_type.stop = stop
         owner_type._uif_fresh_ordinary_candidate = fresh_ordinary_candidate
         owner_type._uif_request_refill = request_refill
+
+    if FILE_ENV in os.environ or PIN_ENV in os.environ:
+        owner_type = orchestration.Orchestrator
+        _install_native_retirement_admission(owner_type, guard_reconcile=managed_only)
+        original_snapshot = getattr(owner_type, 'get_state_snapshot', None)
+        if managed_only and callable(original_snapshot):
+            @wraps(original_snapshot)
+            def state_snapshot(owner):
+                state = original_snapshot(owner)
+                # These callbacks are registered in the enrolled adapters
+                # on the same owner loop as Core's tracked tasks.
+                restores = authority_lifecycle._normal_delivery_restore_tasks
+                broker = authority_lifecycle._ordinary_native_broker
+                notices = broker._settlement_events if broker is not None else ()
+                state['counts']['tracked_tasks'] += (
+                    sum(bound is owner for bound, _, _ in restores)
+                    + sum(bound is owner for bound, _, _, _ in admission_entries.values())
+                    + sum(project == owner.project_name for project, _, _ in notices))
+                return state
+
+            owner_type.get_state_snapshot = state_snapshot
+        manager_type = orchestration.MultiOrchestrator
+        # RestartPause owns and checks its enrolled method identities. It
+        # composes the guards itself when mounted.
+        if not hasattr(manager_type, '_uif_pause_guard'):
+            for name in ('resume', 'toggle'):
+                operation = getattr(manager_type, name, None)
+                if callable(operation):
+                    setattr(manager_type, name, _guard_native_resume(operation, toggle=name == 'toggle'))
 
     async def start(owner):
         if managed_only and hasattr(owner, 'config') and hasattr(owner, 'pool'):

@@ -144,7 +144,9 @@ class SourceMetadataRetirement(IsolatedAsyncioTestCase):
         return self.new_checkout
 
     @contextmanager
-    def authority_fixture(self, hint, approval):
+    def authority_fixture(self, hint, approval, grants, identifiers):
+        self.assertEqual(identifiers[0], identifiers[1])
+        self.assertEqual([g.scope.key.issue_id for g in grants], [hint.issue_id] * 2)
         self.assertEqual((hint, approval), (self.hint, self.approval))
         self.guard_calls.append(approval)
         yield lambda: True  # Synthetic external authority, only for this filesystem test.

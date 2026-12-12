@@ -100,7 +100,9 @@ class ExpiredPlanTests(TestCase):
         path.chmod(0o444)
 
     @contextmanager
-    def guard(self, hint, approval):
+    def guard(self, hint, approval, grants, identifiers):
+        self.assertEqual(identifiers[0], identifiers[1])
+        self.assertEqual([g.scope.key.issue_id for g in grants], [hint.issue_id] * 2)
         self.assertEqual((hint, approval), (self.hint, self.approval))
         yield lambda: self.idle
 

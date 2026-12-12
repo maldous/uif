@@ -56,7 +56,7 @@ def _grant(config, hint, documents, pins, observe_source, *, retained=False):
             and all(type(row) is list for row in entry['stage_attempts']), 'foo_expired_stage_binding')
     return NormalDeliveryGrant(plan.grant, entry['request_id'],
         tuple(tuple(row) for row in entry['stage_attempts']), entry['allow_comments'],
-        entry['allow_uploads'])
+        entry['allow_uploads']), plan.checkout.plan.issue_identifier
 
 
 @dataclass(frozen=True)
@@ -138,7 +138,7 @@ def reconcile_foo_expired_plan(*, config, hint, read_rotation, read_successor, o
     Both readers are enrolled protected readers. The rotation reader returns the
     independently approved original or None. The successor reader returns the
     normal (plan, stage) approval envelopes. The owner holds sole metadata write
-    custody. guard(hint, rotation) must hold the authority's exclusion for both
+    custody. guard(hint, rotation, grants, identifiers) must hold the authority's exclusion for both
     old and new work throughout retirement and yield a callable which rechecks
     absence of claims, placements and in-flight steps. A missing capability
     cannot authorize retirement. This step only retires heads.
@@ -174,7 +174,7 @@ def reconcile_foo_expired_plan(*, config, hint, read_rotation, read_successor, o
                     ('uif.foo-approved-plan-inbox/1', installation, release, subject, pin)
                 and type(row['policy']) is dict and digest(row['policy']) == pin,
                 'foo_expired_plan_successor')
-    successor_grant = _grant(config, hint, tuple(row['policy'] for row in approvals),
+    successor_grant, new_identifier = _grant(config, hint, tuple(row['policy'] for row in approvals),
                              successor_pins, observe_source)
 
     def valid_window():
@@ -205,7 +205,7 @@ def reconcile_foo_expired_plan(*, config, hint, read_rotation, read_successor, o
                          (stage_fd, f'policy-{prior_pins[1]}.json'))
         old_raws = tuple(_read_record_at(fd, name, 0) for fd, name in old_locations)
         require(all(raw is not None for raw in old_raws), 'foo_expired_plan_prior_policy')
-        prior_grant = _grant(config, prior_hint, tuple(_document(raw) for raw in old_raws),
+        prior_grant, old_identifier = _grant(config, prior_hint, tuple(_document(raw) for raw in old_raws),
                              prior_pins, observe_retained_source, retained=True)
         require(prior_grant.first.valid_until == expired_at, 'foo_expired_plan_prior_expiry')
         retiring = [current == old for current, _, old in selected]
@@ -222,11 +222,19 @@ def reconcile_foo_expired_plan(*, config, hint, read_rotation, read_successor, o
                     'foo_expired_plan_changed_or_busy')
             valid_window()
 
-        exclusion = guard(hint, _document(wire(rotation)))
+        require(old_identifier == new_identifier, 'foo_expired_plan_identifier')
+        exclusion = guard(hint, _document(wire(rotation)),
+                          (prior_grant.first, successor_grant.first), (old_identifier, new_identifier))
         require(hasattr(exclusion, '__enter__') and hasattr(exclusion, '__exit__'),
                 'foo_expired_plan_exclusion')
         with exclusion as check:
             current(check)
+            # Reauthenticate the two sources after acquiring the fence.
+            require(_grant(config, hint, tuple(row['policy'] for row in approvals),
+                           successor_pins, observe_source) == (successor_grant, new_identifier)
+                    and _grant(config, prior_hint, tuple(_document(raw) for raw in old_raws),
+                               prior_pins, observe_retained_source, retained=True)
+                        == (prior_grant, old_identifier), 'foo_expired_plan_source_changed')
             require([head.observe() for head in heads] == selected, 'foo_expired_plan_head_changed')
             for head, (_, archived, old) in zip(heads, selected):
                 if archived is None:

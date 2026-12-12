@@ -7,7 +7,7 @@ from uif.stokowski_cloudflare.ordinary_completion_reconcile import (
     bind_reviewer_verdict_wake_receiver,
 )
 from uif.stokowski_cloudflare.ordinary_review_worker import ReviewerVerdictRetainedEvent
-from uif.handoff_store import digest
+from uif.handoff_store import Hold, digest
 import test_ordinary_completion_caller as fixture
 
 
@@ -78,6 +78,15 @@ class CompletionReconcileTest(unittest.TestCase):
         self.assertEqual(reconcile([self.signal])[0].status, 'held')
         self.assertEqual(self.fixed.calls, [])
         self.assertEqual(self.reviews, [])
+
+    def test_retirement_holds_uif_recovery_and_keeps_peer_eligible(self):
+        subject = replace(self.signal, project='UIF', attempt_id='another', claim_request_id='separate')
+        with unittest.mock.patch('uif.stokowski_cloudflare.ordinary_completion_reconcile.shared_retirement_fence',
+                                 side_effect=Hold('foo_retirement_fence_busy')):
+            outcomes = self.reconcile((subject, self.signal))
+        self.assertEqual([item.status for item in outcomes], ['held', 'accepted'])
+        self.assertEqual(self.reviews, [self.signal])
+        self.assertEqual(self.fixed.calls.count(fixture.ROUTE), 1)
 
     def test_verified_control_completion_emits_non_authoritative_wake(self):
         events = []

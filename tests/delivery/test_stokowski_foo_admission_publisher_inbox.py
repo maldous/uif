@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import socket
@@ -104,4 +105,82 @@ class FooAdmissionPublisherInboxTest(IsolatedAsyncioTestCase):
         finally:
             stop.set()
             await asyncio.wait_for(task, 2)
+        self.publish.assert_called_once_with(self.hint)
+
+    async def test_exclusive_retirement_holds_inbox_writes_and_retries_original(self):
+        inbox = self.inbox()
+        with patch(MODULE + '.shared_retirement_fence', side_effect=Hold('foo_retirement_fence_busy')):
+            with self.assertRaisesRegex(Hold, 'fence_busy'):
+                inbox.retain(self.hint)
+        self.assertFalse(self.root.exists())
+        inbox.retain(self.hint)
+        seen = []
+
+        @contextmanager
+        def fence():
+            seen.append(True)
+            if len(seen) == 1:
+                raise Hold('foo_retirement_fence_busy')
+            yield
+
+        stop = asyncio.Event()
+        normal = self.publish.side_effect
+
+        async def offline_worker(action, *args):
+            return action(*args)
+
+        def publish(hint):
+            stop.set()
+            return normal(hint)
+
+        self.publish.side_effect = publish
+        with (patch(MODULE + '.shared_retirement_fence', fence),
+              patch(MODULE + '.asyncio.to_thread', offline_worker)):
+            await asyncio.wait_for(inbox.run(stop), 3)
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(len(list(self.root.glob('*.published'))), 1)
+        self.publish.assert_called_once_with(self.hint)
+
+    async def test_cancelled_drainer_keeps_shared_fence_through_receipt_write(self):
+        inbox = self.inbox()
+        inbox.retain(self.hint)
+        publishing = asyncio.Event()
+        release = asyncio.Event()
+        held = asyncio.Event()
+        normal = self.publish.side_effect
+
+        async def offline_worker(action, *args):
+            if action == inbox._publish_original:
+                publishing.set()
+                await release.wait()
+            return action(*args)
+
+        @contextmanager
+        def fence():
+            held.set()
+            try:
+                yield
+                self.assertEqual(len(list(self.root.glob('*.published'))), 1)
+            finally:
+                held.clear()
+
+        def publish(hint):
+            self.assertTrue(held.is_set())
+            return normal(hint)
+
+        self.publish.side_effect = publish
+        with (patch(MODULE + '.shared_retirement_fence', fence),
+              patch(MODULE + '.asyncio.to_thread', offline_worker)):
+            drain = asyncio.create_task(inbox.drain())
+            try:
+                await asyncio.wait_for(publishing.wait(), 2)
+                drain.cancel()
+                await asyncio.sleep(0)
+                self.assertTrue(inbox._draining.locked())
+            finally:
+                release.set()
+                with self.assertRaises(asyncio.CancelledError):
+                    await drain
+        self.assertFalse(held.is_set())
+        self.assertEqual(inbox._pending(), ())
         self.publish.assert_called_once_with(self.hint)

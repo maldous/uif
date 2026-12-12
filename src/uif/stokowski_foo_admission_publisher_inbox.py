@@ -13,6 +13,7 @@ from .stokowski_cloudflare.native_composition import (
 )
 from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _ADMISSION, _notify, owner_ingress
 from .stokowski_foo_normal_owner_package import FooAdmissionPublisherPorts
+from .stokowski_foo_retirement_fence import shared_retirement_fence
 from .stokowski_writable_native_admission import WritableNativeAuthorAdmission
 
 _SCHEMA = "uif.foo-admission-publisher-inbox/1"
@@ -58,7 +59,8 @@ class FooAdmissionPublisherInbox:
         require(os.getresuid() == (0, 0, 0), "foo_publisher_inbox_owner")
         record = self._record(hint)
         name = digest(record) + ".request"
-        _retain_handoff_original(self._root, name, wire(record), _LIMIT)
+        with shared_retirement_fence():
+            _retain_handoff_original(self._root, name, wire(record), _LIMIT)
         if self._loop is not None:
             self._loop.call_soon_threadsafe(self._ready.set)
 
@@ -90,21 +92,41 @@ class FooAdmissionPublisherInbox:
         except FileNotFoundError:
             return ()
 
+    def _publish_original(self, operation, hint):
+        with shared_retirement_fence():
+            published = self._publisher.publish(hint)
+            require(type(published) is WritableNativeAuthorAdmission
+                    and (published.project, published.assignment.scope.key.issue_id,
+                         published.assignment.scope_sha256)
+                    == (hint.project, hint.issue_id, hint.scope_sha256), 'foo_publisher_inbox_receipt')
+            _retain_handoff_original(self._root, operation + '.published',
+                wire({'operation': operation, 'admission': digest(asdict(published) |
+                    {'workspace': str(published.workspace)})}), _LIMIT)
+
     async def drain(self):
         require(os.getresuid() == (0, 0, 0), "foo_publisher_inbox_owner")
         async with self._draining:
+            retry = False
             for operation, hint in await asyncio.to_thread(self._pending):
+                # The worker owns the shared fence through the durable marker.
+                # Keep the sole drainer until that worker has finished as well.
+                worker = asyncio.create_task(asyncio.to_thread(self._publish_original, operation, hint))
+                cancelled = False
                 try:
-                    published = await asyncio.to_thread(self._publisher.publish, hint)
-                    require(type(published) is WritableNativeAuthorAdmission
-                            and (published.project, published.assignment.scope.key.issue_id,
-                                 published.assignment.scope_sha256)
-                            == (hint.project, hint.issue_id, hint.scope_sha256), "foo_publisher_inbox_receipt")
-                    await asyncio.to_thread(_retain_handoff_original, self._root, operation + ".published",
-                        wire({"operation": operation, "admission": digest(asdict(published) |
-                            {"workspace": str(published.workspace)})}), _LIMIT)
-                except (Hold, OSError):
-                    continue
+                    while not worker.done():
+                        try:
+                            await asyncio.shield(worker)
+                        except asyncio.CancelledError:
+                            cancelled = True
+                    worker.result()
+                except Hold as error:
+                    retry |= error.args == ('foo_retirement_fence_busy',)
+                except OSError:
+                    pass
+                if cancelled:
+                    raise asyncio.CancelledError
+            if retry and self._loop is not None:
+                self._loop.call_later(1, self._ready.set)
 
     async def run(self, stop):
         require(self._loop is None and isinstance(stop, asyncio.Event), "foo_publisher_inbox_loop")

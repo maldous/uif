@@ -125,7 +125,7 @@ def bind_first_standing_source(*, config, source_root, approval_root, journal_ro
     return bootstrap
 
 
-def bind_service(config, profile, pin, *, metadata=None):
+def bind_service(config, profile, pin, *, metadata=None, retirement=None):
     require(type(profile) is dict and set(profile) == {"schema", "installation_sha256", "release_sha256",
             "socket", "source_unit", "native_unit", "native_gid", "source_root", "approval_root",
             "publication_journal", "refresh_journal"}
@@ -206,7 +206,8 @@ def bind_service(config, profile, pin, *, metadata=None):
                 and not path.is_relative_to(other) and not other.is_relative_to(path)
                 for i,path in enumerate(paths) for other in paths[i+1:] + list(roots.values())),
             "foo_source_metadata_overlap")
-    site = bind_foo_source_metadata_site(config=config, approval_root=paths[0],
+    retained = {} if retirement is None else {'retained_source_records': retirement.records}
+    site = bind_foo_source_metadata_site(config=config, approval_root=paths[0], **retained,
         stage_approval_root=paths[1], outbox_root=paths[2], observe_source=source,
         observe_release=observe_release, observe_refresh=observe, select_standing_source=select_async,
         observe_identity=owner, verify_configuration=verify,
@@ -214,6 +215,10 @@ def bind_service(config, profile, pin, *, metadata=None):
             source_root=roots['source_root'], approval_root=roots['approval_root'],
             journal_root=roots['publication_journal'], observe_source=source,
             verify_configuration=verify))
+    async def reconcile_retirement():
+        if retirement is not None:
+            await retirement.reconcile(site)
+
     async def reconcile_first():
         # Startup can precede both Native readiness and the approval. Do not
         # issue a second transition after the first original has committed.
@@ -232,6 +237,7 @@ def bind_service(config, profile, pin, *, metadata=None):
         await site.prelaunch()
 
     site.reconcile_first = reconcile_first
+    site.reconcile_retirement = None if retirement is None else reconcile_retirement
     return endpoint, owner, receive, site, paths[3]
 
 
@@ -242,13 +248,22 @@ def main():
         parser.add_argument("--"+argument+"-sha256",required=True)
     parser.add_argument("--metadata", type=Path)
     parser.add_argument("--metadata-sha256")
+    parser.add_argument("--retirement-enrollment", type=Path)
+    parser.add_argument("--retirement-enrollment-sha256")
     parser.add_argument("--process-listener", action="store_true")
     parser.add_argument("--check",action="store_true")
     args=parser.parse_args()
     config=read_foo_normal_owner_configuration(args.configuration,args.configuration_sha256)
     profile=protected_record(args.profile)
     require((args.metadata is None) == (args.metadata_sha256 is None), "foo_source_metadata_pin")
-    site = None
+    site = retirement = None
+    require((args.retirement_enrollment is None) == (args.retirement_enrollment_sha256 is None),
+            'foo_source_retirement_pin')
+    if args.retirement_enrollment is not None:
+        from uif.stokowski_foo_retirement_owner import RetirementOwner
+        require(args.metadata is not None, 'foo_source_retirement_metadata')
+        retirement = RetirementOwner(config, profile, args.retirement_enrollment,
+                                     args.retirement_enrollment_sha256)
     if args.metadata is None:
         endpoint,owner,receive=bind_service(config,profile,args.profile_sha256)
     else:
@@ -259,7 +274,7 @@ def main():
                     and read_foo_normal_owner_configuration(args.configuration,args.configuration_sha256) == config,
                     "foo_source_metadata_changed")
         verify()
-        endpoint,owner,receive,site,events=bind_service(config,profile,args.profile_sha256,metadata=(row,verify))
+        endpoint,owner,receive,site,events=bind_service(config,profile,args.profile_sha256,metadata=(row,verify),retirement=retirement)
     if args.check:
         print(json.dumps({"status":"source-owner-configured","effects":False}))
         return
@@ -290,7 +305,8 @@ def main():
         # waiting for Native. Its durable notices also survive a lost reply.
         async def reconcile():
             await site.prelaunch()
-            await site.run(asyncio.Event(), event_root=events, reconcile_first=site.reconcile_first)
+            await site.run(asyncio.Event(), event_root=events, reconcile_first=site.reconcile_first,
+                           reconcile_retirement=site.reconcile_retirement)
         async with asyncio.TaskGroup() as tasks:
             tasks.create_task(serve(server))
             tasks.create_task(reconcile())

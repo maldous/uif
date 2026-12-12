@@ -1,12 +1,15 @@
+from contextlib import contextmanager
 import socket
 from types import SimpleNamespace as NS
 from unittest import TestCase
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 from uuid import uuid4
 
 from uif.handoff_store import Hold
 from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
-from uif.stokowski_cloudflare.ordinary_owner_transport import _ACK, _ADMISSION, _admission_batch, _packet
+from uif.stokowski_cloudflare.ordinary_owner_transport import (
+    AssessAdmissionHint, _ACK, _ADMISSION, _ASSESS_ADMISSION, _admission_batch, _packet,
+)
 from uif.stokowski_foo_normal_control_admission import mount_foo_normal_control_admission
 from uif.stokowski_foo_normal_owner_package import FooControlIntakePorts
 import test_ordinary_control_launch as fixtures
@@ -44,6 +47,15 @@ class FooNormalControlAdmissionTest(TestCase):
             check.assert_called_once_with(two, 1000)
             return one.recv(8192)
 
+    def deliver_offline(self, wire):
+        connection = MagicMock(family=socket.AF_UNIX, type=socket.SOCK_STREAM)
+        with (patch(MODULE + '.os', NS(geteuid=lambda: 983)),
+              patch(MODULE + '._peer_equals') as check,
+              patch(MODULE + '._read_deadline', return_value=wire)):
+            self.receive(connection)
+            check.assert_called_once_with(connection, 1000)
+        connection.sendall.assert_called_once_with(_ACK)
+
     def test_normal_single_uses_prepared_original_and_only_notifies_publisher(self):
         self.assertEqual(self.deliver(_packet(_ADMISSION, self.release, self.hint)), _ACK)
         self.control.prepare.assert_called_once_with(self.hint)
@@ -66,3 +78,35 @@ class FooNormalControlAdmissionTest(TestCase):
         with self.assertRaises(Hold):
             self.deliver(_packet(_ADMISSION, "c"*64, self.hint))
         self.control.prepare.assert_called_once_with(self.hint)
+
+    def test_fence_covers_prepare_through_publisher_notification(self):
+        observed = []
+
+        @contextmanager
+        def shared():
+            observed.append('enter')
+            try:
+                yield
+            finally:
+                observed.append('exit')
+
+        self.control.prepare.side_effect = lambda _: observed.append('prepare')
+        self.notify.side_effect = lambda _: observed.append('notify')
+        with patch(MODULE + '.shared_retirement_fence', shared):
+            self.deliver_offline(_packet(_ADMISSION, self.release, self.hint))
+        self.assertEqual(observed, ['enter', 'prepare', 'notify', 'exit'])
+
+    def test_exclusive_retirement_holds_uif_admission_and_preserves_peer_batch(self):
+        with patch(MODULE + '.shared_retirement_fence', side_effect=Hold('foo_retirement_fence_busy')):
+            with self.assertRaisesRegex(Hold, 'fence_busy'):
+                self.deliver_offline(_packet(_ADMISSION, self.release, self.hint))
+            with self.assertRaisesRegex(Hold, 'fence_busy'):
+                self.deliver_offline(_admission_batch(self.release, (self.hint,)))
+            assess = AssessAdmissionHint(self.hint.issue_id, self.hint.scope_sha256, 'assess-attempt')
+            with self.assertRaisesRegex(Hold, 'fence_busy'):
+                self.deliver_offline(_packet(_ASSESS_ADMISSION, self.release, assess))
+            self.deliver_offline(_admission_batch(self.release, (self.hint, self.peer)))
+        self.assertEqual(self.forwarded, [_admission_batch(self.release, (self.peer,))])
+        self.control.prepare.assert_not_called()
+        self.control.prepare_batch.assert_not_called()
+        self.notify.assert_not_called()

@@ -926,7 +926,10 @@ export class Authority {
       need(equal(before,read()), 'review_continuation_evidence_changed');
     };
   }
-  async handle(path, body, peer, dispatchPermit) {
+  initializeInstallation() {
+    this.put('INSERT OR IGNORE INTO installation VALUES (1,?,?)', this.realm, this.anchor);
+  }
+  async handle(path, body, peer, dispatchPermit, { readOnly = false } = {}) {
     await this.realmReady;
     this.live(peer);
     if (path === '/v1/dispatch/enter' || path === '/v1/dispatch/observe')
@@ -989,7 +992,7 @@ export class Authority {
       need(this.commissioned(), 'installation_recommission_required');
       return this.candidateRead(body, peer);
     }
-    this.put('INSERT OR IGNORE INTO installation VALUES (1,?,?)', this.realm, this.anchor);
+    if (!readOnly) this.initializeInstallation();
     if (path === '/v1/commission') {
       only(peer, 'control');
       fields(

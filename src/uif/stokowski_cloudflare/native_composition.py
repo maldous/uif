@@ -36,6 +36,7 @@ from ..codex_metadata_bridge import CodexMetadataBinding, describe_codex_metadat
 from ..provider_discovery import Adapter, MetadataAdapter, NormalProviderDiscovery
 from ..provider_candidates import join_candidate_diagnostics
 from ..provider_pool import PoolRequest, ProviderRoute, RouteAvailability
+from ..stokowski_foo_retirement_fence import shared_retirement_fence
 from .account_admission import (LIMIT_MILLINEURONS, MAX_EVIDENCE_AGE, FreeRoute,
                                 allows_request, current_usage_evidence)
 from .budget import BudgetRefused
@@ -551,11 +552,13 @@ class NativeComposition:
 
     def install_normal_delivery(self, owner, issue, attempt, proof):
         from ..stokowski_normal_delivery_native import install
-        return install(self, owner, issue, attempt, proof)
+        # The Control read can run before retirement. Revalidate and install
+        # the original only after taking exclusion in the actual writer.
+        with shared_retirement_fence():
+            return install(self, owner, issue, attempt, proof)
 
     def restore_normal_delivery(self, owner, issue, proof):
-        from ..stokowski_normal_delivery_native import install
-        return install(self, owner, issue, None, proof)
+        return self.install_normal_delivery(owner, issue, None, proof)
 
     def install_normal_delivery_retained_workspace(self, observe):
         """Attach the selected Native site's read-only same-original placement."""
@@ -616,8 +619,12 @@ class NativeComposition:
             return False
 
         async def restore():
+            from ..stokowski_normal_candidate_checkpoint import _joined_read
+
             try:
-                proof = await asyncio.to_thread(reader, owner, issue, scope_sha256)
+                # A canceled await cannot clear pending custody while the
+                # synchronous reader can still install its original.
+                proof = await _joined_read(lambda: reader(owner, issue, scope_sha256))
                 require(proof is not None and self.normal_delivery_proof(issue.id) == proof,
                         'normal_delivery_restore_unconfirmed')
                 wake = getattr(owner, '_uif_request_refill', None)
@@ -630,7 +637,11 @@ class NativeComposition:
             finally:
                 self._normal_delivery_restore_tasks.pop(key, None)
 
-        self._normal_delivery_restore_tasks[key] = loop.create_task(restore())
+        try:
+            with shared_retirement_fence():
+                self._normal_delivery_restore_tasks[key] = loop.create_task(restore())
+        except (Hold, OSError):
+            return False
         return True
 
     def normal_delivery_proof(self, issue_id):
