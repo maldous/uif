@@ -1,0 +1,51 @@
+name: Semantic authority requirement warrants
+on:
+  push:
+    branches: ['feature/semantic-authority']
+    paths:
+      - '.github/workflows/semantic-authority-warrants.yml'
+      - 'docs/semantic-authority/01-semantics/qualification/z3/normative-warrants-*'
+      - 'docs/semantic-authority/01-semantics/qualification/z3/qualify_normative_warrants.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  warrants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/semantic-authority/01-semantics
+      - name: Install Z3
+        run: |
+          set -euo pipefail
+          if ! command -v z3 >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq z3
+          fi
+          z3 --version
+      - name: Check exact input pins and execute requirement-indexed shared theory
+        working-directory: docs/semantic-authority/01-semantics/qualification/z3
+        run: |
+          set -euo pipefail
+          test "$(git hash-object ../../specification/rc4.2-proposed-catalogue.json)" = 5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0
+          test "$(git hash-object requirement-entailment-dispositions.json)" = 83d1cb24331120f653bbee94d9a6f34a2950ec9b
+          test "$(git hash-object shared.smt2)" = 995ee17921fd23fdd66283778065b57b464b77e5
+          test "$(git hash-object extension.smt2)" = 204b009483f3a36f2256e6f785a05284fc14e78b
+          test "$(git hash-object nested-equality.smt2)" = 055f03c0ff4a2e3acb831d4fdb6944cadd972e99
+          test "$(git hash-object authority-history.smt2)" = 3da726d3af98a7137245fd3d18e1a95deb5f6276
+          test "$(git hash-object assurance-review.smt2)" = 02d77508e0b6be515581f3b9931ad40b24e6545d
+          test "$(git hash-object closure-review.smt2)" = e43fe3ba4f1f6e885d0a5ff84ea7350e318a256f
+          git rev-parse HEAD
+          git hash-object normative-warrants-core.smt2 normative-warrants-queries.json qualify_normative_warrants.py
+          python3 qualify_normative_warrants.py "$RUNNER_TEMP/warrants"
+      - name: Retain exact raw queries, witnesses and countermodels
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: normative-warrants-evidence
+          path: ${{ runner.temp }}/warrants/
+          if-no-files-found: error
+          retention-days: 30
