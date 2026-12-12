@@ -200,6 +200,15 @@ s=sig.decode()
 assert s.endswith('(check-sat)\n')
 query=s.removesuffix('(check-sat)\n')+'(assert (not '+conj(checks)+'))\n(check-sat)\n'
 (out/'projection-equivalence.smt2').write_text(query)
+# The original single negated conjunction timed out. Also export the same
+# clauses as separate assertions over the original definitions alone.
+# The separate verifier MUST negate each clause or group; asserting the
+# clauses as assumptions is not a proof.
+lines=s.splitlines()
+definitions='\n'.join(line for line in lines if not line.startswith('(assert ') and line!='(check-sat)')+'\n'
+assert all(not line.startswith('(assert ') for line in definitions.splitlines())
+(out/'projection-clauses.smt2').write_text(definitions+'\n'.join('(assert '+c+')' for c in checks)+'\n')
+
 (out/'typed-graph.json').write_text(json.dumps(order(g),indent=2)+'\n')
 stats={'graphRows':len(g),'sorts':len(d['domains']),'slots':len(d['slots']),'anchors':sum('anchor' in x for x in d['slots'].values()),
        'recordElements':len(d['records']),'referenceResults':len(ref_results),'ownershipEdges':len(owner_edges),
