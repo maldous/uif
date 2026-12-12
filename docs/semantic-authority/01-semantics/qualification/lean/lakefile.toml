@@ -31,3 +31,6 @@ name = "DisclosureDenotation"
 
 [[lean_lib]]
 name = "LogicalWarrant"
+
+[[lean_lib]]
+name = "DisclosureInformation"
