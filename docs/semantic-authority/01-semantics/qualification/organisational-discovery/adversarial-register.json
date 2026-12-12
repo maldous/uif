@@ -1,7 +1,7 @@
 {
   "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
-  "discoveryBlob": "1768e134b5f144d3eaffdfae369e888f184928b0",
-  "status": "OPEN; test design, not execution",
+  "discoveryBlob": "b50fa0b36cc4e9b4d81f0b4e0c0ad4eceafe271c",
+  "status": "30 SCENARIOS REGISTERED; FULL SCENARIO QUALIFICATION OPEN",
   "rows": [
     {
       "id": "ADV-B01",
@@ -110,8 +110,14 @@
       ],
       "scenario": "Partial functional coverage promoted to complete",
       "expected": "Mandatory residual blocks full coverage.",
-      "qualification": "OPEN",
-      "evidence": [],
+      "qualification": "SCOPED_EVIDENCE_ONLY; FULL SCENARIO OPEN",
+      "evidence": [
+        {
+          "note": "Finite partial-coverage witnesses and full requires all positive-only outcomes; actual mandatory requirement entailment still open.",
+          "runId": 48953022451,
+          "solverRunId": 48953166676
+        }
+      ],
       "admission": "PROVISIONAL"
     },
     {
@@ -122,8 +128,14 @@
       ],
       "scenario": "Unknown candidates treated as empty",
       "expected": "Unknown or incomplete population remains unresolved.",
-      "qualification": "OPEN",
-      "evidence": [],
+      "qualification": "SCOPED_EVIDENCE_ONLY; FULL SCENARIO OPEN",
+      "evidence": [
+        {
+          "note": "Unknown outcome support remains distinct from zero; unknown availability of candidate population not yet modeled.",
+          "runId": 48953022451,
+          "solverRunId": 48953166676
+        }
+      ],
       "admission": "PROVISIONAL"
     },
     {
@@ -134,8 +146,14 @@
       ],
       "scenario": "Empty required population vacuous acceptance",
       "expected": "Explicit empty-range disposition; never automatic acceptance.",
-      "qualification": "OPEN",
-      "evidence": [],
+      "qualification": "SCOPED_EVIDENCE_ONLY; FULL SCENARIO OPEN",
+      "evidence": [
+        {
+          "note": "Empty required population returns notApplicable in proposed profile; no full coverage. Normative empty-case policy pending.",
+          "runId": 48953022451,
+          "solverRunId": 48953166676
+        }
+      ],
       "admission": "PROVISIONAL"
     },
     {
@@ -146,8 +164,14 @@
       ],
       "scenario": "Overlapping capabilities double counted",
       "expected": "Distinct outcome identities, not number of links.",
-      "qualification": "OPEN",
-      "evidence": [],
+      "qualification": "SCOPED_EVIDENCE_ONLY; FULL SCENARIO OPEN",
+      "evidence": [
+        {
+          "note": "Duplicate outcome identity cannot close population; exact overlap and joint capability support derivation open.",
+          "runId": 48953022451,
+          "solverRunId": 48953166676
+        }
+      ],
       "admission": "PROVISIONAL"
     },
     {
@@ -170,8 +194,14 @@
       ],
       "scenario": "Residual requirement discarded",
       "expected": "Exact residual correspondence and origin trace.",
-      "qualification": "OPEN",
-      "evidence": [],
+      "qualification": "SCOPED_EVIDENCE_ONLY; FULL SCENARIO OPEN",
+      "evidence": [
+        {
+          "note": "Exact negative-only residual membership and no negative residual when full; derivation of actual residual obligations open.",
+          "runId": 48953022451,
+          "solverRunId": 48953166676
+        }
+      ],
       "admission": "PROVISIONAL"
     },
     {
@@ -266,8 +296,13 @@
       ],
       "scenario": "Summary suppresses material failure",
       "expected": "Declared projection preserves relevant negative/unresolved claims.",
-      "qualification": "OPEN",
-      "evidence": [],
+      "qualification": "SCOPED_EVIDENCE_ONLY; FULL SCENARIO OPEN",
+      "evidence": [
+        {
+          "note": "Retained occurrence view has claim inclusion; preserving all material adverse facts in declared executive claim profile remains open.",
+          "runId": 48953636704
+        }
+      ],
       "admission": "PROVISIONAL"
     },
     {
@@ -291,8 +326,13 @@
       ],
       "scenario": "Round trip loses roles/identities/constraints",
       "expected": "Preservation and reflection for declared observables.",
-      "qualification": "OPEN",
-      "evidence": [],
+      "qualification": "SCOPED_EVIDENCE_ONLY; FULL SCENARIO OPEN",
+      "evidence": [
+        {
+          "note": "Round trip preserves typed relation occurrences, roles, order and metadata in abstract encoding; actual catalogue and full constraints not proved.",
+          "runId": 48953636704
+        }
+      ],
       "admission": "PROVISIONAL"
     },
     {
@@ -315,8 +355,14 @@
       ],
       "scenario": "Finite witness treated as general proof",
       "expected": "Bounded scope and independent general theorem.",
-      "qualification": "OPEN",
-      "evidence": [],
+      "qualification": "SCOPED_EVIDENCE_ONLY; FULL SCENARIO OPEN",
+      "evidence": [
+        {
+          "note": "Evidence records explicitly separate finite Z3 bound from general Lean proofs; independent proof equivalence still open.",
+          "runId": 48953022451,
+          "solverRunId": 48953166676
+        }
+      ],
       "admission": "PROVISIONAL"
     },
     {
@@ -352,8 +398,13 @@
       ],
       "scenario": "Single example claimed universally expressive",
       "expected": "General class and precisely stated translation scope.",
-      "qualification": "OPEN",
-      "evidence": [],
+      "qualification": "SCOPED_EVIDENCE_ONLY; FULL SCENARIO OPEN",
+      "evidence": [
+        {
+          "note": "Round trip quantified over arbitrary finite relation lists of selected grammar, not universal representability of all future domains.",
+          "runId": 48953636704
+        }
+      ],
       "admission": "PROVISIONAL"
     },
     {
@@ -364,9 +415,15 @@
       ],
       "scenario": "Seven layers mandatory for all organisations",
       "expected": "Optional presentation profile, not universal invariant.",
-      "qualification": "OPEN",
-      "evidence": [],
+      "qualification": "SCOPED_EVIDENCE_ONLY; FULL SCENARIO OPEN",
+      "evidence": [
+        {
+          "note": "Two-function dependency example and no fixed layer count in selected grammar; actual organisational ontology admissibility remains open.",
+          "runId": 48953636704
+        }
+      ],
       "admission": "PROVISIONAL"
     }
-  ]
+  ],
+  "scopedEvidenceLinked": 10
 }
