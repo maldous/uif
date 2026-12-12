@@ -39,8 +39,10 @@
     "runId": 48943214253,
     "statements": 4,
     "jobId": 150532884013,
-    "statusAtObservation": "in_progress",
-    "conclusion": null
+    "statusAtObservation": "completed",
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass"
   },
   "solver": {
     "sourceBlob": "08950e0338d7812dcf2550c12f4ca2cc2a023310",
@@ -56,7 +58,7 @@
     "jobId": 150532770020,
     "ciReplay": "success; byte-identical result SHA-256"
   },
-  "cumulativeScopedLeanStatements": 324,
+  "cumulativeScopedLeanStatements": 328,
   "completeParentWarrants": 0,
   "open": [
     "Full 35-signature expression interpretation, exact domain and language identities, named bindings, finite quantifier and catalogue projection",
