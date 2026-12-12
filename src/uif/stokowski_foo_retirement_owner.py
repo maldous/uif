@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 from dataclasses import asdict
 from hashlib import sha256
-from http.client import HTTPConnection
 import os
 from pathlib import Path
 import re
@@ -16,12 +15,17 @@ from .handoff_store import Hold, decode, digest, require
 from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 from .stokowski_cloudflare.ordinary_foo_control_host_binding import _CONFIG as CONTROL_CONFIG
 from .stokowski_cloudflare.ordinary_foo_native_host_binding import _CONFIG as NATIVE_CONFIG
+from .stokowski_foo_retirement_readback import read_idle
 from .stokowski_foo_retirement_material import validate_retirement_material
 from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+from .stokowski_foo_retirement_closure import _identity, _protected_ancestors, _root_protected
 from .stokowski_foo_retirement_fence import FILE_ENV, PIN_ENV, SCHEMA, retirement_lock
 
 _ROLES = {'native', 'control', 'publisher', 'candidate', 'standby', 'source'}
+ENROLLMENT_SCHEMA = 'uif.foo-retirement-enrollment/1'
+ENROLLMENT_PLAN_SCHEMA = 'uif.foo-retirement-enrollment-plan/1'
+MAX_ENROLLMENT_BYTES = 1024 * 1024
 
 
 def _path(raw):
@@ -31,10 +35,32 @@ def _path(raw):
     return Path(raw)
 
 
-def _pinned(ref):
+def _protected_enrollment_record(path):
+    """Read a bounded root-protected retirement closure manifest."""
+    _protected_ancestors(path)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(fd, 'rb') as stream:
+        before = os.fstat(stream.fileno())
+        require(stat.S_ISREG(before.st_mode) and _root_protected(before) and before.st_nlink == 1,
+                'foo_retirement_enrollment_custody')
+        require(0 < before.st_size <= MAX_ENROLLMENT_BYTES, 'foo_retirement_enrollment_size')
+        raw = stream.read(before.st_size + 1)
+        require(len(raw) == before.st_size
+                and _identity(before) == _identity(os.fstat(stream.fileno())) == _identity(path.lstat()),
+                'foo_retirement_enrollment_changed')
+    return decode(raw, limit=MAX_ENROLLMENT_BYTES)
+
+
+def _pinned(ref, *, schema=None):
     require(type(ref) is dict and set(ref) == {'path', 'sha256'}, 'foo_retirement_reference')
-    value = protected_record(_path(ref['path']))
-    require(digest(value) == pinned_sha(ref['sha256']), 'foo_retirement_material')
+    path, expected = _path(ref['path']), pinned_sha(ref['sha256'])
+    if schema is None:
+        value = protected_record(path)
+    else:
+        require(schema in (ENROLLMENT_SCHEMA, ENROLLMENT_PLAN_SCHEMA), 'foo_retirement_record_schema')
+        value = _protected_enrollment_record(path)
+        require(value.get('schema') == schema, 'foo_retirement_record_schema')
+    require(digest(value) == expected, 'foo_retirement_material')
     return value
 
 
@@ -62,27 +88,26 @@ def _listener(proc, path):
             'foo_retirement_listener')
 
 
-def _participant(role, row, uid, fence, database, enrollment):
+def _observe_participant(role, unit, uid, fence, database, enrollment, *, expected=None):
     from .stokowski_foo_retirement_closure import verify_retirement_closure
-    require(type(row) is dict and set(row) == {'unit', 'pid', 'invocation', 'argv_sha256'},
-            'foo_retirement_participant')
-    observe = bind_control_systemd_identity(row['unit'])
+    observe = bind_control_systemd_identity(unit)
     identity = observe()
-    require((identity.pid, identity.invocation) == (row['pid'], row['invocation']),
+    require(expected is None or (identity.pid, identity.invocation) == (expected['pid'], expected['invocation']),
             'foo_retirement_invocation')
     proc = Path('/proc') / str(identity.pid)
+    argv_sha256 = sha256((proc / 'cmdline').read_bytes()).hexdigest()
     require(proc.stat().st_uid == uid
-            and sha256((proc / 'cmdline').read_bytes()).hexdigest() == pinned_sha(row['argv_sha256']),
+            and (expected is None or argv_sha256 == pinned_sha(expected['argv_sha256'])),
             'foo_retirement_process')
     # Compare only public enrollment settings. Native binds its material in
     # the reviewed launcher after exec, outside the initial proc environment.
-    expected = {k: os.environ[k] for k in (FILE_ENV, PIN_ENV)}
+    environment = {k: os.environ[k] for k in (FILE_ENV, PIN_ENV)}
     if role == 'control':
-        expected['UIF_FOO_CONTROL_CONFIG_SHA256'] = enrollment['control_material']['sha256']
-    keys = {key.encode() for key in expected}
+        environment['UIF_FOO_CONTROL_CONFIG_SHA256'] = enrollment['control_material']['sha256']
+    keys = {key.encode() for key in environment}
     selected = [item for item in (proc / 'environ').read_bytes().split(b'\0')
                 if item.partition(b'=')[0] in keys]
-    require(sorted(selected) == sorted((k + '=' + v).encode() for k, v in expected.items())
+    require(sorted(selected) == sorted((k + '=' + v).encode() for k, v in environment.items())
             and os.path.samestat(fence.stat(), (proc / 'root' / fence.relative_to('/')).stat()),
             'foo_retirement_participant_fence')
     require(verify_retirement_closure(role=role, proc=proc, members=enrollment['closures'][role],
@@ -98,56 +123,16 @@ def _participant(role, row, uid, fence, database, enrollment):
         engine = Path('/proc') / children[0]
         require(_has_open_file(engine, fence) and _has_open_file(engine, database),
                 'foo_retirement_engine')
-    if role == 'source':
-        require(identity.pid == os.getpid(), 'foo_retirement_source')
-    require(observe() == identity, 'foo_retirement_process_changed')
+    require(observe() == identity and sha256((proc / 'cmdline').read_bytes()).hexdigest() == argv_sha256,
+            'foo_retirement_process_changed')
+    return dict(unit=unit, pid=identity.pid, invocation=identity.invocation, argv_sha256=argv_sha256)
 
 
-def _native_state(pid):
-    # The same loopback listener and kernel ownership check as the Foo installer.
-    def listener():
-        sockets = set()
-        for line in Path('/proc/net/tcp').read_bytes().splitlines()[1:]:
-            fields = line.split()
-            if fields[1] == b'0100007F:1075' and fields[3] == b'0A':
-                sockets.add('socket:[' + fields[9].decode('ascii') + ']')
-        require(len(sockets) == 1 and any(os.readlink(fd) in sockets for fd in
-                (Path('/proc') / str(pid) / 'fd').iterdir() if fd.is_symlink()),
-                'foo_retirement_native_listener')
-
-    listener()
-    connection = HTTPConnection('127.0.0.1', 4213, timeout=3)
-    try:
-        connection.request('GET', '/api/v1/state')
-        response = connection.getresponse()
-        require(response.status == 200, 'foo_retirement_native_status')
-        state = decode(response.read(4 * 1024 * 1024 + 1), limit=4 * 1024 * 1024)
-    finally:
-        connection.close()
-    listener()
-    return state
-
-
-def _idle(state, issue, identifier, expected):
-    projects, pool = state['projects'], state['pool']
-    names = sorted(p['name'] for p in projects)
-    require('UIF' in names and len(names) == len(set(names))
-            and all(p['paused'] is True and p['counts']['tracked_tasks'] == 0
-                    and p['counts']['gates'] == p['counts']['queued'] == 0 for p in projects)
-            and state['gates'] == state['queued'] == [] and state['counts']['gates'] == 0 and pool['global_running'] == 0
-            and sorted(p['name'] for p in pool['projects']) == names
-            and all(p['paused'] is True and p['running'] == 0 for p in pool['projects']), 'foo_retirement_reservations')
-    running, retries = state['running'], state['retrying']
-    require(type(running) is list and type(retries) is list
-            and all(row['status'] == 'settling' for row in running)
-            and all(row['issue_id'] != issue and row['issue_identifier'] != identifier
-                    for row in running + retries), 'foo_retirement_pending')
-    held = sorted([r['project_name'], r['issue_id'], r['issue_identifier'], r['session_id'],
-                   r['status'], r['state_name']] for r in running)
-    saved = sorted([r['project_name'], r['issue_id'], r['issue_identifier'], r['attempt'],
-                    r['error']] for r in retries)
-    require(digest(dict(projects=names, settling=held, retries=saved)) == pinned_sha(expected),
-            'foo_retirement_holds')
+def _participant(role, row, uid, fence, database, enrollment):
+    require(type(row) is dict and set(row) == {'unit', 'pid', 'invocation', 'argv_sha256'},
+            'foo_retirement_participant')
+    require(role != 'source' or row['pid'] == os.getpid(), 'foo_retirement_source')
+    _observe_participant(role, row['unit'], uid, fence, database, enrollment, expected=row)
 
 
 class RetirementOwner:
@@ -157,12 +142,12 @@ class RetirementOwner:
         self.config = config
         self.profile = profile
         self.reference = {'path': str(enrollment), 'sha256': enrollment_sha256}
-        row = self.enrollment = _pinned(self.reference)
+        row = self.enrollment = _pinned(self.reference, schema=ENROLLMENT_SCHEMA)
         require(set(row) == {'schema', 'installation_sha256', 'release_sha256', 'fence_sha256',
                 'native_material', 'control_material', 'clearances', 'units', 'databases',
                 'closures', 'socket_roots'}
                 and (row['schema'], row['installation_sha256'], row['release_sha256']) ==
-                ('uif.foo-retirement-enrollment/1', config.installation_sha256, config.release_sha256)
+                (ENROLLMENT_SCHEMA, config.installation_sha256, config.release_sha256)
                 and pinned_sha(row['fence_sha256']) == os.environ.get(PIN_ENV)
                 and set(row['units']) == _ROLES and len(set(row['units'].values())) == len(_ROLES)
                 and row['units']['native'] == profile['native_unit']
@@ -220,8 +205,11 @@ class RetirementOwner:
         def verify_idle():
             for role, identity in approval['participants'].items():
                 _participant(role, identity, uids.get(role, 0), self.fence, self.databases.get(role), enrolled)
-            _idle(_native_state(approval['participants']['native']['pid']),
-                  hint.issue_id, identifier, approval['holds_sha256'])
+            require(read_idle(endpoint=config.native_workspace_endpoint, installation=config.installation_sha256,
+                    native_pid=approval['participants']['native']['pid'],
+                    release_sha256=config.release_sha256, fence_sha256=enrolled['fence_sha256'],
+                    issue=hint.issue_id, identifier=identifier) == pinned_sha(approval['holds_sha256']),
+                    'foo_retirement_holds')
             require(verify_retirement_stores(databases=self.databases, issue_id=hint.issue_id,
                     installation=config.installation_sha256, epoch=self.control['coordinator_epoch']) is True
                     and verify_retirement_custody(config=config, hint=hint, control=self.control,
@@ -237,7 +225,8 @@ class RetirementOwner:
             def check():
                 require(time.monotonic() < deadline and current() == dict(schema=SCHEMA,
                         installation_sha256=config.installation_sha256, release_sha256=config.release_sha256)
-                        and _pinned(self.reference) == enrolled and self.original(hint) == approval
+                        and _pinned(self.reference, schema=ENROLLMENT_SCHEMA) == enrolled
+                        and self.original(hint) == approval
                         and _pinned(enrolled['control_material']) == self.control
                         and _pinned(enrolled['native_material']) == self.native, 'foo_retirement_drift')
                 verify_idle()

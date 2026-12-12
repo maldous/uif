@@ -102,6 +102,20 @@ install(expected_local_socket=({str(self.socket)!r}, 0, 0))
                 with self.assertRaisesRegex(Hold, 'closure_entry'):
                     self.verify(role, [entry, *modules[:-1]])
 
+    def test_complete_closure_supports_512_members_and_refuses_513_before_reading(self):
+        entry = self.write_entry('launch.py', b'pass\n')
+        paths = [entry, *self.modules('control')]
+        paths.extend(self.source / f'dependency_{index}.py' for index in range(512 - len(paths)))
+        members = {str(path): self.pin for path in paths}
+        options = dict(role='control', proc=self.proc, native_pin=None, native_socket=None)
+        with patch.object(closure, '_read_member', return_value=b'pass\n') as read:
+            self.assertTrue(closure.verify_retirement_closure(**options, members=members))
+            self.assertEqual(read.call_count, 512)
+            read.reset_mock()
+            with self.assertRaisesRegex(Hold, 'closure_binding'):
+                closure.verify_retirement_closure(**options, members=members | {'/extra.py': self.pin})
+            read.assert_not_called()
+
     def test_does_not_treat_command_payload_as_a_python_entry(self):
         entry = self.write_entry('source.py', b'pass\n', [b'python3', b'-c', b'anything'])
         with self.assertRaises(Hold):

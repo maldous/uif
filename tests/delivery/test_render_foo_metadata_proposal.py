@@ -15,11 +15,13 @@ from uif.effect_authority import AuthorityIdentity, Completion, ReleaseReceipt, 
 from uif.handoff_store import Hold, digest, decode, wire
 from uif.stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinaryIssue, CurrentOrdinarySource
 from uif.stokowski_cloudflare.ordinary_control_inputs import _plan
+from uif.stokowski_foo_expired_plan import _rotation
 from uif.stokowski_foo_publication_completion import publication_completion
 from uif.stokowski_foo_refill import ReleasedPublication, RefillSourceReceipt
 from uif.stokowski_normal_delivery_transport import continuation_document
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/delivery'))
+from adopt_foo_metadata_approval import _decision_records
 from render_foo_metadata_proposal import render_metadata_proposal
 from render_foo_prelaunch_plan import ReviewedIssueScope
 
@@ -153,22 +155,97 @@ class MetadataProposal(IsolatedAsyncioTestCase):
         out = self.render(incumbent_heads=dict(plan=self.incumbent('plan'), stage=stage))
         self.assertEqual(['plan', 'stage'], out['conflicting_heads'])
 
-    def test_expired_incumbent_preserved_for_refresh_owner(self):
+    def expired_heads(self, prior_scope=None):
         original = deepcopy(self.kw['ordinary'])
         original['grant']['valid_until'] = 999
         old_policy = deepcopy(self.fixture.envelope)
         old_plan = replace(self.fixture.approved, grant=_plan(original).grant)
+        if prior_scope is not None:
+            original['plan']['attempt']['scope_sha256'] = prior_scope
+            checkout = old_plan.checkout
+            attempt = replace(checkout.plan.attempt, scope_sha256=prior_scope)
+            checkout = replace(checkout, plan=replace(checkout.plan, attempt=attempt))
+            pin = digest(checkout.preimage())
+            old_plan = replace(old_plan, checkout=replace(checkout, approved_workspace_sha256=pin))
+            original['approved_workspace_sha256'] = pin
         old_policy['entries'][0].update(ordinary=original, decision_sha256=digest(old_plan.proof()))
         old_stage = deepcopy(self.stage)
         old_stage['entries'][0]['author_grant_sha256'] = digest(old_plan.grant.body()['grant'])
-        heads = dict(plan=self.incumbent('plan', old_policy), stage=self.incumbent('stage', old_stage))
+        scope = prior_scope or self.kw['issue'].scope_sha256
+        old_stage['entries'][0]['scope_sha256'] = scope
+        return dict(plan=self.incumbent('plan', old_policy, scope_sha256=scope),
+                    stage=self.incumbent('stage', old_stage, scope_sha256=scope))
+
+    def test_expired_incumbent_preserved_for_refresh_owner(self):
+        heads = self.expired_heads()
         before = deepcopy(heads)
         out = self.render(incumbent_heads=heads)
         self.assertEqual('existing-refresh-owner-required', out['disposition'])
         self.assertEqual(['plan', 'stage'], out['conflicting_heads'])
         self.assertTrue(out['incumbent_plan_expired'])
         self.assertIsNone(out['first_standing_source'])
+        self.assertNotIn('expired_rotation', out)
         self.assertEqual(before, heads)
+
+    def rotation_review(self, heads):
+        return dict(prior_plan_head_sha256=sha256(heads['plan']['head'].encode()).hexdigest(),
+                    prior_stage_head_sha256=sha256(heads['stage']['head'].encode()).hexdigest(),
+                    prior_valid_until=999, valid_until=1500)
+
+    def test_exact_expired_changed_scope_pair_yields_detached_owner_inputs(self):
+        heads = self.expired_heads('7'*64)
+        review = self.rotation_review(heads)
+        before = deepcopy((heads, review))
+        default = self.render(incumbent_heads=heads)
+        self.assertEqual('existing-refresh-owner-required', default['disposition'])
+        self.assertIsNone(default['first_standing_source'])
+        out = self.render(incumbent_heads=heads, expired_rotation=review, now=999)
+        self.assertEqual('expired-rotation-owner-required', out['disposition'])
+        self.assertFalse(out['effects'])
+        self.assertEqual(['plan', 'stage'], out['conflicting_heads'])
+        self.assertEqual(before, (heads, review))
+        self.assertEqual(default['policies'], out['policies'])
+        metadata_pin = 'a'*64
+        records = dict(out['policies'], first_standing_source=out['first_standing_source'])
+        decision = dict(schema='uif.foo-source-metadata-approval/1', metadata_sha256=metadata_pin,
+            **{key: dict(schema=row['required_owner_schema'], **row['owner_fields'])
+               for key, row in records.items()})
+        name, hint, source, expiry, plan, stage, first = _decision_records(
+            decision, config=self.config, metadata_pin=metadata_pin)
+        rotation = out['expired_rotation']
+        self.assertNotIn('schema', rotation['owner_fields'])
+        approved_rotation = dict(schema=rotation['required_owner_schema'], **rotation['owner_fields'])
+        record, prior_heads, pair = _rotation(self.config, hint, approved_rotation)
+        self.assertEqual(approved_rotation, record)
+        self.assertEqual('rotation-' + plan['subject_sha256'] + '.json', rotation['name'])
+        self.assertEqual('approved-' + plan['subject_sha256'] + '.json', name)
+        self.assertEqual((review['prior_plan_head_sha256'], review['prior_stage_head_sha256']), prior_heads)
+        self.assertEqual((plan['approved_policy_sha256'], stage['approved_policy_sha256']), pair)
+        self.assertEqual(digest(self.kw['predecessor']), first['predecessor_sha256'])
+        self.assertEqual(self.kw['checkout'].source, source)
+        self.assertEqual(2000, expiry)
+        later = self.render(incumbent_heads=heads, expired_rotation=review | {'valid_until': 2001})
+        self.assertEqual(2001, later['expired_rotation']['owner_fields']['valid_until'])
+        self.assertEqual(expiry, later['valid_until'])
+
+    def test_expired_rotation_rejects_unverified_preimages_and_windows(self):
+        heads = self.expired_heads('7'*64)
+        review = self.rotation_review(heads)
+        for changes in (dict(expired_rotation=review | {'prior_plan_head_sha256': 'f'*64}),
+                dict(expired_rotation=review | {'prior_stage_head_sha256': 'f'*64}),
+                dict(expired_rotation=review | {'prior_valid_until': 998}),
+                dict(expired_rotation=review | {'valid_until': 999}),
+                dict(expired_rotation=review | {'valid_until': 1500.0}),
+                dict(now=998), dict(now=1500),
+                dict(incumbent_heads=self.expired_heads()),
+                dict(incumbent_heads=heads | {'stage': None}),
+                dict(predecessor=None, refill_evidence={})):
+            with self.subTest(changes=tuple(changes)), self.assertRaises(Hold):
+                self.render(**(dict(incumbent_heads=heads, expired_rotation=review) | changes))
+        noncanonical = deepcopy(heads)
+        noncanonical['stage']['head'] += '\n'
+        with self.assertRaisesRegex(Hold, 'proposal_rotation_head'):
+            self.render(incumbent_heads=noncanonical, expired_rotation=self.rotation_review(noncanonical))
 
     def refill(self, *, unrelated_merge=False):
         previous = publication.PublicationCompletion()

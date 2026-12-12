@@ -116,6 +116,7 @@ def bind_foo_normal_source_client(*, endpoint, installation_sha256, release_sha2
 
 
 _RELEASE_SCHEMA = "uif.foo-normal-source-release-read/1"
+_IDLE_SCHEMA = "uif.foo-retirement-idle/1"
 _EXPORT_SCHEMA = "uif.foo-normal-source-checkout-export/1"
 
 
@@ -132,12 +133,24 @@ def bind_foo_native_source_release_ingress(*, installation_sha256, release_sha25
             and (export_checkout is None or callable(export_checkout)),
             "foo_normal_source_release_binding")
 
+    def source_identity():
+        try:
+            return observe_source_owner()
+        except subprocess.SubprocessError as error:
+            raise Hold("foo_normal_source_release_identity_unavailable") from error
+
     def receive(peer, raw, record, prior):
-        if type(record) is not dict or record.get("schema") not in (_RELEASE_SCHEMA, _EXPORT_SCHEMA):
+        if type(record) is not dict or record.get("schema") not in (_RELEASE_SCHEMA, _EXPORT_SCHEMA, _IDLE_SCHEMA):
             return prior(peer, raw, record)
-        selected = observe_source_owner()
+        selected = source_identity()
         require(type(selected) is ControlProcessIdentity, "foo_normal_source_release_owner")
         _peer_equals(peer, 0, selected.pid)
+        if record["schema"] == _IDLE_SCHEMA:
+            from .stokowski_foo_retirement_readback import idle_response
+            response = idle_response(raw, record, installation=installation, release=release)
+            require(source_identity() == selected, "foo_normal_source_release_owner_changed")
+            peer.sendall(response)
+            return True
         require(set(record) == {"schema", "installation_sha256", "release_sha256", "completion_sha256"},
                 "foo_normal_source_release_request")
         key, schema = record["completion_sha256"], record["schema"]
@@ -166,7 +179,7 @@ def bind_foo_native_source_release_ingress(*, installation_sha256, release_sha25
             _checkout_source(result.source, observed.repository)
             bundle = result.bundle
             reply.update(source=asdict(result.source), bundle_sha256=result.bundle_sha256)
-        require(observe_source_owner() == selected, "foo_normal_source_release_owner_changed")
+        require(source_identity() == selected, "foo_normal_source_release_owner_changed")
         if bundle is None:
             peer.sendall(wire(reply))
         else:

@@ -10,6 +10,14 @@ incumbent supply the head and content-addressed policy as strings, plus the
 retained checkout observation for a plan. plan_records identifies the enrolled
 plan-record directory for checking the plan head's policy_path.
 
+For a first standing source with an expired pair at an older issue scope,
+expired_rotation supplies the independently reviewed prior_plan_head_sha256,
+prior_stage_head_sha256, prior_valid_until and proposed valid_until. A matching
+export yields detached rotation and first-source proposals for owner review.
+The enrolled owner imports an approved changed-scope pair into the ordinary
+inboxes and retains the first-source decision in its approval root. Guarded
+retirement uses its own rotation and clearance.
+
 Refill takes the publication completion journal, protected publisher original,
 enrollment pin, canonical PR readback, deployment and probe records, authority
 release request and receipt, retained checkout source record and bundle, and
@@ -23,13 +31,14 @@ approve the exact policies, and perform any protected adoption.
 import math
 import sys
 from dataclasses import asdict
+from hashlib import sha256
 from pathlib import Path
 from subprocess import SubprocessError
 from tempfile import TemporaryDirectory
 
 from render_foo_prelaunch_plan import ReviewedIssueScope, render_foo_prelaunch_plan
 from uif.effect_authority import (
-    AuthorityIdentity, Completion, ReleaseRequest, SourcePin, pinned_sha,
+    AuthorityIdentity, Completion, ReleaseRequest, SourcePin, pinned_sha, wire_seconds,
 )
 from uif.handoff_store import Hold, decode, digest, require, wire
 from uif.quota_handoff import token
@@ -124,6 +133,31 @@ def _retained_incumbent(kind, row, *, hint, entry, plan_records, expected_head, 
         require(len({attempt for _, attempt in stages}) == len(STATES), 'proposal_incumbent_stage')
     exact = head_raw == wire(expected_head) and policy_raw == wire(expected_policy)
     return ('identical' if exact else 'conflict'), value
+
+
+def _expired_rotation_proposal(review, *, heads, old_plan, selection, issue, release, now, valid_until):
+    _fields(review, {'prior_plan_head_sha256', 'prior_stage_head_sha256', 'prior_valid_until',
+                     'valid_until'}, 'proposal_rotation_review')
+    prior_expiry = wire_seconds(review['prior_valid_until'])
+    deadline = wire_seconds(review['valid_until'])
+    prior = old_plan.checkout.plan
+    require(prior.attempt.scope_sha256 != selection.scope
+            and prior.issue_identifier == issue.issue_identifier
+            and prior.attempt.source.base == prior.attempt.source.head,
+            'proposal_rotation_prior_scope')
+    require(prior_expiry == old_plan.grant.valid_until
+            and prior_expiry <= now < min(deadline, valid_until), 'proposal_rotation_window')
+    for kind in ('plan', 'stage'):
+        raw = heads[kind]['head'].encode()
+        require(raw == wire(decode(raw))
+                and sha256(raw).hexdigest() == pinned_sha(review[f'prior_{kind}_head_sha256']),
+                'proposal_rotation_head')
+    subject = digest(dict(project=selection.project, issue_id=selection.issue,
+                          scope_sha256=selection.scope))
+    return dict(name='rotation-' + subject + '.json',
+        required_owner_schema='uif.foo-approved-expired-plan-rotation/1', owner_fields=dict(
+            installation_sha256=selection.installation, release_sha256=release, subject_sha256=subject,
+            plan_policy_sha256=selection.writable, stage_policy_sha256=selection.stages, **review))
 
 
 def _verify_export(checkout, verified_merge):
@@ -237,7 +271,7 @@ def _validate_refill(evidence, *, issue, checkout):
 
 def render_metadata_proposal(*, ordinary, approved_paths, issue, checkout, now,
         release_sha256, request_id, stage_attempts, allow_uploads, plan_records,
-        incumbent_heads, predecessor=None, refill_evidence=None):
+        incumbent_heads, predecessor=None, refill_evidence=None, expired_rotation=None):
     require(type(now) in (int, float) and math.isfinite(now), 'proposal_clock')
     _fields(incumbent_heads, {'plan', 'stage'}, 'proposal_incumbent_observation_required')
     require((predecessor is None) != (refill_evidence is None), 'proposal_first_or_refill')
@@ -278,11 +312,18 @@ def render_metadata_proposal(*, ordinary, approved_paths, issue, checkout, now,
     conflicts = [kind for kind, status in statuses.items() if status == 'conflict']
     selection = Selection(entry.installation_sha256, hint.project, hint.issue_id, hint.scope_sha256,
                          digest(asdict(checkout.source)), digest(plan), digest(stage))
+    rotation = {}
+    if expired_rotation is not None:
+        require(predecessor is not None and same_pair and conflicts == ['plan', 'stage'],
+                'proposal_rotation_expired_pair')
+        rotation['expired_rotation'] = _expired_rotation_proposal(expired_rotation,
+            heads=incumbent_heads, old_plan=old_plan, selection=selection, issue=issue, release=release,
+            now=now, valid_until=entry.grant.valid_until)
     first, refill = None, None
     if predecessor is not None:
         parse_standing_source(predecessor, issue.project, SourceAuthority(checkout.source.repository))
         require(predecessor['schema'] == 'uif.ordinary-standing-source/1', 'proposal_first_only')
-        if not conflicts:
+        if not conflicts or rotation:
             first = dict(name='first-standing-source.json',
                 required_owner_schema='uif.foo-approved-first-standing-source/1', owner_fields=dict(
                     installation_sha256=entry.installation_sha256, release_sha256=release,
@@ -293,12 +334,14 @@ def render_metadata_proposal(*, ordinary, approved_paths, issue, checkout, now,
         refill = dict(completion_sha256=witness.completion_sha256, source_operation=receipt.operation,
                       release_receipt_sha256=receipt.release_sha256)
     disposition = 'candidate'
-    if conflicts:
+    if rotation:
+        disposition = 'expired-rotation-owner-required'
+    elif conflicts:
         disposition = 'existing-refresh-owner-required'
     elif all(status == 'identical' for status in statuses.values()):
         disposition = 'existing-pair'
     return decode(wire(dict(schema='uif.foo-metadata-proposal/1', effects=False,
-        policies=policies, first_standing_source=first, refill=refill, disposition=disposition,
+        policies=policies, first_standing_source=first, refill=refill, disposition=disposition, **rotation,
         incumbent_status=statuses, conflicting_heads=conflicts,
         incumbent_plan_expired=old_plan is not None and now >= old_plan.grant.valid_until,
         valid_until=entry.grant.valid_until,
@@ -310,7 +353,9 @@ def render_metadata_proposal(*, ordinary, approved_paths, issue, checkout, now,
             standing_source='UIF.json', standing_source_schema='uif.ordinary-standing-source/1',
             refresh_approval='approved-<original-operation-sha256>.json',
             refresh_schema='uif.foo-approved-source-refresh/1'),
-        continuation='Preserve incumbent heads, pauses, claims and effect fences. '
+        continuation=('The enrolled owners retain the approved pair in the ordinary inboxes and the first-source '
+            'decision in its approval root. Guarded retirement requires separate authorization. ' if rotation else '') +
+            'Preserve incumbent heads, pauses, claims and effect fences. '
             'Use the enrolled source owner for paired adoption and the plan-ready outbox. '
             'The Native owner rechecks admission and prior continuation or reclaim originals.')))
 

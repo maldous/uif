@@ -563,6 +563,35 @@ units, reviewed file closures and clearance directory. Verify the complete
 import closures and byte-verified startup before approving process identities.
 An on-disk digest alone cannot establish what an existing process imported.
 
+Build the detached Control and Publisher payloads with
+`tools/delivery/render_foo_retirement_control.py` and
+`tools/delivery/render_foo_retirement_publisher.py`. Keep the selected
+predecessor inventory and the independently reviewed successor pins with
+the coordinated release. Preserve the separate Custody installation.
+
+Use `tools/delivery/render_foo_retirement_enrollment.py` with the protected
+configuration, profile, metadata and enrollment plan and their independent
+SHA-256 pins. The renderer emits the fence record, environment, enrollment
+and SOURCE arguments. After protected staging, use the same inputs with
+`--check` to verify the files and the two Authority peer bindings. Each
+role may bind up to 512 members and 32 MiB total. The 1 MiB record limit
+applies only to the enrollment and its plan. Verify the live invocations
+separately after selection.
+
+Keep SOURCE restricted to Unix sockets. On each check Native authenticates
+the enrolled SOURCE process on its workspace-read socket, checks its own
+loopback dashboard and returns only the digest bound to that request.
+SOURCE authenticates the Native PID and UID and compares the digest to
+the independent clearance. This read must work during exclusive retirement.
+
+Use `tools/delivery/observe_foo_retirement_clearance.py` from the independent
+owner context. Supply pinned configuration, profile, metadata and enrollment,
+the current issue UUID, scope digest and rotation digest. The observer
+reads the dashboard directly and compares two observations under a shared
+lock. Its evidence cannot authorize retirement. For a scope change, stage
+the separately approved current pair in the ordinary inboxes. Reserve
+the importer's staged rotation option for same-scope conflicts.
+
 The independent owner retains one `clearance-<subject digest>.json` under
 that directory. The `uif.foo-retirement-clearance/1` record binds the exact
 rotation, enrollment, issue identifier, six service invocations and argument

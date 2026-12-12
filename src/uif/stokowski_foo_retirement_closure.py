@@ -16,6 +16,7 @@ _PYTHON_FLAGS = {b'-B', b'-E', b'-I', b'-O', b'-OO', b'-P', b'-S', b'-s', b'-u'}
 _FENCE_MODULE = 'stokowski_foo_retirement_fence.py'
 _ROLE_MODULES = {
     'native': (
+        'stokowski_foo_normal_source_transport.py', 'stokowski_foo_retirement_readback.py',
         'stokowski_cloudflare/launcher.py', 'stokowski_cloudflare/native_composition.py',
         'stokowski_cloudflare/ordinary_owner_dispatch.py', 'stokowski_foo_restart_settlement.py',
     ),
@@ -29,12 +30,13 @@ _ROLE_MODULES = {
         'stokowski_foo_expired_plan.py', 'stokowski_foo_metadata_owner.py', 'stokowski_foo_metadata_site.py',
         'stokowski_foo_retirement_closure.py', 'stokowski_foo_retirement_custody.py',
         'stokowski_foo_retirement_material.py', 'stokowski_foo_retirement_owner.py',
-        'stokowski_foo_retirement_stores.py',
+        'stokowski_foo_retirement_stores.py', 'stokowski_foo_retirement_readback.py',
     ),
 }
 _CONFIG_PIN = 'UIF_FOO_NATIVE_CONFIG_SHA256'
 _MAX_MEMBER = 4 * 1024 * 1024
 _MAX_CLOSURE = 32 * 1024 * 1024
+MAX_CLOSURE_MEMBERS = 512
 
 
 def _path(value):
@@ -125,7 +127,8 @@ def verify_retirement_closure(*, role, proc, members, native_pin, native_socket)
     """Require the launched entry and its independently approved source bytes."""
     try:
         require(role in _ROLES and isinstance(proc, Path) and proc.is_absolute()
-                and type(members) is dict and 0 < len(members) <= 128, 'foo_retirement_closure_binding')
+                and type(members) is dict and 0 < len(members) <= MAX_CLOSURE_MEMBERS,
+                'foo_retirement_closure_binding')
         paths = {_path(name): pin for name, pin in members.items()}
         entry = _entry(proc)
         expected = {entry}

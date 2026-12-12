@@ -2,7 +2,9 @@
 from copy import deepcopy
 from hashlib import sha256
 import os
-from unittest import IsolatedAsyncioTestCase
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import patch
 
 import test_stokowski_foo_metadata_retirement as metadata
@@ -10,6 +12,56 @@ from test_foo_retirement_fence import _fixture_metadata
 from uif import stokowski_foo_retirement_owner as owner
 from uif import stokowski_foo_retirement_fence as fence
 from uif.handoff_store import Hold, digest, wire
+
+
+class ProtectedEnrollmentBudgetTests(TestCase):
+    def setUp(self):
+        self.directory = Path(self.enterContext(TemporaryDirectory()))
+        self.path = self.directory / 'enrollment.json'
+        self.enterContext(patch.object(owner, '_protected_ancestors'))
+        self.enterContext(patch.object(owner, '_root_protected',
+            side_effect=lambda info: info.st_uid == os.getuid() and not info.st_mode & 0o022))
+
+    def write(self, row):
+        self.path.write_bytes(wire(row))
+        self.path.chmod(0o644)
+        return dict(path=str(self.path), sha256=digest(row))
+
+    def test_only_opted_in_retirement_schemas_use_the_larger_protected_reader(self):
+        for schema in (owner.ENROLLMENT_SCHEMA, owner.ENROLLMENT_PLAN_SCHEMA):
+            record = dict(schema=schema, closures={str(i): 'a' * 512 for i in range(400)})
+            reference = self.write(record)
+            self.assertEqual(owner._pinned(reference, schema=schema), record)
+            with patch.object(owner, 'protected_record', side_effect=Hold('input_size')) as standard:
+                with self.assertRaisesRegex(Hold, 'input_size'):
+                    owner._pinned(reference)
+                standard.assert_called_once_with(self.path)
+        with patch.object(owner, '_protected_enrollment_record') as enlarged:
+            with self.assertRaisesRegex(Hold, 'record_schema'):
+                owner._pinned(reference, schema='arbitrary-record/1')
+            enlarged.assert_not_called()
+        with self.assertRaisesRegex(Hold, 'record_schema'):
+            owner._pinned(reference, schema=owner.ENROLLMENT_SCHEMA)
+
+    def test_exact_mebibyte_budget_and_custody_still_apply(self):
+        record = dict(schema=owner.ENROLLMENT_SCHEMA, closures='')
+        record['closures'] = 'a' * (owner.MAX_ENROLLMENT_BYTES - len(wire(record)))
+        reference = self.write(record)
+        self.assertEqual(self.path.stat().st_size, owner.MAX_ENROLLMENT_BYTES)
+        self.assertEqual(owner._pinned(reference, schema=owner.ENROLLMENT_SCHEMA), record)
+        self.path.chmod(0o666)
+        with self.assertRaisesRegex(Hold, 'enrollment_custody'):
+            owner._pinned(reference, schema=owner.ENROLLMENT_SCHEMA)
+        self.path.chmod(0o644)
+        os.link(self.path, self.directory / 'hardlink')
+        with self.assertRaisesRegex(Hold, 'enrollment_custody'):
+            owner._pinned(reference, schema=owner.ENROLLMENT_SCHEMA)
+        (self.directory / 'hardlink').unlink()
+        reference = self.write(record | {'closures': record['closures'] + 'a'})
+        with patch.object(owner, 'decode') as decode:
+            with self.assertRaisesRegex(Hold, 'enrollment_size'):
+                owner._pinned(reference, schema=owner.ENROLLMENT_SCHEMA)
+            decode.assert_not_called()
 
 
 class RetirementOwnerTests(IsolatedAsyncioTestCase):
@@ -58,6 +110,7 @@ class RetirementOwnerTests(IsolatedAsyncioTestCase):
             return deepcopy(self.values[path])
 
         self.enterContext(patch.object(owner, 'protected_record', side_effect=read))
+        self.enterContext(patch.object(owner, '_protected_enrollment_record', side_effect=read))
         self.enterContext(patch.object(owner, 'validate_retirement_material',
                                        return_value=(None, None, f.retained_records)))
         self.participant = self.enterContext(patch.object(owner, '_participant'))
@@ -65,7 +118,9 @@ class RetirementOwnerTests(IsolatedAsyncioTestCase):
             counts=dict(tracked_tasks=0, queued=0, gates=0))], counts=dict(gates=0), gates=[],
             pool=dict(global_running=0, projects=[dict(name='UIF', running=0, paused=True)]),
             running=[], retrying=[], queued=[])
-        self.enterContext(patch.object(owner, '_native_state', return_value=self.state))
+        from uif.stokowski_foo_retirement_readback import _paused_holds
+        self.enterContext(patch.object(owner, 'read_idle', side_effect=lambda **q:
+            digest(_paused_holds(self.state, q['issue'], q['identifier']))))
         self.stores = self.enterContext(patch(
             'uif.stokowski_foo_retirement_stores.verify_retirement_stores', return_value=True))
         self.custody = self.enterContext(patch(
