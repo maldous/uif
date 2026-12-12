@@ -64,7 +64,7 @@ def _recovery(profile, config):
 
 def bind_configured_normal_launcher(*, profile_path, profile_sha256):
     profile = protected_record(profile_path)
-    require(type(profile) is dict and set(profile) - {"publish_recovery"} == {"schema","owner","publisher","source","review",
+    require(type(profile) is dict and set(profile) - {"publish_recovery", "effect_stream"} == {"schema","owner","publisher","source","review",
             "author_manifest","author_manifest_sha256","stock","stock_metadata","stock_class",
             "control_material","deployment_socket","deployment_unit","custody_unit",
             "journal_root","event_root","evidence_root"}
@@ -128,4 +128,9 @@ def bind_configured_normal_launcher(*, profile_path, profile_sha256):
             can_refill=refill.can_refill,request_refill=refill.request_refill,
             normal_workspace_reference=reference,source_owner_unit=refill.source_owner_unit,
             **recovery)
+    if "effect_stream" in profile:
+        from .stokowski_foo_effect_feed import start_enrolled_reporting
+        require(fence is not None, "foo_effect_stream_requires_recovery")
+        start_enrolled_reporting(profile["effect_stream"], "native",
+                                 profile["publish_recovery"]["native_unit"])
     return FooNormalLauncherHooks(config=config,build_author=build_author,build_delivery=build_delivery)

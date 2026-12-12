@@ -297,6 +297,14 @@ class AccessTransport:
         return HTTPSConnection(self.host, timeout=timeout)
 
     def _request(self, path, data=None, *, timeout=4, allow_absent=False, provider=False):
+        if (type(self) is UnixAuthorityTransport and data is not None
+                and path not in _ADVISORY_READ_PATHS and not path.endswith('/read')):
+            from ..stokowski_foo_effect_feed import observe_attempt
+            with observe_attempt():
+                return self._perform_request(path, data, timeout=timeout, allow_absent=allow_absent, provider=provider)
+        return self._perform_request(path, data, timeout=timeout, allow_absent=allow_absent, provider=provider)
+
+    def _perform_request(self, path, data, *, timeout, allow_absent, provider):
         require(path in ('/v1/claim/no-write', '/v1/completion/assess-only/attest',
                          '/v1/completion/assess-only/register')
                 or (type(self) is UnixAuthorityTransport and path in (

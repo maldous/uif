@@ -63,7 +63,7 @@ def bind_foo_probe_service(*, profile_path, profile_sha256, callbacks, check_onl
             and type(check_only) is bool, "foo_probe_service_binding")
     _path(str(profile_path))
     row = protected_record(profile_path)
-    require(type(row) is dict and set(row) == {"schema", "callback_enrollment_sha256",
+    require(type(row) is dict and set(row) - {"effect_stream"} == {"schema", "callback_enrollment_sha256",
             "probe_enrollment_sha256", "publisher_enrollment_sha256", "install_enrollment_sha256",
             "owner_unit", "peer_unit", "peer_uid", "peer_gid", "socket", "destination",
             "input_root", "journal_root", "receipt_root", "health_root", "install_root", "listeners"}
@@ -110,6 +110,9 @@ def bind_foo_probe_service(*, profile_path, profile_sha256, callbacks, check_onl
         return selected
 
     owner()
+    if "effect_stream" in row:
+        from .stokowski_foo_effect_feed import start_enrolled_reporting
+        start_enrolled_reporting(row["effect_stream"], "probe", row["owner_unit"])
     enrollment = row["probe_enrollment_sha256"]
     installer = row["install_enrollment_sha256"]
     publisher = row["publisher_enrollment_sha256"]
