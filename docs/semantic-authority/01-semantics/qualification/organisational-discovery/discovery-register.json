@@ -1,0 +1,4695 @@
+{
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "baselineCommit": "1c879e95077e1c856b36543fc88e028e721050b5",
+  "status": "PROVISIONAL DISCOVERY; NOT NORMATIVE ADMISSION",
+  "source": "Owner-provided handover 2026-12-12; concise restatements, original authoritative request remains in conversation. Historical text separate.",
+  "method": "Candidate anchors validated against exact catalogue names and field names; contracts are union of declared anchor contracts, not proof of applicability or completeness. Requirement links are author-assessed candidates. Every row remains UNQUALIFIED; candidate route is hypothesis only. No new core families proposed as accepted.",
+  "rows": [
+    {
+      "id": "NDR-001",
+      "group": "A",
+      "meaning": "Accountable organisation identity",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Organisation subject separate from its accountable principal.",
+      "existingRequirements": [
+        "SEM-001",
+        "SEM-003"
+      ],
+      "families": [
+        "Instance",
+        "Principal",
+        "IdentityBinding"
+      ],
+      "fields": [
+        "Instance.type",
+        "Principal.kind"
+      ],
+      "familyOnlyAnchors": [
+        "IdentityBinding"
+      ],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C06",
+        "C08",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-002",
+      "group": "A",
+      "meaning": "Units, departments, teams and functions",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Domain subtypes and scoped membership.",
+      "existingRequirements": [
+        "SEM-002",
+        "SEM-003"
+      ],
+      "families": [
+        "Instance",
+        "Scope",
+        "Membership"
+      ],
+      "fields": [
+        "Instance.type",
+        "Scope.owner",
+        "Membership.group"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C08",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-003",
+      "group": "A",
+      "meaning": "Arbitrary hierarchy and overlapping scopes",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Containment and independent association, not one universal tree.",
+      "existingRequirements": [
+        "SEM-003",
+        "SEM-010"
+      ],
+      "families": [
+        "Scope",
+        "ScopeAssociation"
+      ],
+      "fields": [
+        "Scope.parent",
+        "ScopeAssociation.left",
+        "ScopeAssociation.right"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15",
+        "C20",
+        "C26"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-004",
+      "group": "A",
+      "meaning": "Optional seven historical functions",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Seven named function instances or types, not mandatory rank.",
+      "existingRequirements": [
+        "SEM-006",
+        "SEM-002"
+      ],
+      "families": [
+        "TypeDefinition",
+        "Term",
+        "Instance"
+      ],
+      "fields": [
+        "TypeDefinition.term",
+        "Term.definition",
+        "Instance.type"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-005",
+      "group": "A",
+      "meaning": "Function independent of performer",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Function and principal distinct via assignment.",
+      "existingRequirements": [
+        "SEM-003",
+        "SEM-002"
+      ],
+      "families": [
+        "RoleDefinition",
+        "RoleBinding",
+        "Instance"
+      ],
+      "fields": [
+        "RoleDefinition.participantType",
+        "RoleBinding.participant",
+        "Instance.type"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-006",
+      "group": "A",
+      "meaning": "Contextual architect/designer/builder/changer/worker/supporter roles",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Contextual role relation, not intrinsic person type.",
+      "existingRequirements": [
+        "SEM-003"
+      ],
+      "families": [
+        "RoleDefinition",
+        "RoleBinding",
+        "Context"
+      ],
+      "fields": [
+        "RoleDefinition.name",
+        "RoleBinding.role",
+        "Context.scope"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-007",
+      "group": "A",
+      "meaning": "Multiple compatible roles over time",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Multiple assignments with explicit compatibility constraints.",
+      "existingRequirements": [
+        "SEM-003",
+        "SEM-010"
+      ],
+      "families": [
+        "RoleBinding",
+        "Membership",
+        "Constraint"
+      ],
+      "fields": [
+        "RoleBinding.participant",
+        "Membership.valid",
+        "Constraint.expression"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C07",
+        "C08",
+        "C10",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-008",
+      "group": "A",
+      "meaning": "Principal, unit, role and assignment distinct",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Distinct typed identities and assignment relation.",
+      "existingRequirements": [
+        "SEM-001",
+        "SEM-003"
+      ],
+      "families": [
+        "Principal",
+        "Instance",
+        "RoleDefinition",
+        "RoleBinding"
+      ],
+      "fields": [
+        "Principal.kind",
+        "Instance.type",
+        "RoleDefinition.owner",
+        "RoleBinding.owner"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C08",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-009",
+      "group": "A",
+      "meaning": "Internal and external participants uniformly where appropriate",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Common role carrier; external identity provenance remains explicit.",
+      "existingRequirements": [
+        "SEM-001",
+        "SEM-003"
+      ],
+      "families": [
+        "Principal",
+        "IdentityBinding",
+        "ExternalReference"
+      ],
+      "fields": [
+        "Principal.kind"
+      ],
+      "familyOnlyAnchors": [
+        "IdentityBinding",
+        "ExternalReference"
+      ],
+      "candidateContracts": [
+        "C04",
+        "C08",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-010",
+      "group": "A",
+      "meaning": "Recursive function and responsibility composition",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Nested functions and scoped obligations; no implicit responsibility propagation.",
+      "existingRequirements": [
+        "SEM-003",
+        "DEL-001"
+      ],
+      "families": [
+        "Scope",
+        "Obligation",
+        "OriginBinding"
+      ],
+      "fields": [
+        "Scope.parent",
+        "Obligation.ownerScope",
+        "OriginBinding.origin"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-011",
+      "group": "B",
+      "meaning": "Products including composition",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Product type and typed part-of relation.",
+      "existingRequirements": [
+        "SEM-002",
+        "SEM-003"
+      ],
+      "families": [
+        "Instance",
+        "Relation",
+        "RoleBinding"
+      ],
+      "fields": [
+        "Instance.type",
+        "Relation.type",
+        "RoleBinding.participant"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-012",
+      "group": "B",
+      "meaning": "Product feature distinct from data attribute",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Functional feature subject distinct from structural attribute declaration.",
+      "existingRequirements": [
+        "SEM-002",
+        "SEM-006"
+      ],
+      "families": [
+        "TypeDefinition",
+        "AttributeDefinition",
+        "Relation"
+      ],
+      "fields": [
+        "TypeDefinition.term",
+        "AttributeDefinition.owner",
+        "Relation.type"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-013",
+      "group": "B",
+      "meaning": "Product-feature composition applicable to exact revisions",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Revision-qualified feature relationship.",
+      "existingRequirements": [
+        "SEM-003",
+        "SEM-010"
+      ],
+      "families": [
+        "Revision",
+        "Relation",
+        "Assertion"
+      ],
+      "fields": [
+        "Revision.edition",
+        "Relation.type",
+        "Assertion.valid",
+        "Assertion.context"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-014",
+      "group": "B",
+      "meaning": "Supplier as contextual role",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Supplier participation relation.",
+      "existingRequirements": [
+        "SEM-003"
+      ],
+      "families": [
+        "RoleDefinition",
+        "RoleBinding",
+        "Context"
+      ],
+      "fields": [
+        "RoleDefinition.participantType",
+        "RoleBinding.role",
+        "Context.scope"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-015",
+      "group": "B",
+      "meaning": "Customer and user as distinct contextual roles",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Separate role definitions with possible overlap.",
+      "existingRequirements": [
+        "SEM-003"
+      ],
+      "families": [
+        "RoleDefinition",
+        "RoleBinding"
+      ],
+      "fields": [
+        "RoleDefinition.name",
+        "RoleBinding.role"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-016",
+      "group": "B",
+      "meaning": "Supply relationships",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "N-ary supply relation with supplied subject.",
+      "existingRequirements": [
+        "SEM-003"
+      ],
+      "families": [
+        "RelationType",
+        "RoleDefinition",
+        "RoleBinding"
+      ],
+      "fields": [
+        "RelationType.type",
+        "RoleDefinition.participantType",
+        "RoleBinding.participant"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-017",
+      "group": "B",
+      "meaning": "Services, provider, consumer, capability and outcome",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Service subject and typed provider/consumer/outcome links.",
+      "existingRequirements": [
+        "SEM-003",
+        "DEL-001"
+      ],
+      "families": [
+        "Relation",
+        "RoleBinding",
+        "Capability",
+        "Requirement"
+      ],
+      "fields": [
+        "Relation.type",
+        "RoleBinding.participant",
+        "Capability.output",
+        "Requirement.desired"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C08",
+        "C09",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-018",
+      "group": "B",
+      "meaning": "Service obligations and measurable commitments",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Service contract obligations plus measurable criteria.",
+      "existingRequirements": [
+        "DEL-001",
+        "DEL-002"
+      ],
+      "families": [
+        "Obligation",
+        "Criterion"
+      ],
+      "fields": [
+        "Obligation.outcome",
+        "Criterion.threshold",
+        "Criterion.unit"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-019",
+      "group": "B",
+      "meaning": "Business dependencies beyond artifacts",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Check dependency target sorts; typed relation if generic binding insufficient.",
+      "existingRequirements": [
+        "SEM-003",
+        "WR-003"
+      ],
+      "families": [
+        "DependencyBinding",
+        "Relation"
+      ],
+      "fields": [
+        "DependencyBinding.owner",
+        "DependencyBinding.dependency",
+        "Relation.type"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C06",
+        "C09",
+        "C12",
+        "C13",
+        "C16",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-020",
+      "group": "B",
+      "meaning": "Historical company-product-feature-supplier-resource-process-service-user-customer proposition",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Typed relational network, not mere label chain; preserve join identities.",
+      "existingRequirements": [
+        "SEM-003",
+        "SEM-004"
+      ],
+      "families": [
+        "Predicate",
+        "Proposition",
+        "Relation",
+        "RoleBinding"
+      ],
+      "fields": [
+        "Predicate.argumentTypes",
+        "Proposition.arguments",
+        "Proposition.qualifiers",
+        "Relation.type",
+        "RoleBinding.participant"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15",
+        "C18",
+        "C21",
+        "C26",
+        "C28"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-021",
+      "group": "C",
+      "meaning": "Participant as customer and supplier in different relations",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Contextual role assignments can overlap.",
+      "existingRequirements": [
+        "SEM-003"
+      ],
+      "families": [
+        "RoleDefinition",
+        "RoleBinding",
+        "Context"
+      ],
+      "fields": [
+        "RoleDefinition.name",
+        "RoleBinding.participant",
+        "Context.scope"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-022",
+      "group": "C",
+      "meaning": "Requirements between participants",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Requirement plus issuer/recipient context.",
+      "existingRequirements": [
+        "DEL-001",
+        "SEM-003"
+      ],
+      "families": [
+        "Requirement",
+        "Relation"
+      ],
+      "fields": [
+        "Requirement.source",
+        "Requirement.stakeholders",
+        "Relation.type"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C06",
+        "C09",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-023",
+      "group": "C",
+      "meaning": "Delivery commitments responding to requirements",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Commitment type linked to origin requirement.",
+      "existingRequirements": [
+        "DEL-001"
+      ],
+      "families": [
+        "Obligation",
+        "OriginBinding"
+      ],
+      "fields": [
+        "Obligation.outcome",
+        "OriginBinding.origin"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-024",
+      "group": "C",
+      "meaning": "Competent receiving acceptance",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Business delivery acceptance distinct from baseline admission; qualify composition.",
+      "existingRequirements": [
+        "DEL-007",
+        "GOV-004"
+      ],
+      "families": [
+        "Acceptance",
+        "Satisfaction"
+      ],
+      "fields": [
+        "Acceptance.authority",
+        "Acceptance.assessor",
+        "Satisfaction.obligation"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-025",
+      "group": "C",
+      "meaning": "Responsibility across subcontracting",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Responsibility allocation separate from delegation.",
+      "existingRequirements": [
+        "DEL-001",
+        "OPS-007"
+      ],
+      "families": [
+        "Obligation",
+        "OriginBinding",
+        "Delegation"
+      ],
+      "fields": [
+        "Obligation.ownerScope",
+        "OriginBinding.origin",
+        "Delegation.parentGrant"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C04",
+        "C08",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-026",
+      "group": "C",
+      "meaning": "Service composition across suppliers",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Service decomposition and joint outcome relation.",
+      "existingRequirements": [
+        "SEM-003"
+      ],
+      "families": [
+        "Relation",
+        "RoleBinding",
+        "Capability"
+      ],
+      "fields": [
+        "Relation.type",
+        "RoleBinding.participant",
+        "Capability.output"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C08",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-027",
+      "group": "C",
+      "meaning": "Alternatives and capability substitution preserving outcomes",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Substitute only with outcome correspondence.",
+      "existingRequirements": [
+        "MUT-002",
+        "GOV-005"
+      ],
+      "families": [
+        "Capability",
+        "Requirement",
+        "Constraint",
+        "Transformation"
+      ],
+      "fields": [
+        "Capability.output",
+        "Requirement.desired",
+        "Constraint.expression",
+        "Transformation.invariants"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C07",
+        "C08",
+        "C09",
+        "C10",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-028",
+      "group": "C",
+      "meaning": "Feedback creates observations, gaps and requirements",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Trace consumer feedback to derived requirements.",
+      "existingRequirements": [
+        "OPS-001",
+        "OPS-002",
+        "DEL-001"
+      ],
+      "families": [
+        "Observation",
+        "ModelGap",
+        "Requirement",
+        "OriginBinding"
+      ],
+      "fields": [
+        "Observation.subject",
+        "ModelGap.observations",
+        "Requirement.source",
+        "OriginBinding.origin"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-029",
+      "group": "C",
+      "meaning": "Recursive organisation without circular authority or justification",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Separate relation cycle from well-founded proof/authority dependencies.",
+      "existingRequirements": [
+        "MUT-003",
+        "GOV-001"
+      ],
+      "families": [
+        "Relation",
+        "Delegation",
+        "AssuranceWarrant"
+      ],
+      "fields": [
+        "Relation.type",
+        "Delegation.parentGrant",
+        "AssuranceWarrant.dependencies"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C04",
+        "C06",
+        "C08",
+        "C09",
+        "C13",
+        "C15",
+        "C17",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-030",
+      "group": "C",
+      "meaning": "Separate dependency cycles by semantic kind",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Typed edge classes with distinct acyclicity constraints.",
+      "existingRequirements": [
+        "WR-003",
+        "DEL-001",
+        "GOV-001"
+      ],
+      "families": [
+        "DependencyBinding",
+        "Obligation",
+        "AssuranceWarrant"
+      ],
+      "fields": [
+        "DependencyBinding.purpose",
+        "Obligation.prerequisites",
+        "AssuranceWarrant.dependencies"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C12",
+        "C13",
+        "C15",
+        "C16",
+        "C17"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-031",
+      "group": "D",
+      "meaning": "General business/engineering decision",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Decision record with selected alternative distinct from permit and baseline acceptance.",
+      "existingRequirements": [
+        "SEM-004",
+        "SEM-006"
+      ],
+      "families": [
+        "Instance",
+        "Relation",
+        "Assertion"
+      ],
+      "fields": [
+        "Instance.type",
+        "Relation.type",
+        "Assertion.proposition"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-032",
+      "group": "D",
+      "meaning": "Motivating objectives and requirements",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Decision motivation relation.",
+      "existingRequirements": [
+        "DEL-001"
+      ],
+      "families": [
+        "Requirement",
+        "OriginBinding",
+        "Relation"
+      ],
+      "fields": [
+        "Requirement.desired",
+        "OriginBinding.origin",
+        "Relation.type"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C06",
+        "C09",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-033",
+      "group": "D",
+      "meaning": "Multiple alternatives",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Candidate alternative subjects with distinct IDs.",
+      "existingRequirements": [
+        "SEM-003"
+      ],
+      "families": [
+        "Instance",
+        "Relation",
+        "RoleBinding"
+      ],
+      "fields": [
+        "Instance.type",
+        "Relation.type",
+        "RoleBinding.participant"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-034",
+      "group": "D",
+      "meaning": "Independent complete alternative population",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Exact candidate population, not selected list.",
+      "existingRequirements": [
+        "SEM-009"
+      ],
+      "families": [
+        "Completeness"
+      ],
+      "fields": [
+        "Completeness.dataset",
+        "Completeness.populationDigest",
+        "Completeness.view"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15",
+        "C17",
+        "C38",
+        "C50"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-035",
+      "group": "D",
+      "meaning": "Selection criteria, constraints and policies",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Explicit criteria and policy evaluation.",
+      "existingRequirements": [
+        "DEL-002",
+        "GOV-002"
+      ],
+      "families": [
+        "CriterionSpecification",
+        "Constraint",
+        "Policy"
+      ],
+      "fields": [
+        "CriterionSpecification.predicate",
+        "Constraint.expression",
+        "Policy.applicability"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C07",
+        "C08",
+        "C09",
+        "C10",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-036",
+      "group": "D",
+      "meaning": "Evidence for and against alternatives",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Signed support and assessment with context.",
+      "existingRequirements": [
+        "GOV-003",
+        "GOV-004",
+        "SEM-005"
+      ],
+      "families": [
+        "Evidence",
+        "Assessment",
+        "Assertion"
+      ],
+      "fields": [
+        "Evidence.subjects",
+        "Assessment.disposition",
+        "Assertion.polarity"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-037",
+      "group": "D",
+      "meaning": "Selected/rejected/deferred/unresolved alternatives",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Distinct decision lifecycle and epistemic statuses.",
+      "existingRequirements": [
+        "SEM-005",
+        "SEM-006"
+      ],
+      "families": [
+        "StateDimension",
+        "StateSnapshot",
+        "Assertion"
+      ],
+      "fields": [
+        "StateDimension.name",
+        "StateSnapshot.states",
+        "Assertion.polarity"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C07",
+        "C08",
+        "C10",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-038",
+      "group": "D",
+      "meaning": "Decision rationale, assumptions and limitations",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Decision rationale as evidence-bearing relation; not just assessment text.",
+      "existingRequirements": [
+        "GOV-003",
+        "SEM-004"
+      ],
+      "families": [
+        "Assessment",
+        "Assertion"
+      ],
+      "fields": [
+        "Assessment.rationale",
+        "Assessment.limitations",
+        "Assertion.provenance"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-039",
+      "group": "D",
+      "meaning": "Competent decision authority and accountability",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Authority warrant plus accountable subject.",
+      "existingRequirements": [
+        "MUT-003",
+        "OPS-007"
+      ],
+      "families": [
+        "Authority",
+        "Assertion"
+      ],
+      "fields": [
+        "Authority.principal",
+        "Authority.actions",
+        "Authority.scope",
+        "Assertion.authority"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C08",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-040",
+      "group": "D",
+      "meaning": "Decision scope, baseline, context and validity",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Scoped historical decision occurrence.",
+      "existingRequirements": [
+        "SEM-010",
+        "GOV-005"
+      ],
+      "families": [
+        "Assertion",
+        "Observation",
+        "Scope"
+      ],
+      "fields": [
+        "Assertion.context",
+        "Assertion.valid",
+        "Observation.baseline",
+        "Scope.boundary"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-041",
+      "group": "D",
+      "meaning": "Supersession/withdrawal without rewriting decisions",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Distinguish decision withdrawal from grant revocation.",
+      "existingRequirements": [
+        "SEM-010",
+        "GOV-005"
+      ],
+      "families": [
+        "Revision",
+        "Assertion",
+        "Revocation"
+      ],
+      "fields": [
+        "Revision.supersedes",
+        "Assertion.supersedes",
+        "Revocation.effectiveAt"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C08",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-042",
+      "group": "D",
+      "meaning": "Instructions and obligations derived from decisions",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Derived instruction and obligation provenance.",
+      "existingRequirements": [
+        "DEL-001"
+      ],
+      "families": [
+        "OriginBinding",
+        "Obligation",
+        "Relation"
+      ],
+      "fields": [
+        "OriginBinding.origin",
+        "Obligation.outcome",
+        "Relation.type"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C06",
+        "C09",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-043",
+      "group": "D",
+      "meaning": "Authorisation distinct from technical/commercial suitability",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Independent authority and suitability propositions.",
+      "existingRequirements": [
+        "MUT-003",
+        "GOV-004"
+      ],
+      "families": [
+        "Authority",
+        "Assessment",
+        "Criterion"
+      ],
+      "fields": [
+        "Authority.conditions",
+        "Assessment.disposition",
+        "Criterion.predicate"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C04",
+        "C08",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-044",
+      "group": "D",
+      "meaning": "Justified decisions with uncertainty and conflict",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Decision rationale under qualified support, not truth collapse.",
+      "existingRequirements": [
+        "SEM-005",
+        "SEM-009",
+        "GOV-004"
+      ],
+      "families": [
+        "Assertion",
+        "Assessment",
+        "Completeness"
+      ],
+      "fields": [
+        "Assertion.polarity",
+        "Assessment.disposition",
+        "Completeness.populationDigest"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C09",
+        "C13",
+        "C15",
+        "C17",
+        "C50"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-045",
+      "group": "D",
+      "meaning": "Unsupported decision cannot imply truth or acceptance",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Separate assertion, warrant and acceptance.",
+      "existingRequirements": [
+        "SEM-004",
+        "GOV-001",
+        "DEL-007"
+      ],
+      "families": [
+        "Assertion",
+        "AssuranceWarrant",
+        "Acceptance"
+      ],
+      "fields": [
+        "Assertion.kind",
+        "AssuranceWarrant.proofBinding",
+        "Acceptance.assessments"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C09",
+        "C13",
+        "C15",
+        "C17",
+        "C25"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-046",
+      "group": "E",
+      "meaning": "Governed instruction",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Instruction occurrence separate from operation attempt.",
+      "existingRequirements": [
+        "DEL-001",
+        "SEM-006"
+      ],
+      "families": [
+        "Instance",
+        "Obligation",
+        "OriginBinding"
+      ],
+      "fields": [
+        "Instance.type",
+        "Obligation.outcome",
+        "OriginBinding.origin"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C06",
+        "C09",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-047",
+      "group": "E",
+      "meaning": "Instruction issuer, recipient and authority",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Typed instruction roles and competence.",
+      "existingRequirements": [
+        "SEM-003",
+        "MUT-003"
+      ],
+      "families": [
+        "RoleBinding",
+        "Authority"
+      ],
+      "fields": [
+        "RoleBinding.role",
+        "RoleBinding.participant",
+        "Authority.actions",
+        "Authority.scope"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C08",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-048",
+      "group": "E",
+      "meaning": "Instruction origin decision/requirement/obligation",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Explicit origin edge.",
+      "existingRequirements": [
+        "DEL-001"
+      ],
+      "families": [
+        "OriginBinding",
+        "Relation"
+      ],
+      "fields": [
+        "OriginBinding.origin",
+        "Relation.type"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C06",
+        "C09",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-049",
+      "group": "E",
+      "meaning": "Instruction subject, outcome and applicability",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Instruction context and expected effect.",
+      "existingRequirements": [
+        "DEL-001"
+      ],
+      "families": [
+        "Obligation",
+        "Requirement"
+      ],
+      "fields": [
+        "Obligation.subject",
+        "Obligation.outcome",
+        "Requirement.applicability"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-050",
+      "group": "E",
+      "meaning": "Prerequisites, constraints and capabilities",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Explicit prerequisite and capability conditions.",
+      "existingRequirements": [
+        "MUT-002",
+        "DEL-001"
+      ],
+      "families": [
+        "Obligation",
+        "Constraint",
+        "Transformation"
+      ],
+      "fields": [
+        "Obligation.prerequisites",
+        "Constraint.expression",
+        "Transformation.requiredCapability"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C07",
+        "C08",
+        "C09",
+        "C10",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-051",
+      "group": "E",
+      "meaning": "Measurable completion and acceptance",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Separate completion and acceptance criteria.",
+      "existingRequirements": [
+        "DEL-002",
+        "GOV-004"
+      ],
+      "families": [
+        "Criterion",
+        "Satisfaction"
+      ],
+      "fields": [
+        "Criterion.threshold",
+        "Criterion.unit",
+        "Satisfaction.requiredCriteria"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15",
+        "C17"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-052",
+      "group": "E",
+      "meaning": "Receipt, acknowledgement and acceptance of instruction",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Instruction acknowledgement event; not necessarily operational Receipt.",
+      "existingRequirements": [
+        "MUT-005",
+        "SEM-010"
+      ],
+      "families": [
+        "Event",
+        "Receipt",
+        "StateSnapshot"
+      ],
+      "fields": [
+        "Event.eventType",
+        "Event.causation",
+        "Receipt.outcome",
+        "StateSnapshot.states"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C07",
+        "C08",
+        "C10",
+        "C11",
+        "C12",
+        "C14",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-053",
+      "group": "E",
+      "meaning": "Responsibility/accountability transfer",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Transfer relation and lifecycle; preserve original accountable party where required.",
+      "existingRequirements": [
+        "DEL-001",
+        "OPS-007"
+      ],
+      "families": [
+        "Obligation",
+        "Relation",
+        "RoleBinding"
+      ],
+      "fields": [
+        "Obligation.ownerScope",
+        "Relation.type",
+        "RoleBinding.participant"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C09",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-054",
+      "group": "E",
+      "meaning": "Responsibility distinct from authority delegation",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Distinct typed relations; no entailment by transfer alone.",
+      "existingRequirements": [
+        "OPS-007",
+        "MUT-003"
+      ],
+      "families": [
+        "Obligation",
+        "Delegation",
+        "Authority"
+      ],
+      "fields": [
+        "Obligation.ownerScope",
+        "Delegation.childGrant",
+        "Authority.actions"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C04",
+        "C08",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-055",
+      "group": "E",
+      "meaning": "Reject/defer/cancel/supersede instructions",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Separate lifecycle values and historical revisions.",
+      "existingRequirements": [
+        "SEM-005",
+        "SEM-010"
+      ],
+      "families": [
+        "StateDimension",
+        "StateSnapshot",
+        "Revision"
+      ],
+      "fields": [
+        "StateDimension.name",
+        "StateSnapshot.states",
+        "Revision.supersedes"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C07",
+        "C08",
+        "C10"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-056",
+      "group": "E",
+      "meaning": "Instruction decomposition",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Subordinate instructions and obligations with origin.",
+      "existingRequirements": [
+        "DEL-001"
+      ],
+      "families": [
+        "Obligation",
+        "OriginBinding"
+      ],
+      "fields": [
+        "Obligation.prerequisites",
+        "OriginBinding.obligation",
+        "OriginBinding.origin"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-057",
+      "group": "E",
+      "meaning": "Decision-instruction-execution-outcome trace",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Typed trace through independent execution and evidence.",
+      "existingRequirements": [
+        "MUT-005",
+        "GOV-003",
+        "DEL-001"
+      ],
+      "families": [
+        "OriginBinding",
+        "Operation",
+        "Event",
+        "Receipt",
+        "Provenance"
+      ],
+      "fields": [
+        "OriginBinding.origin",
+        "Operation.action",
+        "Event.causation",
+        "Receipt.outcome",
+        "Provenance.sources"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C02",
+        "C09",
+        "C10",
+        "C11",
+        "C12",
+        "C13",
+        "C14",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-058",
+      "group": "E",
+      "meaning": "Completion not automatic satisfaction",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "No implication absent qualified assessments.",
+      "existingRequirements": [
+        "GOV-004",
+        "DEL-005"
+      ],
+      "families": [
+        "Obligation",
+        "Satisfaction",
+        "CriterionCoverage"
+      ],
+      "fields": [
+        "Obligation.workStatus",
+        "Satisfaction.disposition",
+        "CriterionCoverage.disposition"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15",
+        "C17"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-059",
+      "group": "F",
+      "meaning": "Desired capability or requirement",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Requested outcome separate from capability description.",
+      "existingRequirements": [
+        "DEL-001"
+      ],
+      "families": [
+        "Requirement",
+        "Capability"
+      ],
+      "fields": [
+        "Requirement.desired",
+        "Capability.output"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C04",
+        "C08",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-060",
+      "group": "F",
+      "meaning": "Available candidate capabilities",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Independent candidate population.",
+      "existingRequirements": [
+        "SEM-009",
+        "OPS-006"
+      ],
+      "families": [
+        "Capability",
+        "Resource",
+        "Completeness"
+      ],
+      "fields": [
+        "Capability.term",
+        "Resource.capabilities",
+        "Completeness.dataset"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C08",
+        "C10",
+        "C11",
+        "C12",
+        "C13",
+        "C14",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-061",
+      "group": "F",
+      "meaning": "Independently selected required outcomes",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Explicit outcome population and completeness.",
+      "existingRequirements": [
+        "SEM-009",
+        "DEL-001"
+      ],
+      "families": [
+        "Requirement",
+        "Completeness"
+      ],
+      "fields": [
+        "Requirement.desired",
+        "Completeness.populationDigest"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15",
+        "C17",
+        "C50"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-062",
+      "group": "F",
+      "meaning": "Capability satisfaction relation",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Typed capability-to-outcome assessment relation.",
+      "existingRequirements": [
+        "GOV-004",
+        "OPS-006"
+      ],
+      "families": [
+        "Capability",
+        "Requirement",
+        "Assessment"
+      ],
+      "fields": [
+        "Capability.output",
+        "Requirement.desired",
+        "Assessment.disposition"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C04",
+        "C08",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-063",
+      "group": "F",
+      "meaning": "Full/partial/zero functional coverage distinct from assurance",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Derived coverage relation distinct from ClaimCoverage.",
+      "existingRequirements": [
+        "GOV-004",
+        "GOV-007"
+      ],
+      "families": [
+        "Requirement",
+        "Capability",
+        "Satisfaction"
+      ],
+      "fields": [
+        "Requirement.desired",
+        "Capability.output",
+        "Satisfaction.disposition"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C04",
+        "C08",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-064",
+      "group": "F",
+      "meaning": "Unknown/incomplete/conflict/inapplicable distinct from zero",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Separate coverage status and evidence completeness.",
+      "existingRequirements": [
+        "SEM-005",
+        "SEM-009"
+      ],
+      "families": [
+        "Assertion",
+        "Completeness",
+        "Assessment"
+      ],
+      "fields": [
+        "Assertion.polarity",
+        "Completeness.coverage",
+        "Assessment.disposition"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-065",
+      "group": "F",
+      "meaning": "Selection/reuse of existing capabilities",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Selection relation and reuse warrant.",
+      "existingRequirements": [
+        "OPS-006",
+        "DEL-001"
+      ],
+      "families": [
+        "Capability",
+        "Relation",
+        "Transformation"
+      ],
+      "fields": [
+        "Capability.term",
+        "Relation.type",
+        "Transformation.requiredCapability"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C06",
+        "C07",
+        "C08",
+        "C10",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-066",
+      "group": "F",
+      "meaning": "Capabilities jointly satisfy outcomes",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Combination warrant, not assumption of additive coverage.",
+      "existingRequirements": [
+        "SEM-008",
+        "GOV-001"
+      ],
+      "families": [
+        "Capability",
+        "Rule",
+        "AssuranceWarrant"
+      ],
+      "fields": [
+        "Capability.output",
+        "Rule.body",
+        "AssuranceWarrant.dependencies"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C04",
+        "C08",
+        "C09",
+        "C13",
+        "C15",
+        "C17",
+        "C29",
+        "C30"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-067",
+      "group": "F",
+      "meaning": "Overlap without double-counting",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Count distinct required outcome identities.",
+      "existingRequirements": [
+        "SEM-002",
+        "SEM-009"
+      ],
+      "families": [
+        "ValueDomain",
+        "Proposition",
+        "Completeness"
+      ],
+      "fields": [
+        "ValueDomain.collection",
+        "Proposition.arguments",
+        "Completeness.dataset"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15",
+        "C18",
+        "C26"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-068",
+      "group": "F",
+      "meaning": "Incompatibility of capabilities",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Explicit context-dependent compatibility, not merely disjoint types.",
+      "existingRequirements": [
+        "MUT-002",
+        "SEM-002"
+      ],
+      "families": [
+        "Constraint",
+        "TypeDefinition",
+        "Capability"
+      ],
+      "fields": [
+        "Constraint.expression",
+        "TypeDefinition.disjointWith",
+        "Capability.conditions"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C07",
+        "C08",
+        "C10",
+        "C13",
+        "C15",
+        "C21",
+        "C28"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-069",
+      "group": "F",
+      "meaning": "Derive residual unmet requirements",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Residual outcome identities from qualified negative support; unresolved separate.",
+      "existingRequirements": [
+        "SEM-008",
+        "OPS-002",
+        "DEL-001"
+      ],
+      "families": [
+        "Requirement",
+        "Rule",
+        "ModelGap",
+        "OriginBinding"
+      ],
+      "fields": [
+        "Requirement.desired",
+        "Rule.head",
+        "ModelGap.expected",
+        "OriginBinding.origin"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C08",
+        "C09",
+        "C13",
+        "C15",
+        "C28",
+        "C30"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-070",
+      "group": "F",
+      "meaning": "Acquisition/substitution/development/retirement alternatives",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Alternative responses to residuals.",
+      "existingRequirements": [
+        "MUT-001",
+        "DEL-001"
+      ],
+      "families": [
+        "Transformation",
+        "Relation",
+        "StateSnapshot"
+      ],
+      "fields": [
+        "Transformation.effect",
+        "Relation.type",
+        "StateSnapshot.states"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C06",
+        "C07",
+        "C08",
+        "C10",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-071",
+      "group": "F",
+      "meaning": "Trace requirement, reuse and new work",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Explicit trace relations.",
+      "existingRequirements": [
+        "DEL-001",
+        "GOV-003"
+      ],
+      "families": [
+        "OriginBinding",
+        "Obligation",
+        "Capability"
+      ],
+      "fields": [
+        "OriginBinding.origin",
+        "Obligation.outcome",
+        "Capability.output"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C04",
+        "C08",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-072",
+      "group": "F",
+      "meaning": "Evidence/warrants for capability satisfaction",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Qualified support, not membership.",
+      "existingRequirements": [
+        "GOV-001",
+        "GOV-004"
+      ],
+      "families": [
+        "Evidence",
+        "Assessment",
+        "AssuranceWarrant"
+      ],
+      "fields": [
+        "Evidence.subjects",
+        "Assessment.criterion",
+        "AssuranceWarrant.proofBinding"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15",
+        "C17",
+        "C25"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-073",
+      "group": "F",
+      "meaning": "Distinguish functional/implementation/criterion/control/evidence coverage",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Distinct coverage universes.",
+      "existingRequirements": [
+        "GOV-001",
+        "GOV-002",
+        "GOV-004"
+      ],
+      "families": [
+        "RealisationBinding",
+        "CriterionCoverage",
+        "ControlCoverage",
+        "Completeness"
+      ],
+      "fields": [
+        "RealisationBinding.criteria",
+        "CriterionCoverage.disposition",
+        "ControlCoverage.disposition",
+        "Completeness.coverage"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C09",
+        "C12",
+        "C13",
+        "C15",
+        "C16",
+        "C17",
+        "C22"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-074",
+      "group": "F",
+      "meaning": "Partial functional coverage cannot imply complete satisfaction",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "All mandatory outcomes need qualified support.",
+      "existingRequirements": [
+        "GOV-004",
+        "DEL-002"
+      ],
+      "families": [
+        "Criterion",
+        "Satisfaction",
+        "AssuranceWarrant"
+      ],
+      "fields": [
+        "Criterion.mandatory",
+        "Satisfaction.requiredCriteria",
+        "AssuranceWarrant.proofBinding"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15",
+        "C17",
+        "C25"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-075",
+      "group": "G",
+      "meaning": "Business processes composed of governed transformations",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Process domain graph, no engine.",
+      "existingRequirements": [
+        "MUT-001",
+        "SEM-006"
+      ],
+      "families": [
+        "Transformation",
+        "Activity",
+        "Relation"
+      ],
+      "fields": [
+        "Transformation.action",
+        "Activity.operation",
+        "Relation.type"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C02",
+        "C03",
+        "C06",
+        "C07",
+        "C08",
+        "C09",
+        "C10",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-076",
+      "group": "G",
+      "meaning": "Process inputs/outputs/participants/roles",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Typed process participation.",
+      "existingRequirements": [
+        "SEM-003"
+      ],
+      "families": [
+        "Capability",
+        "RoleBinding"
+      ],
+      "fields": [
+        "Capability.input",
+        "Capability.output",
+        "RoleBinding.role",
+        "RoleBinding.participant"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C08",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-077",
+      "group": "G",
+      "meaning": "Process prerequisites/dependencies",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Separate ordering constraints.",
+      "existingRequirements": [
+        "MUT-002",
+        "DEL-001"
+      ],
+      "families": [
+        "Obligation",
+        "Transformation",
+        "DependencyBinding"
+      ],
+      "fields": [
+        "Obligation.prerequisites",
+        "Transformation.preconditions",
+        "DependencyBinding.purpose"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C07",
+        "C08",
+        "C09",
+        "C10",
+        "C12",
+        "C13",
+        "C15",
+        "C16"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-078",
+      "group": "G",
+      "meaning": "Sequential/conditional/concurrent/iterative process structures",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Process graph semantics; recursion distinct from proof cycles.",
+      "existingRequirements": [
+        "MUT-001",
+        "MUT-002"
+      ],
+      "families": [
+        "StateMachine",
+        "Transition",
+        "Transformation",
+        "Relation"
+      ],
+      "fields": [
+        "StateMachine.invariants",
+        "Transition.guard",
+        "Transformation.effect",
+        "Relation.type"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C06",
+        "C07",
+        "C08",
+        "C10",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-079",
+      "group": "G",
+      "meaning": "Alternative paths and exceptions",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Guarded alternative outcomes.",
+      "existingRequirements": [
+        "MUT-007",
+        "OPS-004"
+      ],
+      "families": [
+        "Transition",
+        "Exception"
+      ],
+      "fields": [
+        "Transition.target",
+        "Transition.guard",
+        "Exception.rationale"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C07",
+        "C08",
+        "C09",
+        "C10",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-080",
+      "group": "G",
+      "meaning": "Independent lifecycle dimensions",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Orthogonal dimensions.",
+      "existingRequirements": [
+        "SEM-005",
+        "SEM-010"
+      ],
+      "families": [
+        "StateDimension",
+        "StateSnapshot"
+      ],
+      "fields": [
+        "StateDimension.owner",
+        "StateDimension.template",
+        "StateSnapshot.states"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C07",
+        "C08",
+        "C10",
+        "C19"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-081",
+      "group": "G",
+      "meaning": "Process invariants/pre/postconditions",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Qualified transformation contract.",
+      "existingRequirements": [
+        "MUT-002"
+      ],
+      "families": [
+        "Transformation"
+      ],
+      "fields": [
+        "Transformation.preconditions",
+        "Transformation.invariants",
+        "Transformation.targetPredicate"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C07",
+        "C08",
+        "C10"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-082",
+      "group": "G",
+      "meaning": "Work packages of related obligations",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Work package subject with obligation memberships.",
+      "existingRequirements": [
+        "DEL-001"
+      ],
+      "families": [
+        "Obligation",
+        "Relation",
+        "OriginBinding"
+      ],
+      "fields": [
+        "Obligation.outcome",
+        "Relation.type",
+        "OriginBinding.obligation"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C06",
+        "C09",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-083",
+      "group": "G",
+      "meaning": "Work assignment/reassignment",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Historical assignment relation.",
+      "existingRequirements": [
+        "DEL-001",
+        "OPS-007"
+      ],
+      "families": [
+        "Obligation",
+        "Membership",
+        "Relation"
+      ],
+      "fields": [
+        "Obligation.ownerScope",
+        "Membership.valid",
+        "Relation.type"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C04",
+        "C06",
+        "C08",
+        "C09",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-084",
+      "group": "G",
+      "meaning": "Schedule/milestones/temporal commitments",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Temporal commitment and milestone domain types.",
+      "existingRequirements": [
+        "DEL-002",
+        "SEM-010"
+      ],
+      "families": [
+        "Obligation",
+        "Requirement",
+        "ValueDomain"
+      ],
+      "fields": [
+        "Obligation.outcome",
+        "Requirement.constraints",
+        "ValueDomain.sort"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-085",
+      "group": "G",
+      "meaning": "Partial completion/blocked/cancelled work",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Distinguish status from satisfaction.",
+      "existingRequirements": [
+        "SEM-005",
+        "DEL-001"
+      ],
+      "families": [
+        "Obligation",
+        "StateSnapshot"
+      ],
+      "fields": [
+        "Obligation.workStatus",
+        "StateSnapshot.states"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C07",
+        "C08",
+        "C09",
+        "C10",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-086",
+      "group": "G",
+      "meaning": "Completion/effect/satisfaction/closure distinct",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Independent lifecycle determinations.",
+      "existingRequirements": [
+        "MUT-005",
+        "GOV-004"
+      ],
+      "families": [
+        "Obligation",
+        "Receipt",
+        "Satisfaction",
+        "Closure"
+      ],
+      "fields": [
+        "Obligation.workStatus",
+        "Receipt.effectDisposition",
+        "Satisfaction.disposition",
+        "Closure.status"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C10",
+        "C11",
+        "C12",
+        "C13",
+        "C14",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-087",
+      "group": "G",
+      "meaning": "Corrective/compensating work",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Compensation and derived remediation.",
+      "existingRequirements": [
+        "MUT-007",
+        "OPS-003"
+      ],
+      "families": [
+        "Transformation",
+        "Operation",
+        "OriginBinding"
+      ],
+      "fields": [
+        "Transformation.compensation",
+        "Operation.compensates",
+        "OriginBinding.origin"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C07",
+        "C08",
+        "C09",
+        "C10",
+        "C11",
+        "C12",
+        "C13",
+        "C14",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-088",
+      "group": "G",
+      "meaning": "Governed changes to products/resources/processes/services",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Apply domain-specific transformations.",
+      "existingRequirements": [
+        "MUT-001",
+        "MUT-003"
+      ],
+      "families": [
+        "Transformation"
+      ],
+      "fields": [
+        "Transformation.subjectType",
+        "Transformation.action",
+        "Transformation.policy"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C07",
+        "C08",
+        "C10"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-089",
+      "group": "H",
+      "meaning": "Budget/funding allocation/financial constraints",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Financial domain subjects, quantities and constraints.",
+      "existingRequirements": [
+        "OPS-008",
+        "SEM-002"
+      ],
+      "families": [
+        "Instance",
+        "ValueDomain",
+        "Constraint"
+      ],
+      "fields": [
+        "Instance.type",
+        "ValueDomain.sort",
+        "Constraint.expression"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C07",
+        "C08",
+        "C10",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-090",
+      "group": "H",
+      "meaning": "Scoped funding codes/cost centres",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Scoped classifications; no global code alias.",
+      "existingRequirements": [
+        "SEM-001",
+        "SEM-002"
+      ],
+      "families": [
+        "Scope",
+        "Term",
+        "AttributeDefinition"
+      ],
+      "fields": [
+        "Scope.owner",
+        "Term.namespace",
+        "AttributeDefinition.domain"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-091",
+      "group": "H",
+      "meaning": "Currency and valuation context",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Money unit and valuation context; exchange not implicit.",
+      "existingRequirements": [
+        "SEM-002",
+        "OPS-008"
+      ],
+      "families": [
+        "Unit",
+        "Observation"
+      ],
+      "fields": [
+        "Unit.dimensionVector",
+        "Unit.basis",
+        "Observation.context"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15",
+        "C27",
+        "C35",
+        "C43"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-092",
+      "group": "H",
+      "meaning": "Estimated/committed/observed expenditure",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Separate estimate, commitment, observation.",
+      "existingRequirements": [
+        "SEM-004",
+        "OPS-008"
+      ],
+      "families": [
+        "Assertion",
+        "Observation",
+        "Obligation"
+      ],
+      "fields": [
+        "Assertion.kind",
+        "Observation.value",
+        "Obligation.outcome"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-093",
+      "group": "H",
+      "meaning": "Resource capacity/allocation",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Aggregate capacity across time under exact units.",
+      "existingRequirements": [
+        "OPS-008"
+      ],
+      "families": [
+        "Resource",
+        "Lease"
+      ],
+      "fields": [
+        "Resource.capacity",
+        "Lease.quantity",
+        "Lease.valid"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C10",
+        "C11",
+        "C12",
+        "C14",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-094",
+      "group": "H",
+      "meaning": "Staff effort/estimated and actual hours",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Person-effort quantity and estimate/actual roles.",
+      "existingRequirements": [
+        "SEM-002",
+        "OPS-008"
+      ],
+      "families": [
+        "Unit",
+        "Observation",
+        "Obligation"
+      ],
+      "fields": [
+        "Unit.dimension",
+        "Observation.value",
+        "Obligation.outcome"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-095",
+      "group": "H",
+      "meaning": "Elapsed duration distinct from person-effort",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Distinct quantity dimensions and conversion policy.",
+      "existingRequirements": [
+        "SEM-002",
+        "OPS-008"
+      ],
+      "families": [
+        "Unit",
+        "ValueDomain"
+      ],
+      "fields": [
+        "Unit.dimensionVector",
+        "ValueDomain.predicate"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C27",
+        "C35",
+        "C43"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-096",
+      "group": "H",
+      "meaning": "Consumption distinct from availability",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Observation of consumption separate from capacity.",
+      "existingRequirements": [
+        "OPS-001",
+        "OPS-008"
+      ],
+      "families": [
+        "Observation",
+        "Resource",
+        "Lease"
+      ],
+      "fields": [
+        "Observation.measurement",
+        "Resource.capacity",
+        "Lease.quantity"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C10",
+        "C11",
+        "C12",
+        "C14",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-097",
+      "group": "H",
+      "meaning": "Commercial commitments/contractual obligations",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Contract party relation and obligations.",
+      "existingRequirements": [
+        "DEL-001"
+      ],
+      "families": [
+        "Obligation",
+        "Requirement",
+        "Relation"
+      ],
+      "fields": [
+        "Obligation.outcome",
+        "Requirement.stakeholders",
+        "Relation.type"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C06",
+        "C09",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-098",
+      "group": "H",
+      "meaning": "Procurement requests/orders/supplier commitments",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Domain lifecycle subjects; no procurement system.",
+      "existingRequirements": [
+        "DEL-001",
+        "SEM-006"
+      ],
+      "families": [
+        "Instance",
+        "Requirement",
+        "Obligation",
+        "OriginBinding"
+      ],
+      "fields": [
+        "Instance.type",
+        "Requirement.source",
+        "Obligation.outcome",
+        "OriginBinding.origin"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C06",
+        "C09",
+        "C13",
+        "C15",
+        "C21"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-099",
+      "group": "H",
+      "meaning": "Business value/benefits/measurable outcomes",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Outcome and benefit measurements.",
+      "existingRequirements": [
+        "DEL-002"
+      ],
+      "families": [
+        "Requirement",
+        "Criterion"
+      ],
+      "fields": [
+        "Requirement.desired",
+        "Criterion.threshold",
+        "Criterion.unit"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-100",
+      "group": "H",
+      "meaning": "Evaluate alternatives by cost/effort/time/risk/benefit",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Multi-criteria evaluation, not optimizer.",
+      "existingRequirements": [
+        "DEL-002",
+        "GOV-007"
+      ],
+      "families": [
+        "CriterionSpecification",
+        "Assessment",
+        "Constraint"
+      ],
+      "fields": [
+        "CriterionSpecification.predicate",
+        "Assessment.rationale",
+        "Constraint.expression"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C07",
+        "C08",
+        "C09",
+        "C10",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-101",
+      "group": "H",
+      "meaning": "Financial versus technical authorisation",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Distinct action and authority warrants.",
+      "existingRequirements": [
+        "MUT-003",
+        "OPS-007"
+      ],
+      "families": [
+        "Action",
+        "Authority",
+        "Policy"
+      ],
+      "fields": [
+        "Authority.actions",
+        "Authority.scope",
+        "Policy.applicability"
+      ],
+      "familyOnlyAnchors": [
+        "Action"
+      ],
+      "candidateContracts": [
+        "C04",
+        "C08",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-102",
+      "group": "H",
+      "meaning": "Financial/operational accountability and evidence",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Accountable parties and exact evidence.",
+      "existingRequirements": [
+        "GOV-003",
+        "GOV-004",
+        "OPS-007"
+      ],
+      "families": [
+        "Obligation",
+        "Evidence",
+        "Assessment"
+      ],
+      "fields": [
+        "Obligation.ownerScope",
+        "Evidence.subjects",
+        "Assessment.assessor"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-103",
+      "group": "I",
+      "meaning": "Authority at every organisational layer",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Scope-parametric authority, not layer rank.",
+      "existingRequirements": [
+        "MUT-003",
+        "OPS-007"
+      ],
+      "families": [
+        "Authority",
+        "RoleBinding"
+      ],
+      "fields": [
+        "Authority.actions",
+        "Authority.scope",
+        "RoleBinding.participant"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C08",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-104",
+      "group": "I",
+      "meaning": "Governance across functions",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Cross-scope policies and applicability.",
+      "existingRequirements": [
+        "GOV-002",
+        "OPS-007"
+      ],
+      "families": [
+        "Policy",
+        "ScopeAssociation"
+      ],
+      "fields": [
+        "Policy.scope",
+        "ScopeAssociation.left",
+        "ScopeAssociation.right"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C04",
+        "C08",
+        "C13",
+        "C15",
+        "C20",
+        "C26"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-105",
+      "group": "I",
+      "meaning": "Layer-specific and cross-layer controls/obligations",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Contextual controls and obligations.",
+      "existingRequirements": [
+        "GOV-002",
+        "DEL-001"
+      ],
+      "families": [
+        "Control",
+        "Obligation",
+        "Requirement"
+      ],
+      "fields": [
+        "Control.applicability",
+        "Obligation.ownerScope",
+        "Requirement.desired"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15",
+        "C17",
+        "C22"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-106",
+      "group": "I",
+      "meaning": "Criteria/assessment/evidence per requirement at every layer",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Requirement-specific assurance.",
+      "existingRequirements": [
+        "DEL-002",
+        "GOV-004"
+      ],
+      "families": [
+        "Criterion",
+        "Assessment",
+        "Evidence"
+      ],
+      "fields": [
+        "Criterion.obligation",
+        "Assessment.criterion",
+        "Evidence.criteria"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-107",
+      "group": "I",
+      "meaning": "Required role independence",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Independence of identities, not labels.",
+      "existingRequirements": [
+        "MUT-008",
+        "DEL-007",
+        "GOV-004"
+      ],
+      "families": [
+        "Criterion",
+        "Evidence",
+        "Assessment",
+        "Acceptance"
+      ],
+      "fields": [
+        "Criterion.independence",
+        "Evidence.executor",
+        "Assessment.assessor",
+        "Acceptance.assessor"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-108",
+      "group": "I",
+      "meaning": "Qualified subordinate-to-parent warrant",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Entailment not aggregation by assertion.",
+      "existingRequirements": [
+        "GOV-001",
+        "GOV-004"
+      ],
+      "families": [
+        "AssuranceWarrant",
+        "OriginBinding"
+      ],
+      "fields": [
+        "AssuranceWarrant.dependencies",
+        "AssuranceWarrant.proofBinding",
+        "OriginBinding.origin"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15",
+        "C17",
+        "C25"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-109",
+      "group": "I",
+      "meaning": "Local acceptance not enterprise acceptance",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Scoped acceptance, independent enterprise warrant.",
+      "existingRequirements": [
+        "DEL-007",
+        "GOV-004"
+      ],
+      "families": [
+        "Acceptance",
+        "AssuranceWarrant",
+        "Satisfaction"
+      ],
+      "fields": [
+        "Acceptance.context",
+        "AssuranceWarrant.subjectKey",
+        "Satisfaction.context"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15",
+        "C17",
+        "C25",
+        "C37"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-110",
+      "group": "I",
+      "meaning": "Provenance/integrity across handovers",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Bind source and exact handover evidence.",
+      "existingRequirements": [
+        "GOV-003",
+        "MUT-005"
+      ],
+      "families": [
+        "Provenance",
+        "Evidence",
+        "Receipt"
+      ],
+      "fields": [
+        "Provenance.sources",
+        "Evidence.digest",
+        "Receipt.evidence"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C02",
+        "C09",
+        "C10",
+        "C11",
+        "C12",
+        "C14",
+        "C15",
+        "C26"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-111",
+      "group": "I",
+      "meaning": "Temporal/revocation/supersession for organisational relations",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Historical relationships and competence.",
+      "existingRequirements": [
+        "SEM-010",
+        "GOV-005"
+      ],
+      "families": [
+        "Assertion",
+        "Authority",
+        "Revocation"
+      ],
+      "fields": [
+        "Assertion.valid",
+        "Assertion.supersedes",
+        "Authority.valid",
+        "Revocation.effectiveAt"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C08",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-112",
+      "group": "I",
+      "meaning": "Observer disclosure of existence/identity/relations/decisions/evidence/outcomes",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "All material facets under C51; no extra permission from vocabulary.",
+      "existingRequirements": [
+        "WR-004",
+        "GOV-006"
+      ],
+      "families": [
+        "ScopeAccess",
+        "Projection",
+        "FidelityProfile"
+      ],
+      "fields": [
+        "Projection.source",
+        "FidelityProfile.preserved"
+      ],
+      "familyOnlyAnchors": [
+        "ScopeAccess"
+      ],
+      "candidateContracts": [
+        "C04",
+        "C08",
+        "C09",
+        "C10",
+        "C11",
+        "C12",
+        "C13",
+        "C14",
+        "C15",
+        "C16"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-113",
+      "group": "I",
+      "meaning": "Composition cannot weaken authority/evidence/assurance",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Compatibility and preservation obligations.",
+      "existingRequirements": [
+        "MUT-003",
+        "GOV-001",
+        "GOV-004"
+      ],
+      "families": [
+        "Authority",
+        "AssuranceWarrant",
+        "Criterion"
+      ],
+      "fields": [
+        "Authority.conditions",
+        "AssuranceWarrant.dependencies",
+        "Criterion.mandatory"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C04",
+        "C08",
+        "C09",
+        "C13",
+        "C15",
+        "C17"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-114",
+      "group": "I",
+      "meaning": "Conflict/exception/escalation distinct from success",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "No automatic conversion to pass.",
+      "existingRequirements": [
+        "SEM-005",
+        "OPS-004"
+      ],
+      "families": [
+        "Exception",
+        "Assessment",
+        "Satisfaction"
+      ],
+      "fields": [
+        "Exception.rationale",
+        "Assessment.disposition",
+        "Satisfaction.exception"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C13",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-115",
+      "group": "J",
+      "meaning": "Human-facing organisational vocabulary",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "CONSERVATIVE_DOMAIN_EXTENSION_CANDIDATE",
+      "candidateInterpretation": "Separate vocabulary package.",
+      "existingRequirements": [
+        "SEM-006"
+      ],
+      "families": [
+        "Term",
+        "Package"
+      ],
+      "fields": [
+        "Term.name",
+        "Term.definition",
+        "Package.exports"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-116",
+      "group": "J",
+      "meaning": "Canonical familiar-to-formal mapping",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Versioned concept mapping, not label equivalence.",
+      "existingRequirements": [
+        "SEM-006",
+        "WR-007"
+      ],
+      "families": [
+        "Term",
+        "RealisationBinding",
+        "Projection"
+      ],
+      "fields": [
+        "Term.dependencies",
+        "RealisationBinding.mapping",
+        "Projection.source"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C09",
+        "C10",
+        "C11",
+        "C12",
+        "C13",
+        "C14",
+        "C15",
+        "C16"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-117",
+      "group": "J",
+      "meaning": "Synonyms/contextual meanings/distinct concepts",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Exact identity vs contextual presentation.",
+      "existingRequirements": [
+        "SEM-001",
+        "SEM-006"
+      ],
+      "families": [
+        "Term",
+        "Context"
+      ],
+      "fields": [
+        "Term.aliases",
+        "Term.definition",
+        "Context.purpose"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C06",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-118",
+      "group": "J",
+      "meaning": "Preserve identity/meaning across vocabulary",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Qualified semantic mapping.",
+      "existingRequirements": [
+        "SEM-001",
+        "SEM-010"
+      ],
+      "families": [
+        "IdentityBinding",
+        "Term",
+        "Projection"
+      ],
+      "fields": [
+        "Term.aliases",
+        "Projection.sourceRevision"
+      ],
+      "familyOnlyAnchors": [
+        "IdentityBinding"
+      ],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C08",
+        "C10",
+        "C11",
+        "C12",
+        "C13",
+        "C14",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-119",
+      "group": "J",
+      "meaning": "Diagrams as qualified formal projections",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Explicit projection observable contract.",
+      "existingRequirements": [
+        "WR-007",
+        "SEM-006"
+      ],
+      "families": [
+        "Projection",
+        "FidelityProfile"
+      ],
+      "fields": [
+        "Projection.source",
+        "FidelityProfile.preserved",
+        "FidelityProfile.qualification"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C10",
+        "C11",
+        "C12",
+        "C13",
+        "C14",
+        "C15",
+        "C16"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-120",
+      "group": "J",
+      "meaning": "Illustration distinct from normative specification and authority",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Presentation has no executable authority.",
+      "existingRequirements": [
+        "SEM-004",
+        "MUT-003"
+      ],
+      "families": [
+        "Artifact",
+        "Projection",
+        "Authority"
+      ],
+      "fields": [
+        "Projection.status",
+        "Authority.actions"
+      ],
+      "familyOnlyAnchors": [
+        "Artifact"
+      ],
+      "candidateContracts": [
+        "C02",
+        "C04",
+        "C08",
+        "C09",
+        "C10",
+        "C11",
+        "C12",
+        "C13",
+        "C14",
+        "C15"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-121",
+      "group": "J",
+      "meaning": "Detailed and executive views of same semantics",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Different declared abstraction contracts.",
+      "existingRequirements": [
+        "WR-007",
+        "SEM-006"
+      ],
+      "families": [
+        "Projection",
+        "FidelityProfile"
+      ],
+      "fields": [
+        "Projection.source",
+        "FidelityProfile.level",
+        "FidelityProfile.deviations"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C10",
+        "C11",
+        "C12",
+        "C13",
+        "C14",
+        "C15",
+        "C16"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-122",
+      "group": "J",
+      "meaning": "Explicit omissions and abstraction boundaries",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Declare information lost and preserved.",
+      "existingRequirements": [
+        "WR-007"
+      ],
+      "families": [
+        "FidelityProfile"
+      ],
+      "fields": [
+        "FidelityProfile.preserved",
+        "FidelityProfile.deviations"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C12",
+        "C13",
+        "C16"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-123",
+      "group": "J",
+      "meaning": "Preserve material distinctions/relationships/qualifications",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Sound projection claims.",
+      "existingRequirements": [
+        "WR-007",
+        "GOV-004"
+      ],
+      "families": [
+        "FidelityProfile",
+        "Projection"
+      ],
+      "fields": [
+        "FidelityProfile.preserved",
+        "Projection.sourceRevision"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C10",
+        "C11",
+        "C12",
+        "C13",
+        "C14",
+        "C15",
+        "C16"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-124",
+      "group": "J",
+      "meaning": "Summary cannot overstate satisfaction/authority/assurance",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Projected claim strength bounded by source.",
+      "existingRequirements": [
+        "GOV-004",
+        "WR-007"
+      ],
+      "families": [
+        "Satisfaction",
+        "AssuranceWarrant",
+        "FidelityProfile"
+      ],
+      "fields": [
+        "Satisfaction.disposition",
+        "AssuranceWarrant.disposition",
+        "FidelityProfile.qualification"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C12",
+        "C13",
+        "C15",
+        "C16",
+        "C17"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-125",
+      "group": "J",
+      "meaning": "Human concept to definition/contracts traceability",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Explicit canonical definition and contract references.",
+      "existingRequirements": [
+        "SEM-006",
+        "WR-007"
+      ],
+      "families": [
+        "Term",
+        "TypeDefinition",
+        "Package"
+      ],
+      "fields": [
+        "Term.dependencies",
+        "TypeDefinition.term",
+        "Package.interpretation"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C01",
+        "C02",
+        "C03",
+        "C04",
+        "C05",
+        "C27"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-126",
+      "group": "J",
+      "meaning": "Standards projections without redefining business meaning",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Qualified standards mappings.",
+      "existingRequirements": [
+        "WR-006",
+        "WR-007"
+      ],
+      "families": [
+        "Projection",
+        "FidelityProfile",
+        "RealisationBinding"
+      ],
+      "fields": [
+        "Projection.targetSystem",
+        "FidelityProfile.preserved",
+        "RealisationBinding.mapping"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C10",
+        "C11",
+        "C12",
+        "C13",
+        "C14",
+        "C15",
+        "C16"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-127",
+      "group": "J",
+      "meaning": "Formal and implementation semantic correspondence",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Typed correspondence proof, not implementation now.",
+      "existingRequirements": [
+        "WR-007",
+        "WR-010"
+      ],
+      "families": [
+        "RealisationBinding",
+        "FidelityProfile"
+      ],
+      "fields": [
+        "RealisationBinding.mapping",
+        "RealisationBinding.criteria",
+        "FidelityProfile.qualification"
+      ],
+      "familyOnlyAnchors": [],
+      "candidateContracts": [
+        "C09",
+        "C12",
+        "C13",
+        "C16"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    },
+    {
+      "id": "NDR-128",
+      "group": "J",
+      "meaning": "Observer-specific human and machine disclosure",
+      "disposition": "UNQUALIFIED",
+      "candidateRoute": "COMPOSITION_CANDIDATE",
+      "candidateInterpretation": "Same observer-scoped disclosure contracts.",
+      "existingRequirements": [
+        "WR-004",
+        "GOV-006"
+      ],
+      "families": [
+        "ScopeAccess",
+        "Projection",
+        "FidelityProfile"
+      ],
+      "fields": [
+        "Projection.source",
+        "FidelityProfile.preserved"
+      ],
+      "familyOnlyAnchors": [
+        "ScopeAccess"
+      ],
+      "candidateContracts": [
+        "C04",
+        "C08",
+        "C09",
+        "C10",
+        "C11",
+        "C12",
+        "C13",
+        "C14",
+        "C15",
+        "C16"
+      ],
+      "formalWitness": "OPEN",
+      "entailment": "OPEN",
+      "generalProof": "OPEN",
+      "correspondence": "OPEN",
+      "admission": "PROVISIONAL_NOT_ADMITTED"
+    }
+  ],
+  "summary": {
+    "total": 128,
+    "unqualified": 128,
+    "admitted": 0,
+    "domainCandidates": 42,
+    "compositionCandidates": 86
+  }
+}
