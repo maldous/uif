@@ -279,9 +279,10 @@
 (define-fun nGap () NGap
  (ite (or (not observedKnownN) (not capabilityKnownN)) missingInformation
   (ite (not capabilityPresentN) missingCapability (ite (= measuredN desiredN) noGap drift))))
+(define-fun nReplicaOK ((w World) (c AuthChain) (who Actor)) Bool
+ (and nReconstructionOK (nAdapterOK capabilityN adapterN) (nDataAllowed w c who)))
 ; Integrated semantic bridge: exact common history, authority and coverage, criterion evidence,
 ; provider and reconstruction pins, not a candidate-provided pass bit.
 (define-fun nIntegrated ((w World) (c AuthChain) (who Actor)) Bool
- (and (bridgeN w) (admission4 w c who (intV (score w))) nReconstructionOK
-  (nAdapterOK capabilityN adapterN) (= (oblTarget obligationN) (e35Revision (selected w)))
+ (and (bridgeN w) (admission4 w c who (intV (score w))) (nReplicaOK w c who) (= (oblTarget obligationN) (e35Revision (selected w)))
   (nEvidencePass w evidenceN criterionN obligationN)))
