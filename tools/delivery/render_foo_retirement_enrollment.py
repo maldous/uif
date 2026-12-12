@@ -1,5 +1,6 @@
 """Render an independently pinned retirement enrollment, or check its placement."""
 import argparse
+from hashlib import sha256
 import os
 from pathlib import Path
 import re
@@ -125,6 +126,43 @@ def render(*, config, profile, metadata, plan, configuration_sha256, profile_sha
                              '--retirement-enrollment-sha256', enrollment_sha256])
 
 
+
+def _normal_delivery_release(envelope, authority):
+    """Check the pinned engine's literal member contract, without evaluating JS."""
+    normal = envelope.get('normal_delivery')
+    if normal is None:
+        return
+    require(type(normal) is dict, 'foo_retirement_plan_normal_delivery')
+    entry, members = _role_members('candidate', authority)
+    bridge = entry.with_name('engine-bridge.mjs')
+    raw = _read_member(bridge, Path('/'), members[bridge], _MAX_CLOSURE)
+    # Deliberately accept only the reviewed ASCII literal declaration form.
+    # Unknown JS syntax needs review, never evaluation or a repository default.
+    declarations = re.findall(rb'^const normalMembers=(\[[^;]{1,8192}\]);$', raw, re.MULTILINE)
+    require(len(declarations) == 1 and raw.count(b'const normalMembers=') == 1,
+            'foo_retirement_plan_normal_members')
+    literal = declarations[0]
+    name = rb"'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.(?:mjs|py)'"
+    space = rb'[ \t\r\n]*'
+    require(re.fullmatch(rb'\[' + space + name + rb'(?:' + space + rb',' + space + name
+                         + rb')*' + space + rb'\]', literal) is not None,
+            'foo_retirement_plan_normal_members')
+    names = [item.decode('ascii') for item in re.findall(rb"'([^']+)'", literal)]
+    require(0 < len(names) <= 64 and len(names) == len(set(names))
+            and all('..' not in name for name in names) and bridge.name in names,
+            'foo_retirement_plan_normal_members')
+    paths = {name: entry.with_name(name) for name in names}
+    require(set(paths.values()) <= members.keys(), 'foo_retirement_plan_normal_member_pin')
+    hashes, remaining = {}, _MAX_CLOSURE
+    for name, path in paths.items():
+        content = raw if path == bridge else _read_member(path, Path('/'), members[path], remaining)
+        require(0 < len(content) <= remaining, 'foo_retirement_plan_normal_member_size')
+        remaining -= len(content)
+        hashes[name] = sha256(content).hexdigest()
+    require(normal.get('release_sha256') == digest(hashes),
+            'foo_retirement_plan_normal_release')
+
+
 def check(*, config, profile, plan, rendered):
     """Read actual staged inputs using the consumer's checks without starting roles."""
     require(all(os.environ.get(key) == value for key, value in rendered['environment'].items()),
@@ -137,8 +175,9 @@ def check(*, config, profile, plan, rendered):
                 'foo_retirement_plan_check_fence')
         owner = RetirementOwner(config, profile, enrollment['path'], enrollment['sha256'])
         require(owner.enrollment == expected, 'foo_retirement_plan_check_enrollment')
-        for row in plan['authorities'].values():
+        for role, row in plan['authorities'].items():
             envelope = _pinned(row['material'])
+            _normal_delivery_release(envelope, plan['roles'][role])
             configuration = envelope.get('configuration')
             require(type(configuration) is dict and digest({'configuration': configuration, 'trust': envelope.get('trust')})
                     == config.installation_sha256, 'foo_retirement_plan_authority_installation')
