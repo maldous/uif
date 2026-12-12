@@ -125,36 +125,42 @@
       "signature": "two numeric same-domain or same-dimension quantities with qualified conversion",
       "result": "same numeric/quantity domain",
       "scopedRelatedModules": [
-        "E67TypedScalar"
+        "E67TypedScalar",
+        "E67AffineArithmetic"
       ],
       "fullDenotation": "OPEN",
-      "remaining": "Exact rational/quantity semantics, bounds, rounding and units."
+      "remaining": "Scoped exact affine canonical magnitude and result-kind relation qualified; concrete Lean rational normalisation, all numeric sorts, rounding, bounds, linear absolute profiles and full catalogue AST correspondence remain open."
     },
     {
       "code": "sub",
       "signature": "two numeric same-domain or same-dimension quantities with qualified conversion",
       "result": "same numeric/quantity domain",
       "scopedRelatedModules": [
-        "E67TypedScalar"
+        "E67TypedScalar",
+        "E67AffineArithmetic"
       ],
       "fullDenotation": "OPEN",
-      "remaining": "Exact rational/quantity semantics, bounds, rounding and units."
+      "remaining": "Scoped exact affine canonical magnitude and result-kind relation qualified; concrete Lean rational normalisation, all numeric sorts, rounding, bounds, linear absolute profiles and full catalogue AST correspondence remain open."
     },
     {
       "code": "mul",
       "signature": "two declared numeric/quantity domains",
       "result": "explicit numeric/derived-dimension domain",
-      "scopedRelatedModules": [],
+      "scopedRelatedModules": [
+        "E67ExactArithmetic"
+      ],
       "fullDenotation": "OPEN",
-      "remaining": "Numeric/quantity product, explicit result dimensions, affine restrictions, bounds."
+      "remaining": "Exact rational/dimensional denotation scoped to canonical differences now qualified; full unit conversion, linear absolute profiles, decimal precision/rounding/bounds, exact catalogue typing, general AST and SMT correspondence remain open."
     },
     {
       "code": "div",
       "signature": "two declared numeric/quantity domains",
       "result": "explicit numeric/derived-dimension domain",
-      "scopedRelatedModules": [],
+      "scopedRelatedModules": [
+        "E67ExactArithmetic"
+      ],
       "fullDenotation": "OPEN",
-      "remaining": "Exact division, zero divisor, dimensions, rounding and bounds."
+      "remaining": "Exact rational/dimensional denotation scoped to canonical differences now qualified; full unit conversion, linear absolute profiles, decimal precision/rounding/bounds, exact catalogue typing, general AST and SMT correspondence remain open."
     },
     {
       "code": "if",
@@ -1102,5 +1108,11 @@
     "normativeEntailment": "OPEN",
     "generalMathematicalProof": "OPEN",
     "endToEndLeanSMTEquivalence": "OPEN"
+  },
+  "arithmeticEvidence": {
+    "exactArithmeticLean": 48949310673,
+    "exactArithmeticZ3": 48949477808,
+    "affineArithmeticLean": 48949802913,
+    "affineArithmeticZ3": 48949877288
   }
 }
