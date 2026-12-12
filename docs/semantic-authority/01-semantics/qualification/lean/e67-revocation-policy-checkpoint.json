@@ -1,0 +1,79 @@
+{
+  "status": "SCOPED QUALIFIED; E67 HOLD",
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "temporalLineage": {
+    "commit": "b023d3fc1dbeef2adb49beadf61a8edc032daf52",
+    "sourceBlob": "c91c6313baf01c34982a788f2f6e47959869c71f",
+    "failedRun": 48933726822,
+    "runId": 48933934438,
+    "jobId": 150502584587,
+    "statements": 16,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass"
+  },
+  "revocationFold": {
+    "commit": "86d901048009992ebf59032737bbdf4ac934c76d",
+    "sourceBlob": "086ca555c1c31cf09791fdca9e7436b8ff400b3c",
+    "failedRuns": [
+      {
+        "id": 48935848903,
+        "defect": "untyped grant binder"
+      },
+      {
+        "id": 48936017123,
+        "defect": "unsupported by_contra tactic in Std environment"
+      }
+    ],
+    "runId": 48936096911,
+    "jobId": 150509667618,
+    "statements": 18,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "Finite prior-state replay of already interpreted records; revocation qualification is derived, exact ordered independent row population and unique grant identities checked; prior-state eligibility depends on independent lineage roots, constraint meanings, scope mapping and policy interpretation."
+  },
+  "solver": {
+    "version": "4.13.3.0",
+    "sourceBlob": "413e01db7ee94315250b12b777fdd90535be5403",
+    "resultBlob": "16d56d60d1460ca274a4590dd4f9c65956738c33",
+    "resultSha256": "62cbdc2dc3c72e851470fbea06efa8f551cc0a84e6ac4244fbb6a93c0656e7d8",
+    "checks": 17,
+    "sat": 4,
+    "unsat": 13,
+    "boundedCorrespondenceChecks": 3,
+    "runId": 48936131346,
+    "jobId": 150509773985,
+    "ciReplay": "pass; same SHA-256 as local execution",
+    "scope": "three ordered same-journal events, three abstract grant identities, external base eligibility and path masks; not end-to-end Lean/SMT or normative authority equivalence"
+  },
+  "policyPopulation": {
+    "commit": "bdc07a6c949869723be8f6f2f624c6a2b36b408e",
+    "sourceBlob": "3e4cf4931305826b15f247e8d94f44703121f431",
+    "runId": 48936228354,
+    "jobId": 150510096007,
+    "statements": 7,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "exact prior/interpreted policy selector row and rule population membership; external identity and applicability projection; canonical submitted order is a scoped additional convention"
+  },
+  "policyBinding": {
+    "commit": "d0ccd3473da7cbd9bb3ce17e6403b8a2da1877cb",
+    "sourceBlob": "4cade00d935a7eb0b9c894cd25060a12b8b83a6b",
+    "runId": 48936372962,
+    "jobId": 150510577515,
+    "statements": 6,
+    "statusAtObservation": "in_progress"
+  },
+  "cumulativeScopedLeanStatements": 296,
+  "completeParentWarrants": 0,
+  "open": [
+    "Normative approval of strict prior-state sequence and decisionAt projection, including cross-journal and equal-time cases",
+    "Full exact catalogue identity and field projection, authority roots and issuance competence, constraints and delegation scope interpretation",
+    "Authentication and completeness of source populations and exact historical revisions",
+    "Use derived revocation and policy semantics in full determination selection; discharge all E67 requirements",
+    "Typed SMT atoms, full serializer correctness and integrated Lean/Z3 correspondence",
+    "Independent certificate validation and semantic adversarial review"
+  ]
+}
