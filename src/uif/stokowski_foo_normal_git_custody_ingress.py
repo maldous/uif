@@ -60,3 +60,51 @@ def bind_normal_git_custody_ingress(*, native_uid, release_sha256, read_request,
         return result
 
     return receive
+
+
+def bind_normal_git_custody_client(*, endpoint, native_uid, release_sha256):
+    """Call the one enrolled custody owner, with no local fallback or resend."""
+    import asyncio
+    from dataclasses import fields
+    from pathlib import Path
+
+    from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _read_deadline
+
+    pin = pinned_sha(release_sha256)
+    require(type(endpoint) is OwnerEndpoint and endpoint.uid == 0 and type(native_uid) is int
+            and 0 < native_uid < 2**32 - 1, "foo_git_custody_client_binding")
+
+    def exchange(raw):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+            peer.settimeout(25)
+            peer.connect(str(endpoint.path))
+            _peer_equals(peer, endpoint.uid)
+            peer.sendall(raw)
+            peer.shutdown(socket.SHUT_WR)
+            return _read_deadline(peer, 25, limit=LIMIT)
+
+    async def transfer(request):
+        require(os.geteuid() == native_uid and type(request) is ProtectedGitPublicationRequest
+                and callable(request.assert_current), "foo_git_custody_client_identity")
+        raw = custody_locator(release_sha256=pin, issue_id=request.binding.issue_id,
+                              operation=request.operation)
+        await request.assert_current()
+        result = await asyncio.to_thread(exchange, raw)
+        row = decode(result, limit=LIMIT)
+        require(type(row) is dict and row.keys() == {"schema", "request_sha256", "receipt"}
+                and row["schema"] == SCHEMA and row["request_sha256"] == sha256(raw).hexdigest()
+                and result == wire(row), "foo_git_custody_client_original")
+        record = row["receipt"]
+        require(type(record) is dict and record.keys() == {f.name for f in fields(RepositoryMetadataReceipt)}
+                and record["workspace"] == str(request.workspace)
+                and record["publisher_uid"] == native_uid
+                and record["exclusive_publisher"] is True
+                and record["author_git_config_read_only"] is True
+                and record["author_auth_config_read_only"] is True,
+                "foo_git_custody_client_receipt")
+        for name in ("publisher_identity_sha256", "config_sha256"):
+            pinned_sha(record[name])
+        await request.assert_current()
+        return RepositoryMetadataReceipt(**{**record, "workspace": Path(record["workspace"])})
+
+    return transfer

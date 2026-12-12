@@ -55,3 +55,58 @@ class CustodyReceiver(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Hold):
             await self.receiver(self.connection, self.raw)
         self.transfer.assert_not_called()
+
+
+class CustodyClient(unittest.IsolatedAsyncioTestCase):
+    async def run_exchange(self, *, substitute):
+        import asyncio
+        from tempfile import TemporaryDirectory
+        from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _read_deadline
+        from uif.stokowski_foo_normal_git_custody_ingress import bind_normal_git_custody_client
+
+        uid = os.geteuid()
+        if uid == 0:
+            self.skipTest('client fixture requires non-root Native role')
+        actual = self.enterContext(TemporaryDirectory())
+        endpoint = OwnerEndpoint(Path(actual) / 'custody.sock', 0)
+        listener = self.enterContext(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+        listener.bind(str(endpoint.path))
+        listener.listen(1)
+        listener.settimeout(5)
+        binding = GitPublicationBinding('UIF-1', str(UUID(int=1)), 'independent-review', 1,
+            '1' * 64, '2' * 40, 'topic', 'maldous/uif', 'develop', 'git', '3' * 32, '4' * 40, '5' * 64)
+        request = ProtectedGitPublicationRequest(Path('/workspace/UIF-1'),
+            binding, '2' * 32, '6' * 64, 'observation', AsyncMock())
+        expected = RepositoryMetadataReceipt(request.workspace, uid, '1' * 64, 1, 2, 3, 4,
+            '2' * 64, True, True, True)
+        receipt = {**vars(expected), 'workspace': str(request.workspace)}
+
+        def serve():
+            connection, _ = listener.accept()
+            with connection:
+                raw = _read_deadline(connection, 5)
+                read = decode(raw, limit=4096)
+                self.assertEqual(read['issue_id'], binding.issue_id)
+                self.assertEqual(read['operation'], request.operation)
+                connection.sendall(wire({'schema': read['schema'],
+                    'request_sha256': 'f' * 64 if substitute else sha256(raw).hexdigest(),
+                    'receipt': receipt}))
+
+        loop = asyncio.get_running_loop()
+        ready = loop.run_in_executor(None, serve)
+        transfer = bind_normal_git_custody_client(endpoint=endpoint, native_uid=uid, release_sha256='3' * 64)
+        with patch('uif.stokowski_foo_normal_git_custody_ingress._peer_equals') as peer:
+            if substitute:
+                with self.assertRaisesRegex(Hold, 'foo_git_custody_client_original'):
+                    await transfer(request)
+            else:
+                self.assertEqual(await transfer(request), expected)
+                self.assertEqual(request.assert_current.await_count, 2)
+            self.assertEqual(peer.call_args.args[1], 0)
+        await ready
+
+    async def test_client_round_trip_over_real_socket(self):
+        await self.run_exchange(substitute=False)
+
+    async def test_wrong_original_reply_is_rejected(self):
+        await self.run_exchange(substitute=True)
