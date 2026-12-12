@@ -152,10 +152,11 @@ theorem mapRecoverPermutation (tag : Nat) (ks : List (Kind × Nat))
     (xs ys : List Binding) (h : xs.Perm ys) :
     ks.mapM (fun p => recoverRole tag p.2 p.1 xs) =
       ks.mapM (fun p => recoverRole tag p.2 p.1 ys) := by
-  induction ks with
-  | nil => rfl
-  | cons p ps ih =>
-    simp [List.mapM,recoverRolePermutation tag p.2 p.1 xs ys h,ih]
+  have hf : (fun p : Kind × Nat => recoverRole tag p.2 p.1 xs) =
+      (fun p : Kind × Nat => recoverRole tag p.2 p.1 ys) := by
+    funext p
+    exact recoverRolePermutation tag p.2 p.1 xs ys h
+  rw [hf]
 
 theorem recoverPermutation (m : Metadata) (tag : Nat) (xs ys : List Binding)
     (h : xs.Perm ys) : recover m tag xs = recover m tag ys := by
