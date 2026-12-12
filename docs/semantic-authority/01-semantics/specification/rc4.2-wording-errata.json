@@ -1,0 +1,133 @@
+{
+  "baseBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "basePath": "docs/semantic-authority/01-semantics/specification/rc4.2-proposed-catalogue.json",
+  "disposition": "Exact proposed wording errata only; current pinned RC4.2 candidate remains unchanged. Apply with all test operations and issue a new candidate pin, then explicitly requalify or justify carry-forward. R508 not resolved by this patch.",
+  "changes": [
+    {
+      "issue": "R507",
+      "path": "/fields/32/meaning",
+      "old": "derived collection interpretation consistent with sort: list, set or map; absent for noncollection sorts",
+      "value": "derived collection interpretation consistent with sort: list, set, bag or map; absent for noncollection sorts"
+    },
+    {
+      "issue": "R506",
+      "path": "/enumerations/124/binding",
+      "old": "PolicyRule.decision",
+      "value": "PolicyRule.decision (declared effect); policyDecision derived evaluation result"
+    },
+    {
+      "issue": "R506",
+      "path": "/enumerations/125/binding",
+      "old": "PolicyRule.decision",
+      "value": "PolicyRule.decision (declared effect); policyDecision derived evaluation result"
+    },
+    {
+      "issue": "R506",
+      "path": "/enumerations/126/binding",
+      "old": "PolicyRule.decision",
+      "value": "policyDecision derived evaluation result only; forbidden in PolicyRule.decision"
+    },
+    {
+      "issue": "R506",
+      "path": "/enumerations/127/binding",
+      "old": "PolicyRule.decision",
+      "value": "policyDecision derived evaluation result only; forbidden in PolicyRule.decision"
+    },
+    {
+      "issue": "R507",
+      "path": "/enumerations/173/binding",
+      "old": "ValueDomain.collection",
+      "value": "ValueDomain.collection, ValueSequence.kind"
+    },
+    {
+      "issue": "R507",
+      "path": "/enumerations/174/binding",
+      "old": "ValueDomain.collection",
+      "value": "ValueDomain.collection, ValueSequence.kind"
+    }
+  ],
+  "patch": [
+    {
+      "op": "test",
+      "path": "/fields/32/meaning",
+      "value": "derived collection interpretation consistent with sort: list, set or map; absent for noncollection sorts"
+    },
+    {
+      "op": "replace",
+      "path": "/fields/32/meaning",
+      "value": "derived collection interpretation consistent with sort: list, set, bag or map; absent for noncollection sorts"
+    },
+    {
+      "op": "test",
+      "path": "/enumerations/124/binding",
+      "value": "PolicyRule.decision"
+    },
+    {
+      "op": "replace",
+      "path": "/enumerations/124/binding",
+      "value": "PolicyRule.decision (declared effect); policyDecision derived evaluation result"
+    },
+    {
+      "op": "test",
+      "path": "/enumerations/125/binding",
+      "value": "PolicyRule.decision"
+    },
+    {
+      "op": "replace",
+      "path": "/enumerations/125/binding",
+      "value": "PolicyRule.decision (declared effect); policyDecision derived evaluation result"
+    },
+    {
+      "op": "test",
+      "path": "/enumerations/126/binding",
+      "value": "PolicyRule.decision"
+    },
+    {
+      "op": "replace",
+      "path": "/enumerations/126/binding",
+      "value": "policyDecision derived evaluation result only; forbidden in PolicyRule.decision"
+    },
+    {
+      "op": "test",
+      "path": "/enumerations/127/binding",
+      "value": "PolicyRule.decision"
+    },
+    {
+      "op": "replace",
+      "path": "/enumerations/127/binding",
+      "value": "policyDecision derived evaluation result only; forbidden in PolicyRule.decision"
+    },
+    {
+      "op": "test",
+      "path": "/enumerations/173/binding",
+      "value": "ValueDomain.collection"
+    },
+    {
+      "op": "replace",
+      "path": "/enumerations/173/binding",
+      "value": "ValueDomain.collection, ValueSequence.kind"
+    },
+    {
+      "op": "test",
+      "path": "/enumerations/174/binding",
+      "value": "ValueDomain.collection"
+    },
+    {
+      "op": "replace",
+      "path": "/enumerations/174/binding",
+      "value": "ValueDomain.collection, ValueSequence.kind"
+    }
+  ],
+  "checks": {
+    "noDeclaredDerivedPolicyEffect": true,
+    "bagIncluded": true,
+    "sequenceKinds": true,
+    "unchangedNormativeContracts": true,
+    "unchangedFieldTypes": true
+  },
+  "evidence": [
+    "E46 policyDerivedEffect and bagWrongCollectionKind UNSAT",
+    "E51 same mutants rejected"
+  ],
+  "scope": "Resolve contradictory register wording for R506/R507. No semantic expansion, no parent warrant or acceptance claimed."
+}
