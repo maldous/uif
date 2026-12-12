@@ -205,9 +205,34 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
                     "writable_author_retained_decision_changed")
             return retained_fence(admission, claim) == (claim.lease.fence, baseline)
 
+        async def verify_bootstrap(worker, path):
+            # Revalidate the existing checkout before delegating to Core.
+            # Never pass a writable claim to the ordinary no-write verifier.
+            task = asyncio.current_task()
+            attempt = owner.running.get(issue.id)
+
+            def same_worker():
+                return (worker is owner and path == admission.workspace
+                        and composition._running.get() is pair and attempt is not None
+                        and owner.running.get(issue.id) is attempt
+                        and owner._tasks.get(issue.id) is task and task is not None
+                        and not task.cancelling() and issue.id in owner.claimed
+                        and issue.id in owner._slot_held
+                        and owner._issue_state_runs.get(issue.id, 1) == 1
+                        and attempt.state_name == "investigate" and attempt.attempt in (None, 0)
+                        and owner.pool is not None and not owner.pool.is_paused(owner.project_name))
+
+            require(same_worker(), "writable_author_bootstrap_owner")
+            observed = await asyncio.to_thread(workspace_recovery_digest, path,
+                                               exclude_native_settlement=True)
+            require(observed == baseline and same_worker(), "writable_author_bootstrap_checkout")
+            live = await asyncio.to_thread(composition.current, issue.id)
+            require(live.lease.fence == claim.lease.fence and live.attempt_id == claim.attempt_id
+                    and same_worker(), "writable_author_bootstrap_claim")
+
         pair = (grant, claim)
         token = composition._running.set(pair)
-        scoped = _bound_writable_author.set((composition, pair, verify_scoped))
+        scoped = _bound_writable_author.set((composition, pair, verify_scoped, verify_bootstrap))
         try:
             yield
         finally:

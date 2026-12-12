@@ -182,6 +182,46 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.remote.acquire.assert_called_once()
         self.remote.transport.request.assert_not_called()
 
+    async def test_bound_author_bootstrap_checks_existing_checkout_task_and_claim(self):
+        from uif.stokowski_cloudflare.native_composition import NativeComposition
+        composition = self.composition
+        composition._recipient_execution = ContextVar("recipient", default=None)
+        composition._review_checkpoint_context = ContextVar("checkpoint", default=None)
+        composition.installation = Mock(return_value={"coordinator_epoch": 4, "assignments": {}})
+        composition.current = NativeComposition.current.__get__(composition)
+        bootstrap = NativeComposition.skip_protected_ordinary_bootstrap.__get__(composition)
+        owner, key = self.owner, self.issue.id
+        owner._tasks, owner._slot_held, owner._issue_state_runs = {}, {key}, {key: 1}
+        self.remote.read_claim.side_effect = (None, self.claim)
+
+        async def worker():
+            self.assertFalse(await bootstrap(owner, self.workspace))
+            for worker, path in ((object(), self.workspace), (owner, self.root)):
+                with self.assertRaisesRegex(Hold, "writable_author_bootstrap_owner"):
+                    await bootstrap(worker, path)
+            with self.assertRaisesRegex(Hold, "writable_author_bootstrap_owner"):
+                await asyncio.create_task(bootstrap(owner, self.workspace))
+            self.remote.read_claim.return_value = None
+            with self.assertRaises(Hold):
+                await bootstrap(owner, self.workspace)
+            self.remote.read_claim.return_value = self.claim
+            (self.workspace / "changed").write_text("unexpected")
+            with self.assertRaisesRegex(Hold, "writable_author_bootstrap_checkout"):
+                await bootstrap(owner, self.workspace)
+
+        with patch(_MODULE + "._placement"):
+            with self.callbacks.bind_author_dispatch(owner, self.issue, self.admission):
+                owner.running[key] = self.attempt
+                owner.claimed.add(key)
+                owner._tasks[key] = asyncio.create_task(worker())
+        self.remote.read_claim.side_effect = None
+        await owner._tasks[key]
+        self.remote.acquire.assert_called_once()
+        # A grant digest without a scoped dispatch still needs the ordinary owner.
+        composition._running.set((self.assignment, self.claim))
+        with self.assertRaisesRegex(Hold, "authority_ordinary_bootstrap_owner"):
+            await bootstrap(owner, self.workspace)
+
     async def test_missing_prologue_record_preserves_original_without_settlement(self):
         self.enter()
         del self.attempt.settlement_record
