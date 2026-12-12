@@ -1,0 +1,56 @@
+name: Semantic authority Lean qualification
+on:
+  push:
+    branches: ['feature/semantic-authority']
+    paths:
+      - '.github/workflows/semantic-authority-lean.yml'
+      - 'docs/semantic-authority/00-program/lean/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  phase0:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/semantic-authority/00-program/lean
+      - name: Install exact official Lean distribution in disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --max-time 300 --output lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          echo '2b7ab1ed8b92d2e6abfaf41344823b510064dbc9c0260cac73eb496ab2dea6eb  lean.tar.zst' | sha256sum --check
+          mkdir lean-toolchain
+          tar --zstd -xf lean.tar.zst -C lean-toolchain --strip-components=1
+          "$RUNNER_TEMP/lean-toolchain/bin/lean" --version
+          "$RUNNER_TEMP/lean-toolchain/bin/lake" --version
+          echo "$RUNNER_TEMP/lean-toolchain/bin" >> "$GITHUB_PATH"
+      - name: Build and audit proofs
+        working-directory: docs/semantic-authority/00-program/lean
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          sha256sum lean-toolchain Smoke.lean Governance.lean lakefile.toml
+          lean -DwarningAsError=true Smoke.lean
+          lake build
+          lean -DwarningAsError=true Governance.lean | tee "$RUNNER_TEMP/lean-governance-axioms.txt"
+          python3 - "$RUNNER_TEMP/lean-governance-axioms.txt" <<'PY'
+          import re, sys
+          lines = open(sys.argv[1]).read()
+          expected = {'pathDecreases','noCircularJustification','noSelfReviewer','completeCoverage','exactEvidenceBinding','unresolvedBlocks','missingRequirementBlocks','composedRoundTrip','composedPredicatePreservation','nonvacuousWitness','changedPinRequiresRequalification'}
+          audited = set()
+          allowed = {'propext', 'Quot.sound', 'Classical.choice'}
+          for line in lines.splitlines():
+              match = re.search(r"'UIF\.Phase0\.([^']+)' (does not depend on any axioms|depends on axioms: \[(.*?)\])", line)
+              if match:
+                  audited.add(match[1])
+                  actual = {x.strip() for x in (match[3] or '').split(',') if x.strip()}
+                  assert actual <= allowed, (match[1], actual - allowed)
+          assert expected <= audited, expected - audited
+          print("Scoped axiom audit: PASS", len(expected))
+          PY
