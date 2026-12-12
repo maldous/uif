@@ -1,5 +1,5 @@
-# Phase 1: Machine schema
+# Phase 2: Machine schema
 
-Define machine-readable schema contracts, canonical encoding and structural validation for the accepted [Phase 0 foundation](../01-semantics/README.md). Phase 0 proof languages and catalogue formats do not prescribe the schema dialect. Implementation has not commenced.
+Define how machines represent and validate the accepted [Phase 1 formal semantics](../01-semantics/README.md), while preserving the meaning required by [Phase 0](../00-program/README.md). This phase delivers machine-readable schema contracts, canonical encoding and structural validation. It does not redefine the semantics or deliver a runtime.
 
-The `02-schemas/` prefix is a stable artifact address, not a phase number. See the [programme register](../00-program/README.md) for the current mapping.
+Implementation has not commenced. The [programme register](../00-program/README.md#programme-phase-definitions) defines the phase boundary.
