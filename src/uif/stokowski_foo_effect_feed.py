@@ -1,0 +1,269 @@
+"""Ordered admission/effect events from the selected Native and probe processes.
+
+The independent feed counts begin events, never caller-reported totals. An
+ordered watermark is sent under the same lock as each begin/end. It covers
+only earlier events on that uninterrupted stream. Failure to observe must
+not retry, deny, or alter a business operation. A failed stream goes silent
+and cannot produce a new watermark for this invocation.
+"""
+from contextlib import contextmanager
+from dataclasses import asdict
+from functools import wraps
+import os
+import socket
+import struct
+import threading
+from time import monotonic_ns
+
+from .handoff_store import Hold, decode, digest, require, wire
+from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals, _read_deadline
+from .stokowski_foo_accounting_owner import INGEST, COUNTERS, COVERAGE
+
+_FRAME = struct.Struct("!cQQ")
+_BEGIN = {b"M": "model_calls", b"W": "live_effects"}
+_stream = None
+
+
+class EventStream:
+    """One stream per process from startup, before any worker can enter."""
+    def __init__(self, connection):
+        require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_SEQPACKET,
+                "effect_stream_socket")
+        self.pid = os.getpid()
+        self.connection = connection
+        self.lock = threading.Lock()
+        self.sequence = 0
+        connection.setblocking(False)
+        self.emit(b"S")
+
+    def emit(self, code):
+        with self.lock:
+            if self.connection is None or self.pid != os.getpid():
+                return False
+            self.sequence += 1
+            try:
+                if self.connection.send(_FRAME.pack(code, self.sequence, monotonic_ns())) == _FRAME.size:
+                    return True
+            except OSError:
+                pass
+            self.connection.close()
+            self.connection = None
+            return False
+
+    def pulse(self):
+        while self.emit(b"T"):
+            threading.Event().wait(0.25)
+
+
+@contextmanager
+def observe_attempt(model=False):
+    """Count a whole admitted operation, including exceptions and cancellation."""
+    stream = _stream
+    if stream is None:
+        yield
+        return
+    code = b"M" if model else b"W"
+    stream.emit(code)
+    try:
+        yield
+    finally:
+        stream.emit(code.lower())
+
+
+def _measured_write(method):
+    @wraps(method)
+    async def measured(*args, **kwargs):
+        with observe_attempt():
+            return await method(*args, **kwargs)
+    return measured
+
+
+def start_reporting(*, path, feed, feed_uid, tracker=None):
+    """Called once by the pinned launcher. The probe has no tracker client."""
+    global _stream
+    require(_stream is None, "effect_stream_duplicate")
+    if tracker is not None:
+        methods = ("post_comment", "upload_file", "create_label", "add_label", "update_issue_state")
+        require(all(callable(getattr(tracker, name, None)) for name in methods),
+                "effect_stream_tracker")
+    selected = feed()
+    conn = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    try:
+        conn.settimeout(3)
+        conn.connect(str(path))
+        _peer_equals(conn, feed_uid, selected.pid)
+        require(feed() == selected, "effect_stream_changed")
+        stream = EventStream(conn)
+        require(stream.connection is not None, "effect_stream_unavailable")
+    except BaseException:
+        conn.close()
+        raise
+    if tracker is not None:
+        for name in methods:
+            setattr(tracker, name, _measured_write(getattr(tracker, name)))
+    _stream = stream
+    threading.Thread(target=stream.pulse, name="foo-effect-watermark", daemon=True).start()
+
+
+class EventReader:
+    """Authenticate one live incarnation. Never accept a resume halfway through."""
+    def __init__(self, connection, *, subject, identity, uid):
+        require(subject in ("native", "probe") and connection.family == socket.AF_UNIX
+                and connection.type == socket.SOCK_SEQPACKET, "effect_reader_subject")
+        self.subject = subject
+        self.identity = identity
+        self.selected = identity()
+        _peer_equals(connection, uid, self.selected.pid)
+        self.connection = connection
+        self.frame = self.sequence = self.through = self.start = self.time = 0
+        self.totals = dict.fromkeys(COUNTERS, 0)
+        self.invalid = False
+
+    def read(self):
+        require(not self.invalid, "effect_reader_closed")
+        self.invalid = True
+        while True:
+            raw = self.connection.recv(_FRAME.size + 1)
+            require(len(raw) == _FRAME.size, "effect_reader_disconnected")
+            code, index, when = _FRAME.unpack(raw)
+            require(index == self.frame + 1 and self.time <= when <= monotonic_ns()
+                    and (self.frame == 0) == (code == b"S"), "effect_reader_gap")
+            self.time, self.frame = when, index
+            if code == b"S":
+                self.start = self.through = when
+            elif code == b"T":
+                require(self.identity() == self.selected, "effect_reader_restarted")
+                self.sequence += 1
+                packet = dict(schema=INGEST, subject=self.subject, selected=asdict(self.selected),
+                    coverage=list(COVERAGE), coverage_start_ns=self.start, from_ns=self.through,
+                    through_ns=when, sequence=self.sequence, lost_events=0, **self.totals)
+                self.through = when
+                self.invalid = False
+                return packet
+            else:
+                name = _BEGIN.get(code.upper())
+                require(name is not None, "effect_reader_code")
+                pending = "pending_" + name
+                if code in _BEGIN:
+                    self.totals[name] += 1
+                    self.totals[pending] += 1
+                else:
+                    require(self.totals[pending] > 0, "effect_reader_unmatched_end")
+                    self.totals[pending] -= 1
+
+
+def forward_one(reader, *, endpoint, owner, stopped):
+    """Forward measured watermarks only. An unacknowledged ingest ends coverage."""
+    selected = owner()
+    packet = reader.read()
+    if stopped.is_set():
+        return
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(4)
+        conn.connect(str(endpoint.path))
+        _peer_equals(conn, endpoint.uid, selected.pid)
+        require(owner() == selected, "effect_reader_accounting_changed")
+        conn.sendall(wire(packet))
+        conn.shutdown(socket.SHUT_WR)
+        reply = _read_deadline(conn, 4, limit=1024)
+        require(decode(reply, limit=1024) == {"schema": INGEST, "request_sha256": digest(packet)}
+                and owner() == selected, "effect_reader_ingest_unknown")
+
+
+def read_stream_profile(reference):
+    from pathlib import Path
+    from .effect_authority import pinned_sha
+    from .stokowski_cloudflare.remote_authority import protected_record
+    require(type(reference) is dict and set(reference) == {"path", "sha256"},
+            "effect_stream_reference")
+    path = Path(reference["path"])
+    require(path.is_absolute() and ".." not in path.parts, "effect_stream_path")
+    row = protected_record(path)
+    require(type(row) is dict and digest(row) == pinned_sha(reference["sha256"])
+            and set(row) == {"schema", "feed", "accounting", "ingest", "socket", "probe",
+                             "native", "tracker_sha256"}
+            and row["schema"] == "uif.foo-effect-stream/1", "effect_stream_profile")
+    for role in ("feed", "accounting", "probe", "native"):
+        value = row[role]
+        require(type(value) is dict and set(value) == {"unit", "uid"}
+                and type(value["uid"]) is int and value["uid"] >= 0, "effect_stream_role")
+    require(len({row[k]["unit"] for k in ("feed","accounting","native","probe")}) == 4
+            and row["socket"] != row["ingest"] and pinned_sha(row["tracker_sha256"]),
+            "effect_stream_independence")
+    for name in ("socket", "ingest"):
+        key = Path(row[name])
+        require(key.is_absolute() and key != Path("/") and ".." not in key.parts,
+                "effect_stream_path")
+    return row
+
+
+def start_enrolled_reporting(reference, role, unit):
+    from hashlib import sha256
+    from pathlib import Path
+    from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+    row = read_stream_profile(reference)
+    require(role in ("native", "probe") and row[role] == {"unit":unit, "uid":os.geteuid()},
+            "effect_stream_binding")
+    tracker = None
+    if role == "native":
+        from stokowski import linear
+        require(sha256(Path(linear.__file__).read_bytes()).hexdigest() == row["tracker_sha256"],
+                "effect_stream_tracker_pin")
+        tracker = linear.LinearClient
+    start_reporting(path=row["socket"], feed=bind_control_systemd_identity(row["feed"]["unit"]),
+                    feed_uid=row["feed"]["uid"], tracker=tracker)
+
+
+def serve_feed(reference, listener, stopped):
+    """The enrolled feed creates its own listener so both peers can verify PIDs."""
+    from pathlib import Path
+    from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+    from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+    row = read_stream_profile(reference)
+    identities = {role:bind_control_systemd_identity(row[role]["unit"])
+                  for role in ("native", "probe", "feed", "accounting")}
+    require(listener.family == socket.AF_UNIX and listener.type == socket.SOCK_SEQPACKET
+            and listener.getsockname() == row["socket"]
+            and listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
+            and row["feed"]["uid"] == os.geteuid() and identities["feed"]().pid == os.getpid(),
+            "effect_stream_listener")
+    endpoint = OwnerEndpoint(Path(row["ingest"]), row["accounting"]["uid"])
+    listener.settimeout(0.5)
+    streams = {}
+    # Enroll both streams for this measurement epoch. Losing either one
+    # terminates the epoch. Never adopt another peer under a previous identity.
+    try:
+        while len(streams) < 2 and not stopped.is_set():
+            try:
+                conn, _ = listener.accept()
+            except TimeoutError:
+                continue
+            try:
+                pid, uid, _ = struct.unpack("iII", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                subject = next((role for role in ("native", "probe") if role not in streams
+                    and uid == row[role]["uid"] and pid == identities[role]().pid), None)
+                require(subject is not None, "effect_stream_peer")
+                conn.settimeout(4)
+                streams[subject] = EventReader(conn, subject=subject, identity=identities[subject], uid=uid)
+            except BaseException:
+                conn.close()
+                raise
+        if stopped.is_set():
+            return
+        def accounting():
+            require(read_stream_profile(reference) == row and identities["feed"]().pid == os.getpid(),
+                    "effect_stream_enrollment_changed")
+            return identities["accounting"]()
+        while not stopped.is_set():
+            for reader in streams.values():
+                if stopped.is_set():
+                    return
+                try:
+                    forward_one(reader, endpoint=endpoint, owner=accounting, stopped=stopped)
+                except (Hold, OSError):
+                    if not stopped.is_set():
+                        raise
+                    return
+    finally:
+        for reader in streams.values():
+            reader.connection.close()

@@ -20,6 +20,7 @@ class FooPublicationOnlyPorts:
     observe_completion: Callable
     attest_completion: Callable
     notify_release: Callable
+    submit_install_notice: Callable | None = None
 
 
 def install_foo_publication_only_mode(orchestrator, publication, ports):
@@ -38,16 +39,20 @@ def install_foo_publication_only_mode(orchestrator, publication, ports):
 
     install_foo_publication_settlement(orchestrator, publication, composition=ports.composition,
         journal=ports.journal, observe_completion=ports.observe_completion,
-        attest_completion=ports.attest_completion, notify_release=ports.notify_release)
+        attest_completion=ports.attest_completion, notify_release=ports.notify_release,
+        submit_install_notice=ports.submit_install_notice)
     orchestrator._is_eligible = eligible
 
 
 def install_foo_publication_settlement(orchestrator, publication, *, composition, journal,
-                                       observe_completion, attest_completion, notify_release):
+                                       observe_completion, attest_completion, notify_release,
+                                       submit_install_notice=None):
     """Use the enrolled Control attester and existing Native authority release."""
     require(type(journal) is FooPublicationCompletionJournal
             and all(callable(port) for port in (observe_completion, attest_completion, notify_release)),
             "foo_publication_settlement_binding")
+    require(submit_install_notice is None or callable(submit_install_notice),
+            "foo_publication_install_notice_binding")
     previous = orchestrator._resume_settlement
     remote = composition.remote
 
@@ -108,6 +113,9 @@ def install_foo_publication_settlement(orchestrator, publication, *, composition
                 pair = await asyncio.to_thread(current_verified_delivery, composition, issue.id)
                 require(pair is not None, "foo_publication_settlement_missing_claim")
                 proof = replace(pair[0], claim=pair[1])
+                if submit_install_notice is not None:
+                    await submit_install_notice(hint, proof)
+                    assert_attempt()
                 capture = await observe_completion(hint, proof)
                 assert_attempt()
                 validate_publication_completion(capture, proof)

@@ -76,7 +76,7 @@ def bind_standing_source_publisher(*, project, authority, source_root, journal_r
 
     def observe(operation):
         operation = pinned_sha(operation)
-        with owner_lock():
+        with owner_lock() as fd:
             intent = private_original(operation + ".publish-intent")
             if intent is None:
                 return None
@@ -85,6 +85,7 @@ def bind_standing_source_publisher(*, project, authority, source_root, journal_r
             if receipt is None:
                 if protected_record(selected) != expected:
                     return None
+                os.fsync(fd)
                 return complete(operation, expected)
             require(receipt == expected, "standing_source_publication_original")
             return complete(operation, receipt)
@@ -101,12 +102,19 @@ def bind_standing_source_publisher(*, project, authority, source_root, journal_r
             expected = pinned_sha(expected_predecessor)
             intent = {"record": record, "previous_sha256": expected}
             observed = private_original(operation + ".publish-intent")
+            published = private_original(operation + ".published")
+            if published is not None:
+                require(observed == intent and published == record,
+                        "standing_source_publication_original")
+                return complete(operation, published)
             if observed is not None:
                 require(observed == intent, "standing_source_publication_original")
                 if previous == record:
+                    os.fsync(fd)
                     return complete(operation, record)
-                # A retained ambiguous send does not rewrite the pointer.
-                return None
+                # The selected pointer is our only effect. An unchanged exact
+                # predecessor and absent receipt under the sole writer's lock
+                # prove this original has not replaced it.
             require(digest(previous) == expected and verify_current(approved) is True
                     and protected_record(selected) == previous, "standing_source_publisher_changed")
             previous_info = os.stat(selected.name, dir_fd=fd, follow_symlinks=False)

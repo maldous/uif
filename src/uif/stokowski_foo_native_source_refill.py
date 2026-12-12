@@ -72,6 +72,6 @@ def bind_foo_native_source_refill(*, config, composition, profile_path, profile_
             return False
 
     def request_refill():
-        eligible_owner()._uif_request_refill()
+        return eligible_owner()._uif_request_refill() is True
 
     return FooNativeSourceRefill(unit, observe, refresh, select_current, can_refill, request_refill)

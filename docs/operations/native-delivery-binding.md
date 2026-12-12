@@ -503,3 +503,124 @@ and the saved candidate checkout before restoring continuation. This read
 does not acquire a claim, run Author again, or publish a provisioning record.
 A mismatching or missing original remains held. The separate legacy
 provisioning route still applies to work without a verified writable decision.
+
+### Qualification components for normal Publish owners
+
+The normal installer handoff, restarted-Native readback, independent probe,
+and plan-ready replay are separate bindings. Source presence does not enroll
+an owner or select the binding in a running unit.
+
+- The installer owner consumes the authorized exact merge and its registered
+  Publish continuation. It pins the approved selector bytes as well as the
+  release, launcher and entry point. It retains intent before activation and reconciles
+  the same operation after an uncertain response. Only an authenticated, exact
+  activation original can support completing a lost activation reply. Without
+  that original, a matching running service never permits replay or rollback.
+  A restarted Native can
+  read and verify the exact retained checkpoint, Control request and receipt,
+  and still-current Publish claim. The installer readback verifies the
+  enrolled Native and installer process identities; it does not rehydrate a
+  claim, admit work, or run Publish. The installer supplies the existing
+  authenticated restoration path and verified installation inputs.
+- The independent probe reads the exact enrolled install original, actual
+  selected invocation, installed revision, current claim and bounded health
+  observations. Its observer must prove the absence of model calls and live
+  effects rather than infer that from a healthy process. The enrolled probe
+  writes the backing health record and probe original under separate
+  create-only custody. The final deployment readback consumes those originals;
+  it is not used to manufacture the first probe verdict.
+- The enrolled plan metadata owner can retain a plan-ready notice only once
+  both source-bound heads are visible and their release/source originals match.
+  Replay is a separate Native path. Its durable acknowledgement means the
+  existing scheduler actually queued or coalesced a scan, not that it picked
+  up an issue. No notice, probe or replay path changes the meaning of the
+  original claim release or updates Linear Done.
+
+### Expired first-plan retirement on paused Foo
+
+This is a subject-specific maintenance operation. Keep every project paused.
+The existing authority owner must enroll the receiver and its engine for
+each edition separately. Preserve the selected edition's settlement, recovery
+and provider behavior. Recompute its own release pins against the final
+reviewed members. A standby must remain a standby. Preserve the previous
+member inventory and rollback originals through the coordinated release.
+
+The Native, Control, Publisher, SOURCE and two local Authority services
+share one root-owned, single-link, mode 0440 regular file. Its group must
+permit all participating identities to read it. Verify directory traversal
+and file access as those identities before selecting the release. Set
+`UIF_FOO_RETIREMENT_FENCE` and `UIF_FOO_RETIREMENT_FENCE_SHA256` together.
+The pin covers canonical JSON with schema `uif.foo-retirement-fence/1`,
+`installation_sha256` and `release_sha256`. Never replace the inode while
+any participant is enrolled. Without enrollment, legacy execution has no
+retirement capability.
+
+Bind SOURCE to the metadata owner and pass `--retirement-enrollment` and
+`--retirement-enrollment-sha256`. The protected
+`uif.foo-retirement-enrollment/1` record binds the installation, release,
+fence, Native and Control host material, both databases and socket roots,
+units, reviewed file closures and clearance directory. Verify the complete
+import closures and byte-verified startup before approving process identities.
+An on-disk digest alone cannot establish what an existing process imported.
+
+Build the detached Control and Publisher payloads with
+`tools/delivery/render_foo_retirement_control.py` and
+`tools/delivery/render_foo_retirement_publisher.py`. Keep the selected
+predecessor inventory and the independently reviewed successor pins with
+the coordinated release. Preserve the separate Custody installation.
+
+Use `tools/delivery/render_foo_retirement_enrollment.py` with the protected
+configuration, profile, metadata and enrollment plan and their independent
+SHA-256 pins. The renderer emits the fence record, environment, enrollment
+and SOURCE arguments. After protected staging, use the same inputs with
+`--check` to verify the files and the two Authority peer bindings. Each
+role may bind up to 512 members and 32 MiB total. The 1 MiB record limit
+applies only to the enrollment and its plan. Verify the live invocations
+separately after selection.
+
+Keep SOURCE restricted to Unix sockets. On each check Native authenticates
+the enrolled SOURCE process on its workspace-read socket, checks its own
+loopback dashboard and returns only the digest bound to that request.
+SOURCE authenticates the Native PID and UID and compares the digest to
+the independent clearance. This read must work during exclusive retirement.
+
+Use `tools/delivery/observe_foo_retirement_clearance.py` from the independent
+owner context. Supply pinned configuration, profile, metadata and enrollment,
+the current issue UUID, scope digest and rotation digest. The observer
+reads the dashboard directly and compares two observations under a shared
+lock. Its evidence cannot authorize retirement. For a scope change, stage
+the separately approved current pair in the ordinary inboxes. Reserve
+the importer's staged rotation option for same-scope conflicts.
+
+The independent owner retains one `clearance-<subject digest>.json` under
+that directory. The `uif.foo-retirement-clearance/1` record binds the exact
+rotation, enrollment, issue identifier, six service invocations and argument
+digests, paused holdings and reviewed custody inventory. Resolve every
+opaque historical journal and source bundle as unrelated before accepting
+its inventory pin. The clearance cannot supply a missing plan, stage,
+rotation, workspace grant or standing-source approval.
+
+SOURCE preflights the participants and repeats the proof under exclusive
+lock before durable changes. An existing shared holder defers retirement.
+Both stores include committed WAL state. Any matching claim, generation,
+grant, attempt, effect or normal delivery holds the subject even after an
+ambiguous external response. Ordinary Review and publication require these
+durable antecedents. The separate assignment writer requires the protected
+grant and placed workspace. A route without those prerequisites requires
+independent exclusion before it can join this release.
+
+On a lost reply, retain the two exact head archives and re-read the same
+rotation. Resume missing steps only within its validity window. If the
+window expires part way through retirement, preserve both archives, current
+heads and all approvals for owner reconciliation. Never advance the clock
+or issue a replacement on behalf of an approver. Receipt of the guarded
+rotation allows the existing paired adoption path to run. Keep project
+resume, first-source selection and release-driven refill under their own
+existing controls.
+
+For the separate preparation owner, run
+`tools/delivery/qualify_foo_preparation_service.py` against the approved
+private plan, exact detached unit and enrolled installer configuration and
+profile before installation. It verifies shared peers and separate roots.
+The release owner still controls invocation, reviewed production inputs,
+installation and independent probe originals.

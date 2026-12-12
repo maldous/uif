@@ -10,9 +10,10 @@ from .stokowski_cloudflare import ordinary_control_approved_plan_transport as ap
 from .stokowski_control_writable_provision import ReviewedWritableControlPlan
 from .stokowski_cloudflare.ordinary_control_launch import ControlLaunchBinding
 from .stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial
-from .stokowski_cloudflare.ordinary_owner_transport import _ADMISSION, _hint, _read_deadline
+from .stokowski_cloudflare.ordinary_owner_transport import _ADMISSION, _COMPLETION, _hint, _read_deadline
 from .stokowski_foo_admission_publication_transport import SCHEMA as PUBLICATION_SCHEMA
 from .stokowski_foo_normal_owner_package import FooControlIntakePorts, bind_foo_normal_control_publisher_ingress
+from .stokowski_foo_retirement_fence import shared_retirement_fence
 from .stokowski_normal_delivery_transport import SCHEMA as CONTINUATION_SCHEMA, bind_control_normal_delivery_ingress
 
 from .stokowski_foo_normal_terminal_transport import (
@@ -79,12 +80,15 @@ def mount_foo_normal_control_completion(*, binding, material, site, control, tim
             schema = packet.get("schema")
             if uid == 0:
                 require(schema == PUBLICATION_SCHEMA, "foo_normal_completion_publisher_scope")
-                return publication(_ReadOnceConnection(connection, raw))
+                with shared_retirement_fence():
+                    return publication(_ReadOnceConnection(connection, raw))
             require(schema != PUBLICATION_SCHEMA, "foo_normal_completion_native_scope")
             if schema == CONTINUATION_SCHEMA:
-                return continuation(_ReadOnceConnection(connection, raw))
+                with shared_retirement_fence():
+                    return continuation(_ReadOnceConnection(connection, raw))
             if terminal is not None and schema == (PUBLICATION_ATTEST_SCHEMA if publication_only else TERMINAL_SCHEMA):
-                return terminal(connection, raw, packet)
+                with shared_retirement_fence():
+                    return terminal(connection, raw, packet)
             require(schema not in (PUBLICATION_ATTEST_SCHEMA, TERMINAL_SCHEMA),
                     "foo_normal_completion_unselected_attestation")
             if schema == approved_plan._SCHEMA:
@@ -95,8 +99,10 @@ def mount_foo_normal_control_completion(*, binding, material, site, control, tim
                 hint = _hint(wire(packet['hint']), _ADMISSION, release)
                 require(raw == approved_plan._request(release, hint), 'foo_normal_approved_plan_request')
                 if hint.project == 'UIF':
-                    plan = site['read_writable_plan'](hint)
-                    if plan is not None:
+                    with shared_retirement_fence():
+                        plan = site['read_writable_plan'](hint)
+                        if plan is None:
+                            return binding.completion_ingress(_ReadOnceConnection(connection, raw))
                         require(type(plan) is ReviewedWritableControlPlan,
                                 'foo_normal_approved_plan_type')
                         checkout = plan.checkout
@@ -111,6 +117,10 @@ def mount_foo_normal_control_completion(*, binding, material, site, control, tim
                                 'foo_normal_approved_plan_entry')
                         connection.sendall(approved_plan._reply(raw, result))
                         return
+            if packet.get('kind') == _COMPLETION and _hint(
+                    raw, _COMPLETION, material.release_binding_sha256).project == 'UIF':
+                with shared_retirement_fence():
+                    return binding.completion_ingress(_ReadOnceConnection(connection, raw))
             return binding.completion_ingress(_ReadOnceConnection(connection, raw))
 
     return replace(binding, completion_ingress=serve)

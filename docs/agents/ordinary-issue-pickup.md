@@ -95,8 +95,8 @@ Read the effective systemd launcher, workflow and ledger for the running
 service. Join the Linear issue UUID, native run, saved result, independent
 review and original publication intent. Verify the exact candidate and base
 at GitHub. Count the report, intent and settlement against their original
-identities before considering a retry. A published source issue reaches Done
-only after native readback of the protected PR and its integration.
+identities before considering a retry. Use the completion mode selected for that original.
+The historical Done workflow applies only to originals formed under it.
 
 The 3 December 2026 Foo selection runs a single native Stokowski scheduler
 with Linear intake. UIF and OffMenu are enabled. ANQR, CircularQuay, CIX and
@@ -104,6 +104,54 @@ Cloud remain paused. The native pool has a shared cap of 64, and Codex uses
 the included ChatGPT entitlement. The protected authority, hosted runner and
 recovery records below describe predecessor releases. Keep those originals
 available for reconciliation. [Foo cutover receipt](https://windmill.aldous.info/run/01a238c0-e3b4-ccf5-c48e-f1a77129ac4f?workspace=foo)
+
+### Extracting Foo recovery evidence
+
+Extract the minimum facts needed to resume the same operation. Record the
+owner, observation time, operation ID, exact revision or digest and usable
+protected locator for each fact. Keep credentials, private payloads and
+machine state on Foo. When transferring source, compare the scoped diff
+and tree against the reviewed repository base. Keep rollback bytes separate.
+
+1. **Identify the running selection.** Read the effective systemd unit,
+   PID and invocation, launcher, selected workflow, manifest and loaded file
+   hashes. Check the predecessor and rollback preimages. A selector can
+   predate an overlay. Follow the [installer handoff](../windmill/foo-installer-workflow.md)
+   to the owning operation even if the service catalogue has no entry.
+2. **Recover current scope.** Re-read Linear UUID, eligibility, dependencies,
+   repository, allowed paths and Core publication scope against freshly
+   fetched `develop`. Read project and claim by UUID from the selected Unix
+   authority and reconcile retained attempts with their original authority.
+   Distinguish an authoritative absent result from an inaccessible reader or
+   an unknown outcome. Only an absent operation can be newly provisioned.
+3. **Trace the approved plan.** Follow the previous operator decision and
+   renewal record to the metadata owner. Compare both retained and staged
+   heads, source pin, scope, base and expiry. Under an existing bootstrap
+   assignment, exercise only its explicit scope. Use
+   `bind_native_publisher_source_client` for authenticated source and
+   `bind_foo_approved_plan_inbox` for the exact approved stage. Verify the
+   writable grant and Native adoption separately. Source refresh, expired
+   approval and a staged proposal each leave adoption unproven.
+4. **Recover the original installation.** Join the independent Review and
+   exact canonical merge to the selector, current Publish claim, seal and
+   saved checkpoint. For the dynamic helper, trace
+   `FooReleaseOwner.read_release_original` across intent, stop, file, start
+   and terminal records for one operation. Verify authenticated restoration
+   and readback of that attempt in the selected invocation. If a reply is
+   lost, reconcile those records without repeating install or Publish.
+5. **Find the probe's measurement source.** Trace
+   `bind_foo_accounted_read_trace` through `FooAccountingOwner.ingest` to
+   the independently enrolled producer. Identify where it observes every
+   model admission and attempted external write, including failed attempts.
+   Verify continuous before/after coverage of both Native and probe processes
+   for the exact install original, revision and invocation. Check zero deltas,
+   no pending work and no lost events. Missing coverage means unknown.
+   Health, quota balances and an empty receipt directory cannot prove zero.
+6. **Verify completion and refill.** For [publication-only delivery](../operations/native-delivery-binding.md#publication-based-completion-linear-done-tracked-separately),
+   retain the attested scope, verify the original release through
+   `bind_publication_release_observer` and read the next distinct eligible
+   issue's actual execution start on the new base. A scan request alone
+   proves no pickup. Leave Linear Done separate and preserve older originals.
 
 ### CARE record for UIF-1361 run 1
 

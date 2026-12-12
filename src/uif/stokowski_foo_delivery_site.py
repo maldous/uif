@@ -51,6 +51,7 @@ class FooGitPublisher:
     execution: GitHubPublisherExecutionBinding
     requirements: UIFCheckRequirementsSource
     transfer_custody: Callable
+    publish_fence: object | None = None
 
 
 @dataclass(frozen=True)
@@ -138,6 +139,16 @@ def bind_foo_git_publisher(publication, port):
     publish = build_native_uif_github_publisher(
         port.execution, port.requirements, port.transfer_custody,
     )
+
+    if port.publish_fence is not None:
+        from .stokowski_foo_publish_fence import PublishFence
+        if type(port.publish_fence) is not PublishFence:
+            raise ValueError("Invalid enrolled Publish fence")
+        protected_send = publish
+
+        async def publish(request):
+            with port.publish_fence.sending(request.binding):
+                return await protected_send(request)
 
     async def reserve(stage, choice, review=None):
         if (not _selected(stage, choice, route) or stage.role != "publish"

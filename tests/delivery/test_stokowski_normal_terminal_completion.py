@@ -127,7 +127,7 @@ class RefillReleaseObservationTests(unittest.IsolatedAsyncioTestCase):
    read_retained=AsyncMock(return_value=(capture, proof)),
    observe_refresh=AsyncMock(side_effect=journal.get), refresh_source=refresh,
    select_standing_source=observe_source, can_refill=lambda: True,
-   request_refill=lambda: actions.append("wake existing scanner"), subscribe_release=callbacks.append)
+   request_refill=lambda: actions.append("wake existing scanner") or True, subscribe_release=callbacks.append)
   mount = prepare_foo_release_refill(ports, project="UIF", repository="maldous/uif")
   self.assertEqual(callbacks, [])
   mount()

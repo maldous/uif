@@ -74,7 +74,7 @@ class FooDeliverySiteTests(unittest.IsolatedAsyncioTestCase):
             remote=SimpleNamespace(historical_release_request=Mock(), observe_release_in_realm=Mock()),
             read_retained=AsyncMock(return_value=None), observe_refresh=AsyncMock(),
             refresh_source=AsyncMock(), select_standing_source=AsyncMock(), can_refill=lambda: True,
-            request_refill=Mock(), subscribe_release=callbacks.append,
+            request_refill=Mock(return_value=True), subscribe_release=callbacks.append,
         )
         base = replace(self.base, native_managed_projects=frozenset({"UIF"}),
                        native_stage_policies={"publish": NativeStagePolicy("publish")})

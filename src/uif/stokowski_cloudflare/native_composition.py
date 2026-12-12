@@ -36,6 +36,7 @@ from ..codex_metadata_bridge import CodexMetadataBinding, describe_codex_metadat
 from ..provider_discovery import Adapter, MetadataAdapter, NormalProviderDiscovery
 from ..provider_candidates import join_candidate_diagnostics
 from ..provider_pool import PoolRequest, ProviderRoute, RouteAvailability
+from ..stokowski_foo_retirement_fence import shared_retirement_fence
 from .account_admission import (LIMIT_MILLINEURONS, MAX_EVIDENCE_AGE, FreeRoute,
                                 allows_request, current_usage_evidence)
 from .budget import BudgetRefused
@@ -551,11 +552,13 @@ class NativeComposition:
 
     def install_normal_delivery(self, owner, issue, attempt, proof):
         from ..stokowski_normal_delivery_native import install
-        return install(self, owner, issue, attempt, proof)
+        # The Control read can run before retirement. Revalidate and install
+        # the original only after taking exclusion in the actual writer.
+        with shared_retirement_fence():
+            return install(self, owner, issue, attempt, proof)
 
     def restore_normal_delivery(self, owner, issue, proof):
-        from ..stokowski_normal_delivery_native import install
-        return install(self, owner, issue, None, proof)
+        return self.install_normal_delivery(owner, issue, None, proof)
 
     def install_normal_delivery_retained_workspace(self, observe):
         """Attach the selected Native site's read-only same-original placement."""
@@ -572,6 +575,21 @@ class NativeComposition:
                 'normal_delivery_release_event_binding')
         self._foo_release_events = events
         return events.subscribe
+
+    def install_normal_plan_ready_replay(self, project, selected, released_source, outbox, journal):
+        """Optional sibling to existing release reconciliation; never auto-mount."""
+        from ..stokowski_foo_plan_ready import ReadyWake
+        from ..stokowski_foo_plan_ready_native import EnrolledReplayBridge
+        from ..stokowski_foo_plan_ready_outbox import PlanReadyReplay
+
+        require(getattr(self, '_foo_plan_ready_replay', None) is None,
+                'normal_plan_ready_binding')
+        bridge = EnrolledReplayBridge(self, project, None)
+        bridge.replay = PlanReadyReplay(outbox, ReadyWake(
+            selected, released_source, bridge.can_wake, bridge.request_wake, journal,
+        ))
+        self._foo_plan_ready_replay = bridge
+        return bridge
 
     def install_normal_delivery_reader(self, reader):
         require(callable(reader) and not asyncio.iscoroutinefunction(reader)
@@ -601,8 +619,12 @@ class NativeComposition:
             return False
 
         async def restore():
+            from ..stokowski_normal_candidate_checkpoint import _joined_read
+
             try:
-                proof = await asyncio.to_thread(reader, owner, issue, scope_sha256)
+                # A canceled await cannot clear pending custody while the
+                # synchronous reader can still install its original.
+                proof = await _joined_read(lambda: reader(owner, issue, scope_sha256))
                 require(proof is not None and self.normal_delivery_proof(issue.id) == proof,
                         'normal_delivery_restore_unconfirmed')
                 wake = getattr(owner, '_uif_request_refill', None)
@@ -615,7 +637,11 @@ class NativeComposition:
             finally:
                 self._normal_delivery_restore_tasks.pop(key, None)
 
-        self._normal_delivery_restore_tasks[key] = loop.create_task(restore())
+        try:
+            with shared_retirement_fence():
+                self._normal_delivery_restore_tasks[key] = loop.create_task(restore())
+        except (Hold, OSError):
+            return False
         return True
 
     def normal_delivery_proof(self, issue_id):
@@ -2243,6 +2269,12 @@ class NativeComposition:
                 await events.reconcile(native_owner)
             except (OSError, Hold):
                 logger.warning('Native retained release notifications unavailable')
+        plan_ready = getattr(self, '_foo_plan_ready_replay', None)
+        if plan_ready is not None:
+            try:
+                await plan_ready.reconcile(native_owner)
+            except (OSError, Hold):
+                logger.warning('Native plan-ready notifications unavailable')
         if getattr(self, '_source_free_terminal', None) is not None:
             try:
                 await self._source_free_terminal.reconcile(native_owner)

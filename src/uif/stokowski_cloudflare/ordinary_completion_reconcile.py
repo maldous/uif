@@ -1,9 +1,11 @@
 """Observe retained native completion notices from the existing Control lifecycle."""
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..effect_authority import ClaimFence
 from ..handoff_store import Hold, digest, require
+from ..stokowski_foo_retirement_fence import shared_retirement_fence
 from .native_composition import OrdinaryCompletionSignal, _handoff_directory, _retained_handoff_bytes
 from .ordinary_completion_caller import _LIMIT, _NAME
 from .ordinary_owner_dispatch import (
@@ -106,7 +108,9 @@ def bind_completion_reconciliation(*, root, transport, control_identity,
         outcomes = []
         for signal in signals:
             try:
-                outcomes.append(process(signal))
+                is_uif = type(signal) is OrdinaryCompletionSignal and signal.project == 'UIF'
+                with shared_retirement_fence() if is_uif else nullcontext():
+                    outcomes.append(process(signal))
             except (Hold, OSError):
                 outcomes.append(CompletionReconcileOutcome(signal, 'held'))
         return tuple(outcomes)

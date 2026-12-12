@@ -9,6 +9,7 @@ from time import time
 from ..effect_authority import AuthorityIdentity, pinned_sha
 from ..handoff_store import decode, digest, require, wire
 from ..quota_handoff import TOKEN
+from ..stokowski_foo_retirement_fence import shared_retirement_fence
 from .native_composition import _retain_handoff_original
 
 
@@ -248,7 +249,8 @@ def bind_assess_control_wake_ingress(*, release_sha256, process, native_pid=None
                         'kind', 'release_sha256', 'attempt_id', 'claim_request_id'
                     } and body == _wake_packet(release, value['attempt_id'], value['claim_request_id']),
                     'assess_wake_shape')
-            process(value['attempt_id'], value['claim_request_id'])
+            with shared_retirement_fence():
+                process(value['attempt_id'], value['claim_request_id'])
     return serve
 
 

@@ -550,6 +550,15 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
     @wraps(native_run)
     async def run(runner_type, claude_cfg, hooks_cfg, prompt, workspace_path, issue,
                   attempt, on_event=None, on_pid=None, env=None):
+        from .stokowski_foo_effect_feed import observe_attempt
+        policy = policies.get(attempt.state_name) if policies is not None else None
+        role = policy.role if policy is not None else ROLES.get(attempt.state_name)
+        with observe_attempt(model=role != "publish"):
+            return await measured_run(runner_type, claude_cfg, hooks_cfg, prompt, workspace_path,
+                                      issue, attempt, on_event, on_pid, env)
+
+    async def measured_run(runner_type, claude_cfg, hooks_cfg, prompt, workspace_path, issue,
+                  attempt, on_event=None, on_pid=None, env=None):
         invocation_context = active.get()
         if (invocation_context is not None and managed_projects is not None
                 and invocation_context[0].project_name not in managed_projects):

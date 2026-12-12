@@ -3,15 +3,30 @@ import { createInterface } from 'node:readline';
 import { Authority } from './authority.mjs';
 import { normalDeliveryScope, reserveNormalDeliveryOriginal } from './normal-delivery.mjs';
 import { Refusal, json } from './protocol.mjs';
-import { readFileSync } from 'node:fs';
+import { fstatSync, readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { canonical } from './protocol.mjs';
+import { canonical, digest } from './protocol.mjs';
 import { bindLocalLinear } from './local-linear-binding.mjs';
 process.umask(0o077);
-const [dbPath, configPath] = process.argv.slice(2);
+const [dbPath, configPath, retirementFD, retirementInstallation] = process.argv.slice(2);
 const {configuration, trust, local_effects, normal_delivery} = JSON.parse(readFileSync(configPath,'utf8'));
+const retirementPath = process.env.UIF_FOO_RETIREMENT_FENCE;
+const retirementSHA = process.env.UIF_FOO_RETIREMENT_FENCE_SHA256;
+const retirementEnrolled = [retirementPath, retirementSHA, retirementFD, retirementInstallation]
+  .some(value => value !== undefined);
+if (retirementEnrolled) {
+  if (!retirementPath || !/^[a-f0-9]{64}$/.test(retirementSHA) || !/^[1-9][0-9]*$/.test(retirementFD) ||
+      Number(retirementFD) < 3 || retirementInstallation !== await digest({ configuration, trust: trust ?? null }))
+    throw new Error('retirement fence engine enrollment');
+  // Keep the inherited descriptor open so the receiver's death cannot
+  // release its in-flight shared flock before the engine finishes or exits.
+  const held = fstatSync(Number(retirementFD), { bigint: true });
+  const enrolled = statSync(retirementPath, { bigint: true });
+  if (!held.isFile() || held.dev !== enrolled.dev || held.ino !== enrolled.ino)
+    throw new Error('retirement fence engine identity');
+}
 const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
 const storage = {
@@ -31,11 +46,15 @@ const normalReleaseSHA=normal_delivery ? createHash('sha256').update(canonical(O
 const authority = new Authority(storage, configuration, {trust, normalDelivery:normal_delivery,
   normalDeliveryReleaseSHA:normalReleaseSHA, ...bindLocalLinear(local_effects)});
 await authority.realmReady;
+if (retirementEnrolled) authority.initializeInstallation();
 console.log(JSON.stringify({ready:true}));
 const read = createInterface({input:process.stdin});
 for await (const line of read) {
+  let readOnly = false;
   try {
     const q=JSON.parse(line);
+    readOnly = retirementEnrolled && q.read_only === true;
+    if (readOnly) db.exec('PRAGMA query_only=ON');
     const bound=configuration.peers[q.peer];
     if (!bound) throw new Refusal('role_not_enrolled',403);
     const peer={...bound,expires_at:Math.floor(Date.now()/1000)+10};
@@ -51,7 +70,7 @@ for await (const line of read) {
       normalIssue=await normalDeliveryScope(authority,q.path,body,peer);
     }
     await reserveNormalDeliveryOriginal(authority,normalIssue,q.path,body,peer);
-    const value=await authority.handle(q.path,body,peer,q.permit);
+    const value=await authority.handle(q.path,body,peer,q.permit,{ readOnly });
     if (value instanceof Response) {
       const bytes=Buffer.from(await value.arrayBuffer());
       console.log(JSON.stringify({status:value.status,
@@ -64,6 +83,8 @@ for await (const line of read) {
     const value=JSON.stringify({error:e instanceof Refusal ? e.message : 'local_authority_unavailable'});
     console.log(JSON.stringify({status:e instanceof Refusal ? e.status : 503,
       headers:{'content-type':'application/json'},body:Buffer.from(value).toString('base64')}));
+  } finally {
+    if (readOnly) db.exec('PRAGMA query_only=OFF');
   }
 }
 db.close();

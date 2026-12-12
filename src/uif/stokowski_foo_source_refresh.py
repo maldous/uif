@@ -16,16 +16,19 @@ _LIMIT = 8192
 
 
 def bind_foo_source_refresh_owner(*, project, repository, journal_root, read_approved_source,
-                                  publish, read_publication_original, select_standing_source):
+                                  publish, read_publication_original, select_standing_source,
+                                  resume_local_publication=None):
     """Return the existing refill protocol's refresh and readback callbacks.
 
     The selected checkout owner proposes only a verified current source.
     Publication remains with the enrolled writer. An uncertain write is
-    observed by the original operation; this adapter never starts it again.
+    observed by the original operation. Only the enrolled local pointer owner
+    can resume a proven uncommitted original under its publication lock.
     """
     require(isinstance(journal_root, Path) and journal_root.is_absolute()
             and all(callable(port) for port in (read_approved_source, publish,
-                read_publication_original, select_standing_source)),
+                read_publication_original, select_standing_source))
+            and (resume_local_publication is None or callable(resume_local_publication)),
             "foo_source_refresh_owner_binding")
     lock = asyncio.Lock()
 
@@ -73,6 +76,14 @@ def bind_foo_source_refresh_owner(*, project, repository, journal_root, read_app
             prior = await asyncio.to_thread(read_intent, operation)
             if prior is not None:
                 require(prior.release_sha256 == release, "foo_source_refresh_release_changed")
+                receipt = await observe(operation)
+                if receipt is not None or resume_local_publication is None:
+                    return receipt
+                approved = await read_approved_source(witness)
+                if approved is None:
+                    return None
+                require(exact_current(approved, prior.source), "foo_source_refresh_approval_changed")
+                await resume_local_publication(prior, approved)
                 return await observe(operation)
             approved = await read_approved_source(witness)
             if approved is None:

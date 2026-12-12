@@ -22,7 +22,7 @@ class NativeSourceRefill(IsolatedAsyncioTestCase):
             source_unit='checkout.service',native_unit='native.service',socket='/run/refill.sock',
             native_gid=1000,source_root='/source',approval_root='/approval',
             publication_journal='/published',refresh_journal='/refresh')
-        wake=Mock()
+        wake=Mock(return_value=True)
         owner=NS(project_name='UIF',pool=Mock(),_uif_request_refill=wake)
         owner.pool.is_paused.return_value=True
         broker=NS(_owner=Mock(return_value=(owner,asyncio.get_running_loop())))
@@ -40,7 +40,10 @@ class NativeSourceRefill(IsolatedAsyncioTestCase):
             wake.assert_not_called()
             owner.pool.is_paused.return_value=False
             self.assertTrue(ports.can_refill())
-            ports.request_refill()
+            self.assertTrue(ports.request_refill())
             wake.assert_called_once_with()
+            for rejected in (False, None, 1, object()):
+                wake.return_value=rejected
+                self.assertFalse(ports.request_refill())
             self.assertEqual(await ports.select_standing_source('UIF'),selector.return_value.return_value)
             selector.return_value.assert_called_once_with('UIF')

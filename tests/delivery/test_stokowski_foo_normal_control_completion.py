@@ -1,8 +1,9 @@
+from contextlib import contextmanager
 from dataclasses import replace
 import socket
 from types import SimpleNamespace as NS
 from unittest import TestCase
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 from uif.handoff_store import Hold, decode, wire
 from uif.stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial
@@ -43,6 +44,13 @@ class FooNormalControlCompletionTest(TestCase):
             one.shutdown(socket.SHUT_WR)
             return self.mounted.completion_ingress(two)
 
+    def deliver_offline(self, uid, message):
+        connection = MagicMock(family=socket.AF_UNIX, type=socket.SOCK_STREAM)
+        with (patch(MODULE + '.os', NS(geteuid=lambda: 983)),
+              patch(MODULE + '.struct', NS(unpack=lambda *_: (1, uid, 0), calcsize=lambda _: 12)),
+              patch(MODULE + '._read_deadline', return_value=message)):
+            return self.mounted.completion_ingress(connection)
+
     def test_keeps_original_native_completion_and_routes_normal_continuation(self):
         legacy = wire({"kind": "completion", "hint": {}})
         self.assertEqual(self.deliver(1000, legacy), (legacy, b""))
@@ -66,6 +74,31 @@ class FooNormalControlCompletionTest(TestCase):
         self.publication.assert_called_once()
         self.original.assert_not_called()
         self.continuation.assert_not_called()
+
+    def test_exclusive_retirement_holds_continuation_and_control_publication_read(self):
+        with patch(MODULE + '.shared_retirement_fence', side_effect=Hold('foo_retirement_fence_busy')):
+            for uid, schema in ((1000, CONTINUATION_SCHEMA), (0, PUBLICATION_SCHEMA)):
+                with self.subTest(schema=schema), self.assertRaisesRegex(Hold, 'fence_busy'):
+                    self.deliver_offline(uid, wire({'schema': schema}))
+        self.continuation.assert_not_called()
+        self.publication.assert_not_called()
+
+    def test_continuation_keeps_shared_fence_until_readback(self):
+        observed = []
+
+        @contextmanager
+        def shared():
+            observed.append('enter')
+            try:
+                yield
+            finally:
+                observed.append('exit')
+
+        self.continuation.side_effect = lambda _: observed.append('continuation')
+        packet = wire({'schema': CONTINUATION_SCHEMA})
+        with patch(MODULE + '.shared_retirement_fence', shared):
+            self.deliver_offline(1000, packet)
+        self.assertEqual(observed, ['enter', 'continuation', 'exit'])
 
 
     def test_writable_plan_read_uses_upstream_scope_without_effects(self):

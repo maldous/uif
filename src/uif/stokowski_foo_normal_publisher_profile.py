@@ -59,7 +59,7 @@ def bind_current_foo_check_requirements(*, composition, enrolled, observe_source
 
 
 def bind_foo_enrolled_publisher_profile(*, config, composition, profile_path, profile_sha256,
-                                        read_revision=None, observe_current_source=None):
+                                        read_revision=None, observe_current_source=None, publish_fence=None):
     """Return the normal Git port and a pre-admission physical custody check."""
     from .stokowski_foo_normal_owner_configuration import FooNormalOwnerConfiguration
 
@@ -107,7 +107,7 @@ def bind_foo_enrolled_publisher_profile(*, config, composition, profile_path, pr
     publisher = bind_foo_normal_git_publisher(composition=composition, configuration=config,
         execution=execution, identity_path=path(row["identity"]), requirements=source,
         observe_native_process=observe, custody_endpoint=endpoint, socket_unit=row["socket_unit"],
-        service_unit=row["service_unit"], native_gid=row["native_gid"])
+        service_unit=row["service_unit"], native_gid=row["native_gid"], publish_fence=publish_fence)
 
     read_receiver = bind_control_systemd_identity(row["service_unit"])
 

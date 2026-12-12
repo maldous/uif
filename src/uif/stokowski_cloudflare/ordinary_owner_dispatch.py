@@ -9,6 +9,7 @@ from ..effect_authority import ClaimFence, Scope, pinned_sha
 from ..handoff_store import decode, digest, require, wire
 from ..quota_handoff import token
 from ..shared_issue_coordinator import _fence
+from ..stokowski_foo_retirement_fence import shared_retirement_fence
 from .native_composition import _handoff_directory, _retained_handoff_bytes
 from .ordinary_completion_caller import (
     FixedOrdinaryCompletionCaller, ReviewedOrdinaryCompletion, _LIMIT, _NAME,
@@ -190,8 +191,17 @@ def _ordinary_intake(workspace_roots, resolve_reviewed, reviewed_type, mount):
 
 def mount_workspace_intake(*, root, workspace_roots, resolve_reviewed):
     """Use only inside the installed native workspace custodian boundary."""
-    return _ordinary_intake(workspace_roots, resolve_reviewed, ReviewedOrdinaryWorkspace,
-                            lambda **kwargs: mount_workspace_owner(root=root, **kwargs))
+    receive = _ordinary_intake(workspace_roots, resolve_reviewed, ReviewedOrdinaryWorkspace,
+                               lambda **kwargs: mount_workspace_owner(root=root, **kwargs))
+
+    def prepare(hint):
+        # Keep lookup and all writes on the same side of retirement. The
+        # synchronous receiver owns the lock even if its caller goes away
+        # while the Native placement thread is still running.
+        with shared_retirement_fence():
+            return receive(hint)
+
+    return prepare
 
 
 def mount_provisioning_intake(*, root, workspace_roots, workspace_uid, identity,

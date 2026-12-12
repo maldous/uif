@@ -20,10 +20,33 @@ from .stokowski_writable_native_admission import WritableNativeAuthorAdmission
 STATES = ("investigate", "independent-review", "publish")
 
 
+def read_normal_delivery_stage_entry(*, policy_path, pin, installation, hint):
+    """Read the exact protected stage entry without requiring an admission."""
+    from .stokowski_cloudflare.remote_authority import protected_record
+
+    document = protected_record(policy_path)
+    require(type(document) is dict and set(document) == {"schema", "installation_sha256", "entries"}
+            and document["schema"] == "uif.normal-delivery-policy/1"
+            and document["installation_sha256"] == installation and digest(document) == pin
+            and type(document["entries"]) is list, "normal_delivery_policy_pin")
+    selected, seen = None, set()
+    for entry in document["entries"]:
+        require(type(entry) is dict and set(entry) == {"issue_id", "scope_sha256",
+            "author_grant_sha256", "request_id", "stage_attempts", "allow_comments", "allow_uploads"}
+            and type(entry["issue_id"]) is str and entry["issue_id"] not in seen,
+            "normal_delivery_policy_entry")
+        seen.add(entry["issue_id"])
+        if entry["issue_id"] == hint.issue_id:
+            selected = entry
+    if selected is None:
+        return None
+    require(selected["scope_sha256"] == hint.scope_sha256, "normal_delivery_policy_scope")
+    return selected
+
+
 def bind_normal_delivery_plan_reader(*, policy_path, policy_sha256, installation_sha256,
                                      read_writable_plan, read_admission):
     """Read stage permissions from a separately pinned protected owner policy."""
-    from .stokowski_cloudflare.remote_authority import protected_record
     from .stokowski_control_writable_provision import ReviewedWritableControlPlan
     pin, installation = pinned_sha(policy_sha256), pinned_sha(installation_sha256)
     require(isinstance(policy_path, Path) and policy_path.is_absolute()
@@ -33,23 +56,10 @@ def bind_normal_delivery_plan_reader(*, policy_path, policy_sha256, installation
     def read(hint):
         require(type(hint) is OrdinaryAdmissionCandidate and hint.project == "UIF",
                 "normal_delivery_policy_hint")
-        document = protected_record(policy_path)
-        require(type(document) is dict and set(document) == {"schema", "installation_sha256", "entries"}
-                and document["schema"] == "uif.normal-delivery-policy/1"
-                and document["installation_sha256"] == installation and digest(document) == pin
-                and type(document["entries"]) is list, "normal_delivery_policy_pin")
-        selected, seen = None, set()
-        for entry in document["entries"]:
-            require(type(entry) is dict and set(entry) == {"issue_id", "scope_sha256",
-                "author_grant_sha256", "request_id", "stage_attempts", "allow_comments", "allow_uploads"}
-                and type(entry["issue_id"]) is str and entry["issue_id"] not in seen,
-                "normal_delivery_policy_entry")
-            seen.add(entry["issue_id"])
-            if entry["issue_id"] == hint.issue_id:
-                selected = entry
+        selected = read_normal_delivery_stage_entry(
+            policy_path=policy_path, pin=pin, installation=installation, hint=hint)
         if selected is None:
             return None
-        require(selected["scope_sha256"] == hint.scope_sha256, "normal_delivery_policy_scope")
         admission = read_admission(hint.project, hint.issue_id, hint.scope_sha256)
         writable = read_writable_plan(hint)
         require(type(writable) is ReviewedWritableControlPlan

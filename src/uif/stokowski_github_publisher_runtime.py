@@ -496,6 +496,12 @@ def _pins_match(context: _ExecutionContext) -> bool:
 
 
 async def _execute(command: CliCommand, context: _ExecutionContext) -> CliResult:
+    from .stokowski_foo_effect_feed import observe_attempt
+    with observe_attempt():
+        return await _execute_observed(command, context)
+
+
+async def _execute_observed(command: CliCommand, context: _ExecutionContext) -> CliResult:
     if not _command_allowed(command, context):
         return _early(context, "invalid enrolled GitHub publisher command")
     if not await asyncio.to_thread(_pins_match, context):

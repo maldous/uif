@@ -8,6 +8,7 @@ from threading import Thread
 
 from ..handoff_store import Hold, require
 from ..native_model_adapter import Unavailable
+from ..stokowski_foo_retirement_fence import shared_retirement_fence
 from ..stokowski_writable_author_runtime import WritableAuthorRuntime
 from .assess_observer_lifecycle import _serve
 from .author_terminal_transport import (
@@ -122,5 +123,10 @@ def build_foo_author_settlement_lane(*, material, transport):
         native_pid=_native_pid, release_sha256=material.release_binding_sha256)
     process = bind_foo_author_control(journal=material.completion_root, identity=material.control_identity,
         installation_sha256=material.installation_sha256, transport=transport, observe_terminal=observe)
+
+    def settle(attempt_id, original_sha256):
+        with shared_retirement_fence():
+            return process(attempt_id, original_sha256)
+
     return bind_control_author_settlement_ingress(endpoint=CONTROL_AUTHOR_SETTLEMENT, native_pid=_native_pid,
-        process=process, release_sha256=material.release_binding_sha256)
+        process=settle, release_sha256=material.release_binding_sha256)
