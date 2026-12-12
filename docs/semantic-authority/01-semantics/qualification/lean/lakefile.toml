@@ -58,3 +58,6 @@ name = "E67Policy"
 
 [[lean_lib]]
 name = "E67BooleanLowering"
+
+[[lean_lib]]
+name = "E67TemporalLineage"
