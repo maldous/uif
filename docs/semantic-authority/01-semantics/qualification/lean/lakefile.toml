@@ -91,3 +91,6 @@ name = "E67BindingProjection"
 
 [[lean_lib]]
 name = "E67FiniteQuantifiers"
+
+[[lean_lib]]
+name = "E67QuantifierPopulation"
