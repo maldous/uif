@@ -82,3 +82,6 @@ name = "E67ScalarStatusCorrespondence"
 
 [[lean_lib]]
 name = "E67NamedParameters"
+
+[[lean_lib]]
+name = "E67NamedLowering"
