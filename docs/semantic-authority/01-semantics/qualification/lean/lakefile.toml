@@ -43,3 +43,6 @@ name = "FeatureContracts"
 
 [[lean_lib]]
 name = "DeterminationSelection"
+
+[[lean_lib]]
+name = "DeterminationFieldPopulation"
