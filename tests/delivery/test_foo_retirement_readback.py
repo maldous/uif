@@ -34,6 +34,33 @@ class RetirementReadback(TestCase):
     def receive(self, raw):
         return self.ingress(self.peer, raw, decode(raw), self.prior)
 
+    def test_parked_gate_inventory_is_order_independent_and_drift_sensitive(self):
+        first = dict(project_name='UIF', issue_id='11111111-1111-1111-1111-111111111111',
+                     issue_identifier='UIF-2', gate_state='deferred', run=2)
+        second = dict(first, issue_id='22222222-2222-2222-2222-222222222222',
+                      issue_identifier='UIF-3', gate_state='delivery-exception')
+        self.state['counts']['gates'] = self.state['projects'][0]['counts']['gates'] = 2
+        def snapshot(*rows):
+            self.state['gates'] = list(rows)
+            return digest(rb._paused_holds(self.state, self.issue, 'UIF-1'))
+        expected = snapshot(first, second)
+        self.assertEqual(expected, snapshot(second, first))
+        self.assertNotEqual(expected, snapshot(dict(first, run=3), second))
+        self.assertNotEqual(expected, snapshot(dict(first, gate_state='delivery-exception'), second))
+        self.assertTrue(self.receive(self.raw))
+        self.peer.sendall.assert_called_once_with(rb._reply(self.raw, snapshot(*self.state['gates'])))
+        for field, value in [('issue_id', self.issue), ('issue_identifier', 'UIF-1'),
+                             ('issue_id', second['issue_id']), ('issue_identifier', 'UIF-3'),
+                             ('gate_state', 'unknown'), ('project_name', 'absent'),
+                             ('issue_id', ''), ('run', True), ('run', 0), ('extra', 1)]:
+            with self.subTest(field=field, value=value), self.assertRaises(Hold):
+                snapshot(dict(first, **{field: value}), second)
+        with self.assertRaises(Hold):
+            snapshot(first)
+        self.state['projects'][0]['counts']['gates'] = 1
+        with self.assertRaises(Hold):
+            snapshot(first, second)
+
     def test_native_observes_self_and_returns_only_digest(self):
         self.assertIs(self.receive(self.raw), True)
         self.observe.assert_called_once_with(os.getpid())
