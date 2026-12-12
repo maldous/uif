@@ -34,3 +34,6 @@ name = "LogicalWarrant"
 
 [[lean_lib]]
 name = "DisclosureInformation"
+
+[[lean_lib]]
+name = "QualifiedValueProjection"
