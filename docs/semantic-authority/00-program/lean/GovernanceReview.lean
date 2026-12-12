@@ -52,6 +52,7 @@ structure Qualified (t : TrustedSnapshot) (verifyBound : BoundReceipt → Prop)
   bindingPerClaim : ∀ b, b ∈ s.bindings → ∀ c, c ∈ s.bindings →
     b.receipt.claim = c.receipt.claim → b = c
   expectedClaim : ∀ k, k ∈ t.profile.required → (t.expected k).claim = k
+  claimNode : ∀ k, k ∈ t.profile.required → t.node k
   graphExact : ∀ a b, s.suppliedEdge a b ↔ t.requiredEdge a b
   graphClosed : ∀ a b, t.requiredEdge a b → t.node a ∧ t.node b
   graphRank : ∀ a b, t.requiredEdge a b → s.rank b < s.rank a
@@ -132,6 +133,26 @@ theorem trustGateNonvacuous :
   let t : TrustFacts := ⟨.evolution, False, True, True, True, False⟩
   exact ⟨t, ⟨True.intro, True.intro, fun h => h, True.intro⟩, rfl⟩
 
+-- The current strengthened receipt model is an evolution model only.
+-- Initial seed admission needs a distinct receipt policy, not an exception to this gate.
+def GovernedEvolution (t : TrustedSnapshot) (trust : TrustFacts)
+    (verify : BoundReceipt → Prop) (s : Candidate) : Prop :=
+  Qualified t verify s ∧ TrustOK trust ∧ trust.mode = .evolution
+
+theorem governedRequiresIndependentPrior {t : TrustedSnapshot} {trust : TrustFacts}
+    {verify : BoundReceipt → Prop} {s : Candidate}
+    (h : GovernedEvolution t trust verify s) :
+    trust.priorAccepted ∧ ¬ trust.seedSelected ∧ trust.independent :=
+  evolutionRequiresPrior trust h.2.1 h.2.2
+
+theorem governedClaimIsGraphNode {t : TrustedSnapshot} {trust : TrustFacts}
+    {verify : BoundReceipt → Prop} {s : Candidate}
+    (h : GovernedEvolution t trust verify s) (k : Nat)
+    (hk : k ∈ t.profile.required) : t.node k :=
+  h.1.claimNode k hk
+
+#print axioms governedRequiresIndependentPrior
+#print axioms governedClaimIsGraphNode
 #print axioms profilePinDoesNotDeterminePopulation
 #print axioms substitutedProfileRejected
 #print axioms exactStatementRequired
