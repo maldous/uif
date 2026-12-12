@@ -48,6 +48,18 @@ class FooNativeReleaseEvents:
         _retain_handoff_original(self._root, name, wire({"terminal_operation": original.operation,
             "release_sha256": digest(asdict(receipt))}), 8192)
 
+    async def record_publication(self, proof, receipt, completion_sha256):
+        """Write an existing release notice using the non-Linear completion digest."""
+        from .effect_authority import pinned_sha
+
+        pin = pinned_sha(completion_sha256)
+        require(type(receipt) is ReleaseReceipt and receipt.completion.accepted
+                and receipt.completion.fence == proof.claim.lease.fence
+                and receipt.completion.receipt_sha256 == pin,
+                "foo_release_event_publication_receipt")
+        await asyncio.to_thread(_retain_handoff_original, self._root, pin + ".notice",
+            wire({"publication_completion_sha256": pin, "release_sha256": digest(asdict(receipt))}), 8192)
+
     def _pending(self):
         try:
             with _handoff_directory(self._root) as directory:

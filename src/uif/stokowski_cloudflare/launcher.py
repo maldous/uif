@@ -312,7 +312,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
               provider_discovery=None, ordinary_owner_admission=None, assess_only=False,
               author_admission=None, bind_author_dispatch=None, settle_author_dispatch=None,
               continue_author_dispatch=None, allow_assess_admission=False,
-              normal_delivery_ready=None, fresh_issue_selection=None):
+              normal_delivery_ready=None, fresh_issue_selection=None, publication_completed=None):
     """Bind existing native ports from the protected launch composition.
 
     The optional asynchronous ordinary-admission port selects the enrolled
@@ -444,7 +444,16 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         elif mode != 'cloudflare' or strict_routes != authority_lifecycle.remote.routes:
             raise ValueError('Remote authority requires the exact protected OffMenu route')
 
+    if publication_completed is not None and (not managed_only or not callable(publication_completed)):
+        raise ValueError('Publication completion suppression requires the managed Native owner')
+
     def native_allowed(owner, issue, *, selecting=False):
+        if selecting and owner.project_name == 'UIF' and publication_completed is not None:
+            try:
+                if publication_completed(owner.project_name, issue.id, publication.scope(issue)) is not False:
+                    return False
+            except (OSError, ValueError, KeyError, RuntimeError):
+                return False
         if managed_only:
             try:
                 current = _protected_json(policy)
