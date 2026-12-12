@@ -1,0 +1,3 @@
+'UIF.ConstructionSlice.constructionExact' depends on axioms: [propext]
+'UIF.ConstructionSlice.listNeverCollapses' depends on axioms: [propext]
+'UIF.ConstructionSlice.incompletePopulationUnknown' depends on axioms: [propext]

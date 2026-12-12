@@ -1,0 +1,26 @@
+{
+  "catalogue": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "signatures": [
+    {
+      "code": "member",
+      "operands": "known value and known complete finite collection of same element domain",
+      "result": "Boolean",
+      "interpretation": "declared element/key equality; map membership means key membership only"
+    },
+    {
+      "code": "count",
+      "operands": "known complete finite collection plus explicit CountUnit",
+      "result": "Integer",
+      "interpretation": "Count declared occurrences or distinct typed values/identity/bindings; no flattening; incomplete\u2192unknown."
+    }
+  ],
+  "countUnits": [
+    "participantLogical",
+    "participantRevision",
+    "binding",
+    "relationLogical",
+    "relationRevision",
+    "occurrence",
+    "typedValue"
+  ]
+}

@@ -1,0 +1,6 @@
+(set-logic QF_UF)
+(declare-const v0 Bool)
+(declare-const v1 Bool)
+(declare-const v2 Bool)
+(assert (and v0 (and (or v1 false) (not false))))
+(check-sat)

@@ -1,0 +1,1 @@
+{"evidence":{"sat":[true,true,true]},"query":{"n":3,"root":{"conj":[{"bit":0},{"conj":[{"disj":[{"bit":1},{"lit":false}]},{"neg":{"lit":false}}]}]}}}

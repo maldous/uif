@@ -1,0 +1,575 @@
+{
+  "contract": {
+    "expected": 51,
+    "rows": [
+      {
+        "id": "C01",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C02",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C03",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C04",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C05",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C06",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C07",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C08",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C09",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C10",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C11",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C12",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C13",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C14",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C15",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C16",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C17",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C18",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C19",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C20",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C21",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C22",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C23",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C24",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C25",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C26",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C27",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C28",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C29",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C30",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C31",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C32",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C33",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C34",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C35",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C36",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C37",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C38",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C39",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C40",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C41",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C42",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C43",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C44",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C45",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C46",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C47",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C48",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C49",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C50",
+        "registerStatus": "NOT ESTABLISHED"
+      },
+      {
+        "id": "C51",
+        "registerStatus": "NOT ESTABLISHED"
+      }
+    ]
+  },
+  "integrated": {
+    "endToEndLeanSMTEquivalence": "OPEN",
+    "generalMathematicalProof": "OPEN",
+    "jointSatisfiability": "OPEN",
+    "normativeEntailment": "OPEN"
+  },
+  "operator": {
+    "expected": 35,
+    "rows": [
+      {
+        "code": "literal",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "variable",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "feature",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "eq",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "neq",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "lt",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "le",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "gt",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "ge",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "member",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "count",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "add",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "sub",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "mul",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "div",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "if",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "exists",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "forall",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "lookup",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "supports",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "status",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "hasCapability",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "isApplicable",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "policyDecision",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "boolNot",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "boolAnd",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "boolOr",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "supportNot",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "supportAnd",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "supportOr",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "supportExists",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "supportForall",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "qualifies",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "liftKnown",
+        "registerStatus": "OPEN"
+      },
+      {
+        "code": "makeProposition",
+        "registerStatus": "OPEN"
+      }
+    ]
+  },
+  "requirement": {
+    "expected": 52,
+    "rows": [
+      {
+        "id": "SEM-001",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "SEM-002",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "SEM-003",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "SEM-004",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "SEM-005",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "SEM-006",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "SEM-007",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "SEM-008",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "SEM-009",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "SEM-010",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "MUT-001",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "MUT-002",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "MUT-003",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "MUT-004",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "MUT-005",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "MUT-006",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "MUT-007",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "MUT-008",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "WR-001",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "WR-002",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "WR-003",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "WR-004",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "WR-005",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "WR-006",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "WR-007",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "WR-008",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "WR-009",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "WR-010",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "DEL-001",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "DEL-002",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "DEL-003",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "DEL-004",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "DEL-005",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "DEL-006",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "DEL-007",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "DEL-008",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "GOV-001",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "GOV-002",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "GOV-003",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "GOV-004",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "GOV-005",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "GOV-006",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "GOV-007",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "GOV-008",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "OPS-001",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "OPS-002",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "OPS-003",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "OPS-004",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "OPS-005",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "OPS-006",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "OPS-007",
+        "registerStatus": "OPEN"
+      },
+      {
+        "id": "OPS-008",
+        "registerStatus": "OPEN"
+      }
+    ]
+  }
+}

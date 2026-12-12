@@ -1,0 +1,1 @@
+{"evidence":{"unsat":"closed"},"query":{"n":2,"root":{"conj":[{"bit":0},{"conj":[{"lit":false},{"neg":{"lit":false}}]}]}}}

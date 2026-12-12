@@ -1,0 +1,217 @@
+Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
+ℹ [2/38] Replayed E67BooleanLowering
+info: E67BooleanLowering.lean:68:0: 'UIF.E67BooleanLowering.allCorrect' depends on axioms: [propext]
+info: E67BooleanLowering.lean:69:0: 'UIF.E67BooleanLowering.anyCorrect' depends on axioms: [propext]
+info: E67BooleanLowering.lean:70:0: 'UIF.E67BooleanLowering.allMembership' depends on axioms: [propext, Quot.sound]
+info: E67BooleanLowering.lean:71:0: 'UIF.E67BooleanLowering.anyMembership' depends on axioms: [propext, Quot.sound]
+info: E67BooleanLowering.lean:72:0: 'UIF.E67BooleanLowering.impCorrect' depends on axioms: [propext]
+info: E67BooleanLowering.lean:73:0: 'UIF.E67BooleanLowering.iffCorrect' depends on axioms: [propext]
+ℹ [4/38] Replayed Phase0CheckedBoolSMT
+info: Phase0CheckedBoolSMT.lean:274:0: 'UIF.Phase0CheckedBoolSMT.fromFormulaCorrect' depends on axioms: [propext]
+info: Phase0CheckedBoolSMT.lean:275:0: 'UIF.Phase0CheckedBoolSMT.denScope' depends on axioms: [propext]
+info: Phase0CheckedBoolSMT.lean:276:0: 'UIF.Phase0CheckedBoolSMT.partialSound' depends on axioms: [propext, Quot.sound]
+info: Phase0CheckedBoolSMT.lean:277:0: 'UIF.Phase0CheckedBoolSMT.refutationSound' depends on axioms: [propext, Quot.sound]
+info: Phase0CheckedBoolSMT.lean:278:0: 'UIF.Phase0CheckedBoolSMT.verifiedExactBytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Phase0CheckedBoolSMT.lean:279:0: 'UIF.Phase0CheckedBoolSMT.parsedEvidenceSound' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [6/38] Replayed ValueInference
+info: ValueInference.lean:201:0: 'UIF.ValueInference.rankBound' depends on axioms: [propext, Quot.sound]
+info: ValueInference.lean:202:0: 'UIF.ValueInference.memberRankBound' depends on axioms: [propext]
+info: ValueInference.lean:203:0: 'UIF.ValueInference.invalidDominates' depends on axioms: [propext, Quot.sound]
+info: ValueInference.lean:204:0: 'UIF.ValueInference.allKnownRank' depends on axioms: [propext, Quot.sound]
+info: ValueInference.lean:205:0: 'UIF.ValueInference.knownOnlyWhenAllKnown' depends on axioms: [propext, Quot.sound]
+info: ValueInference.lean:206:0: 'UIF.ValueInference.zeroDoesNotQualify' does not depend on any axioms
+info: ValueInference.lean:207:0: 'UIF.ValueInference.conflictDoesNotQualify' does not depend on any axioms
+info: ValueInference.lean:208:0: 'UIF.ValueInference.supportNotInvolution' does not depend on any axioms
+info: ValueInference.lean:209:0: 'UIF.ValueInference.joinInflationary' depends on axioms: [propext]
+info: ValueInference.lean:210:0: 'UIF.ValueInference.setPermutation' depends on axioms: [propext]
+info: ValueInference.lean:211:0: 'UIF.ValueInference.bagPermutation' depends on axioms: [propext]
+info: ValueInference.lean:212:0: 'UIF.ValueInference.mapPermutation' depends on axioms: [propext]
+info: ValueInference.lean:213:0: 'UIF.ValueInference.mapUniquePreserved' does not depend on any axioms
+info: ValueInference.lean:214:0: 'UIF.ValueInference.bagMultiplicityDistinct' depends on axioms: [propext]
+info: ValueInference.lean:215:0: 'UIF.ValueInference.fixedPersists' depends on axioms: [propext]
+info: ValueInference.lean:216:0: 'UIF.ValueInference.rankAtNonfixed' depends on axioms: [propext, Quot.sound]
+info: ValueInference.lean:217:0: 'UIF.ValueInference.finiteHeightFixed' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: ValueInference.lean:218:0: 'UIF.ValueInference.iterateBelowFixed' does not depend on any axioms
+info: ValueInference.lean:219:0: 'UIF.ValueInference.finiteHeightLeastFixed' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [8/38] Replayed E67TypedScalar
+info: E67TypedScalar.lean:108:0: 'UIF.E67TypedScalar.strictInvalidLeft' depends on axioms: [propext]
+info: E67TypedScalar.lean:109:0: 'UIF.E67TypedScalar.strictInvalidRight' depends on axioms: [propext]
+info: E67TypedScalar.lean:110:0: 'UIF.E67TypedScalar.strictWithheldLeft' depends on axioms: [propext]
+info: E67TypedScalar.lean:111:0: 'UIF.E67TypedScalar.strictKnownIff' depends on axioms: [propext, Quot.sound]
+info: E67TypedScalar.lean:112:0: 'UIF.E67TypedScalar.missingBinding' depends on axioms: [propext]
+info: E67TypedScalar.lean:113:0: 'UIF.E67TypedScalar.selectedTrue' depends on axioms: [propext]
+info: E67TypedScalar.lean:114:0: 'UIF.E67TypedScalar.selectedFalse' depends on axioms: [propext]
+info: E67TypedScalar.lean:115:0: 'UIF.E67TypedScalar.unknownEqualBranches' depends on axioms: [propext]
+info: E67TypedScalar.lean:116:0: 'UIF.E67TypedScalar.unknownNegation' depends on axioms: [propext]
+info: E67TypedScalar.lean:117:0: 'UIF.E67TypedScalar.unknownConjunction' depends on axioms: [propext]
+info: E67TypedScalar.lean:118:0: 'UIF.E67TypedScalar.notKnownCannotEstablish' depends on axioms: [propext]
+info: E67TypedScalar.lean:119:0: 'UIF.E67TypedScalar.knownWitness' depends on axioms: [propext]
+ℹ [10/38] Replayed E67Policy
+info: E67Policy.lean:113:0: 'UIF.E67Policy.emptyNeverPermits' does not depend on any axioms
+info: E67Policy.lean:114:0: 'UIF.E67Policy.denyDominates' depends on axioms: [propext]
+info: E67Policy.lean:115:0: 'UIF.E67Policy.unresolvedBlocks' depends on axioms: [propext]
+info: E67Policy.lean:116:0: 'UIF.E67Policy.permitCharacterisation' depends on axioms: [propext]
+info: E67Policy.lean:117:0: 'UIF.E67Policy.corePermitCharacterisation' depends on axioms: [propext]
+info: E67Policy.lean:118:0: 'UIF.E67Policy.allPermitAgrees' does not depend on any axioms
+info: E67Policy.lean:119:0: 'UIF.E67Policy.threatBlocks' depends on axioms: [propext]
+info: E67Policy.lean:120:0: 'UIF.E67Policy.priorityPermitCharacterisation' depends on axioms: [propext, Quot.sound]
+info: E67Policy.lean:121:0: 'UIF.E67Policy.unknownOnly' does not depend on any axioms
+info: E67Policy.lean:122:0: 'UIF.E67Policy.lowerUnknownIgnored' does not depend on any axioms
+info: E67Policy.lean:123:0: 'UIF.E67Policy.tiedUnknownBlocks' does not depend on any axioms
+info: E67Policy.lean:124:0: 'UIF.E67Policy.tiedDenyDominates' does not depend on any axioms
+info: E67Policy.lean:125:0: 'UIF.E67Policy.higherPermitWins' does not depend on any axioms
+info: E67Policy.lean:126:0: 'UIF.E67Policy.crossPolicyDeny' does not depend on any axioms
+ℹ [12/38] Replayed E67TemporalLineage
+info: E67TemporalLineage.lean:264:0: 'UIF.E67TemporalLineage.delegationVisibleOfChild' depends on axioms: [propext]
+info: E67TemporalLineage.lean:265:0: 'UIF.E67TemporalLineage.noPermitBlocks' does not depend on any axioms
+info: E67TemporalLineage.lean:266:0: 'UIF.E67TemporalLineage.priorPopulationAppendStable' depends on axioms: [propext]
+info: E67TemporalLineage.lean:267:0: 'UIF.E67TemporalLineage.halfOpenEnd' depends on axioms: [propext]
+info: E67TemporalLineage.lean:268:0: 'UIF.E67TemporalLineage.watermarkExcludes' does not depend on any axioms
+info: E67TemporalLineage.lean:269:0: 'UIF.E67TemporalLineage.futureKnowledgeExcludes' depends on axioms: [propext]
+info: E67TemporalLineage.lean:270:0: 'UIF.E67TemporalLineage.priorIrreflexive' does not depend on any axioms
+info: E67TemporalLineage.lean:271:0: 'UIF.E67TemporalLineage.priorPopulationEarlier' depends on axioms: [propext]
+info: E67TemporalLineage.lean:272:0: 'UIF.E67TemporalLineage.ownEffectNotInPriorPopulation' depends on axioms: [propext]
+info: E67TemporalLineage.lean:273:0: 'UIF.E67TemporalLineage.futureEffectNotInPriorPopulation' depends on axioms: [propext]
+info: E67TemporalLineage.lean:274:0: 'UIF.E67TemporalLineage.ancestorActions' depends on axioms: [propext]
+info: E67TemporalLineage.lean:275:0: 'UIF.E67TemporalLineage.ancestorScopes' depends on axioms: [propext]
+info: E67TemporalLineage.lean:276:0: 'UIF.E67TemporalLineage.ancestorSequence' depends on axioms: [propext]
+info: E67TemporalLineage.lean:277:0: 'UIF.E67TemporalLineage.priorAncestorStrict' depends on axioms: [propext]
+info: E67TemporalLineage.lean:278:0: 'UIF.E67TemporalLineage.revokedAncestorBlocks' does not depend on any axioms
+info: E67TemporalLineage.lean:279:0: 'UIF.E67TemporalLineage.futureRevocationNotEffective' depends on axioms: [propext]
+ℹ [14/38] Replayed E67ReferenceDenotation
+info: E67ReferenceDenotation.lean:145:0: 'UIF.E67ReferenceDenotation.soleIff' depends on axioms: [propext]
+info: E67ReferenceDenotation.lean:146:0: 'UIF.E67ReferenceDenotation.selectedIff' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: E67ReferenceDenotation.lean:147:0: 'UIF.E67ReferenceDenotation.logicalKnown' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: E67ReferenceDenotation.lean:148:0: 'UIF.E67ReferenceDenotation.logicalMismatch' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: E67ReferenceDenotation.lean:149:0: 'UIF.E67ReferenceDenotation.logicalAmbiguity' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: E67ReferenceDenotation.lean:150:0: 'UIF.E67ReferenceDenotation.noCrossPartition' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: E67ReferenceDenotation.lean:151:0: 'UIF.E67ReferenceDenotation.logicalVisible' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: E67ReferenceDenotation.lean:152:0: 'UIF.E67ReferenceDenotation.exactNeverAliases' depends on axioms: [propext]
+info: E67ReferenceDenotation.lean:153:0: 'UIF.E67ReferenceDenotation.exactHistoricalWitness' depends on axioms: [propext]
+ℹ [16/38] Replayed E67RelationPopulation
+info: E67RelationPopulation.lean:195:0: 'UIF.E67RelationPopulation.roleRowsExact' depends on axioms: [propext]
+info: E67RelationPopulation.lean:196:0: 'UIF.E67RelationPopulation.omittedBindingBlocks' depends on axioms: [propext]
+info: E67RelationPopulation.lean:197:0: 'UIF.E67RelationPopulation.omittedRoleBlocks' depends on axioms: [propext]
+info: E67RelationPopulation.lean:198:0: 'UIF.E67RelationPopulation.qualifiedBinding' does not depend on any axioms
+info: E67RelationPopulation.lean:199:0: 'UIF.E67RelationPopulation.wrongOwnerBlocks' does not depend on any axioms
+info: E67RelationPopulation.lean:200:0: 'UIF.E67RelationPopulation.wrongRoleBlocks' does not depend on any axioms
+info: E67RelationPopulation.lean:201:0: 'UIF.E67RelationPopulation.noConformingParticipantBlocks' does not depend on any axioms
+info: E67RelationPopulation.lean:202:0: 'UIF.E67RelationPopulation.singletonRoleExact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: E67RelationPopulation.lean:203:0: 'UIF.E67RelationPopulation.unorderedNoPosition' depends on axioms: [propext]
+info: E67RelationPopulation.lean:204:0: 'UIF.E67RelationPopulation.orderedUniquePositions' depends on axioms: [propext]
+info: E67RelationPopulation.lean:205:0: 'UIF.E67RelationPopulation.distinctSubjectIdentity' does not depend on any axioms
+info: E67RelationPopulation.lean:206:0: 'UIF.E67RelationPopulation.roleRowsPermutation' depends on axioms: [propext, Quot.sound]
+info: E67RelationPopulation.lean:207:0: 'UIF.E67RelationPopulation.roleQualificationPermutation' depends on axioms: [propext, Quot.sound]
+ℹ [18/38] Replayed E67GroundedEncodingAudit
+info: E67GroundedEncodingAudit.lean:348:0: 'UIF.E67GroundedEncodingAudit.tallyFilter' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: E67GroundedEncodingAudit.lean:349:0: 'UIF.E67GroundedEncodingAudit.hBag' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: E67GroundedEncodingAudit.lean:350:0: 'UIF.E67GroundedEncodingAudit.hGuardPair' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: E67GroundedEncodingAudit.lean:351:0: 'UIF.E67GroundedEncodingAudit.hRoleOK' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: E67GroundedEncodingAudit.lean:352:0: 'UIF.E67GroundedEncodingAudit.groundedQualification' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: E67GroundedEncodingAudit.lean:353:0: 'UIF.E67GroundedEncodingAudit.groundedBoundedQualification' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [22/38] Replayed LogicalWarrant
+info: LogicalWarrant.lean:135:0: 'UIF.LogicalWarrant.positiveExactly' depends on axioms: [propext]
+info: LogicalWarrant.lean:136:0: 'UIF.LogicalWarrant.negativeExactly' depends on axioms: [propext]
+info: LogicalWarrant.lean:137:0: 'UIF.LogicalWarrant.nonknownNotClassical' does not depend on any axioms
+info: LogicalWarrant.lean:138:0: 'UIF.LogicalWarrant.nonknownNotSupport' does not depend on any axioms
+info: LogicalWarrant.lean:139:0: 'UIF.LogicalWarrant.dispositionsDistinct' does not depend on any axioms
+info: LogicalWarrant.lean:140:0: 'UIF.LogicalWarrant.completeNoEvidenceZero' does not depend on any axioms
+info: LogicalWarrant.lean:141:0: 'UIF.LogicalWarrant.incompleteNeverKnown' does not depend on any axioms
+info: LogicalWarrant.lean:142:0: 'UIF.LogicalWarrant.nonknownNeverQualifies' depends on axioms: [propext]
+info: LogicalWarrant.lean:143:0: 'UIF.LogicalWarrant.qualifyExactly' depends on axioms: [propext]
+info: LogicalWarrant.lean:144:0: 'UIF.LogicalWarrant.conflictNeverQualifies' depends on axioms: [propext]
+info: LogicalWarrant.lean:145:0: 'UIF.LogicalWarrant.noEvidenceNeverFalse' does not depend on any axioms
+info: LogicalWarrant.lean:146:0: 'UIF.LogicalWarrant.incompleteNeverQualifies' depends on axioms: [propext]
+info: LogicalWarrant.lean:147:0: 'UIF.LogicalWarrant.establishedPositiveQualifies' depends on axioms: [propext]
+info: LogicalWarrant.lean:148:0: 'UIF.LogicalWarrant.liftFalseIsNegativeSupport' does not depend on any axioms
+info: LogicalWarrant.lean:149:0: 'UIF.LogicalWarrant.liftTrueIsPositiveSupport' does not depend on any axioms
+info: LogicalWarrant.lean:150:0: 'UIF.LogicalWarrant.SEM005_parentMathematicalClaim' depends on axioms: [propext]
+ℹ [24/38] Replayed SEM005FixedViewAudit
+info: SEM005FixedViewAudit.lean:425:0: 'UIF.SEM005FixedViewAudit.onlyLoweredCanBeKnown' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: SEM005FixedViewAudit.lean:426:0: 'UIF.SEM005FixedViewAudit.typedQualifiesExact' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: SEM005FixedViewAudit.lean:427:0: 'UIF.SEM005FixedViewAudit.catalogueComposition' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: SEM005FixedViewAudit.lean:428:0: 'UIF.SEM005FixedViewAudit.missingClosureNeverKnown' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: SEM005FixedViewAudit.lean:429:0: 'UIF.SEM005FixedViewAudit.knownSourceRequiresExactPopulation' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: SEM005FixedViewAudit.lean:430:0: 'UIF.SEM005FixedViewAudit.finiteValidityMatchesCore' does not depend on any axioms
+info: SEM005FixedViewAudit.lean:431:0: 'UIF.SEM005FixedViewAudit.rawCannotAuthorize' depends on axioms: [propext]
+ℹ [26/38] Replayed SEM005FixedViewAuditControls
+info: SEM005FixedViewAuditControls.lean:135:0: 'UIF.SEM005FixedViewAuditControls.matchingPositive' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: SEM005FixedViewAuditControls.lean:136:0: 'UIF.SEM005FixedViewAuditControls.completeZeroSupport' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: SEM005FixedViewAuditControls.lean:137:0: 'UIF.SEM005FixedViewAuditControls.omissionCannotLaunderConflict' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: SEM005FixedViewAuditControls.lean:138:0: 'UIF.SEM005FixedViewAuditControls.operandInvalidDominatesWithheld' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: SEM005FixedViewAuditControls.lean:139:0: 'UIF.SEM005FixedViewAuditControls.sameTimestampHigherSequenceExcluded' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+info: SEM005FixedViewAuditControls.lean:140:0: 'UIF.SEM005FixedViewAuditControls.statusReflectsUnknown' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [28/38] Replayed OrganisationalRelations
+info: OrganisationalRelations.lean:190:0: 'UIF.OrganisationalRelations.roundTrip' depends on axioms: [propext]
+info: OrganisationalRelations.lean:191:0: 'UIF.OrganisationalRelations.injectiveEncoding' depends on axioms: [propext]
+info: OrganisationalRelations.lean:192:0: 'UIF.OrganisationalRelations.exactMetadata' does not depend on any axioms
+info: OrganisationalRelations.lean:193:0: 'UIF.OrganisationalRelations.graphRoundTrip' depends on axioms: [propext]
+info: OrganisationalRelations.lean:194:0: 'UIF.OrganisationalRelations.wrongParticipantKind' depends on axioms: [propext]
+info: OrganisationalRelations.lean:195:0: 'UIF.OrganisationalRelations.wrongRoleOrder' depends on axioms: [propext]
+info: OrganisationalRelations.lean:196:0: 'UIF.OrganisationalRelations.missingParticipant' depends on axioms: [propext]
+info: OrganisationalRelations.lean:197:0: 'UIF.OrganisationalRelations.viewSound' depends on axioms: [propext]
+info: OrganisationalRelations.lean:198:0: 'UIF.OrganisationalRelations.viewExactForRetained' depends on axioms: [propext]
+info: OrganisationalRelations.lean:199:0: 'UIF.OrganisationalRelations.viewRoundTrip' depends on axioms: [propext]
+info: OrganisationalRelations.lean:200:0: 'UIF.OrganisationalRelations.dualRoleWitness' depends on axioms: [propext]
+info: OrganisationalRelations.lean:201:0: 'UIF.OrganisationalRelations.optionalLayerWitness' depends on axioms: [propext]
+info: OrganisationalRelations.lean:202:0: 'UIF.OrganisationalRelations.historicalChainWitness' depends on axioms: [propext]
+ℹ [30/38] Replayed OrganisationalRelationBridge
+info: OrganisationalRelationBridge.lean:174:0: 'UIF.OrganisationalRelationBridge.exactIdentity' does not depend on any axioms
+info: OrganisationalRelationBridge.lean:175:0: 'UIF.OrganisationalRelationBridge.bindingOwner' depends on axioms: [propext, Quot.sound]
+info: OrganisationalRelationBridge.lean:176:0: 'UIF.OrganisationalRelationBridge.noGlobalPosition' depends on axioms: [propext, Quot.sound]
+info: OrganisationalRelationBridge.lean:177:0: 'UIF.OrganisationalRelationBridge.declaredRoleOwner' depends on axioms: [propext, Quot.sound]
+info: OrganisationalRelationBridge.lean:178:0: 'UIF.OrganisationalRelationBridge.declaredSingleton' depends on axioms: [propext, Quot.sound]
+info: OrganisationalRelationBridge.lean:179:0: 'UIF.OrganisationalRelationBridge.rowShape' does not depend on any axioms
+info: OrganisationalRelationBridge.lean:180:0: 'UIF.OrganisationalRelationBridge.reconstructRows' depends on axioms: [propext]
+info: OrganisationalRelationBridge.lean:181:0: 'UIF.OrganisationalRelationBridge.reconstructOccurrence' depends on axioms: [propext]
+info: OrganisationalRelationBridge.lean:182:0: 'UIF.OrganisationalRelationBridge.solePermutation' depends on axioms: [propext]
+info: OrganisationalRelationBridge.lean:183:0: 'UIF.OrganisationalRelationBridge.recoverRolePermutation' depends on axioms: [propext, Quot.sound]
+info: OrganisationalRelationBridge.lean:184:0: 'UIF.OrganisationalRelationBridge.mapRecoverPermutation' depends on axioms: [propext, Quot.sound]
+info: OrganisationalRelationBridge.lean:185:0: 'UIF.OrganisationalRelationBridge.recoverPermutation' depends on axioms: [propext, Quot.sound]
+info: OrganisationalRelationBridge.lean:186:0: 'UIF.OrganisationalRelationBridge.qualifiedRoundTrip' depends on axioms: [propext, Quot.sound]
+ℹ [32/38] Replayed OrganisationalBridgeWitness
+info: OrganisationalBridgeWitness.lean:48:0: 'UIF.OrganisationalBridgeWitness.rolesMatch' does not depend on any axioms
+info: OrganisationalBridgeWitness.lean:49:0: 'UIF.OrganisationalBridgeWitness.bindingsMatch' depends on axioms: [propext]
+info: OrganisationalBridgeWitness.lean:50:0: 'UIF.OrganisationalBridgeWitness.witnessQualified' depends on axioms: [propext, Quot.sound]
+info: OrganisationalBridgeWitness.lean:51:0: 'UIF.OrganisationalBridgeWitness.witnessRoundTrip' depends on axioms: [propext, Quot.sound]
+info: OrganisationalBridgeWitness.lean:52:0: 'UIF.OrganisationalBridgeWitness.witnessOmissionRejected' depends on axioms: [propext]
+ℹ [34/38] Replayed Phase0CheckedSourceLowering
+info: Phase0CheckedSourceLowering.lean:140:0: 'UIF.Phase0CheckedSourceLowering.groundCorrect' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Phase0CheckedSourceLowering.lean:141:0: 'UIF.Phase0CheckedSourceLowering.groundScoped' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Phase0CheckedSourceLowering.lean:142:0: 'UIF.Phase0CheckedSourceLowering.polarityMembership' depends on axioms: [propext]
+info: Phase0CheckedSourceLowering.lean:143:0: 'UIF.Phase0CheckedSourceLowering.semanticSEM005Gate' depends on axioms: [propext]
+info: Phase0CheckedSourceLowering.lean:144:0: 'UIF.Phase0CheckedSourceLowering.visibilityTarget' depends on axioms: [propext]
+info: Phase0CheckedSourceLowering.lean:145:0: 'UIF.Phase0CheckedSourceLowering.visibilitySelection' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Phase0CheckedSourceLowering.lean:146:0: 'UIF.Phase0CheckedSourceLowering.semanticVisibleSEM005' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Phase0CheckedSourceLowering.lean:147:0: 'UIF.Phase0CheckedSourceLowering.c06BoundedTarget' depends on axioms: [propext, Classical.choice, Quot.sound]
+ℹ [36/38] Built Phase0CheckedBoolSMTRun (2.7s)
+info: Phase0CheckedBoolSMTRun.lean:109:0: 'UIF.Phase0CheckedBoolSMTRun.switchedOperatorRejected' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Phase0CheckedBoolSMTRun.lean:110:0: 'UIF.Phase0CheckedBoolSMTRun.proofCannotEndOnUnknown' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Phase0CheckedBoolSMTRun.lean:111:0: 'UIF.Phase0CheckedBoolSMTRun.omittedValuationRejected' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: Phase0CheckedBoolSMTRun.lean:112:0: 'UIF.Phase0CheckedBoolSMTRun.unrecognizedSMTCommandRejected' depends on axioms: [propext, Classical.choice, Quot.sound]
+Build completed successfully (38 jobs).
+'UIF.Phase0CheckedBoolSMT.fromFormulaCorrect' depends on axioms: [propext]
+'UIF.Phase0CheckedBoolSMT.denScope' depends on axioms: [propext]
+'UIF.Phase0CheckedBoolSMT.partialSound' depends on axioms: [propext, Quot.sound]
+'UIF.Phase0CheckedBoolSMT.refutationSound' depends on axioms: [propext, Quot.sound]
+'UIF.Phase0CheckedBoolSMT.verifiedExactBytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.Phase0CheckedBoolSMT.parsedEvidenceSound' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.Phase0CheckedSourceLowering.groundCorrect' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.Phase0CheckedSourceLowering.groundScoped' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.Phase0CheckedSourceLowering.polarityMembership' depends on axioms: [propext]
+'UIF.Phase0CheckedSourceLowering.semanticSEM005Gate' depends on axioms: [propext]
+'UIF.Phase0CheckedSourceLowering.visibilityTarget' depends on axioms: [propext]
+'UIF.Phase0CheckedSourceLowering.visibilitySelection' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.Phase0CheckedSourceLowering.semanticVisibleSEM005' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.Phase0CheckedSourceLowering.c06BoundedTarget' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.Phase0CheckedBoolSMTRun.switchedOperatorRejected' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.Phase0CheckedBoolSMTRun.proofCannotEndOnUnknown' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.Phase0CheckedBoolSMTRun.omittedValuationRejected' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.Phase0CheckedBoolSMTRun.unrecognizedSMTCommandRejected' depends on axioms: [propext, Classical.choice, Quot.sound]
+STRICT_WARNING_FREE_BUILD_PASS

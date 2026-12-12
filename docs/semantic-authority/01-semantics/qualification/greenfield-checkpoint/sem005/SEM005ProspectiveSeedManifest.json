@@ -1,0 +1,164 @@
+{
+  "admittedBaseline": null,
+  "approvedRequirementRevision": null,
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "catalogueSHA256": "3c8144460b1c25ca09c83be0b297163541d54be4bb0c718f51184ea3ce70a41c",
+  "disposition": "mechanized in declared mathematical scope; not issued as a BootstrapSeed or AssuranceWarrant",
+  "exactSourceProfileArtifact": {
+    "path": "SEM005BootstrapCataloguePins.json",
+    "sha256": "ba186c8c5fac1f9206bd6e326628fbad8b5d25492d86fef597f86d3deae4e469"
+  },
+  "formalScope": {
+    "candidate": {
+      "kind": 3,
+      "logical": 20,
+      "namespace": 71,
+      "revision": 1,
+      "trust": "synthetic exact token"
+    },
+    "context": {
+      "kind": 2,
+      "logical": 30,
+      "namespace": 71,
+      "revision": 1,
+      "trust": "synthetic exact token"
+    },
+    "controls": [
+      "positive witness",
+      "conflict known false",
+      "omitted negative unknown",
+      "omitted mandatory slot rejected"
+    ],
+    "deductiveDomain": "arbitrary finite signed lists after a qualified selection; finite pinned exact-view source AST controls; does not establish actual eligible populations or the full typed catalogue",
+    "effectiveSegment": {
+      "finishExclusive": 20,
+      "start": 0
+    },
+    "label": "single detached initial-only validation subject; not an authorization record",
+    "partition": {
+      "kind": 6,
+      "logical": 1,
+      "namespace": 71,
+      "revision": 1,
+      "trust": "synthetic exact token"
+    },
+    "requirementLabel": "SEM-005",
+    "subject": {
+      "kind": 1,
+      "logical": 40,
+      "namespace": 71,
+      "revision": 1,
+      "trust": "synthetic exact token"
+    },
+    "view": {
+      "journal": 7,
+      "overlay": "synthetic-overlay",
+      "recordedThrough": 20,
+      "sequence": 4,
+      "validAt": 10
+    },
+    "witnessSource": {
+      "exactAssertion": {
+        "kind": 5,
+        "logical": 50,
+        "namespace": 71,
+        "revision": 1,
+        "trust": "synthetic exact token"
+      },
+      "journal": 7,
+      "polarity": "positive",
+      "recordedAt": 20,
+      "separatelyDeclaredExpectedPopulation": true,
+      "sequence": 4
+    }
+  },
+  "mandatoryDecomposition": {
+    "applicableFixtureSlots": 6,
+    "fixedBeforeEvaluation": true,
+    "issuer": null,
+    "slots": [
+      {
+        "candidateId": "taggedCarrier",
+        "formalPredicate": "(classes.map taggedName).Nodup",
+        "meaning": "Decode and preserve the distinct Boolean, five nonknown status, and four known LogicalSupport tags; same spelling is not equal across sorts.",
+        "normativeAnchor": "Value.domain/status/payload; ValueStatus and TruthSupport enums; C03/C18/C31",
+        "parentLink": "E60-01"
+      },
+      {
+        "candidateId": "exactOperators",
+        "formalPredicate": "typed supports and qualifies; explicit status and liftKnown",
+        "meaning": "supports resolves strict known selected lists only; qualification on a known pair computes p && !n.",
+        "normativeAnchor": "operatorSignatures supports, qualifies, status, liftKnown; C18/C29/C30/C31",
+        "parentLink": "E60-02"
+      },
+      {
+        "candidateId": "emptyControl",
+        "formalPredicate": "complete empty source = known 00; unresolved empty = unknown",
+        "meaning": "Absence is neither a false Boolean nor negative evidence, and cannot establish completeness.",
+        "normativeAnchor": "supports; C18 and C31",
+        "parentLink": "E60-03"
+      },
+      {
+        "candidateId": "independentBits",
+        "formalPredicate": "each accumulated bit iff corresponding polarity is present",
+        "meaning": "Conflict has both independent bits and fails positive-only qualification without explosion.",
+        "normativeAnchor": "Assertion.polarity; LogicalSupport.positive/negative; C18",
+        "parentLink": "E60-04"
+      },
+      {
+        "candidateId": "strictNonknown",
+        "formalPredicate": "nonknown qualification never yields a known Boolean",
+        "meaning": "Invalid/withheld are preserved; value-required absence or inapplicability reduces to unknown, not a fifth support operand.",
+        "normativeAnchor": "Value.status; C18/C31. Separate exact exclusion proof outside this experiment.",
+        "parentLink": "E60-05"
+      },
+      {
+        "candidateId": "witnessExtraction",
+        "formalPredicate": "lowered exact source AST returns an independently fixed positive-only list",
+        "meaning": "Model feasibility requires a concrete source-to-positive witness; it is not a premise asserting its own true qualification.",
+        "normativeAnchor": "Expression.ordered operands and exact domains; EvaluationFrame; TemporalView; C29/C30/C31/C44",
+        "parentLink": "E60-06"
+      }
+    ]
+  },
+  "materialisedAuthority": null,
+  "proofPlan": {
+    "D": "one stipulated closed list of six typed functional checks, all connected; exact offered inventory as permutation",
+    "H": "actual catalogue and selected operator/profile digests plus declared exact validation subject, view and effective segment",
+    "axiomAudit": "13 public declarations pass; no sorryAx; normal Lean axiom allowlist",
+    "compiledSourceSHA256": "a40377e37b62564c004f42412504a87bd52803bcb936a14f497df1cfb12f1a75",
+    "declaredSlice": "UIF.SEM005BootstrapExemplar.declaredScopeEntailment",
+    "dependencyAudit": "No transitive use of the ready-made E60 parent theorem",
+    "directReplay": "pass",
+    "feasiblePremise": "UIF.SEM005BootstrapExemplar.premisesNonvacuous",
+    "implication": "UIF.SEM005BootstrapExemplar.withinScopeEntailsE60",
+    "methodCandidate": "deductive Lean checked; no official method/approval record issued",
+    "noCounterexample": "UIF.SEM005BootstrapExemplar.noCounterexampleWithinDeclaredScope",
+    "parent": "UIF.LogicalWarrant.SEM005 (the E60 candidate definition), not a fabricated or verified complete Requirement.desired AST",
+    "sourceDependencySHA256": {
+      "../proof/E67Policy.lean": "0455f45161e0a2287777957e0b37c376531d0f59e2293b94246258864aa3e260",
+      "../proof/E67ReferenceDenotation.lean": "b7532d44617f303f94f95c5b0430157e1f1684b24d5a6d9a289b9c3d1b5a9a99",
+      "../proof/E67TemporalLineage.lean": "141eb405484904c2b44865e4419ae70d9bd28c1177bf6b50c26b90dbf935fe61",
+      "../proof/E67TypedScalar.lean": "8fa1ec4fb3ee60f8261bd818c48847dfdceb6bed494d0c7783c38505b17c2c9a",
+      "../proof/LogicalWarrant.lean": "afdc5b93728da5f53c676a4ffd5eb4d200689d098087da80f5505c66a8fe331c",
+      "../proof/ValueInference.lean": "3c63bdd9570998d058964a8e3e2d5bfe0742421f7d4946e4fb9e0495a05079a6",
+      "E67ScalarStatusCorrespondence.lean": "f362f527a21f8cb7baa37e85ec05ddf41d40673c6381aebde1dfd8540b737040",
+      "ExtractedSEM005.lean": "6ed336da896ac7ef0293c645c867588eabacb6b34b74ff588a5d93ebb1cb1141",
+      "SEM005BootstrapCataloguePins.lean": "cd92e71e05395e99581a4f1542c8b43bf2bc7a36deb3976719cdd97865c556e4",
+      "SEM005CatalogueProof.lean": "d677d9deecada1c7a6a925e61b0506c0adfb04cb25a4fa133b1043ecd3698197",
+      "SEM005CatalogueSlice.lean": "d4c8318c5f449d367cfb7f34f7e63ac2c3a0ccfb84e251cfc411e36649a725d4",
+      "SEM005FixedViewAudit.lean": "32c060ad1f8acbd3011bf0804ac4732a12b7df0833b3b4f9d2923cf1d4638fa1",
+      "SEM005FixedViewAuditControls.lean": "17eba0d942b89df28726d88d6f7324477153216b24f3331d8ff82ac9198dbfd0"
+    },
+    "tool": "official SHA-256-pinned Lean 4.36.0; exact kernel edition from log"
+  },
+  "schema": "uif-sem005-prospective-mathematical-exemplar-v1",
+  "signedBootstrapSeed": null,
+  "sourceCommit": "21fd6de9467c75175910588e26101cc3ee13f55c",
+  "stillOpen": [
+    "Trust custodian's actual definition, pin and materialisation of independently selected exact profile, accepted initial trust material + competent nondelegable authority",
+    "Actual trusted Requirement.desired/decomposition AST, and exact instantiated Assessment, EvidenceApplicability, Verification and AssuranceWarrant/ProofBinding across the qualified target",
+    "Complete authenticated historical catalogue decoding, AST translation, corpus selection and defined scope of source assertions/derived consequences",
+    "All original full parent warrants: 0/52; no Phase 0 promotion"
+  ]
+}

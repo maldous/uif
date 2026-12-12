@@ -1,0 +1,6 @@
+'UIF.FreshReference.wrongFrameFails' depends on axioms: [propext]
+'UIF.FreshReference.exactNeverSubstitutes' depends on axioms: [propext]
+'UIF.FreshReference.exactSingleton' depends on axioms: [propext]
+'UIF.FreshReference.resolutionSound' depends on axioms: [propext]
+'UIF.FreshReference.lateSequenceInvisible' depends on axioms: [propext]
+'UIF.FreshReference.appendAboveWatermarkStable' depends on axioms: [propext, Classical.choice, Quot.sound]

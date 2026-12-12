@@ -1,0 +1,187 @@
+{
+  "total": 35,
+  "scopedSlicesExercised": 32,
+  "integratedDenotationsClosed": 0,
+  "remaining": [
+    "hasCapability",
+    "isApplicable",
+    "policyDecision"
+  ],
+  "rows": [
+    {
+      "code": "literal",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "variable",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "feature",
+      "scopedTrack": "collection/reference/construction",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "eq",
+      "scopedTrack": "arithmetic and comparisons",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "neq",
+      "scopedTrack": "arithmetic and comparisons",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "lt",
+      "scopedTrack": "arithmetic and comparisons",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "le",
+      "scopedTrack": "arithmetic and comparisons",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "gt",
+      "scopedTrack": "arithmetic and comparisons",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "ge",
+      "scopedTrack": "arithmetic and comparisons",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "member",
+      "scopedTrack": "collection/reference/construction",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "count",
+      "scopedTrack": "collection/reference/construction",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "add",
+      "scopedTrack": "arithmetic and comparisons",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "sub",
+      "scopedTrack": "arithmetic and comparisons",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "mul",
+      "scopedTrack": "arithmetic and comparisons",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "div",
+      "scopedTrack": "arithmetic and comparisons",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "if",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "exists",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "forall",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "lookup",
+      "scopedTrack": "collection/reference/construction",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "supports",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "status",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "hasCapability",
+      "scopedTrack": "authority/applicability (ongoing)",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "isApplicable",
+      "scopedTrack": "authority/applicability (ongoing)",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "policyDecision",
+      "scopedTrack": "authority/applicability (ongoing)",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "boolNot",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "boolAnd",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "boolOr",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "supportNot",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "supportAnd",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "supportOr",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "supportExists",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "supportForall",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "qualifies",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "liftKnown",
+      "scopedTrack": "logic/typed AST",
+      "wholeDenotation": "OPEN"
+    },
+    {
+      "code": "makeProposition",
+      "scopedTrack": "collection/reference/construction",
+      "wholeDenotation": "OPEN"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+'UIF.GreenfieldCapacity.maximalBoundary' depends on axioms: [propext, Quot.sound]
+'UIF.GreenfieldCapacity.edgeMember' depends on axioms: [propext, Quot.sound]
+'UIF.GreenfieldCapacity.activeSameAtLastBoundary' depends on axioms: [propext, Quot.sound]
+'UIF.GreenfieldCapacity.loadByActivity' depends on axioms: [propext]
+'UIF.GreenfieldCapacity.loadBeforeFirstBoundary' depends on axioms: [propext, Quot.sound]
+'UIF.GreenfieldCapacity.allSegmentsIff' depends on axioms: [propext, Quot.sound]

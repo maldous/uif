@@ -1,0 +1,16 @@
+'UIF.Phase0CheckedBoolSMTRun.switchedOperatorRejected' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.Phase0CheckedBoolSMTRun.proofCannotEndOnUnknown' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.Phase0CheckedBoolSMTRun.omittedValuationRejected' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.Phase0CheckedBoolSMTRun.unrecognizedSMTCommandRejected' depends on axioms: [propext, Classical.choice, Quot.sound]
+checked UNSAT certificate
+checked UNSAT certificate
+checked UNSAT certificate
+checked SAT model
+checked SAT model
+checked UNSAT certificate
+checked UNSAT certificate
+checked UNSAT certificate
+checked UNSAT certificate
+checked UNSAT certificate
+checked UNSAT certificate
+checked SAT model

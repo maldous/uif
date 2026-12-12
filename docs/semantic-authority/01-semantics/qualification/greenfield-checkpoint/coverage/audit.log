@@ -1,0 +1,5 @@
+'UIF.BootstrapCoverage.exactSize' does not depend on any axioms
+'UIF.BootstrapCoverage.exactCensus' does not depend on any axioms
+'UIF.BootstrapCoverage.counts' does not depend on any axioms
+'UIF.BootstrapCoverage.coverageIff' depends on axioms: [propext, Quot.sound]
+'UIF.BootstrapCoverage.cannotOmit' depends on axioms: [propext, Quot.sound]

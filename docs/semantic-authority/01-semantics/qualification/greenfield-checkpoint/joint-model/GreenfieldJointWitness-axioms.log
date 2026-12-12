@@ -1,0 +1,8 @@
+'UIF.GreenfieldCapacity.Prospective.validAtEverySegment' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.GreenfieldCapacity.Prospective.structureNonempty' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.GreenfieldCapacity.Prospective.witnessJoint' depends on axioms: [propext, Classical.choice, Quot.sound]
+'UIF.GreenfieldCapacity.Prospective.sourceAndOffersNotSameOrder' does not depend on any axioms
+'UIF.GreenfieldCapacity.Prospective.bothKindsNonvacuous' depends on axioms: [propext]
+'UIF.GreenfieldCapacity.Prospective.scopeDoesNotFallBack' depends on axioms: [propext]
+'UIF.GreenfieldCapacity.Prospective.omittedLeaseNotClosed' depends on axioms: [propext]
+'UIF.GreenfieldCapacity.Prospective.sameTimeBeyondWatermarkNotVisible' does not depend on any axioms
