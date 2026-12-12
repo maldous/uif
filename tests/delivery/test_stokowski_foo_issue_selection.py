@@ -1,17 +1,21 @@
-import unittest
 """Selected Core still owns candidate eligibility and historical claims."""
+import unittest
 from dataclasses import replace
+from importlib.util import find_spec
 from types import SimpleNamespace
 from unittest import TestCase
 
-from stokowski.config import LinearStatesConfig, ProjectConfig, StateConfig, state_key
-from stokowski.models import BlockerRef, Issue
-from stokowski.orchestrator import Orchestrator
+HAS_CORE = find_spec("stokowski") is not None
+if HAS_CORE:
+    from stokowski.config import LinearStatesConfig, ProjectConfig, StateConfig, state_key
+    from stokowski.models import BlockerRef, Issue
+    from stokowski.orchestrator import Orchestrator
 
 from uif.handoff_store import Hold
 from uif.stokowski_foo_issue_selection import FooFreshIssueSelection
 
 
+@unittest.skipUnless(HAS_CORE, "requires retained native Stokowski Core")
 class FooIssueSelectionTest(TestCase):
     def setUp(self):
         self.stage = StateConfig(name='investigate', runner='roster', session='fresh')

@@ -1,4 +1,5 @@
 from hashlib import sha256
+from importlib.util import find_spec
 import errno
 import os
 from pathlib import Path
@@ -118,6 +119,7 @@ class NativeWorkspacePreparationTest(unittest.TestCase):
                 os.fstat(opened[0])
             self.assertEqual(e.exception.errno, errno.EBADF)
 
+    @unittest.skipUnless(find_spec("stokowski"), "requires retained native Stokowski Core")
     def test_prepared_uif_source_supplies_real_core_checkpoint_baseline(self):
         from types import SimpleNamespace
         from stokowski import publication

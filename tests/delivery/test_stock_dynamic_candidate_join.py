@@ -1,8 +1,14 @@
 """Dynamic selected-route bridge into the real retained candidate checkpoint."""
 from pathlib import Path
 from dataclasses import replace
+from importlib.util import find_spec
 from types import SimpleNamespace as NS
+from unittest import SkipTest
 from unittest.mock import AsyncMock,Mock,patch
+
+if find_spec("stokowski") is None:
+    raise SkipTest("requires retained native Stokowski Core")
+
 import test_stokowski_normal_candidate_checkpoint as checkpoint_fixture
 from stokowski import publication
 from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate

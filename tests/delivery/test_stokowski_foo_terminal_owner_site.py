@@ -1,7 +1,8 @@
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 from unittest.mock import Mock, patch
 
 from uif import stokowski_foo_terminal_owner_site as M
@@ -25,6 +26,7 @@ class TerminalOwnerSiteTest(TestCase):
         with self.assertRaisesRegex(Hold, 'receipt_custody'):
             read(name)
 
+    @skipUnless(find_spec("stokowski"), "requires retained native Stokowski Core")
     def test_owner_uses_bound_linear_client_and_preserves_candidate_site(self):
         class EnrolledLinear:
             endpoint = 'https://api.linear.app/graphql'
@@ -50,6 +52,7 @@ class TerminalOwnerSiteTest(TestCase):
             with self.assertRaisesRegex(Hold, 'site_enrollment'):
                 M.bind_foo_terminal_owner_site(evidence=evidence, publication=Mock(), candidate_site=candidate)
 
+    @skipUnless(find_spec("stokowski"), "requires retained native Stokowski Core")
     def test_typed_policy_selection_rejects_different_installation_before_mount(self):
         class EnrolledLinear:
             endpoint = 'https://api.linear.app/graphql'

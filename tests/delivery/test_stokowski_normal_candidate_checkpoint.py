@@ -2,10 +2,14 @@ import asyncio
 from contextvars import ContextVar
 from dataclasses import asdict,replace
 from datetime import datetime,timezone
+from importlib.util import find_spec
 from pathlib import Path
 from types import SimpleNamespace as NS
-from unittest import IsolatedAsyncioTestCase
+from unittest import IsolatedAsyncioTestCase, SkipTest
 from unittest.mock import AsyncMock,Mock,patch
+
+if find_spec("stokowski") is None:
+    raise SkipTest("requires retained native Stokowski Core")
 
 import test_stokowski_native_stock_author as fixture
 from stokowski import models,publication
