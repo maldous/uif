@@ -44,6 +44,7 @@ class Prepared:
     source_tree: str
     checkpoint_sha256: str
     approval_sha256: str
+    selection_sha256: str
     argv_sha256: str
     entry_sha256: str
     prior: Active
@@ -53,7 +54,8 @@ class Prepared:
             re.fullmatch(r'[0-9a-f]{40}', v) for v in (self.source_commit,self.source_tree)),
             'install_candidate_prepare')
         for pin in (self.release_sha256, self.artifact_sha256, self.recipe_sha256,
-                    self.checkpoint_sha256,self.approval_sha256,self.argv_sha256,self.entry_sha256):
+                    self.checkpoint_sha256,self.approval_sha256,self.selection_sha256,
+                    self.argv_sha256,self.entry_sha256):
             pinned_sha(pin)
 
 
@@ -205,6 +207,7 @@ def bind_foo_normal_install_handoff(*, enrollment_sha256, ports):
         def selected_ok(intent, active):
             return (type(active) is Active and active.source_commit==target and
                     active.release_sha256==intent.prepared.release_sha256 and
+                    active.selection_sha256==intent.prepared.selection_sha256 and
                     active.argv_sha256==intent.prepared.argv_sha256 and
                     active.entry_sha256==intent.prepared.entry_sha256 and
                     active.process.invocation!=intent.prepared.prior.process.invocation)

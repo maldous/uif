@@ -511,7 +511,8 @@ and plan-ready replay are separate bindings. Source presence does not enroll
 an owner or select the binding in a running unit.
 
 - The installer owner consumes the authorized exact merge and its registered
-  Publish continuation. It retains intent before activation and reconciles
+  Publish continuation. It pins the approved selector bytes as well as the
+  release, launcher and entry point. It retains intent before activation and reconciles
   the same operation after an uncertain response. A restarted Native can
   read and verify the exact retained checkpoint, Control request and receipt,
   and still-current Publish claim. The installer readback verifies the

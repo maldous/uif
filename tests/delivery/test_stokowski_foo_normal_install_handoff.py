@@ -83,7 +83,8 @@ class Regression(unittest.TestCase):
                            '6'*64,'7'*64,'8'*64,'9'*64)
         self.active=self.prior
         self.prepared=Prepared(self.target.source_commit,self.target.release_sha256,'a'*64,'b'*64,
-            'c'*40,'c'*64,'d'*64,self.target.argv_sha256,self.target.entry_sha256,self.prior)
+            'c'*40,'c'*64,'d'*64,self.target.selection_sha256,
+            self.target.argv_sha256,self.target.entry_sha256,self.prior)
         self.installs=self.rollbacks=0
         self.allow_rollback=False
         self.lose_activation_response=False
@@ -172,6 +173,13 @@ class Regression(unittest.TestCase):
         self.checkpoint='0'*64
         with self.assertRaises(OutcomeUnknown):self.run_candidate()
         self.assertEqual(self.rollbacks,0)
+
+    def test_successor_selection_must_match_approved_bytes(self):
+        self.target=replace(self.target,selection_sha256='0'*64)
+        self.allow_rollback=True
+        with self.assertRaises(OutcomeUnknown):self.run_candidate()
+        self.assertEqual(self.rollbacks,0)
+        self.assertFalse((self.path/('install-'+self.op+'.json')).exists())
 
     def test_successor_argv_must_match_approved_bytes(self):
         self.target=replace(self.target,argv_sha256='0'*64)
