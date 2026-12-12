@@ -180,7 +180,9 @@ def childDecl : Declaration Nat :=
 
 theorem inheritedListWitness :
     populationOK 1 .list Eq (fun _ => True) [rootDecl,childDecl] (.known [3]) := by
-  refine ⟨by decide,by decide,by decide,?_⟩
+  refine ⟨by decide,by decide,?_,?_⟩
+  · intro impossible
+    cases impossible
   intro d hd
   have casesD : d = rootDecl ∨ d = childDecl := by simpa using hd
   rcases casesD with h | h
