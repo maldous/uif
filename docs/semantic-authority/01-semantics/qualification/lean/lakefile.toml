@@ -67,3 +67,6 @@ name = "E67RevocationFold"
 
 [[lean_lib]]
 name = "E67PolicyPopulation"
+
+[[lean_lib]]
+name = "E67PolicyBinding"
