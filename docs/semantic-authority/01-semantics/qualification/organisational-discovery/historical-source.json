@@ -24,8 +24,21 @@
   ],
   "emailProvenance": {
     "dateMelbourne": "2010-04-27",
+    "messageId": "1283c4b9013b1124",
+    "timestampUtc": "2010-04-26T22:45:04+00:00",
     "attachment": "osi business layers.ppt",
-    "verification": "Reported by handover; email and original attachment not independently read in this operation."
+    "mimeType": "application/vnd.ms-powerpoint",
+    "bytes": 156672,
+    "originalBinarySha256": "25b43c1c092af836a83f03c2d2422b1c0081cda5409b30f6782f0a6a76b202f2",
+    "verification": "Original message and PPT attachment independently retrieved; binary digest calculated in local container.",
+    "textComparison": {
+      "method": "Whitespace-normalized full extracted text versus joined native presentation text, preserving extraction order",
+      "originalCharacters": 11485,
+      "copyCharacters": 11485,
+      "identical": true,
+      "firstDifference": null,
+      "originalExtractionTruncated": false
+    }
   },
   "slides": [
     {
@@ -761,6 +774,6 @@
     "The Company/Customer return path describes feedback, not a causal authority or assurance cycle.",
     "All/some/none ambiguously describes selection of candidates and coverage of required outcomes; distinguish them formally.",
     "The OSI labels are an illustrative analogy, not an invariant or protocol correspondence.",
-    "Original source text is stored, not original PPT binary or visual layout."
+    "Original binary was retrieved and hashed, but is not copied into the repository; source snapshot retains native deck text. Visual arrow/geometry semantics have not been independently qualified."
   ]
 }
