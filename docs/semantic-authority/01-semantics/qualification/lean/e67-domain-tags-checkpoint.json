@@ -1,0 +1,52 @@
+{
+  "status": "SCOPED QUALIFIED; E67 HOLD",
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "domainTags": {
+    "commit": "b1f0c2042da913254df3bbfab9622df235b6005f",
+    "sourceBlob": "970cd483fa7a4c9d636c22b9e85c46fd58d0daf1",
+    "runId": 48948552723,
+    "jobId": 150550068439,
+    "statements": 12,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "Exact ordered recursive tag tree constructed from selected raw grammar and declared domains; root, list/set/bag children and map key/value positions checked. Abstract natural tokens and raw-value alignment are not authenticated catalogue projection."
+  },
+  "solver": {
+    "sourceBlob": "c66f38cf0579b85c5afba0bb3a655f7f622e570f",
+    "resultSha256": "4339fd2227d3f445bdfa374e3ba850fa586a468685a29a74b73849affb577d0d",
+    "localResultBlob": "13e1aa56b447cef90e79359a83063c2dafbc1892",
+    "version": "4.13.3.0",
+    "checks": 56,
+    "sat": 13,
+    "unsat": 43,
+    "mutationWitnesses": 4,
+    "cardinalityCombinations": 9,
+    "runId": 48948721490,
+    "jobId": 150550597702,
+    "ciReplay": "success; byte-identical result SHA-256",
+    "scope": "Nested lists with 0..2 outer and inner slots. Abstract natural IDs, positional tag correspondence; no map solver coverage or full typed serializer proof.",
+    "rawResultLocation": "Local execution artifact; source and replay digest committed, raw result not copied into repository."
+  },
+  "coverageRegister": {
+    "commit": "d5f933fc7b4a7dea8203058ddcd2113c19920aa8",
+    "blob": "124775562e14d72b0c1211cba7b7e45452b2d3da",
+    "operators": 35,
+    "requirements": 52,
+    "contracts": 51,
+    "inventoryChecks": 8,
+    "inventoryChecksPassed": 8,
+    "operatorFullDenotations": 0,
+    "operatorRelatedScopedModules": 30,
+    "notes": "Authored scope mapping, not exhaustive source audit or proof of normative applicability. All complete denotations and parent warrants remain OPEN."
+  },
+  "cumulativeScopedLeanStatements": 437,
+  "completeParentWarrants": 0,
+  "open": [
+    "Complete all 35 operator denotations and 20 catalogue value sorts, including exact arithmetic and reference semantics",
+    "Independently authenticated exact catalogue and journal projection; resolve identity tokens and source population assumptions",
+    "Competent grant issuance, trust roots, integrated authority and determination; normative prior-view semantics",
+    "Complete external typed SMT serializer and independent UNSAT proof certificate validation",
+    "Joint satisfiability, normative entailment and general proof of complete E67 theory"
+  ]
+}
