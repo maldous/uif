@@ -215,3 +215,17 @@ def admissions(composition, project, issue_id, scope):
         for stage in ('independent-review', 'publish'):
             records[stage]['candidate_tree'] = tree
     return records
+
+
+def current_verified_delivery(composition, issue_id):
+    """Return the retained continuation with its independently verified live claim."""
+    with composition._normal_delivery_lock:
+        entry = composition._normal_deliveries.get(issue_id)
+    if entry is None:
+        return None
+    proof, _, admission = entry
+    current = verify(composition, proof, admission)
+    with composition._normal_delivery_lock:
+        require(composition._normal_deliveries.get(issue_id) == entry,
+                'normal_delivery_proof_changed')
+    return proof, current

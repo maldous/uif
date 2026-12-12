@@ -199,3 +199,11 @@ including creation of previously absent files, and refuses unknown or
 non-prefix observations. Its input pins cover file bytes and custody; it
 does not capture them or change services. Unchanged anchors or provisional
 staged files are not evidence for a missing final replacement.
+
+For the normal terminal port, bind the enrolled effect owner through
+`bind_foo_control_scoped_terminal`. It resolves the exact Native-held
+Control continuation and verified current Publish claim for the request,
+instead of selecting from a fixed issue list. It preserves the enrolled
+owner's own guarded mutation and original-operation receipt lookup. The
+read-only retired-result site is separate; neither adapter is a Linear
+writer or permission to reuse a canary effect grant.

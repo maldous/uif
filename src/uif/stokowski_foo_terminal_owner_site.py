@@ -90,3 +90,48 @@ def bind_foo_terminal_owner_site(*, evidence, publication, candidate_site):
             release_sha256=assembly.release_sha256, observe=observe, prior=inputs['evidence_ingress'])}
 
     return selected
+
+
+def bind_foo_control_scoped_terminal(*, composition, port):
+    """Use each issue's verified Control continuation, not a fixed issue list.
+
+    This supplies the ordinary Native scope check to an existing enrolled
+    terminal owner. That owner still serializes and authorizes the effect.
+    Original receipt reads never depend on a live lease.
+    """
+    import asyncio
+
+    from .stokowski_native_terminal_settlement import (
+        NativeTerminalOriginal, ProtectedNativeTerminalPort, ProtectedNativeTerminalRequest,
+    )
+    from .stokowski_normal_delivery_native import current_verified_delivery
+
+    require(type(port) is ProtectedNativeTerminalPort and callable(port.submit)
+            and callable(port.read_original), 'foo_terminal_owner_enrollment')
+
+    async def submit(request):
+        require(type(request) is ProtectedNativeTerminalRequest
+                and type(request.original) is NativeTerminalOriginal
+                and callable(request.assert_current), 'foo_terminal_request')
+        original = request.original
+
+        async def assert_current():
+            await request.assert_current()
+            pair = await asyncio.to_thread(current_verified_delivery, composition, original.issue_id)
+            require(pair is not None, 'foo_terminal_control_original_absent')
+            proof, claim = pair
+            binding = proof.candidate.binding
+            require((original.project, original.repository, original.issue_id,
+                     original.issue_identifier, original.scope_sha256, original.run, original.candidate)
+                    == (port.project, port.repository, binding.issue_id, binding.issue,
+                        proof.assignment.scope_sha256, binding.run, binding.candidate)
+                    and original.project == proof.claim.project == claim.project
+                    and original.repository == binding.repo == proof.assignment.source.repository
+                    and original.issue_id == proof.assignment.scope.key.issue_id
+                    and claim.attempt_id == dict(proof.stage_attempts)['publish'],
+                    'foo_terminal_control_original_changed')
+
+        await assert_current()
+        return await port.submit(ProtectedNativeTerminalRequest(original, assert_current))
+
+    return ProtectedNativeTerminalPort(port.project, port.repository, submit, port.read_original)
