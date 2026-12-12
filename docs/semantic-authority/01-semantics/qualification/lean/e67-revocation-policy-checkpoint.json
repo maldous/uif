@@ -64,9 +64,12 @@
     "runId": 48936372962,
     "jobId": 150510577515,
     "statements": 6,
-    "statusAtObservation": "in_progress"
+    "statusAtObservation": "completed",
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass"
   },
-  "cumulativeScopedLeanStatements": 296,
+  "cumulativeScopedLeanStatements": 302,
   "completeParentWarrants": 0,
   "open": [
     "Normative approval of strict prior-state sequence and decisionAt projection, including cross-journal and equal-time cases",
