@@ -150,3 +150,6 @@ name = "E67RelationPopulation"
 
 [[lean_lib]]
 name = "OrganisationalRelationBridge"
+
+[[lean_lib]]
+name = "OrganisationalBridgeWitness"
