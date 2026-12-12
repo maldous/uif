@@ -106,3 +106,6 @@ name = "E67RecursiveDomain"
 
 [[lean_lib]]
 name = "E67DomainExpression"
+
+[[lean_lib]]
+name = "E67DomainTags"
