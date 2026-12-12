@@ -19,3 +19,6 @@ name = "ValueInference"
 
 [[lean_lib]]
 name = "SupportFixedPoint"
+
+[[lean_lib]]
+name = "GroundRuleDenotation"
