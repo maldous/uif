@@ -89,3 +89,28 @@ class PublicationCompletion(unittest.IsolatedAsyncioTestCase):
         read.assert_called_once()
         self.assertEqual(len(posts), 1)
         self.assertFalse((root / 'normal-terminals').exists())
+
+    async def test_refill_reads_exact_publication_release_not_a_linear_receipt(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from uif.effect_authority import ReleaseReceipt, ReleaseRequest, transition_request_sha256
+        from uif.stokowski_foo_refill import bind_publication_release_observer
+
+        capture = await self.observe()
+        retained = AsyncMock(return_value=(capture, self.proof))
+        witness = Mock(return_value=None)
+        remote = SimpleNamespace(historical_release_request=lambda c: ReleaseRequest(
+            self.proof.control_identity, c, '8' * 64), observe_release_in_realm=witness)
+        resolve = bind_publication_release_observer(remote=remote, repository='maldous/uif',
+                                                    read_retained=retained)
+        sha = digest(capture)
+        self.assertIsNone(await resolve(sha))
+        request, install = witness.call_args.args
+        self.assertEqual(install, self.proof.installation_sha256)
+        witness.return_value = ReleaseReceipt(request.kind, request.request_id,
+                                               transition_request_sha256(request), request.completion)
+        outcome = await resolve(sha)
+        self.assertEqual(outcome.completion_sha256, sha)
+        self.assertFalse(hasattr(outcome, 'terminal'))
+        with self.assertRaisesRegex(Hold, 'original'):
+            await resolve('9' * 64)

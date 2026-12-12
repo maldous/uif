@@ -30,6 +30,18 @@ class ReleasedTerminal:
 
 
 @dataclass(frozen=True)
+class ReleasedPublication:
+    project: str
+    repository: str
+    completion_sha256: str
+    release_sha256: str
+
+    @property
+    def operation(self):
+        return digest({"schema": "uif.foo-publication-refill/1", "completion": self.completion_sha256})
+
+
+@dataclass(frozen=True)
 class RefillSourceReceipt:
     operation: str
     source: SourcePin
@@ -53,14 +65,18 @@ class FooReleaseRefill:
     can_refill: Callable
     request_refill: Callable
     subscribe_release: Callable
+    publication_completion: bool = False
 
 
 def prepare_foo_release_refill(ports, *, project, repository):
     """Prepare a registration callback without starting a listener or worker."""
-    require(type(ports) is FooReleaseRefill and callable(ports.subscribe_release),
+    require(type(ports) is FooReleaseRefill and callable(ports.subscribe_release)
+            and type(ports.publication_completion) is bool,
             "foo_refill_owner_binding")
+    bind_observer = (bind_publication_release_observer if ports.publication_completion
+                     else bind_normal_release_observer)
     receive = bind_foo_refill(project=project, repository=repository,
-        observe_released=bind_normal_release_observer(
+        observe_released=bind_observer(
             remote=ports.remote, repository=repository, read_retained=ports.read_retained),
         observe_refresh=ports.observe_refresh, refresh_source=ports.refresh_source,
         select_standing_source=ports.select_standing_source, can_refill=ports.can_refill,
@@ -116,6 +132,45 @@ def bind_normal_release_observer(*, remote, repository, read_retained):
     return observe
 
 
+
+def bind_publication_release_observer(*, remote, repository, read_retained):
+    """Reconcile the existing exact release without consulting Linear state."""
+    from .stokowski_foo_publication_completion import validate_publication_completion
+
+    require(callable(read_retained) and callable(getattr(remote, "historical_release_request", None))
+            and callable(getattr(remote, "observe_release_in_realm", None)),
+            "foo_publication_refill_binding")
+
+    async def observe(completion_sha256):
+        pinned_sha(completion_sha256)
+        retained = await read_retained(completion_sha256)
+        if retained is None:
+            return None
+        require(type(retained) is tuple and len(retained) == 2, "foo_publication_refill_retained")
+        capture, proof = retained
+        require(digest(validate_publication_completion(capture, proof)) == completion_sha256
+                and proof.assignment.source.repository == repository,
+                "foo_publication_refill_original")
+        completion = Completion(proof.claim.lease.fence, True, completion_sha256)
+        request = remote.historical_release_request(completion)
+        released = await asyncio.to_thread(remote.observe_release_in_realm, request, proof.installation_sha256)
+        if released is None:
+            return None
+        require(type(released) is ReleaseReceipt and released.request_id == request.request_id
+                and released.request_sha256 == transition_request_sha256(request)
+                and released.completion == completion, "foo_publication_refill_release")
+        return ReleasedPublication(capture["project"], repository, completion_sha256, digest(asdict(released)))
+
+    return observe
+
+
+def refill_witness_scope(witness):
+    if type(witness) is ReleasedPublication:
+        return witness.project, witness.repository
+    if type(witness) is ReleasedTerminal:
+        return witness.original.project, witness.original.repository
+    return None
+
 def bind_foo_refill(*, project, repository, observe_released, observe_refresh,
                     refresh_source, select_standing_source, can_refill, request_refill):
     """Return an event handler using the existing source owner and Native wake.
@@ -146,15 +201,17 @@ def bind_foo_refill(*, project, repository, observe_released, observe_refresh,
             witness = await observe_released(terminal_operation)
             if witness is None:
                 return False
-            require(type(witness) is ReleasedTerminal
-                    and type(witness.original) is NativeTerminalOriginal
-                    and (witness.original.project, witness.original.repository) == (project, repository)
-                    and witness.original.operation == terminal_operation
-                    and type(witness.terminal) is NativeTerminalReceipt
-                    and witness.terminal.operation == terminal_operation
-                    and witness.terminal.original_sha256 == digest(asdict(witness.original))
-                    and witness.terminal.outcome == "applied", "foo_refill_terminal")
-            pinned_sha(witness.terminal.receipt_sha256)
+            require(refill_witness_scope(witness) == (project, repository), "foo_refill_terminal")
+            if type(witness) is ReleasedPublication:
+                require(witness.completion_sha256 == terminal_operation, "foo_refill_publication")
+            else:
+                require(type(witness.original) is NativeTerminalOriginal
+                        and witness.original.operation == terminal_operation
+                        and type(witness.terminal) is NativeTerminalReceipt
+                        and witness.terminal.operation == terminal_operation
+                        and witness.terminal.original_sha256 == digest(asdict(witness.original))
+                        and witness.terminal.outcome == "applied", "foo_refill_terminal")
+                pinned_sha(witness.terminal.receipt_sha256)
             pinned_sha(witness.release_sha256)
             if witness.operation in woken:
                 return False

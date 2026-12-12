@@ -9,7 +9,7 @@ from .stokowski_cloudflare.native_composition import (
     _handoff_directory, _retain_handoff_original, _retained_handoff_bytes,
 )
 from .stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinarySource
-from .stokowski_foo_refill import RefillSourceReceipt, ReleasedTerminal
+from .stokowski_foo_refill import RefillSourceReceipt, refill_witness_scope
 
 _SCHEMA = "uif.foo-source-refresh-intent/1"
 _LIMIT = 8192
@@ -66,8 +66,7 @@ def bind_foo_source_refresh_owner(*, project, repository, journal_root, read_app
         return receipt
 
     async def refresh(witness):
-        require(type(witness) is ReleasedTerminal
-                and (witness.original.project, witness.original.repository) == (project, repository),
+        require(refill_witness_scope(witness) == (project, repository),
                 "foo_source_refresh_witness_scope")
         operation, release = witness.operation, pinned_sha(witness.release_sha256)
         async with lock:
