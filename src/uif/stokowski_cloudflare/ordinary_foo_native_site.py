@@ -238,9 +238,14 @@ def get_inputs(*, assembly, stop, composition=None, observe_delivery_candidate=N
                 and all(callable(port) for port in custody_evidence) and normal_workspace is not None,
                 'ordinary_foo_native_custody_evidence')
         observe_root, observe_custody = custody_evidence
-        inputs['evidence_ingress'] = bind_native_custody_evidence(
-            native_uid=material.native_uid, release_sha256=material.release_binding_sha256,
-            observe_root_process=observe_root, observe=observe_custody, prior=inputs['evidence_ingress'])
+        # Custody originates at the enrolled root service, not Control. It
+        # must traverse the root lane, whose fallback is the bounded source
+        # and placement reader, never Control's more privileged evidence API.
+        def root_evidence(peer, raw, record, prior):
+            return bind_native_custody_evidence(
+                native_uid=material.native_uid, release_sha256=material.release_binding_sha256,
+                observe_root_process=observe_root, observe=observe_custody, prior=prior)(peer, raw, record)
+        inputs['root_publisher_evidence'] = root_evidence
     if assembly.schema in ('uif.ordinary-role-assembly/5',
                            'uif.ordinary-role-assembly/6'):
         from .ordinary_foo_native_pool import bind_foo_native_pool

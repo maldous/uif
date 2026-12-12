@@ -34,7 +34,7 @@ _ROLES = ('native', 'control', 'reviewer', 'writer')
 def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots,
                             projects, composition, read_current=None, read_result=None,
                             evidence_ingress=None, review_pool=None, historical_review=None,
-                            settlement_wake=None, normal_workspace=None):
+                            settlement_wake=None, normal_workspace=None, root_publisher_evidence=None):
     """Mount Native's enrolled workspace and retained-completion interfaces."""
     peers = dict(assembly.peer_uids)
     control_uid = peers['control-read']
@@ -111,6 +111,9 @@ def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots
             return result if result is not None else historical_result(signal)
     else:
         read_result = normal_result
+    require(root_publisher_evidence is None or
+            normal_workspace is not None and callable(root_publisher_evidence),
+            'ordinary_native_root_evidence_scope')
     if normal_workspace is None:
         workspace_ports = {
             'workspace': bind_evidenced_workspace(
@@ -135,7 +138,8 @@ def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots
         workspace_ports = build_foo_configured_native_workspace(
             config=config, assembly=assembly, observe_source=observe_source,
             journal_root=journal_root, workspace_roots=roots, evidence_ingress=evidence_ingress,
-            ordinary_resolve=lambda hint: evidence.workspace_for_mount(hint, roots))
+            ordinary_resolve=lambda hint: evidence.workspace_for_mount(hint, roots),
+            root_publisher_evidence=root_publisher_evidence)
     ports = {
         **workspace_ports,
         'review-read': bind_native_completion_page_ingress(

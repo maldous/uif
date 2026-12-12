@@ -129,7 +129,8 @@ def build_foo_configured_normal_control(*, config, assembly, material, binding, 
 
 
 def build_foo_configured_native_workspace(*, config, assembly, observe_source, journal_root,
-                                          workspace_roots, ordinary_resolve, evidence_ingress):
+                                          workspace_roots, ordinary_resolve, evidence_ingress,
+                                          root_publisher_evidence=None):
     require(type(config) is FooNormalOwnerConfiguration and type(assembly) is EnrolledAssembly
             and assembly.role == "native" and assembly.uid == config.native_workspace_endpoint.uid
             and assembly.installation_sha256 == config.installation_sha256
@@ -140,7 +141,8 @@ def build_foo_configured_native_workspace(*, config, assembly, observe_source, j
             "foo_normal_native_configuration_selection")
     return _site(config, observe_source)["native"](native_uid=assembly.uid, control_uid=config.control_endpoint.uid,
         release_sha256=config.release_sha256, journal_root=journal_root, workspace_roots=workspace_roots,
-        ordinary_resolve=ordinary_resolve, evidence_ingress=evidence_ingress, root_publisher_read=True)
+        ordinary_resolve=ordinary_resolve, evidence_ingress=evidence_ingress, root_publisher_read=True,
+        root_publisher_evidence=root_publisher_evidence)
 
 
 def build_foo_configured_initial_plan_publisher(*, config, observe_source):

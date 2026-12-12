@@ -102,6 +102,40 @@ class FooWritableOwnerSiteTest(ControlWritableProvisionTest):
         self.assertEqual(resolver(self.hint), self.checkout)
         ordinary.assert_called_once_with(self.hint)
 
+    def test_root_uses_custody_and_bounded_source_not_control_evidence(self):
+        import struct
+
+        control = Mock(return_value="control")
+        authorized_source = Mock(return_value="source")
+        root = Mock(side_effect=lambda peer, raw, document, prior:
+                    "custody" if document["schema"] == "custody" else prior(peer, raw, document))
+
+        def ingress(**kwargs):
+            read = kwargs["evidence_ingress"]
+            return lambda connection: read(connection, b"request", connection.document)
+
+        with patch(_MOD + ".bind_native_workspace_read_ingress", side_effect=ingress):
+            ports = bind_enrolled_foo_writable_workspace_ports(
+                native_uid=1000, control_uid=983, release_sha256="4"*64,
+                journal_root=Path("/var/lib/owner/native"), workspace_roots={"UIF": self.target.parent},
+                read_author_plan=self.read_plan, pin_author_plan=self.read_pin, ordinary_resolve=Mock(),
+                evidence_ingress=control, root_publisher_read=True,
+                publisher_source=authorized_source, root_publisher_evidence=root)
+        connection=Mock()
+        connection.__enter__=Mock(return_value=connection)
+        connection.__exit__=Mock(return_value=False)
+        connection.document={"schema": "custody"}
+        connection.getsockopt.return_value=struct.pack("iII",32,0,0)
+        self.assertEqual(ports["workspace-read"](connection),"custody")
+        connection.document={"schema": "source"}
+        self.assertEqual(ports["workspace-read"](connection),"source")
+        control.assert_not_called()
+        connection.document={"schema": "control"}
+        connection.getsockopt.return_value=struct.pack("iII",33,983,983)
+        self.assertEqual(ports["workspace-read"](connection),"control")
+        self.assertEqual(root.call_count,2)
+        authorized_source.assert_called_once()
+
     def test_native_handlers_bind_the_real_existing_dispatch_interfaces(self):
         # Do not mock the dispatch factories: an incorrect keyword previously
         # prevented the mounted Native role from starting at all.

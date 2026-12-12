@@ -97,7 +97,7 @@ def bind_enrolled_foo_writable_control(*, material, read_approved_plan, pin_appr
 def bind_enrolled_foo_writable_workspace_ports(*, native_uid, control_uid, release_sha256,
                                                journal_root, workspace_roots, read_author_plan,
                                                pin_author_plan, ordinary_resolve, evidence_ingress=None,
-                                               root_publisher_read=False, publisher_source=None):
+                                               root_publisher_read=False, publisher_source=None, root_publisher_evidence=None):
     """Use the existing Native prepare/read protocol and preserve ordinary callers.
 
     The launcher replaces only its workspace and workspace-read handlers with
@@ -110,6 +110,8 @@ def bind_enrolled_foo_writable_workspace_ports(*, native_uid, control_uid, relea
         "UIF" in roots and isinstance(journal_root, Path) and journal_root.is_absolute()
         and type(root_publisher_read) is bool
         and (publisher_source is None or root_publisher_read and callable(publisher_source))
+        and (root_publisher_evidence is None or root_publisher_read and callable(publisher_source)
+             and callable(root_publisher_evidence))
         and all(callable(port) for port in (read_author_plan, pin_author_plan, ordinary_resolve)),
         "writable_foo_workspace_mount",
     )
@@ -158,10 +160,14 @@ def bind_enrolled_foo_writable_workspace_ports(*, native_uid, control_uid, relea
 
         publisher_observe = mount_workspace_observer(root=journal_root, workspace_roots=roots,
             classify_absence=True, resolve_reviewed=publisher_resolve)
+        def read_root_evidence(connection, raw, record):
+            if root_publisher_evidence is not None:
+                return root_publisher_evidence(connection, raw, record, publisher_source)
+            return publisher_source(connection, raw, record)
         publisher_read = bind_native_workspace_read_ingress(
             native_uid=native_uid, control_uid=0, release_sha256=release_sha256,
             resolve_reviewed=publisher_resolve, observe_native=publisher_observe,
-            evidence_ingress=publisher_source)
+            evidence_ingress=read_root_evidence if publisher_source is not None else None)
 
         def read(connection):
             with connection:
@@ -205,7 +211,8 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
         )
 
     def native(*, native_uid, control_uid, release_sha256, journal_root,
-               workspace_roots, ordinary_resolve, evidence_ingress=None, root_publisher_read=False):
+               workspace_roots, ordinary_resolve, evidence_ingress=None, root_publisher_read=False,
+               root_publisher_evidence=None):
         require(workspace_roots.get("UIF") == workspace_root and type(root_publisher_read) is bool,
                 "writable_foo_site_native_scope")
         return bind_enrolled_foo_writable_workspace_ports(
@@ -213,7 +220,7 @@ def bind_foo_writable_site_policy(*, policy_path, policy_sha256, installation_sh
             journal_root=journal_root, workspace_roots=workspace_roots,
             read_author_plan=policy.read_plan, pin_author_plan=policy.read_pin,
             ordinary_resolve=ordinary_resolve, evidence_ingress=evidence_ingress,
-            **({"root_publisher_read": True, "publisher_source":
+            **({"root_publisher_read": True, "root_publisher_evidence":root_publisher_evidence, "publisher_source":
                 bind_native_publisher_source_ingress(native_uid=native_uid,
                     release_sha256=release_sha256, observe_source=observe_source)}
                if root_publisher_read else {}),
