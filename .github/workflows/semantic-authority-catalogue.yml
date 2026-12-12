@@ -4,6 +4,7 @@ on:
     branches: ['feature/semantic-authority']
     paths:
       - '.github/workflows/semantic-authority-catalogue.yml'
+      - 'docs/semantic-authority/01-semantics/qualification/z3/catalogue-variant-review.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -61,4 +62,30 @@ jobs:
               rows.append(row)
           print('CATALOGUE_SIGNATURE_RESULTS',json.dumps(rows),flush=True)
           assert all(r['pass'] for r in rows), 'Unresolved solver qualification; no semantic acceptance'
+          PY
+      - name: Qualify selected normative tagged variants
+        working-directory: docs/semantic-authority/01-semantics/qualification/z3
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/variants"
+          node catalogue-variant-review.mjs catalogue-signature.smt2 catalogue-signature-manifest.json ../../specification/rc4.2-proposed-catalogue.json "$RUNNER_TEMP/variants"
+          sha256sum catalogue-variant-review.mjs "$RUNNER_TEMP/variants/"*.smt2
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess
+          d = pathlib.Path(os.environ['RUNNER_TEMP'])/'variants'
+          m = json.loads((d/'variant-manifest.json').read_text())
+          print('VARIANT_MANIFEST', json.dumps(m), flush=True)
+          rows=[]
+          for name, expected in m['queries']:
+              try:
+                  p=subprocess.run(['z3','-smt2','-T:75',str(d/name)],text=True,capture_output=True,timeout=85)
+                  status=p.stdout.strip()
+                  row={'file':name,'expected':expected,'status':status,'stderr':p.stderr,'pass':p.returncode==0 and status==expected}
+              except subprocess.TimeoutExpired:
+                  row={'file':name,'expected':expected,'status':'timeout','pass':False}
+              rows.append(row)
+              print(json.dumps(row),flush=True)
+          print('VARIANT_RESULTS',json.dumps(rows),flush=True)
+          assert all(r['pass'] for r in rows), 'Variant qualification incomplete'
           PY
