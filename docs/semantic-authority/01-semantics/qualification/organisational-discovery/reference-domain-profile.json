@@ -1,0 +1,478 @@
+{
+  "status": "PROVISIONAL DOMAIN SIGNATURE PROPOSAL; NOT AN ADMISSIBLE RC4.2 PACKAGE",
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "interpretationSource": "OrganisationalRelations.lean",
+  "types": [
+    {
+      "code": "organisation",
+      "term": "Organisation",
+      "representationCandidate": "entity",
+      "meaning": "Intrinsic accountable organisational subject; accountable principals assigned through separate relations.",
+      "identityScheme": "OPEN: exact inherited identity scheme and reference contract to be qualified",
+      "ontologyClassification": "OPEN: rigidity, unity, dependence and disjointness not assigned"
+    },
+    {
+      "code": "principal",
+      "term": "Participant",
+      "representationCandidate": "existing-carrier",
+      "meaning": "Use independently resolved Principal and identity binding; not a new intrinsic supplier/customer/user type.",
+      "identityScheme": "OPEN: exact inherited identity scheme and reference contract to be qualified",
+      "ontologyClassification": "OPEN: rigidity, unity, dependence and disjointness not assigned"
+    },
+    {
+      "code": "product",
+      "term": "Product",
+      "representationCandidate": "entity",
+      "meaning": "Business offering; may have composition and revision.",
+      "identityScheme": "OPEN: exact inherited identity scheme and reference contract to be qualified",
+      "ontologyClassification": "OPEN: rigidity, unity, dependence and disjointness not assigned"
+    },
+    {
+      "code": "feature",
+      "term": "FunctionalFeature",
+      "representationCandidate": "entity",
+      "meaning": "Functionality subject; not an AttributeDefinition or inherited feature declaration.",
+      "identityScheme": "OPEN: exact inherited identity scheme and reference contract to be qualified",
+      "ontologyClassification": "OPEN: rigidity, unity, dependence and disjointness not assigned"
+    },
+    {
+      "code": "resource",
+      "term": "BusinessResource",
+      "representationCandidate": "entity",
+      "meaning": "Business resource subject; map allocatable portions to Resource.instance/allocationDomain, not every subject to an allocation wrapper.",
+      "identityScheme": "OPEN: exact inherited identity scheme and reference contract to be qualified",
+      "ontologyClassification": "OPEN: rigidity, unity, dependence and disjointness not assigned"
+    },
+    {
+      "code": "process",
+      "term": "BusinessProcess",
+      "representationCandidate": "entity",
+      "meaning": "Governed behaviour specification; not a running operation or activity.",
+      "identityScheme": "OPEN: exact inherited identity scheme and reference contract to be qualified",
+      "ontologyClassification": "OPEN: rigidity, unity, dependence and disjointness not assigned"
+    },
+    {
+      "code": "service",
+      "term": "Service",
+      "representationCandidate": "entity",
+      "meaning": "Service subject; provider, consumer, commitments and outcomes separately related.",
+      "identityScheme": "OPEN: exact inherited identity scheme and reference contract to be qualified",
+      "ontologyClassification": "OPEN: rigidity, unity, dependence and disjointness not assigned"
+    },
+    {
+      "code": "orgFunction",
+      "term": "OrganisationalFunction",
+      "representationCandidate": "entity",
+      "meaning": "Function subject, distinct from the principal performing it. The seven labels are an optional domain vocabulary.",
+      "identityScheme": "OPEN: exact inherited identity scheme and reference contract to be qualified",
+      "ontologyClassification": "OPEN: rigidity, unity, dependence and disjointness not assigned"
+    }
+  ],
+  "relations": [
+    {
+      "abstractTag": 0,
+      "term": "produces",
+      "relationKind": "proposed concrete relation-type definition",
+      "roles": [
+        {
+          "canonicalSlot": 0,
+          "name": "producer",
+          "participant": "organisation",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        },
+        {
+          "canonicalSlot": 1,
+          "name": "product",
+          "participant": "product",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        }
+      ],
+      "ndr": [
+        "NDR-011",
+        "NDR-020"
+      ],
+      "uniquenessPredicate": "OPEN: distinguish exact occurrence identity from semantic duplicate relation"
+    },
+    {
+      "abstractTag": 1,
+      "term": "hasFeature",
+      "relationKind": "proposed concrete relation-type definition",
+      "roles": [
+        {
+          "canonicalSlot": 0,
+          "name": "product",
+          "participant": "product",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        },
+        {
+          "canonicalSlot": 1,
+          "name": "feature",
+          "participant": "feature",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        }
+      ],
+      "ndr": [
+        "NDR-012",
+        "NDR-013",
+        "NDR-020"
+      ],
+      "uniquenessPredicate": "OPEN: distinguish exact occurrence identity from semantic duplicate relation"
+    },
+    {
+      "abstractTag": 2,
+      "term": "supplies",
+      "relationKind": "proposed concrete relation-type definition",
+      "roles": [
+        {
+          "canonicalSlot": 0,
+          "name": "supplier",
+          "participant": "principal",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        },
+        {
+          "canonicalSlot": 1,
+          "name": "suppliedFeature",
+          "participant": "feature",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        },
+        {
+          "canonicalSlot": 2,
+          "name": "recipient",
+          "participant": "principal",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        }
+      ],
+      "ndr": [
+        "NDR-014",
+        "NDR-016",
+        "NDR-021"
+      ],
+      "uniquenessPredicate": "OPEN: distinguish exact occurrence identity from semantic duplicate relation"
+    },
+    {
+      "abstractTag": 3,
+      "term": "realises",
+      "relationKind": "proposed concrete relation-type definition",
+      "roles": [
+        {
+          "canonicalSlot": 0,
+          "name": "process",
+          "participant": "process",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        },
+        {
+          "canonicalSlot": 1,
+          "name": "product",
+          "participant": "product",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        }
+      ],
+      "ndr": [
+        "NDR-019",
+        "NDR-020",
+        "NDR-075"
+      ],
+      "uniquenessPredicate": "OPEN: distinguish exact occurrence identity from semantic duplicate relation"
+    },
+    {
+      "abstractTag": 4,
+      "term": "uses",
+      "relationKind": "proposed concrete relation-type definition",
+      "roles": [
+        {
+          "canonicalSlot": 0,
+          "name": "process",
+          "participant": "process",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        },
+        {
+          "canonicalSlot": 1,
+          "name": "resource",
+          "participant": "resource",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        }
+      ],
+      "ndr": [
+        "NDR-019",
+        "NDR-020",
+        "NDR-076"
+      ],
+      "uniquenessPredicate": "OPEN: distinguish exact occurrence identity from semantic duplicate relation"
+    },
+    {
+      "abstractTag": 5,
+      "term": "delivers",
+      "relationKind": "proposed concrete relation-type definition",
+      "roles": [
+        {
+          "canonicalSlot": 0,
+          "name": "process",
+          "participant": "process",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        },
+        {
+          "canonicalSlot": 1,
+          "name": "service",
+          "participant": "service",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        }
+      ],
+      "ndr": [
+        "NDR-017",
+        "NDR-020",
+        "NDR-075"
+      ],
+      "uniquenessPredicate": "OPEN: distinguish exact occurrence identity from semantic duplicate relation"
+    },
+    {
+      "abstractTag": 6,
+      "term": "consumes",
+      "relationKind": "proposed concrete relation-type definition",
+      "roles": [
+        {
+          "canonicalSlot": 0,
+          "name": "user",
+          "participant": "principal",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        },
+        {
+          "canonicalSlot": 1,
+          "name": "service",
+          "participant": "service",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        }
+      ],
+      "ndr": [
+        "NDR-015",
+        "NDR-017",
+        "NDR-020"
+      ],
+      "uniquenessPredicate": "OPEN: distinguish exact occurrence identity from semantic duplicate relation"
+    },
+    {
+      "abstractTag": 7,
+      "term": "serviceFor",
+      "relationKind": "proposed concrete relation-type definition",
+      "roles": [
+        {
+          "canonicalSlot": 0,
+          "name": "service",
+          "participant": "service",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        },
+        {
+          "canonicalSlot": 1,
+          "name": "provider",
+          "participant": "principal",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        },
+        {
+          "canonicalSlot": 2,
+          "name": "customer",
+          "participant": "principal",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        }
+      ],
+      "ndr": [
+        "NDR-015",
+        "NDR-017",
+        "NDR-021"
+      ],
+      "uniquenessPredicate": "OPEN: distinguish exact occurrence identity from semantic duplicate relation"
+    },
+    {
+      "abstractTag": 8,
+      "term": "assigned",
+      "relationKind": "proposed concrete relation-type definition",
+      "roles": [
+        {
+          "canonicalSlot": 0,
+          "name": "performer",
+          "participant": "principal",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        },
+        {
+          "canonicalSlot": 1,
+          "name": "function",
+          "participant": "orgFunction",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        }
+      ],
+      "ndr": [
+        "NDR-005",
+        "NDR-006",
+        "NDR-007",
+        "NDR-008"
+      ],
+      "uniquenessPredicate": "OPEN: distinguish exact occurrence identity from semantic duplicate relation"
+    },
+    {
+      "abstractTag": 9,
+      "term": "depends",
+      "relationKind": "proposed concrete relation-type definition",
+      "roles": [
+        {
+          "canonicalSlot": 0,
+          "name": "dependent",
+          "participant": "orgFunction",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        },
+        {
+          "canonicalSlot": 1,
+          "name": "dependency",
+          "participant": "orgFunction",
+          "min": 1,
+          "max": 1,
+          "ordered": false,
+          "distinct": true
+        }
+      ],
+      "ndr": [
+        "NDR-003",
+        "NDR-010",
+        "NDR-029",
+        "NDR-030"
+      ],
+      "uniquenessPredicate": "OPEN: distinguish exact occurrence identity from semantic duplicate relation"
+    }
+  ],
+  "mapping": [
+    {
+      "abstract": "Identity(namespaceId,logicalId,revision)",
+      "candidateFields": [
+        "Envelope.namespace",
+        "Envelope.logicalId",
+        "Envelope.revisionId"
+      ],
+      "gap": "Exact encoding, schema pin, declaring package, digest, journal and revision authentication remain required."
+    },
+    {
+      "abstract": "Kind and typed Ref",
+      "candidateFields": [
+        "Instance.type",
+        "TypeDefinition.kind",
+        "TypeDefinition.identityScheme",
+        "RoleDefinition.participantType",
+        "RoleDefinition.referenceContract",
+        "RoleBinding.participant"
+      ],
+      "gap": "Type ontology, reference-contract resolution and conformance remain to be proved; Principal is an existing record carrier, not necessarily an Instance."
+    },
+    {
+      "abstract": "Predicate tag",
+      "candidateFields": [
+        "Relation.type",
+        "RelationType.type",
+        "RelationType.uniqueness"
+      ],
+      "gap": "Tag must map injectively to an exact domain RelationType revision and concrete relation-kind TypeDefinition."
+    },
+    {
+      "abstract": "Canonical role slots",
+      "candidateFields": [
+        "RoleDefinition.owner",
+        "RoleDefinition.name",
+        "RoleDefinition.min",
+        "RoleDefinition.max",
+        "RoleBinding.owner",
+        "RoleBinding.role",
+        "RoleBinding.participant",
+        "RoleBinding.position"
+      ],
+      "gap": "Slot order is canonical encoding only; RoleBinding.position is ordinal within an ordered role, not global tuple position. Omit position for the proposed singleton unordered roles. Actual owner/role references remain open."
+    },
+    {
+      "abstract": "Metadata context and interval",
+      "candidateFields": [
+        "Envelope.scope",
+        "Envelope.valid",
+        "Context.scope",
+        "Relation.attributes",
+        "Assertion.context",
+        "Assertion.valid"
+      ],
+      "gap": "Context is not a direct Relation field. Choose and qualify an exact declared contextual relation attribute or assertion interpretation; do not infer authority from scope."
+    },
+    {
+      "abstract": "Optional organisational layers",
+      "candidateFields": [
+        "Term.definition",
+        "Instance.type",
+        "ScopeAssociation.kind",
+        "Projection.source",
+        "FidelityProfile.preserved"
+      ],
+      "gap": "Presentation taxonomy only; not mandatory type hierarchy or lifecycle order."
+    }
+  ],
+  "open": [
+    "Instantiate exact domain package, TypeDefinition ontology, identity scheme and reference contracts; qualify feature applicability, relation uniqueness, cardinality and contextual validity.",
+    "Prove translation into actual RC4.2 denotation, not merely generic Row representation.",
+    "Prove graph closure and independent population selection, compatibility, authority, evidence and temporal correspondence.",
+    "Complete observer-specific C51 disclosure; the filter proof preserves only membership of retained occurrences.",
+    "Business decision, instruction, commercial and assurance domain extensions remain unqualified. No new foundational family has been shown necessary."
+  ]
+}
