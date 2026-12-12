@@ -17,7 +17,9 @@ from .handoff_store import Hold, decode, digest, require, wire
 from .native_model_adapter import Unavailable
 from .provider_pool import ProviderRoute
 from .shared_issue_coordinator import _fence
-from .stokowski_cloudflare.native_composition import _retain_handoff_original, workspace_recovery_digest
+from .stokowski_cloudflare.native_composition import (
+    _bound_writable_author, _retain_handoff_original, workspace_recovery_digest,
+)
 from .stokowski_cloudflare.shared_admission import NativeClaim
 from .stokowski_native_author_receipt import _directory_identity, restore_native_author_receipt
 from .stokowski_writable_native_admission import WritableNativeAuthorAdmission, _placement
@@ -191,17 +193,34 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
             retained[issue.id] = (claim, admission)
         composition._seen_fences[issue.id] = claim.lease.fence
         composition._private_postimages[issue.id] = workspace_recovery_digest(admission.workspace)
-        token = composition._running.set((grant, claim))
+        def verify_scoped():
+            # Fresh admission requires an *unclaimed* grant. On worker entry
+            # authenticate the inherited original against the protected leaf
+            # and its retained workspace journal instead of issuing it again.
+            exact_admission(owner, issue, admission)
+            require(callable(read_retained_decision)
+                    and resolve_author_admission(claim) == admission
+                    and read_retained_decision("UIF", issue.id, grant.scope_sha256) == admission
+                    and _directory_identity(admission.workspace) == admission.workspace_directory,
+                    "writable_author_retained_decision_changed")
+            return retained_fence(admission, claim) == (claim.lease.fence, baseline)
+
+        pair = (grant, claim)
+        token = composition._running.set(pair)
+        scoped = _bound_writable_author.set((composition, pair, verify_scoped))
         try:
             yield
         finally:
+            _bound_writable_author.reset(scoped)
             composition._running.reset(token)
 
     async def settle_author_dispatch(owner, issue, attempt, admission):
         """Reconcile only this exact Author original; never replay a provider."""
         try:
             restoring = admission is None
-            record = attempt.settlement_record
+            record = getattr(attempt, "settlement_record", None)
+            if record is None:
+                return False  # Never infer a provider outcome from missing evidence.
             if restoring:
                 admission = await asyncio.to_thread(restore_admission, owner, issue, record)
             exact_admission(owner, issue, admission)
