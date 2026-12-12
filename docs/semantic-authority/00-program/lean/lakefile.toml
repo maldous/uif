@@ -1,6 +1,9 @@
 name = "uif-phase0"
 version = "0.1.0"
-defaultTargets = ["Governance"]
+defaultTargets = ["Governance", "GovernanceReview"]
 
 [[lean_lib]]
 name = "Governance"
+
+[[lean_lib]]
+name = "GovernanceReview"
