@@ -6,7 +6,7 @@ import socket
 import struct
 
 from .effect_authority import pinned_sha
-from .handoff_store import decode, require, wire
+from .handoff_store import decode, digest, require, wire
 from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _read_deadline
 from .stokowski_foo_admission_publication_transport import ControlProcessIdentity
 from .stokowski_foo_normal_git_custody_ingress import custody_locator
@@ -109,6 +109,7 @@ def bind_native_publication_custody_observer(*, composition, publication, owner_
     """Project the existing approved Git intent and retained Author original."""
     from dataclasses import asdict, replace
     import json
+    from .stokowski_native_git_publisher import ProtectedGitPublicationRequest
     from .stokowski_normal_delivery_native import current_verified_delivery
 
     require(callable(owner_for) and callable(read_author_original)
@@ -142,11 +143,20 @@ def bind_native_publication_custody_observer(*, composition, publication, owner_
         require(publication.tracked_acceptance(record, comments) is True
                 and publication.tracked_intent(record, comments) == record["publication_intent"],
                 "foo_git_custody_observer_review")
-        author_pin = pinned_sha(await read_author_original(proof))
-        require(await asyncio.to_thread(current_verified_delivery, composition, issue_id) == pair
-                and await asyncio.to_thread(publication.accepted, proof.workspace, issue, binding.run, authority)
-                == record, "foo_git_custody_observer_changed")
         record_pin = sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+        async def assert_current():
+            require(owner_for(issue_id) == (owner, loop)
+                    and await asyncio.to_thread(current_verified_delivery, composition, issue_id) == pair
+                    and await asyncio.to_thread(publication.accepted, proof.workspace, issue, binding.run, authority)
+                    == record, "foo_git_custody_observer_changed")
+
+        observation = digest({"control_receipt": proof.receipt_sha256,
+                              "operation": operation, "record_sha256": record_pin})
+        request = ProtectedGitPublicationRequest(proof.workspace, binding, operation,
+                                                 record_pin, observation, assert_current)
+        author_pin = pinned_sha(await read_author_original(request))
+        await assert_current()
         return proof, operation, record_pin, author_pin
 
     def observe(issue_id, operation):

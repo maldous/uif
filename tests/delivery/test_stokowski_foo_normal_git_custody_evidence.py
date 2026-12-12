@@ -72,7 +72,15 @@ class CustodyNativeObserver(unittest.IsolatedAsyncioTestCase):
                   'publication_intent': {'binding':asdict(b),'operation':op}}
         pub = SimpleNamespace(scope=lambda _: b.scope_sha256, accepted=Mock(return_value=record),
             tracked_acceptance=Mock(return_value=True), tracked_intent=Mock(return_value=record['publication_intent']))
-        reader = AsyncMock(return_value='b' * 64)
+        from uif.stokowski_native_git_publisher import ProtectedGitPublicationRequest
+
+        async def stock_reader(request):
+            self.assertIs(type(request), ProtectedGitPublicationRequest)
+            self.assertEqual((request.workspace, request.binding, request.operation), (proof.workspace, b, op))
+            await request.assert_current()
+            return 'b' * 64
+
+        reader = AsyncMock(side_effect=stock_reader)
         loop = asyncio.get_running_loop()
         with patch('uif.stokowski_normal_delivery_native.current_verified_delivery', return_value=(proof, proof.claim)):
             observe = bind_native_publication_custody_observer(composition=object(), publication=pub,
@@ -80,9 +88,19 @@ class CustodyNativeObserver(unittest.IsolatedAsyncioTestCase):
             selected = await asyncio.to_thread(observe, issue.id, op)
             self.assertEqual(selected[0], proof)
             self.assertEqual(selected[1], op)
-            reader.assert_awaited_once_with(proof)
+            reader.assert_awaited_once()
+            request = reader.await_args.args[0]
+            self.assertEqual(request.record_sha256, selected[2])
             with self.assertRaisesRegex(Hold, 'intent'):
                 await asyncio.to_thread(observe, issue.id, 'c' * 32)
+            async def changed(request):
+                await stock_reader(request)
+                pub.accepted.return_value = dict(record, accepted_review={"verified": False})
+                await request.assert_current()
+
+            reader.side_effect = changed
+            with self.assertRaisesRegex(Hold, 'observer_changed'):
+                await asyncio.to_thread(observe, issue.id, op)
 
 
     async def test_root_composition_reconciles_enrolled_receipt_without_freezing_again(self):
