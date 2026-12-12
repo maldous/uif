@@ -33,8 +33,8 @@ noncomputable def population (q : Query) (rows : List Row) : List Row := by
   exact rows.filter (fun r => decide (relevant q r))
 
 def interpret (rows : List Row) : Value Bool :=
-  if rows.any (fun r => r.applicability == .known true) then .known true
-  else if rows.all (fun r => r.applicability == .known false) then .known false
+  if rows.any (fun r => decide (r.applicability = .known true)) then .known true
+  else if rows.all (fun r => decide (r.applicability = .known false)) then .known false
   else .unknown
 
 noncomputable def evaluate (q : Query) (expected submitted : List Row) : Value Bool := by
@@ -53,10 +53,10 @@ theorem incompleteUnresolved (q : Query) (expected submitted : List Row)
 
 theorem positiveRequiresWitness (rows : List Row) (h : interpret rows = .known true) :
     ∃ r, r ∈ rows ∧ r.applicability = .known true := by
-  by_cases hp : rows.any (fun r => r.applicability == .known true) = true
+  by_cases hp : rows.any (fun r => decide (r.applicability = .known true)) = true
   · obtain ⟨r,hr,he⟩ := List.any_eq_true.mp hp
-    exact ⟨r,hr,beq_iff_eq.mp he⟩
-  · have hn : rows.any (fun r => r.applicability == .known true) = false :=
+    exact ⟨r,hr,of_decide_eq_true he⟩
+  · have hn : rows.any (fun r => decide (r.applicability = .known true)) = false :=
       Bool.eq_false_iff.mpr hp
     unfold interpret at h
     rw [hn] at h
@@ -65,13 +65,13 @@ theorem positiveRequiresWitness (rows : List Row) (h : interpret rows = .known t
 theorem negativeRequiresKnownFalse (rows : List Row) (h : interpret rows = .known false) :
     ∀ r, r ∈ rows → r.applicability = .known false := by
   intro r hr
-  by_cases hp : rows.any (fun r => r.applicability == .known true) = true
+  by_cases hp : rows.any (fun r => decide (r.applicability = .known true)) = true
   · simp [interpret,hp] at h
-  · have hn : rows.any (fun r => r.applicability == .known true) = false :=
+  · have hn : rows.any (fun r => decide (r.applicability = .known true)) = false :=
       Bool.eq_false_iff.mpr hp
-    by_cases ha : rows.all (fun r => r.applicability == .known false) = true
-    · exact beq_iff_eq.mp ((List.all_eq_true.mp ha) r hr)
-    · have hf : rows.all (fun r => r.applicability == .known false) = false :=
+    by_cases ha : rows.all (fun r => decide (r.applicability = .known false)) = true
+    · exact of_decide_eq_true ((List.all_eq_true.mp ha) r hr)
+    · have hf : rows.all (fun r => decide (r.applicability = .known false)) = false :=
         Bool.eq_false_iff.mpr ha
       simp [interpret,hn,hf] at h
 
