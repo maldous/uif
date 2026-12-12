@@ -1,0 +1,658 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "sourceBlob": "af4c0bf8f8dc7f42f51c457c85b78a3ea93e119f",
+  "workflowCommit": "7d24e1bb77b282c82f4eceebb81462b8c784a541",
+  "runId": 48911546600,
+  "jobId": 150427917866,
+  "solver": "Z3 4.8.12",
+  "manifest": {
+    "scope": "Exact E40 slot symbols with selected tagged-shape refinements. Primitive payload values, reference resolution, Boolean abstract flags, nested equality, occurrence ordering/multiplicity, domain predicates, full temporal ownership/anchor conditions and other contracts remain uninterpreted. All non-selected applicability and anchors still active. The finite witness is not normative whole-model SAT.",
+    "stats": {
+      "baseSorts": 238,
+      "carrierElements": 624,
+      "recordElements": 122,
+      "originalAxioms": 1404,
+      "additionalAxioms": 47,
+      "referenceModes": 3,
+      "pathKinds": 6,
+      "valueSorts": 20,
+      "statuses": 6,
+      "slotRelations": 867,
+      "mutants": 8
+    },
+    "counts": {
+      "Acceptance": 1,
+      "AcceptanceDisposition": 3,
+      "AcceptanceMode": 2,
+      "Action": 1,
+      "Activity": 1,
+      "ActivityKind": 8,
+      "AdmissionClaim": 1,
+      "AdmissionProfile": 1,
+      "ApplicabilityDisposition": 3,
+      "Artifact": 1,
+      "ArtifactAvailability": 3,
+      "Assertion": 1,
+      "AssertionKind": 8,
+      "Assessment": 1,
+      "AssessmentDisposition": 5,
+      "AssuranceSubjectKey": 1,
+      "AssuranceWarrant": 1,
+      "Attempt": 1,
+      "AttemptOutcome": 3,
+      "AttemptState": 4,
+      "AttributeDefinition": 1,
+      "Authority": 1,
+      "AuthorityStatus": 5,
+      "Baseline": 1,
+      "BaselineMember": 1,
+      "Boolean": 1,
+      "BootstrapManifest": 1,
+      "BootstrapSeed": 1,
+      "Bound": 1,
+      "BoundKind": 2,
+      "Capability": 1,
+      "CardinalityConstraint": 1,
+      "CardinalityMode": 3,
+      "ClaimCoverage": 1,
+      "Closure": 1,
+      "ClosureStatus": 3,
+      "CollectionKind": 4,
+      "CombiningPolicy": 3,
+      "CommitDisposition": 3,
+      "CompatibilityDisposition": 3,
+      "Completeness": 1,
+      "ComplianceStatus": 6,
+      "Constraint": 1,
+      "Context": 1,
+      "Control": 1,
+      "ControlCoverage": 1,
+      "CountUnit": 7,
+      "CoverageAttestation": 1,
+      "CoverageDisposition": 5,
+      "Criterion": 1,
+      "CriterionCoverage": 1,
+      "CriterionSpecification": 1,
+      "Decimal": 1,
+      "DefinitionStatus": 5,
+      "Delegation": 1,
+      "DeletionPolicy": 4,
+      "DependencyBinding": 1,
+      "DependencyPurpose": 4,
+      "DeploymentProfile": 1,
+      "DeploymentStatus": 6,
+      "Digest": 1,
+      "DimensionPower": 1,
+      "DimensionVector": 1,
+      "DisclosureFacet": 9,
+      "DisclosureFrame": 1,
+      "Duration": 1,
+      "EffectClause": 1,
+      "EffectDisposition": 5,
+      "EffectKind": 2,
+      "EffectSpecification": 1,
+      "EndpointKind": 2,
+      "EnforcementPhase": 3,
+      "EnumMember": 1,
+      "EnumerationDefinition": 1,
+      "Envelope": 1,
+      "Environment": 1,
+      "EnvironmentLifecycle": 4,
+      "EvaluationFrame": 1,
+      "Event": 1,
+      "Evidence": 1,
+      "EvidenceApplicability": 1,
+      "EvidenceIntegrity": 3,
+      "Exception": 1,
+      "ExclusionDecision": 1,
+      "Expression": 1,
+      "ExpressionNodeKind": 4,
+      "ExtensionPolicy": 4,
+      "ExtensionProfile": 1,
+      "ExternalReference": 1,
+      "FeatureRepresentation": 4,
+      "FeatureValue": 1,
+      "Fidelity": 6,
+      "FidelityProfile": 1,
+      "GapKind": 4,
+      "HealthStatus": 6,
+      "Identifier": 1,
+      "IdentityBinding": 1,
+      "IdentityMode": 4,
+      "IdentityScheme": 1,
+      "Import": 1,
+      "Instance": 1,
+      "Instant": 1,
+      "Integer": 1,
+      "Integrity": 1,
+      "InterpretationProfile": 1,
+      "Interval": 1,
+      "IntervalEnd": 1,
+      "JustificationEdge": 1,
+      "JustificationPurpose": 9,
+      "LanguageProfile": 1,
+      "Lease": 1,
+      "LeaseStatus": 4,
+      "LifecycleDimensionTemplate": 1,
+      "LifecycleInput": 1,
+      "LifecycleKeyContract": 1,
+      "LifecycleQualifier": 1,
+      "LifecycleQualifierDomain": 1,
+      "LifecycleSubjectKey": 1,
+      "LogicalSupport": 1,
+      "LossPolicy": 3,
+      "MapEntry": 1,
+      "Membership": 1,
+      "MetaInterpretation": 1,
+      "Migration": 1,
+      "MigrationClass": 8,
+      "ModelGap": 1,
+      "Mutability": 3,
+      "Mutation": 1,
+      "Namespace": 1,
+      "Obligation": 1,
+      "Observation": 1,
+      "OctetSequence": 1,
+      "Operation": 1,
+      "OperatorCode": 35,
+      "OriginBinding": 1,
+      "Ownership": 3,
+      "OwnershipDirection": 3,
+      "Package": 1,
+      "ParameterBinding": 1,
+      "PathSegmentKind": 6,
+      "Polarity": 2,
+      "Policy": 1,
+      "PolicyDecision": 4,
+      "PolicyRule": 2,
+      "Predicate": 1,
+      "Principal": 1,
+      "PrincipalKind": 5,
+      "PrincipalStatus": 3,
+      "Priority": 4,
+      "Procedure": 1,
+      "Projection": 1,
+      "ProjectionStatus": 5,
+      "ProofResult": 4,
+      "ProofScope": 1,
+      "Proposition": 1,
+      "PropositionKey": 1,
+      "PropositionPattern": 1,
+      "Provenance": 1,
+      "QualificationStatus": 5,
+      "QualifierPattern": 1,
+      "Quantity": 1,
+      "QuantityKind": 2,
+      "Rational": 1,
+      "RealisationBinding": 1,
+      "RealisationStatus": 4,
+      "ReasonCode": 19,
+      "Receipt": 1,
+      "RecordKind": 1,
+      "RecordPayload": 1,
+      "RecoveryPlan": 1,
+      "ReferenceContract": 1,
+      "ReferenceMode": 3,
+      "ReferenceOccurrence": 1,
+      "ReferencePathSegment": 6,
+      "Relation": 1,
+      "RelationType": 1,
+      "ReplayResult": 1,
+      "Requirement": 1,
+      "RequirementStatus": 5,
+      "Resource": 1,
+      "ResourceStatus": 7,
+      "Revision": 1,
+      "Revocation": 1,
+      "RigidityKind": 4,
+      "RoleBinding": 2,
+      "RoleDefinition": 2,
+      "RoundingMode": 5,
+      "Rule": 1,
+      "RuleDependency": 1,
+      "RuleDependencyKind": 3,
+      "Satisfaction": 1,
+      "SatisfactionStatus": 6,
+      "Schema": 1,
+      "Scope": 1,
+      "ScopeAccess": 1,
+      "ScopeAssociation": 1,
+      "ScopeKind": 5,
+      "ScopeRelationKind": 2,
+      "ScopedIdentity": 1,
+      "Sensitivity": 4,
+      "Severity": 4,
+      "Signature": 1,
+      "SignaturePurpose": 4,
+      "SnapshotView": 4,
+      "State": 1,
+      "StateDimension": 1,
+      "StateMachine": 1,
+      "StateSnapshot": 1,
+      "TemporalView": 1,
+      "Term": 1,
+      "Text": 1,
+      "TextEquality": 2,
+      "Transformation": 1,
+      "Transition": 1,
+      "TrustRoot": 1,
+      "TruthSupport": 4,
+      "TypeClassification": 5,
+      "TypeDefinition": 4,
+      "TypeKind": 4,
+      "TypedReference": 3,
+      "URI": 1,
+      "Unit": 1,
+      "UnityKind": 4,
+      "Value": 25,
+      "ValueDomain": 20,
+      "ValueMap": 1,
+      "ValueSequence": 3,
+      "ValueSort": 20,
+      "ValueStatus": 6,
+      "VariableBinding": 1,
+      "VariableRange": 1,
+      "Verification": 1,
+      "VerificationDisposition": 3,
+      "WarrantKind": 4,
+      "WarrantProofBinding": 1,
+      "WorkStatus": 6,
+      "WriteIntent": 1,
+      "WriteKind": 3
+    },
+    "axioms": [
+      {
+        "id": "TypedReference.kind",
+        "contract": "C04/C28/C34",
+        "body": "(forall ((x S_TypedReference)) (and (= (App_C_TypedReference__kind x) (or (C_TypedReference__mode x E_ReferenceMode__exactRevision) (C_TypedReference__mode x E_ReferenceMode__logicalAtBaseline))) (= (exists ((v S_RecordKind)) (C_TypedReference__kind x v)) (or (C_TypedReference__mode x E_ReferenceMode__exactRevision) (C_TypedReference__mode x E_ReferenceMode__logicalAtBaseline)))))"
+      },
+      {
+        "id": "TypedReference.logicalId",
+        "contract": "C04/C28/C34",
+        "body": "(forall ((x S_TypedReference)) (and (= (App_C_TypedReference__logicalId x) (or (C_TypedReference__mode x E_ReferenceMode__exactRevision) (C_TypedReference__mode x E_ReferenceMode__logicalAtBaseline))) (= (exists ((v S_Identifier)) (C_TypedReference__logicalId x v)) (or (C_TypedReference__mode x E_ReferenceMode__exactRevision) (C_TypedReference__mode x E_ReferenceMode__logicalAtBaseline)))))"
+      },
+      {
+        "id": "TypedReference.revisionId",
+        "contract": "C04/C28/C34",
+        "body": "(forall ((x S_TypedReference)) (and (= (App_C_TypedReference__revisionId x) (C_TypedReference__mode x E_ReferenceMode__exactRevision)) (= (exists ((v S_Identifier)) (C_TypedReference__revisionId x v)) (C_TypedReference__mode x E_ReferenceMode__exactRevision))))"
+      },
+      {
+        "id": "TypedReference.namespace",
+        "contract": "C04/C28/C34",
+        "body": "(forall ((x S_TypedReference)) (and (= (App_C_TypedReference__namespace x) (or (C_TypedReference__mode x E_ReferenceMode__exactRevision) (C_TypedReference__mode x E_ReferenceMode__logicalAtBaseline))) (= (exists ((v S_Identifier)) (C_TypedReference__namespace x v)) (or (C_TypedReference__mode x E_ReferenceMode__exactRevision) (C_TypedReference__mode x E_ReferenceMode__logicalAtBaseline)))))"
+      },
+      {
+        "id": "TypedReference.baseline",
+        "contract": "C04/C28/C34",
+        "body": "(forall ((x S_TypedReference)) (and (= (App_C_TypedReference__baseline x) (C_TypedReference__mode x E_ReferenceMode__logicalAtBaseline)) (= (exists ((v S_Baseline)) (C_TypedReference__baseline x v)) (C_TypedReference__mode x E_ReferenceMode__logicalAtBaseline))))"
+      },
+      {
+        "id": "TypedReference.validAt",
+        "contract": "C04/C28/C34",
+        "body": "(forall ((x S_TypedReference)) (and (= (App_C_TypedReference__validAt x) (C_TypedReference__mode x E_ReferenceMode__logicalAtBaseline)) (= (exists ((v S_Instant)) (C_TypedReference__validAt x v)) (C_TypedReference__mode x E_ReferenceMode__logicalAtBaseline))))"
+      },
+      {
+        "id": "TypedReference.partition",
+        "contract": "C04/C28/C34",
+        "body": "(forall ((x S_TypedReference)) (and (= (App_C_TypedReference__partition x) (C_TypedReference__mode x E_ReferenceMode__logicalAtBaseline)) (= (exists ((v S_Scope)) (C_TypedReference__partition x v)) (C_TypedReference__mode x E_ReferenceMode__logicalAtBaseline))))"
+      },
+      {
+        "id": "TypedReference.knownAt",
+        "contract": "C04/C28/C34",
+        "body": "(forall ((x S_TypedReference)) (and (= (App_C_TypedReference__knownAt x) (C_TypedReference__mode x E_ReferenceMode__logicalAtBaseline)) (= (exists ((v S_Instant)) (C_TypedReference__knownAt x v)) (C_TypedReference__mode x E_ReferenceMode__logicalAtBaseline))))"
+      },
+      {
+        "id": "TypedReference.external",
+        "contract": "C04/C28/C34",
+        "body": "(forall ((x S_TypedReference)) (and (= (App_C_TypedReference__external x) (C_TypedReference__mode x E_ReferenceMode__externalQualified)) (= (exists ((v S_ExternalReference)) (C_TypedReference__external x v)) (C_TypedReference__mode x E_ReferenceMode__externalQualified))))"
+      },
+      {
+        "id": "ReferencePathSegment.name",
+        "contract": "C46",
+        "body": "(forall ((x S_ReferencePathSegment)) (and (= (App_C_ReferencePathSegment__name x) (or (C_ReferencePathSegment__kind x E_PathSegmentKind__field) (C_ReferencePathSegment__kind x E_PathSegmentKind__feature))) (= (exists ((v S_Identifier)) (C_ReferencePathSegment__name x v)) (or (C_ReferencePathSegment__kind x E_PathSegmentKind__field) (C_ReferencePathSegment__kind x E_PathSegmentKind__feature)))))"
+      },
+      {
+        "id": "ReferencePathSegment.index",
+        "contract": "C46",
+        "body": "(forall ((x S_ReferencePathSegment)) (and (= (App_C_ReferencePathSegment__index x) (or (C_ReferencePathSegment__kind x E_PathSegmentKind__listIndex) (C_ReferencePathSegment__kind x E_PathSegmentKind__bagOccurrence))) (= (exists ((v S_Integer)) (C_ReferencePathSegment__index x v)) (or (C_ReferencePathSegment__kind x E_PathSegmentKind__listIndex) (C_ReferencePathSegment__kind x E_PathSegmentKind__bagOccurrence)))))"
+      },
+      {
+        "id": "ReferencePathSegment.key",
+        "contract": "C46",
+        "body": "(forall ((x S_ReferencePathSegment)) (and (= (App_C_ReferencePathSegment__key x) (or (C_ReferencePathSegment__kind x E_PathSegmentKind__setElement) (C_ReferencePathSegment__kind x E_PathSegmentKind__bagOccurrence) (C_ReferencePathSegment__kind x E_PathSegmentKind__mapKey))) (= (exists ((v S_Value)) (C_ReferencePathSegment__key x v)) (or (C_ReferencePathSegment__kind x E_PathSegmentKind__setElement) (C_ReferencePathSegment__kind x E_PathSegmentKind__bagOccurrence) (C_ReferencePathSegment__kind x E_PathSegmentKind__mapKey)))))"
+      },
+      {
+        "id": "ValueDomain.collection",
+        "contract": "C03/C31/C32",
+        "body": "(forall ((x S_ValueDomain)) (and (= (App_R_ValueDomain__collection x) (or (R_ValueDomain__sort x E_ValueSort__list) (R_ValueDomain__sort x E_ValueSort__set) (R_ValueDomain__sort x E_ValueSort__bag) (R_ValueDomain__sort x E_ValueSort__map))) (= (exists ((v S_CollectionKind)) (R_ValueDomain__collection x v)) (or (R_ValueDomain__sort x E_ValueSort__list) (R_ValueDomain__sort x E_ValueSort__set) (R_ValueDomain__sort x E_ValueSort__bag) (R_ValueDomain__sort x E_ValueSort__map)))))"
+      },
+      {
+        "id": "ValueDomain.elementDomain",
+        "contract": "C03/C31/C32",
+        "body": "(forall ((x S_ValueDomain)) (and (= (App_R_ValueDomain__elementDomain x) (or (R_ValueDomain__sort x E_ValueSort__list) (R_ValueDomain__sort x E_ValueSort__set) (R_ValueDomain__sort x E_ValueSort__bag) (R_ValueDomain__sort x E_ValueSort__map))) (= (exists ((v S_ValueDomain)) (R_ValueDomain__elementDomain x v)) (or (R_ValueDomain__sort x E_ValueSort__list) (R_ValueDomain__sort x E_ValueSort__set) (R_ValueDomain__sort x E_ValueSort__bag) (R_ValueDomain__sort x E_ValueSort__map)))))"
+      },
+      {
+        "id": "ValueDomain.keyDomain",
+        "contract": "C03/C31/C32",
+        "body": "(forall ((x S_ValueDomain)) (and (= (App_R_ValueDomain__keyDomain x) (or (R_ValueDomain__sort x E_ValueSort__map))) (= (exists ((v S_ValueDomain)) (R_ValueDomain__keyDomain x v)) (or (R_ValueDomain__sort x E_ValueSort__map)))))"
+      },
+      {
+        "id": "ValueDomain.enumeration",
+        "contract": "C03/C31/C32",
+        "body": "(forall ((x S_ValueDomain)) (and (= (App_R_ValueDomain__enumeration x) (or (R_ValueDomain__sort x E_ValueSort__enum))) (= (exists ((v S_EnumerationDefinition)) (R_ValueDomain__enumeration x v)) (or (R_ValueDomain__sort x E_ValueSort__enum)))))"
+      },
+      {
+        "id": "ValueDomain.collection.list",
+        "contract": "C32",
+        "body": "(forall ((x S_ValueDomain)) (=> (R_ValueDomain__sort x E_ValueSort__list) (R_ValueDomain__collection x E_CollectionKind__list)))"
+      },
+      {
+        "id": "ValueDomain.collection.set",
+        "contract": "C32",
+        "body": "(forall ((x S_ValueDomain)) (=> (R_ValueDomain__sort x E_ValueSort__set) (R_ValueDomain__collection x E_CollectionKind__set)))"
+      },
+      {
+        "id": "ValueDomain.collection.bag",
+        "contract": "C32",
+        "body": "(forall ((x S_ValueDomain)) (=> (R_ValueDomain__sort x E_ValueSort__bag) (R_ValueDomain__collection x E_CollectionKind__bag)))"
+      },
+      {
+        "id": "ValueDomain.collection.map",
+        "contract": "C32",
+        "body": "(forall ((x S_ValueDomain)) (=> (R_ValueDomain__sort x E_ValueSort__map) (R_ValueDomain__collection x E_CollectionKind__map)))"
+      },
+      {
+        "id": "ValueDomain.referenceChoice",
+        "contract": "C31",
+        "body": "(forall ((x S_ValueDomain)) (and (= (App_R_ValueDomain__recordType x) (or (R_ValueDomain__sort x E_ValueSort__record) (R_ValueDomain__sort x E_ValueSort__reference))) (= (App_R_ValueDomain__recordKinds x) (R_ValueDomain__sort x E_ValueSort__reference)) (=> (R_ValueDomain__sort x E_ValueSort__reference) (xor (exists ((v S_TypeDefinition)) (R_ValueDomain__recordType x v)) (exists ((v S_RecordKind)) (R_ValueDomain__recordKinds x v)))) (=> (R_ValueDomain__sort x E_ValueSort__record) (and (exists ((v S_TypeDefinition)) (R_ValueDomain__recordType x v)) (not (exists ((v S_RecordKind)) (R_ValueDomain__recordKinds x v))))) (=> (not (or (R_ValueDomain__sort x E_ValueSort__record) (R_ValueDomain__sort x E_ValueSort__reference))) (and (not (exists ((v S_TypeDefinition)) (R_ValueDomain__recordType x v))) (not (exists ((v S_RecordKind)) (R_ValueDomain__recordKinds x v)))))))"
+      },
+      {
+        "id": "ValueDomain.recordTypeKind",
+        "contract": "C21/C31",
+        "body": "(forall ((x S_ValueDomain)) (forall ((t S_TypeDefinition)) (=> (R_ValueDomain__recordType x t) (ite (R_ValueDomain__sort x E_ValueSort__record) (R_TypeDefinition__kind t E_TypeKind__value) (or (R_TypeDefinition__kind t E_TypeKind__entity) (R_TypeDefinition__kind t E_TypeKind__relation) (R_TypeDefinition__kind t E_TypeKind__interface))))))"
+      },
+      {
+        "id": "Value.knownPayload",
+        "contract": "C03/C31",
+        "body": "(forall ((x S_Value)) (and (= (App_C_Value__payload x) (C_Value__status x E_ValueStatus__known)) (= (exists ((v U_C_Value__payload)) (C_Value__payload x v)) (C_Value__status x E_ValueStatus__known))))"
+      },
+      {
+        "id": "Value.payload.boolean",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__boolean) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_0) z))))"
+      },
+      {
+        "id": "Value.payload.integer",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__integer) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_1) z))))"
+      },
+      {
+        "id": "Value.payload.decimal",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__decimal) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_2) z))))"
+      },
+      {
+        "id": "Value.payload.text",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__text) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_3) z))))"
+      },
+      {
+        "id": "Value.payload.identifier",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__identifier) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_4) z))))"
+      },
+      {
+        "id": "Value.payload.instant",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__instant) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_5) z))))"
+      },
+      {
+        "id": "Value.payload.interval",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__interval) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_6) z))))"
+      },
+      {
+        "id": "Value.payload.digest",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__digest) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_7) z))))"
+      },
+      {
+        "id": "Value.payload.uri",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__uri) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_8) z))))"
+      },
+      {
+        "id": "Value.payload.quantity",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__quantity) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_9) z))))"
+      },
+      {
+        "id": "Value.payload.duration",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__duration) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_10) z))))"
+      },
+      {
+        "id": "Value.payload.enum",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__enum) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_4) z))))"
+      },
+      {
+        "id": "Value.payload.reference",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__reference) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_12) z))))"
+      },
+      {
+        "id": "Value.payload.record",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__record) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_13) z) (exists ((t S_TypeDefinition)) (and (R_ValueDomain__recordType d t) (C_RecordPayload__type (T_C_Value__payload_13 z) t))))))"
+      },
+      {
+        "id": "Value.payload.list",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__list) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_14) z) (C_ValueSequence__kind (T_C_Value__payload_14 z) E_CollectionKind__list))))"
+      },
+      {
+        "id": "Value.payload.set",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__set) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_14) z) (C_ValueSequence__kind (T_C_Value__payload_14 z) E_CollectionKind__set))))"
+      },
+      {
+        "id": "Value.payload.map",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__map) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_15) z))))"
+      },
+      {
+        "id": "Value.payload.logicalSupport",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__logicalSupport) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_11) z))))"
+      },
+      {
+        "id": "Value.payload.bag",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__bag) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_14) z) (C_ValueSequence__kind (T_C_Value__payload_14 z) E_CollectionKind__bag))))"
+      },
+      {
+        "id": "Value.payload.proposition",
+        "contract": "C03/C28/C32",
+        "body": "(forall ((x S_Value) (d S_ValueDomain) (z U_C_Value__payload)) (=> (and (C_Value__domain x d) (R_ValueDomain__sort d E_ValueSort__proposition) (C_Value__payload x z)) (and ((_ is U_C_Value__payload_16) z))))"
+      },
+      {
+        "id": "ValueSequence.noMap",
+        "contract": "C28/C32",
+        "body": "(forall ((x S_ValueSequence)) (not (C_ValueSequence__kind x E_CollectionKind__map)))"
+      },
+      {
+        "id": "MapEntry.knownKey",
+        "contract": "C28",
+        "body": "(forall ((x S_MapEntry) (v S_Value)) (=> (C_MapEntry__key x v) (C_Value__status v E_ValueStatus__known)))"
+      },
+      {
+        "id": "Path.knownKey",
+        "contract": "C46",
+        "body": "(forall ((x S_ReferencePathSegment) (v S_Value)) (=> (C_ReferencePathSegment__key x v) (C_Value__status v E_ValueStatus__known)))"
+      },
+      {
+        "id": "PolicyRule.declaredEffect",
+        "contract": "C38",
+        "body": "(forall ((x S_PolicyRule) (d S_PolicyDecision)) (=> (R_PolicyRule__decision x d) (or (= d E_PolicyDecision__permit) (= d E_PolicyDecision__deny))))"
+      }
+    ],
+    "queries": [
+      [
+        "variant.sat.smt2",
+        "sat"
+      ],
+      [
+        "variant.counterexample.smt2",
+        "unsat"
+      ],
+      [
+        "externalReferenceWithRevision.smt2",
+        "unsat"
+      ],
+      [
+        "knownWithoutPayload.smt2",
+        "unsat"
+      ],
+      [
+        "nonknownWithPayload.smt2",
+        "unsat"
+      ],
+      [
+        "wrongPayloadSort.smt2",
+        "unsat"
+      ],
+      [
+        "bagWrongCollectionKind.smt2",
+        "unsat"
+      ],
+      [
+        "referenceBothTargets.smt2",
+        "unsat"
+      ],
+      [
+        "policyDerivedEffect.smt2",
+        "unsat"
+      ],
+      [
+        "pathExtraIndex.smt2",
+        "unsat"
+      ]
+    ]
+  },
+  "results": [
+    {
+      "file": "variant.sat.smt2",
+      "expected": "sat",
+      "status": "sat",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "file": "variant.counterexample.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "file": "externalReferenceWithRevision.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "file": "knownWithoutPayload.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "file": "nonknownWithPayload.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "file": "wrongPayloadSort.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "file": "bagWrongCollectionKind.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "file": "referenceBothTargets.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "file": "policyDerivedEffect.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "file": "pathExtraIndex.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true
+    }
+  ],
+  "base": [
+    {
+      "case": "base conditional signature",
+      "expected": "sat",
+      "status": "sat",
+      "returncode": 0,
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "case": "all-active explicit finite interpretation",
+      "expected": "sat",
+      "status": "sat",
+      "returncode": 0,
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "case": "counterexample to any original axiom in explicit interpretation",
+      "expected": "unsat",
+      "status": "unsat",
+      "returncode": 0,
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "case": "mandatory namespace name absent at active source",
+      "expected": "unsat",
+      "status": "unsat",
+      "returncode": 0,
+      "stderr": "",
+      "pass": true
+    },
+    {
+      "case": "active relation role owner inverse lower bound violated",
+      "expected": "unsat",
+      "status": "unsat",
+      "returncode": 0,
+      "stderr": "",
+      "pass": true
+    }
+  ],
+  "scope": "Selected normative variant clauses, explicit finite interpretation; not all 51 contracts. Remaining non-selected applicability and anchors deliberately active. No unrestricted joint model or full requirement entailment claimed."
+}
