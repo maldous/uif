@@ -12,7 +12,7 @@ The numbered directories match the programme phases. The three deliverables are 
 
 Define the language-independent capabilities UIF must support, why they are needed, the required scope and exclusions, and what would count as sufficient evidence. The deliverable is the programme requirements and their traceability: requirement identifiers and intent, representative examples and counterexamples, qualification objectives, and unresolved questions. The programme register and its evidence index live in `00-program/`; the index links to evidence in the phase that produces it.
 
-The [Phase 0 requirements baseline](requirements.md) records the 52 current requirements, their falsifiers, representative scenarios, open scope questions and the Phase 1 handoff.
+The [Phase 0 requirements baseline](requirements.md) records the 52 RC4.2 candidate requirements and the approved [observer-scoped disclosure requirement](requirements.md#p0-disc-001-observer-scoped-disclosure), with falsifiers, scope questions and the Phase 1 handoff.
 
 Phase 0 does not select a language or schema dialect, specify the full formal interpretation, or deliver an evaluator or runtime. Its requirements describe the capabilities Phase 1 must formalise and Phase 2 must represent; a schema field or a passing proof never substitutes for the requirement itself.
 

@@ -1,6 +1,6 @@
 # Phase 0 requirements baseline
 
-**Disposition:** 52 candidate requirements inventoried and traced. This is a requirements record, not a newly approved normative baseline, Phase 1 qualification, Phase 2 conformance or admission. It does not establish that the catalogue can represent every future domain.
+**Disposition:** 52 RC4.2 candidate requirements inventoried and traced, plus the explicitly approved Phase 0 disclosure requirement below. This does not qualify or admit RC4.2, its warrants or any schema. It does not establish that the catalogue can represent every future domain.
 
 ## Scope and source
 
@@ -9,6 +9,16 @@ The register describes required capabilities rather than choosing a surface lang
 - [RC4.2 candidate catalogue](../01-semantics/specification/rc4.2-proposed-catalogue.json), blob `5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0`: requirement identifiers, labels and broad contract reachability.
 - [RC4.2 warrant disposition](../01-semantics/qualification/rc4.2-obligation-disposition.json), blob `f1a7cbd3db26bcc013b075a338d8406b60b0574e`: source claims, counterexamples and proposed governing contracts.
 - [E67 coverage register](../01-semantics/qualification/e67-normative-coverage-register.json), blob `b6d900bd389ca69b4d10a629bc059f6110375ef5`: separate Phase 1 warrant status. An open warrant does not mean the requirement is absent.
+
+## P0-DISC-001: Observer-scoped disclosure
+
+**Phase 0 requirement, approved 12 December 2026.** UIF must distinguish what is true internally from what each observer is authorised to learn for the action and scope in question. Across human and machine views, information that the observer is not authorised to learn must not change what they can observe or infer. This includes existence, identity, content, status, counts, provenance, relationships, metadata and derived results. An unknown, missing, conflicting or incomplete permission does not authorise release. A withheld result is not evidence of absence.
+
+A specifically and independently authorised release may reveal the exact fact or aggregate covered by that permission. It does not by itself release underlying records, identities, unrelated metadata or other results. The combined visible outputs still must not disclose additional withheld facts.
+
+**Business checks:** With no relevant release permission, adding a confidential record must not change the observer's visible count, status or result. If the exact count is authorised, the count may change, but the record's identity and other unauthorised details must remain withheld. See [cases D01–D03](scope-review.md#phase-0-scope-review-distinctions-uif-must-preserve).
+
+**Phase 1 handoff:** Formalise and prove the observation boundary, exact authorised releases, and preservation across derived results and human and machine views under C51. The organisational links are NDR-112 and NDR-128. Proof status: open. This requirement selects no schema, language or runtime mechanism and makes no claim about implementation channels.
 
 ## Requirements and falsifiers
 
@@ -150,9 +160,7 @@ The warrant disposition’s explicit contract lists stop at C20. The 31 later co
 | C48: Knowledge monotonicity and safe stratification | SEM-005, SEM-008, SEM-009 |
 | C49: Bound authenticity and observed verification | GOV-003, OPS-001, OPS-005 |
 | C50: Closed determination populations and historical replacement | SEM-009, SEM-010, GOV-004 |
-| C51: Observer-scoped disclosure and semantic noninterference | WR-004, WR-005, GOV-003 (partial; see gap below) |
-
-**Disclosure is a substantive Phase 0 gap candidate, not just a missing link.** WR-004, WR-005 and GOV-003 cover isolation, approved use and provenance, but none explicitly says that an observer must not infer hidden information through outputs. Proposed intent for review: only reveal what the observer is authorised to know; neither a direct response nor its counts, status, metadata or derived results should reveal withheld information. For example, adding a confidential record must not change an unauthorised observer’s visible count or confirm its existence, unless the exact affected aggregate or existence fact is independently authorised for that observer. No new requirement ID or normative admission is implied. Phase 1 owns the exact observation boundary and formal property; runtime channels are not assumed covered.
+| C51: Observer-scoped disclosure and semantic noninterference | [P0-DISC-001](#p0-disc-001-observer-scoped-disclosure) is the explicit Phase 0 requirement. WR-004, WR-005 and GOV-003 are related, but not sufficient substitutes. |
 
 ## Open Phase 0 scope decisions and handoff
 
@@ -162,5 +170,5 @@ The [scope review](scope-review.md) gives paired business counterexamples and th
 - **Human-facing projections:** Human-readable explanation is in scope. Decide whether it needs a separate view, whether a seven-layer presentation is optional, and which concepts must be recoverable without loss for an authorised reader. A filtered view may intentionally hide details; it must not be labelled lossless or used to infer that hidden records are absent. Keep broad representability separate from audience-specific disclosure.
 - **Cost versus capacity:** OPS-008 distinguishes capacity/lifetime from economic budget. Where budget matters, establish the intended unit, scope, inclusions and treatment of missing cost measurements before treating a scoped capacity proof as coverage.
 - **Case language:** SEM-003’s older falsifier says “distinct ternary tuples.” The intended counterexample concerns two different populations with equal pairwise projections, not two individual labelled tuples. SEM-005 explicitly requires false to remain distinct from absent/unknown. These clarifications describe requirement intent; they do not change pinned source artifacts.
-- **Decision record:** Organisational scope, disclosure, human-facing projection and cost interpretation remain open programme-owner scope decisions. The candidate crosswalk is a Phase 1 traceability task. Do not report requirements acceptance until the programme has recorded the applicable scope dispositions. This is a status distinction, not a new deployment gate.
+- **Decision record:** Organisational scope, human-facing projection details and cost interpretation remain open programme-owner scope decisions. Disclosure intent is approved; its formal proof remains open in Phase 1. The candidate crosswalk is a Phase 1 traceability task. Do not report requirements acceptance until the programme has recorded the applicable scope dispositions. This is a status distinction, not a new deployment gate.
 - **Handoff:** Phase 1 owns the exact interpretations, complete warrants, non-vacuity, composition and formal countermodels. Phase 0 retains the business-level falsifiers. Phase 2 owns representation and validation, including round-trip and rejection of malformed variants. Neither a chart of linked requirements nor a local proof establishes overall acceptance.
