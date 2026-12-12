@@ -2,24 +2,21 @@
 
 import json
 import os
+import subprocess
 import sys
 from urllib import request
-from urllib.error import URLError
 from urllib.parse import urlsplit
 
 AUTHORITY = "uif-shared-authority.uif-black-brook-8df3.workers.dev"
 URL = "https://" + AUTHORITY + "/v1/status"
 SECRET_KEYS = ("UIF_MORGAN_ACCESS_CLIENT_ID", "UIF_MORGAN_ACCESS_CLIENT_SECRET")
 MAX_RESPONSE = 16384
+TIMEOUT = 4
+RESPONSE_METADATA = b"\n__UIF_STATUS_METADATA__\n"
 
 
 class StatusUnavailable(RuntimeError):
     """Safe, redacted status error."""
-
-
-class _NoRedirect(request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
 
 
 def _unique_pairs(pairs):
@@ -42,6 +39,7 @@ def _observe_authenticated():
         settings = urlsplit(proxy or "")
         valid = (settings.scheme in {"http", "https"} and settings.hostname
                  and (settings.port is None or 0 < settings.port <= 65535)
+                 and settings.username is None and settings.password is None
                  and not settings.query and not settings.fragment
                  and settings.path in ("", "/"))
     except ValueError:
@@ -49,22 +47,39 @@ def _observe_authenticated():
     if not valid or request.proxy_bypass(AUTHORITY):
         raise StatusUnavailable("configured HTTPS proxy required for Morgan Cloud status")
 
-    opener = request.build_opener(request.ProxyHandler({"https": proxy}), _NoRedirect())
-    req = request.Request(URL, method="GET", headers={
-        "CF-Access-Client-Id": placeholders[0],
-        "CF-Access-Client-Secret": placeholders[1],
-        "Accept": "application/json",
-    })
+    headers = (
+        f"CF-Access-Client-Id: {placeholders[0]}\n"
+        f"CF-Access-Client-Secret: {placeholders[1]}\n"
+    ).encode("ascii")
+    child_env = os.environ.copy()
+    for key in (*SECRET_KEYS, "SSLKEYLOGFILE", "QLOGDIR"):
+        child_env.pop(key, None)
+
+    # Ignore curlrc, use the validated inherited proxy, and never follow redirects.
+    command = [
+        "curl", "-q", "--silent", "--proxy", proxy, "--noproxy", "",
+        "--proto", "=https", "--max-redirs", "0",
+        "--connect-timeout", str(TIMEOUT), "--max-time", str(TIMEOUT),
+        "--max-filesize", str(MAX_RESPONSE),
+        "--header", "Accept: application/json", "--header", "@-",
+        "--write-out", RESPONSE_METADATA.decode("ascii")
+        + "%{http_code}\n%{content_type}\n%{ssl_verify_result}",
+        URL,
+    ]
     try:
-        with opener.open(req, timeout=4) as response:
-            if (response.status != 200 or response.geturl() != URL or
-                    response.headers.get_content_type() != "application/json"):
-                raise StatusUnavailable("Morgan Cloud authenticated status unavailable")
-            raw = response.read(MAX_RESPONSE + 1)
+        response = subprocess.run(
+            command, input=headers, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            env=child_env, timeout=TIMEOUT + 1, check=True,
+        )
+        raw, separator, metadata = response.stdout.rpartition(RESPONSE_METADATA)
+        status, content_type, tls_result = metadata.split(b"\n")
+        if (not separator or status != b"200" or tls_result != b"0" or
+                content_type.partition(b";")[0].strip().lower() != b"application/json"):
+            raise StatusUnavailable("Morgan Cloud authenticated status unavailable")
         if len(raw) > MAX_RESPONSE:
             raise StatusUnavailable("Morgan Cloud status response exceeded its bound")
         result = json.loads(raw, object_pairs_hook=_unique_pairs)
-    except (URLError, OSError, ValueError):
+    except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
         raise StatusUnavailable("Morgan Cloud authenticated status unavailable") from None
     if (type(result) is not dict or result.get("role") != "morgan" or
             type(result.get("stopped")) is not bool or
