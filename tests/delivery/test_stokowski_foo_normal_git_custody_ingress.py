@@ -127,3 +127,51 @@ class CustodyClient(unittest.IsolatedAsyncioTestCase):
 
     async def test_wrong_original_reply_is_rejected(self):
         await self.run_exchange(substitute=True)
+
+
+class SocketActivation(unittest.IsolatedAsyncioTestCase):
+    async def test_absent_systemd_activation_is_refused_before_socket_access(self):
+        from unittest.mock import patch
+        from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+        from uif.stokowski_foo_normal_git_custody_ingress import run_normal_git_custody
+
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(Hold, 'foo_git_custody_service_activation'):
+                await run_normal_git_custody(endpoint=OwnerEndpoint(Path('/unused'), 0),
+                    native_gid=1000, receive=AsyncMock())
+
+    async def test_serial_listener_checks_path_and_finishes_existing_exchange(self):
+        import asyncio
+        from tempfile import TemporaryDirectory
+        from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+        from uif.stokowski_foo_normal_git_custody_ingress import serve_normal_git_custody
+
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        endpoint = OwnerEndpoint(directory / 'custody.sock', 0)
+        listener = self.enterContext(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+        listener.bind(str(endpoint.path))
+        listener.listen(2)
+        stop = asyncio.Event()
+
+        async def receive(connection, raw):
+            self.assertEqual(raw, b'exact-original')
+            stop.set()
+            return b'original-receipt'
+
+        def client():
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+                peer.settimeout(3)
+                peer.connect(str(endpoint.path))
+                peer.sendall(b'exact-original')
+                peer.shutdown(socket.SHUT_WR)
+                return peer.recv(4096)
+
+        with patch('uif.stokowski_foo_normal_git_custody_ingress.os.getresuid', return_value=(0, 0, 0)):
+            with self.assertRaisesRegex(Hold, 'foo_git_custody_service_listener'):
+                await serve_normal_git_custody(listener=listener,
+                    endpoint=OwnerEndpoint(directory / 'other.sock', 0), stop=stop, receive=receive)
+            serve = asyncio.create_task(serve_normal_git_custody(listener=listener, endpoint=endpoint,
+                stop=stop, receive=receive))
+            self.assertEqual(await asyncio.to_thread(client), b'original-receipt')
+            await asyncio.wait_for(serve, timeout=3)
+        self.assertTrue(endpoint.path.exists())

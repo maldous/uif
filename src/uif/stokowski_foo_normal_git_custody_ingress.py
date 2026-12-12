@@ -121,3 +121,80 @@ def bind_normal_git_custody_client(*, endpoint, native_uid, release_sha256):
         return RepositoryMetadataReceipt(**{**record, "workspace": Path(record["workspace"])})
 
     return transfer
+
+
+async def serve_normal_git_custody(*, listener, endpoint, stop, receive):
+    """Serve exactly one inherited listener; never bind or unlink its pathname."""
+    import asyncio
+    from .handoff_store import Hold
+    from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _read_deadline
+
+    require(os.getresuid() == (0, 0, 0) and type(endpoint) is OwnerEndpoint and endpoint.uid == 0
+            and listener.family == socket.AF_UNIX and listener.type == socket.SOCK_STREAM
+            and listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
+            and listener.getsockname() == str(endpoint.path)
+            and isinstance(stop, asyncio.Event) and callable(receive),
+            "foo_git_custody_service_listener")
+    listener.setblocking(False)
+    loop = asyncio.get_running_loop()
+    halted = asyncio.create_task(stop.wait())
+    try:
+        while not stop.is_set():
+            accepted = asyncio.create_task(loop.sock_accept(listener))
+            try:
+                done, _ = await asyncio.wait((accepted, halted), return_when=asyncio.FIRST_COMPLETED)
+                if accepted not in done:
+                    break
+                connection, _ = accepted.result()
+                with connection:
+                    if not stop.is_set():
+                        try:
+                            connection.setblocking(True)
+                            raw = await asyncio.to_thread(_read_deadline, connection, 15, limit=LIMIT)
+                            reply = await receive(connection, raw)
+                            require(type(reply) is bytes and len(reply) <= LIMIT,
+                                    "foo_git_custody_service_reply")
+                            await asyncio.to_thread(connection.sendall, reply)
+                        except (Hold, OSError):
+                            pass  # An unverified outcome is never a success reply.
+            finally:
+                if not accepted.done():
+                    accepted.cancel()
+                    await asyncio.gather(accepted, return_exceptions=True)
+                elif not accepted.cancelled() and accepted.exception() is None:
+                    accepted.result()[0].close()
+    finally:
+        halted.cancel()
+        await asyncio.gather(halted, return_exceptions=True)
+
+
+async def run_normal_git_custody(*, endpoint, native_gid, receive):
+    """Adopt systemd's protected socket using only pinned owner configuration."""
+    import asyncio
+    import signal
+    import stat
+    from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+
+    require(os.getresuid() == (0, 0, 0)
+            and os.environ.get("LISTEN_PID") == str(os.getpid())
+            and os.environ.get("LISTEN_FDS") == "1"
+            and type(endpoint) is OwnerEndpoint and endpoint.uid == 0
+            and type(native_gid) is int and native_gid > 0,
+            "foo_git_custody_service_activation")
+    parent, inode = endpoint.path.parent.lstat(), endpoint.path.lstat()
+    require(stat.S_ISDIR(parent.st_mode) and stat.S_ISSOCK(inode.st_mode)
+            and (parent.st_uid, parent.st_gid, stat.S_IMODE(parent.st_mode)) == (0, native_gid, 0o710)
+            and (inode.st_uid, inode.st_gid, stat.S_IMODE(inode.st_mode)) == (0, native_gid, 0o660),
+            "foo_git_custody_service_custody")
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    registered = []
+    with socket.socket(fileno=3) as listener:
+        try:
+            for signum in (signal.SIGTERM, signal.SIGINT):
+                loop.add_signal_handler(signum, stop.set)
+                registered.append(signum)
+            await serve_normal_git_custody(listener=listener, endpoint=endpoint, stop=stop, receive=receive)
+        finally:
+            for signum in registered:
+                loop.remove_signal_handler(signum)
