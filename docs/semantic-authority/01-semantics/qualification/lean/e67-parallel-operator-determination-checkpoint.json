@@ -94,7 +94,11 @@
     "runId": 48951523077,
     "jobId": 150559656481,
     "statements": 9,
-    "statusAtObservation": "in_progress"
+    "statusAtObservation": "completed",
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "External seed and prior admitted evidence supplied independently; scoped matching candidate, profile, anchor, selection/population identities, grant and bounds; exact namespace, interpretation, packages and source authenticity remain open."
   },
   "rootBinding": {
     "sourceBlob": "c4f0f184d7a3b63302728cb069efa82834331d9b",
@@ -102,7 +106,11 @@
     "runId": 48951559512,
     "jobId": 150559775829,
     "statements": 7,
-    "statusAtObservation": "in_progress"
+    "statusAtObservation": "completed",
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "Constructed roots from independent evidence; soundness/completeness relative to supplied grants and justifiedRoot; lineage root necessity; not issuance qualification or runtime authorization."
   },
   "coverageRegister": {
     "blob": "b6d900bd389ca69b4d10a629bc059f6110375ef5",
@@ -111,7 +119,7 @@
     "fullDenotations": 0,
     "parentWarrants": 0
   },
-  "cumulativeScopedLeanStatements": 515,
+  "cumulativeScopedLeanStatements": 531,
   "completeParentWarrants": 0,
   "open": [
     "Full catalogue identity, domain, operator and reference decoding; complete proposition canonical semantic key equality and qualifier applicability",
