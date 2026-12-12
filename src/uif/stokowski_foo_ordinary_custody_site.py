@@ -29,7 +29,7 @@ class EnrolledStockWriter:
 def bind_ordinary_custody_site(*, native_endpoint, native_uid, native_gid, release_sha256,
         observe_native_process, read_enrolled_writer, namespace_site, journal_root,
         read_repository_receipt, clock, observe_mount_namespace=None,
-        writer_identity_for=bind_control_systemd_identity):
+        writer_identity_for=bind_control_systemd_identity, read_publisher_isolation=None):
     """The socket selects an original, which selects the enrolled writer.
 
     Only the protected repository reader can attest the publisher's Git and
@@ -39,7 +39,8 @@ def bind_ordinary_custody_site(*, native_endpoint, native_uid, native_gid, relea
             and native_endpoint.uid == native_uid
             and type(native_gid) is int and native_gid > 0
             and all(callable(x) for x in (read_enrolled_writer, observe_native_process,
-                         read_repository_receipt, writer_identity_for, clock)),
+                         read_repository_receipt, writer_identity_for, clock))
+            and (read_publisher_isolation is None or callable(read_publisher_isolation)),
             "foo_ordinary_custody_binding")
     require(isinstance(namespace_site.Refused, type) and issubclass(namespace_site.Refused, ValueError),
             "foo_ordinary_custody_namespace_port")
@@ -84,7 +85,7 @@ def bind_ordinary_custody_site(*, native_endpoint, native_uid, native_gid, relea
             assert_current()
             facts = EnrolledWriterWorkspace(original.author_original_sha256, original.workspace,
                 original.workspace_directory, writer.invocation, view.namespace, publisher_namespace, True, quiet)
-            yield facts, view, native, assert_current
+            yield facts, view, native, assert_current, binding, writer, observe_writer
             assert_current()
         finally:
             try:
@@ -101,16 +102,16 @@ def bind_ordinary_custody_site(*, native_endpoint, native_uid, native_gid, relea
         return writer
 
     async def observe_writer(original):
-        with selected(original, quiet=False) as (facts, view, native, _):
+        with selected(original, quiet=False) as (facts, view, native, _, *_):
             writer_mount = mount_pair(original, view, native)
             if writer_mount["target"] == str(original.workspace):
                 # A retained transfer only needs readback, not a fresh freeze.
                 return facts
-        with selected(original, quiet=True) as (facts, _, _, _):
+        with selected(original, quiet=True) as (facts, *_):
             return facts
 
     async def freeze_writer(original, expected):
-        with selected(original, quiet=True) as (facts, view, native, assert_current):
+        with selected(original, quiet=True) as (facts, view, native, assert_current, *_):
             before = mount_pair(original, view, native)
             require(facts == expected and before["target"] != str(original.workspace),
                     "foo_ordinary_custody_freeze_original")
@@ -131,7 +132,7 @@ def bind_ordinary_custody_site(*, native_endpoint, native_uid, native_gid, relea
                     "foo_ordinary_custody_freeze_readback")
 
     async def read_barrier(original, expected):
-        with selected(original, quiet=False) as (facts, view, native, assert_current):
+        with selected(original, quiet=False) as (facts, view, native, assert_current, binding, selected_writer, read_writer):
             require(facts.writer_invocation == expected.writer_invocation
                     and facts.writer_namespace == expected.writer_namespace
                     and facts.publisher_namespace == expected.publisher_namespace,
@@ -140,6 +141,14 @@ def bind_ordinary_custody_site(*, native_endpoint, native_uid, native_gid, relea
             if writer["target"] != str(original.workspace):
                 return None
             require("ro" in writer["options"], "foo_ordinary_custody_barrier_not_readonly")
+            if read_publisher_isolation is not None:
+                from .stokowski_foo_publisher_isolation import PublisherIsolationReadback
+                isolation = read_publisher_isolation(writer=selected_writer, writer_uid=binding.uid,
+                                                     observe_writer=read_writer)
+                require(type(isolation) is PublisherIsolationReadback
+                        and (isolation.writer_namespace, isolation.publisher_namespace)
+                            == (facts.writer_namespace, facts.publisher_namespace),
+                        "foo_ordinary_custody_publisher_isolation")
             receipt = await read_repository_receipt(original, native)
             require(type(receipt) is RepositoryMetadataReceipt
                     and receipt.publisher_uid == native_uid and receipt.workspace == original.workspace,

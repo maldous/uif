@@ -92,18 +92,27 @@ def main():
         return
     config = read_foo_normal_owner_configuration(args.configuration, args.configuration_sha256)
     profile = protected_record(args.custody_profile)
+    fields = {"schema","installation_sha256","release_sha256","socket","native_gid",
+              "native_unit","namespace_site","namespace_sha256","writer_root","journal_root","publisher_enrollment"}
+    profile_pins = {"publisher_profile", "publisher_profile_sha256"}
     require(type(profile) is dict and digest(profile) == args.custody_profile_sha256
-            and set(profile) == {"schema","installation_sha256","release_sha256","socket","native_gid",
-                "native_unit","namespace_site","namespace_sha256","writer_root","journal_root","publisher_enrollment"}
+            and set(profile) in (fields, fields | profile_pins)
             and (profile["schema"],profile["installation_sha256"],profile["release_sha256"]) ==
                 ("uif.foo-normal-custody-service/1",config.installation_sha256,config.release_sha256),
             "foo_socket_owner_custody_profile")
     enrollment = protected_record(Path(profile["publisher_enrollment"]))
     read_publisher = repository_receipt_reader(config,enrollment)
+    native = bind_control_systemd_identity(profile["native_unit"])
+    isolation = None
+    if profile_pins <= set(profile):
+        from uif.stokowski_foo_publisher_isolation import bind_foo_publisher_isolation
+        isolation = bind_foo_publisher_isolation(configuration=config,
+            profile_path=Path(profile["publisher_profile"]), profile_sha256=profile["publisher_profile_sha256"],
+            observe_native=native)
     asyncio.run(run_ordinary_custody_site(custody_endpoint=OwnerEndpoint(Path(profile["socket"]),0),
         native_uid=config.native_workspace_endpoint.uid, native_gid=profile["native_gid"],
         native_endpoint=config.native_workspace_endpoint, release_sha256=config.release_sha256,
-        observe_native_process=bind_control_systemd_identity(profile["native_unit"]),
+        observe_native_process=native, read_publisher_isolation=isolation,
         read_enrolled_writer=bind_retained_writer_enrollment(enrollment_root=Path(profile["writer_root"])),
         namespace_site=namespace_site(Path(profile["namespace_site"]),profile["namespace_sha256"]),
         journal_root=Path(profile["journal_root"]), read_repository_receipt=read_publisher, clock=time.time))

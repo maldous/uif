@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as N
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from uif.handoff_store import Hold, digest
 from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
@@ -28,6 +28,8 @@ class OrdinaryCustodySite(unittest.IsolatedAsyncioTestCase):
         self.effects = 0
         self.fds = []
         self.options = {'ro'}
+        from uif.stokowski_foo_publisher_isolation import PublisherIsolationReadback
+        self.isolation = Mock(return_value=PublisherIsolationReadback(42, 43, (1, 3), (1, 4), "a"*64))
         self.ports = {}
         with patch('uif.stokowski_foo_ordinary_custody_site.build_ordinary_git_custody_receiver',
                    side_effect=self.capture):
@@ -37,7 +39,8 @@ class OrdinaryCustodySite(unittest.IsolatedAsyncioTestCase):
                 namespace_site=N(Refused=ValueError, observe_enrolled_writer=self.view, mounts=lambda p: p,
                                  nearest=self.mount, freeze_handles=self.effect),
                 journal_root=root / 'journal', read_repository_receipt=self.receipt, clock=lambda: 1,
-                observe_mount_namespace=lambda _: 43, writer_identity_for=lambda _: lambda: self.writer)
+                observe_mount_namespace=lambda _: 43, writer_identity_for=lambda _: lambda: self.writer,
+                read_publisher_isolation=self.isolation)
 
     def capture(self, **ports):
         self.ports.update(ports)
@@ -99,6 +102,17 @@ class OrdinaryCustodySite(unittest.IsolatedAsyncioTestCase):
             records['probe-'+digest(probe)+'.json'] = dict(source_commit='b'*40)
             with self.assertRaisesRegex(Hold, 'probe_record_changed'):
                 await read_probe(proof, deployment)
+
+    async def test_namespace_mismatch_does_not_adopt_a_repository_receipt(self):
+        from dataclasses import replace
+        self.isolation.return_value = replace(self.isolation.return_value, publisher_namespace=44)
+        with self.assertRaisesRegex(Hold, "publisher_isolation"):
+            await self.ports["freeze_original"](self.original)
+        self.receipt.assert_not_awaited()
+        self.assertEqual(self.effects, 1)
+        with self.assertRaisesRegex(Hold, "publisher_isolation"):
+            await self.ports["freeze_original"](self.original)
+        self.assertEqual(self.effects, 1)
 
     async def test_preexisting_foreign_mount_is_never_adopted_as_fresh(self):
         self.mounted = True
