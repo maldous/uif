@@ -52,3 +52,6 @@ name = "E67Correspondence"
 
 [[lean_lib]]
 name = "E67Enumeration"
+
+[[lean_lib]]
+name = "E67Policy"
