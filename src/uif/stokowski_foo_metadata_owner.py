@@ -25,7 +25,8 @@ class FooMetadataOwner:
 
     Prelaunch passes None, never a fabricated release. Later ticks require the
     original authenticated release AND completed canonical source refresh before
-    touching metadata. Conflicting heads remain for their existing refresh owner.
+    touching metadata. A scheduled initial pass is restricted to the independently
+    verified established standing source and excluded once release history exists. Conflicting heads remain for their existing refresh owner.
     The Native event journal supplies locators only. It keeps its original consumer.
     """
     def __init__(self, config, approval_root, stage_root, outbox, observe_source,
@@ -120,10 +121,15 @@ class FooMetadataOwner:
                 matched += 1
         return matched
 
-    async def reconcile(self, terminal=None):
+    async def reconcile(self, terminal=None, *, initial_source=None, verify_initial=None):
         async with self.lock:
             identity = self.guard()
-            source = None
+            require((initial_source is None) == (verify_initial is None)
+                    and (verify_initial is None or callable(verify_initial) and terminal is None),
+                    'foo_metadata_owner_initial')
+            source = None if initial_source is None else pinned_sha(initial_source)
+            if verify_initial is not None:
+                verify_initial()
             if terminal is not None:
                 pinned_sha(terminal)
                 source = await self.released(terminal, self.config.installation_sha256, 'UIF')
@@ -137,10 +143,14 @@ class FooMetadataOwner:
                     if terminal is not None and await self.released(
                             terminal, self.config.installation_sha256, 'UIF') != source:
                         continue
+                    if verify_initial is not None:
+                        verify_initial()
                     existing = self.matched_heads(hint)
                     if terminal is None and existing == 2:
                         continue
                     await self.adopt(terminal, hint)
+                    if verify_initial is not None:
+                        verify_initial()
                     selected = await self.selected('UIF', hint.issue_id, hint.scope_sha256)
                     if selected is not None and (source is None or selected.source == source):
                         count += 1
@@ -150,18 +160,21 @@ class FooMetadataOwner:
             return count
 
     async def run(self, stop, *, event_root, interval=5, reconcile_first=None,
-                  reconcile_retirement=None):
+                  reconcile_retirement=None, reconcile_initial=None):
         """Read durable release locators, even after Native marked its scan delivered.
 
         Native owns the only release subscription. A notice cannot authorize
         adoption. The release, refreshed source and policy are independently
         read again on every reconciliation. The optional first-source reconciler
         is bound to the independently approved first transition only.
+        Initial queue maintenance is separately bounded to the established
+        standing source and is excluded by any retained release locator.
         Retirement has its own callback on every tick, including when retained
         release notices permanently exclude the first transition. Its owner
         bounds attempted rotations; a timeout here cannot stop a mutation thread.
         """
         require(reconcile_first is None or callable(reconcile_first), 'foo_metadata_owner_first')
+        require(reconcile_initial is None or callable(reconcile_initial), 'foo_metadata_owner_initial')
         require(reconcile_retirement is None or callable(reconcile_retirement),
                 'foo_metadata_owner_retirement')
         require(type(interval) in (int, float) and 0 < interval <= 60
@@ -186,13 +199,15 @@ class FooMetadataOwner:
                     # Preserve pending originals; a held retirement does not
                     # suppress the independent release-notice path.
                     pass
-            if reconcile_first is not None and not any(
-                    re.fullmatch(r'[a-f0-9]{64}\.(notice|delivered)', name) for name in names):
-                try:
-                    await reconcile_first()
-                except (OSError, ValueError, KeyError, TypeError):
-                    # A pending first transition never replaces a release notice.
-                    pass
+            if not any(re.fullmatch(r'[a-f0-9]{64}\.(notice|delivered)', name) for name in names):
+                for callback in (reconcile_first, reconcile_initial):
+                    if callback is None:
+                        continue
+                    try:
+                        await callback()
+                    except (OSError, ValueError, KeyError, TypeError):
+                        # Initial maintenance never replaces a release notice.
+                        pass
             for name in names:
                 if stop.is_set():
                     return
