@@ -26,7 +26,8 @@ class CustodyReceiver(unittest.IsolatedAsyncioTestCase):
         self.actual_uid = os.getuid()
         if self.actual_uid == 0:
             self.skipTest('Unix peer fixture requires a non-root test process')
-        self.receiver = bind_normal_git_custody_ingress(native_uid=self.actual_uid,
+        self.native_pid = lambda: os.getpid()
+        self.receiver = bind_normal_git_custody_ingress(native_uid=self.actual_uid, native_pid=lambda: self.native_pid(),
             release_sha256=self.pin, read_request=self.read, transfer=self.transfer)
         self.peer, self.connection = socket.socketpair()
         self.addCleanup(self.peer.close)
@@ -41,7 +42,7 @@ class CustodyReceiver(unittest.IsolatedAsyncioTestCase):
         self.transfer.assert_awaited_once_with(self.request)
 
     async def test_wrong_peer_and_request_supplied_workspace_are_rejected(self):
-        foreign_peer = bind_normal_git_custody_ingress(native_uid=self.actual_uid + 1,
+        foreign_peer = bind_normal_git_custody_ingress(native_uid=self.actual_uid + 1, native_pid=os.getpid,
             release_sha256=self.pin, read_request=self.read, transfer=self.transfer)
         with self.assertRaises(Hold):
             await foreign_peer(self.connection, self.raw)
@@ -49,6 +50,22 @@ class CustodyReceiver(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Hold):
             await self.receiver(self.connection, spoofed)
         self.read.assert_not_called()
+
+    async def test_same_uid_other_process_or_service_replacement_is_refused(self):
+        self.native_pid = lambda: os.getpid() + 1
+        with self.assertRaisesRegex(Hold, 'foo_git_custody_native_peer'):
+            await self.receiver(self.connection, self.raw)
+        self.read.assert_not_called()
+
+        async def changed(*args):
+            self.native_pid = lambda: os.getpid() + 1
+            return self.request
+
+        self.native_pid = os.getpid
+        self.read.side_effect = changed
+        with self.assertRaisesRegex(Hold, 'foo_git_custody_native_peer'):
+            await self.receiver(self.connection, self.raw)
+        self.transfer.assert_not_called()
 
     async def test_reader_cannot_substitute_different_operation(self):
         self.read.return_value = replace(self.request, operation='d' * 32)

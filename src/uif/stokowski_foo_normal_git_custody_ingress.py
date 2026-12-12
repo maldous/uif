@@ -4,6 +4,7 @@ from hashlib import sha256
 import os
 import re
 import socket
+import struct
 from uuid import UUID
 
 from .effect_authority import pinned_sha
@@ -29,7 +30,7 @@ def custody_locator(*, release_sha256, issue_id, operation):
                  "issue_id": issue_id, "operation": operation})
 
 
-def bind_normal_git_custody_ingress(*, native_uid, release_sha256, read_request, transfer):
+def bind_normal_git_custody_ingress(*, native_uid, native_pid, release_sha256, read_request, transfer):
     """Mount under the existing root custody role and its enrolled Native peer.
 
     The caller wires the actual protected owner reader and reconciled transfer.
@@ -37,12 +38,22 @@ def bind_normal_git_custody_ingress(*, native_uid, release_sha256, read_request,
     """
     pin = pinned_sha(release_sha256)
     require(type(native_uid) is int and 0 < native_uid < 2**32 - 1
-            and callable(read_request) and callable(transfer), "foo_git_custody_ingress_binding")
+            and all(callable(port) for port in (native_pid, read_request, transfer)),
+            "foo_git_custody_ingress_binding")
 
     async def receive(connection, raw):
         require(os.geteuid() == 0 and connection.family == socket.AF_UNIX
                 and connection.type == socket.SOCK_STREAM, "foo_git_custody_receiver_identity")
-        _peer_equals(connection, native_uid)
+        peer_pid, peer_uid, _ = struct.unpack("iII", connection.getsockopt(
+            socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII")))
+
+        def check_peer():
+            enrolled = native_pid()
+            require(type(enrolled) is int and enrolled > 0
+                    and (peer_pid, peer_uid) == (enrolled, native_uid),
+                    "foo_git_custody_native_peer")
+
+        check_peer()
         row = decode(raw, limit=LIMIT)
         require(type(row) is dict and row.keys() == {"schema", "release_sha256", "issue_id", "operation"}
                 and raw == custody_locator(release_sha256=pin, issue_id=row["issue_id"],
@@ -51,7 +62,9 @@ def bind_normal_git_custody_ingress(*, native_uid, release_sha256, read_request,
         require(type(request) is ProtectedGitPublicationRequest
                 and request.binding.issue_id == row["issue_id"] and request.operation == row["operation"],
                 "foo_git_custody_owner_original")
+        check_peer()
         receipt = await transfer(request)
+        check_peer()
         require(type(receipt) is RepositoryMetadataReceipt and receipt.workspace == request.workspace,
                 "foo_git_custody_owner_receipt")
         document = {**asdict(receipt), "workspace": str(receipt.workspace)}
