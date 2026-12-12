@@ -1,6 +1,7 @@
 """Verify the enrollment candidate cannot substitute for the protected owner inputs."""
 from contextlib import contextmanager
 from copy import deepcopy
+from hashlib import sha256
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -129,8 +130,17 @@ class RetirementEnrollmentTest(TestCase):
             with self.assertRaisesRegex(Hold, 'check_environment'):
                 enrollment.check(**args)
         with patch.dict(os.environ, rendered['environment']):
-            self.assertEqual(enrollment.check(**args)['status'], 'retirement-enrollment-inputs-verified')
+            with patch.object(enrollment, '_normal_delivery_release',
+                              wraps=enrollment._normal_delivery_release) as normal_check:
+                self.assertEqual(enrollment.check(**args)['status'], 'retirement-enrollment-inputs-verified')
+                self.assertEqual(normal_check.call_count, 2)
+                for role in enrollment._AUTHORITIES:
+                    normal_check.assert_any_call(self.receiver, self.plan['roles'][role])
             native_launch.assert_called_once_with(b'reviewed', digest(self.native), Path('/run/candidate/native.sock'))
+            with patch.object(enrollment, '_normal_delivery_release',
+                              side_effect=Hold('foo_retirement_plan_normal_release')):
+                with self.assertRaisesRegex(Hold, 'normal_release'):
+                    enrollment.check(**args)
             standby = self.plan['authorities']['standby']['material']
             foreign = self.receiver | {'configuration': {'epoch': 5}}
             stored[Path(standby['path'])] = foreign
@@ -140,3 +150,90 @@ class RetirementEnrollmentTest(TestCase):
             stored[Path(rendered['enrollment']['path'])] = rendered['enrollment']['record'] | {'units': {}}
             with self.assertRaisesRegex(Hold, 'foo_retirement_material'):
                 enrollment.check(**args)
+
+
+class NormalDeliveryReleaseTest(TestCase):
+    """Detached member bytes; no JS process or enrolled filesystem is used."""
+
+    def fixture(self, *, installed=False, literal=None):
+        names = ['authority.mjs', 'normal-delivery.mjs', 'receiver.py', 'foo_normal_delivery_pins.py',
+                 'engine-bridge.mjs', 'protocol.mjs', 'source-overlay.mjs', 'chat-tool-envelope.mjs',
+                 'fresh-assessment-report.mjs', 'openrouter-metadata.mjs', 'local-linear-binding.mjs']
+        if installed:
+            names.append('claimed_recovery_pins.py')
+        if literal is None:
+            literal = '[' + ',\n  '.join(repr(name) for name in names) + ']'
+        self.files = {Path('/opt/detached') / name: (name + '\n').encode() for name in names}
+        self.files[Path('/opt/detached/engine-bridge.mjs')] = (
+            'const normalMembers=' + literal + ';\n').encode()
+        pins = {str(path): sha256(raw).hexdigest() for path, raw in self.files.items()}
+        authority = dict(unit='candidate.service', entry='/opt/detached/receiver.py', members=pins)
+        normal = {'release_sha256': digest({path.name: sha256(raw).hexdigest()
+                                           for path, raw in self.files.items()})}
+
+        def read(path, namespace, pin, remaining):
+            self.assertEqual(namespace, Path('/'))
+            raw = self.files[path]
+            self.assertGreaterEqual(remaining, len(raw))
+            if sha256(raw).hexdigest() != pin:
+                raise Hold('foo_retirement_closure_digest')
+            return raw
+        self.reader = self.enterContext(patch.object(enrollment, '_read_member', side_effect=read))
+        return {'normal_delivery': normal}, authority
+
+    def test_uses_actual_pinned_engine_list_for_both_release_shapes(self):
+        for installed, count in ((False, 11), (True, 12)):
+            with self.subTest(installed=installed):
+                envelope, authority = self.fixture(installed=installed)
+                enrollment._normal_delivery_release(envelope, authority)
+                self.assertEqual(self.reader.call_count, count)
+                self.assertEqual(any(call.args[0].name == 'claimed_recovery_pins.py'
+                                     for call in self.reader.call_args_list), installed)
+
+    def test_current_develop_declaration_is_supported_without_executing_js(self):
+        envelope, authority = self.fixture()
+        bridge = Path('/opt/detached/engine-bridge.mjs')
+        self.files[bridge] = (Path(__file__).resolve().parents[2]
+                             / 'services/shared-authority/engine-bridge.mjs').read_bytes()
+        authority['members'][str(bridge)] = sha256(self.files[bridge]).hexdigest()
+        envelope['normal_delivery']['release_sha256'] = digest(
+            {path.name: sha256(raw).hexdigest() for path, raw in self.files.items()})
+        enrollment._normal_delivery_release(envelope, authority)
+
+    def test_stale_release_is_rejected_even_with_all_members_pinned(self):
+        envelope, authority = self.fixture(installed=True)
+        envelope['normal_delivery']['release_sha256'] = 'a' * 64
+        with self.assertRaisesRegex(Hold, 'normal_release'):
+            enrollment._normal_delivery_release(envelope, authority)
+
+    def test_declared_member_must_be_in_same_authority_closure(self):
+        envelope, authority = self.fixture(installed=True)
+        del authority['members']['/opt/detached/claimed_recovery_pins.py']
+        with self.assertRaisesRegex(Hold, 'normal_member_pin'):
+            enrollment._normal_delivery_release(envelope, authority)
+
+    def test_actual_member_bytes_must_match_pin(self):
+        envelope, authority = self.fixture(installed=True)
+        self.files[Path('/opt/detached/claimed_recovery_pins.py')] = b'changed\n'
+        with self.assertRaisesRegex(Hold, 'closure_digest'):
+            enrollment._normal_delivery_release(envelope, authority)
+
+    def test_literal_parser_rejects_unknown_or_unsafe_grammar(self):
+        for literal in ("['engine-bridge.mjs', ...extra]", '["engine-bridge.mjs"]',
+                        "['../engine-bridge.mjs']", "['engine-bridge.mjs','engine-bridge.mjs']",
+                        "['engine-bridge.mjs', 'caf\u00e9.py']", "['engine-bridge.mjs',]",
+                        "['engine-bridge.mjs'];\nconst normalMembers=['receiver.py']",
+                        "['engine-bridge.mjs'," + "'a.py'," * 64 + "'last.py']",
+                        "['engine-bridge.mjs'," + ' ' * 8192 + "'last.py']"):
+            with self.subTest(literal=literal[:60]):
+                envelope, authority = self.fixture(literal=literal)
+                with self.assertRaisesRegex(Hold, 'normal_members'):
+                    enrollment._normal_delivery_release(envelope, authority)
+
+    def test_absent_extension_does_not_read_engine(self):
+        with patch.object(enrollment, '_read_member') as reader:
+            enrollment._normal_delivery_release({}, {})
+            enrollment._normal_delivery_release({'normal_delivery': None}, {})
+        reader.assert_not_called()
+        with self.assertRaisesRegex(Hold, 'normal_delivery'):
+            enrollment._normal_delivery_release({'normal_delivery': False}, {})
