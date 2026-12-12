@@ -28,8 +28,11 @@
     "runId": 48947984019,
     "jobId": 150548241393,
     "statements": 7,
-    "statusAtObservation": "in_progress",
-    "scope": "Known Boolean/integer domain predicates interpreted by existing checked scalar AST with explicit value binder and fixed positional frame."
+    "statusAtObservation": "completed",
+    "scope": "Known Boolean/integer domain predicates interpreted by existing checked scalar AST with explicit value binder and fixed positional frame.",
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass"
   },
   "solver": {
     "sourceBlob": "afcb199d59bd2d3efbf4d1ea0ae27e1615f8a1a9",
@@ -47,7 +50,7 @@
     "ciReplay": "success; byte-identical result SHA-256",
     "scope": "Nested integer lists at 0..3 outer and inner slots; knownness, abstract parent predicates and leaf bounds. No general SMT serializer or whole catalogue equivalence."
   },
-  "cumulativeScopedLeanStatements": 418,
+  "cumulativeScopedLeanStatements": 425,
   "completeParentWarrants": 0,
   "open": [
     "Complete catalogue sort and operator semantics, exact recursively tagged domain identities and authenticated source projection",
