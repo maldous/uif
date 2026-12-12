@@ -94,3 +94,6 @@ name = "E67FiniteQuantifiers"
 
 [[lean_lib]]
 name = "E67QuantifierPopulation"
+
+[[lean_lib]]
+name = "E67RangeRepresentation"
