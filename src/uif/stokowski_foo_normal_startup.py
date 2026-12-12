@@ -72,3 +72,72 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
 
     return FooNormalStartup(FooDeliveryPorts(reviewers=reviewers,publisher=publisher,
         reviewer_sources=reviewer_sources,refill=refill,publication_only=settlement),select_site(site))
+
+
+class FooNormalLauncherHooks:
+    """One Native process owns the Author, delivery and listener entry points."""
+
+    def __init__(self, *, config, build_author, build_delivery):
+        require(type(config) is FooNormalOwnerConfiguration and callable(build_author)
+                and callable(build_delivery), "foo_normal_launcher_hooks_binding")
+        self._config = config
+        self._build_author = build_author
+        self._build_delivery = build_delivery
+        self._original = None
+        self._startup = None
+
+    def build_author_ports(self, *, composition, orchestration, publication):
+        from .stokowski_foo_normal_author_startup import FooNormalAuthorStartup
+        from .stokowski_foo_author_runtime import FooAuthorRuntimePorts
+
+        require(self._original is None, "foo_normal_launcher_author_already_selected")
+        selected = self._build_author(composition=composition, orchestration=orchestration,
+                                      publication=publication)
+        require(type(selected) is FooNormalAuthorStartup
+                and type(selected.author_ports) is FooAuthorRuntimePorts,
+                "foo_normal_launcher_author_binding")
+        self._original = (composition, orchestration, publication, selected)
+        return selected.author_ports
+
+    def build_foo_delivery_ports(self, *, composition, orchestration, publication, release):
+        from .stokowski_mixed_routing import MixedRoutingRelease
+
+        require(self._original is not None and self._startup is None
+                and all(actual is enrolled for actual, enrolled in zip(
+                    (composition, orchestration, publication), self._original[:3]))
+                and type(release) is MixedRoutingRelease, "foo_normal_launcher_original")
+        selected = self._build_delivery(config=self._config, composition=composition,
+            publication=publication, author=self._original[3], release=release)
+        require(type(selected) is FooNormalStartup and type(selected.delivery_ports) is FooDeliveryPorts
+                and selected.delivery_ports.publication_only is not None
+                and selected.delivery_ports.refill is not None
+                and callable(selected.native_site), "foo_normal_launcher_delivery_binding")
+        self._startup = selected
+        return selected.delivery_ports
+
+    def get_inputs(self, *, assembly, stop, composition):
+        require(self._startup is not None and composition is self._original[0],
+                "foo_normal_launcher_site_original")
+        return self._startup.native_site(assembly=assembly, stop=stop, composition=composition)
+
+
+def bind_foo_normal_selected_delivery(*, config, composition, publication, author, release,
+        publisher, review_configuration, review_configuration_sha256, mounted_author_site,
+        deployment_endpoint, deployment_unit, custody_unit, journal_root, event_root, evidence_root,
+        observe_refresh, refresh_source, select_standing_source, can_refill, request_refill):
+    """Use the very same Author original for Review, custody and candidate readback."""
+    from .stokowski_foo_normal_author_startup import FooNormalAuthorStartup
+    from .stokowski_foo_normal_review_owner import build_review_sources
+
+    require(type(author) is FooNormalAuthorStartup, "foo_normal_launcher_review_author")
+    sources = build_review_sources(release=release, read_author=author.read_author,
+        configuration_path=review_configuration, configuration_sha256=review_configuration_sha256)
+    require(all(source.enrollment.account_sha256 != author.enrollment.account_sha256
+                for source in sources), "foo_normal_launcher_independent_review")
+    return bind_foo_normal_native_startup(config=config, composition=composition, publication=publication,
+        mounted_author_site=mounted_author_site, observe_author_original=author.read_author_original,
+        observe_delivery_candidate=author.observe_delivery_candidate, publisher=publisher,
+        reviewer_sources=sources, deployment_endpoint=deployment_endpoint, deployment_unit=deployment_unit,
+        custody_unit=custody_unit, journal_root=journal_root, event_root=event_root, evidence_root=evidence_root,
+        observe_refresh=observe_refresh, refresh_source=refresh_source,
+        select_standing_source=select_standing_source, can_refill=can_refill, request_refill=request_refill)

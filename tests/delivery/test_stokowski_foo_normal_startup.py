@@ -40,3 +40,37 @@ class Startup(unittest.TestCase):
             author.assert_called_once()
         with self.assertRaisesRegex(Hold,'normal_native_startup'):
             bind_foo_normal_native_startup(**(args|{'reviewers':()}))
+
+    def test_all_launcher_entries_share_one_author_and_native_owner(self):
+        from uif.stokowski_foo_author_runtime import FooAuthorRuntimePorts
+        from uif.stokowski_foo_delivery_site import FooDeliveryPorts
+        from uif.stokowski_foo_normal_author_startup import FooNormalAuthorStartup
+        from uif.stokowski_foo_normal_startup import FooNormalLauncherHooks, FooNormalStartup
+        from uif.stokowski_mixed_routing import MixedRoutingRelease
+
+        config = FooNormalOwnerConfiguration('1'*64, '2'*64,
+            *(Path('/example')/x for x in ('work','heads','records','stages','leaves','publisher')),
+            OwnerEndpoint(Path('/run/p.sock'),0), OwnerEndpoint(Path('/run/c.sock'),983),
+            OwnerEndpoint(Path('/run/n.sock'),1000),'control.service')
+        ports = object.__new__(FooAuthorRuntimePorts)
+        author = FooNormalAuthorStartup(ports, Mock(), Mock(), Mock(), Mock())
+        delivery = FooDeliveryPorts(refill=Mock(), publication_only=Mock())
+        site = Mock(return_value={'normal_workspace': True})
+        compose, orchestration, publication = object(), object(), object()
+        startup_args = dict(composition=compose, orchestration=orchestration, publication=publication)
+        release = object.__new__(MixedRoutingRelease)
+        build_author, build_delivery = Mock(return_value=author), Mock(return_value=FooNormalStartup(delivery,site))
+        hooks = FooNormalLauncherHooks(config=config, build_author=build_author, build_delivery=build_delivery)
+        with self.assertRaisesRegex(Hold, 'original'):
+            hooks.build_foo_delivery_ports(**startup_args, release=release)
+        self.assertIs(hooks.build_author_ports(**startup_args), ports)
+        with self.assertRaisesRegex(Hold, 'original'):
+            hooks.build_foo_delivery_ports(**(startup_args | {'composition': object()}), release=release)
+        self.assertIs(hooks.build_foo_delivery_ports(**startup_args, release=release), delivery)
+        self.assertIs(build_delivery.call_args.kwargs['author'], author)
+        assembly, stop = object(), object()
+        self.assertEqual(hooks.get_inputs(assembly=assembly,stop=stop,composition=compose),
+                         {'normal_workspace': True})
+        site.assert_called_once_with(assembly=assembly, stop=stop, composition=compose)
+        with self.assertRaisesRegex(Hold, 'original'):
+            hooks.get_inputs(assembly=assembly, stop=stop, composition=object())
