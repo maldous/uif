@@ -183,7 +183,8 @@ def bind_foo_historical_review(*, historical, installation_sha256, profile_sha25
 
 
 def get_inputs(*, assembly, stop, composition=None, observe_delivery_candidate=None,
-               observe_retired_terminal=None, observe_publication_completion=None):
+               observe_retired_terminal=None, observe_publication_completion=None,
+               custody_evidence=None):
     """Load only fixed, root-pinned Native host material for this assembly."""
     del stop
     require(composition is not None, 'ordinary_foo_native_site_composition')
@@ -215,6 +216,15 @@ def get_inputs(*, assembly, stop, composition=None, observe_delivery_candidate=N
             native_uid=material.native_uid, control_uid=material.control_uid,
             release_sha256=material.release_binding_sha256, observe=observe_publication_completion,
             prior=inputs['evidence_ingress'], publication_only=True)
+    if custody_evidence is not None:
+        from ..stokowski_foo_normal_git_custody_evidence import bind_native_custody_evidence
+        require(type(custody_evidence) is tuple and len(custody_evidence) == 2
+                and all(callable(port) for port in custody_evidence) and normal_workspace is not None,
+                'ordinary_foo_native_custody_evidence')
+        observe_root, observe_custody = custody_evidence
+        inputs['evidence_ingress'] = bind_native_custody_evidence(
+            native_uid=material.native_uid, release_sha256=material.release_binding_sha256,
+            observe_root_process=observe_root, observe=observe_custody, prior=inputs['evidence_ingress'])
     if assembly.schema in ('uif.ordinary-role-assembly/5',
                            'uif.ordinary-role-assembly/6'):
         from .ordinary_foo_native_pool import bind_foo_native_pool

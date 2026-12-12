@@ -47,3 +47,39 @@ class CustodyEvidence(unittest.TestCase):
         with patch('uif.stokowski_foo_normal_git_custody_evidence._credentials', return_value=(42, 0)):
             with self.assertRaisesRegex(Hold, 'original'):
                 self.receive(self.server, self.raw, self.packet)
+
+
+class CustodyNativeObserver(unittest.IsolatedAsyncioTestCase):
+    async def test_owner_reads_current_publish_and_authenticates_retained_author(self):
+        import asyncio
+        from dataclasses import asdict
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from uif.stokowski_foo_normal_git_custody_evidence import bind_native_publication_custody_observer
+
+        f = Fixture()
+        f.setup(self)
+        proof = f.proof
+        b = proof.candidate.binding
+        op = 'a' * 32
+        issue = SimpleNamespace(id=b.issue_id, identifier=b.issue)
+        client = SimpleNamespace(fetch_issue=AsyncMock(return_value=issue))
+        owner = SimpleNamespace(project_name='UIF', cfg=SimpleNamespace(tracker=SimpleNamespace(project_slug='uif')),
+            _ensure_linear_client=lambda: client, _states_for=lambda _: {
+                'publish': SimpleNamespace(publication={'role':'publish'})},
+            _delivery_authority=lambda data: data, _publication_comments=AsyncMock())
+        record = {'binding':asdict(b),'accepted_review': {'verified':True},
+                  'publication_intent': {'binding':asdict(b),'operation':op}}
+        pub = SimpleNamespace(scope=lambda _: b.scope_sha256, accepted=Mock(return_value=record),
+            tracked_acceptance=Mock(return_value=True), tracked_intent=Mock(return_value=record['publication_intent']))
+        reader = AsyncMock(return_value='b' * 64)
+        loop = asyncio.get_running_loop()
+        with patch('uif.stokowski_normal_delivery_native.current_verified_delivery', return_value=(proof, proof.claim)):
+            observe = bind_native_publication_custody_observer(composition=object(), publication=pub,
+                owner_for=lambda issue_id: (owner, loop), read_author_original=reader)
+            selected = await asyncio.to_thread(observe, issue.id, op)
+            self.assertEqual(selected[0], proof)
+            self.assertEqual(selected[1], op)
+            reader.assert_awaited_once_with(proof)
+            with self.assertRaisesRegex(Hold, 'intent'):
+                await asyncio.to_thread(observe, issue.id, 'c' * 32)

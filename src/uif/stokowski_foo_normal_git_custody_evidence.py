@@ -102,3 +102,66 @@ def bind_root_custody_evidence_reader(*, endpoint, release_sha256, observe_nativ
         return proof, operation, row["record_sha256"], row["author_original_sha256"]
 
     return read
+
+
+def bind_native_publication_custody_observer(*, composition, publication, owner_for,
+                                            read_author_original, timeout=20):
+    """Project the existing approved Git intent and retained Author original."""
+    from dataclasses import asdict, replace
+    import json
+    from .stokowski_normal_delivery_native import current_verified_delivery
+
+    require(callable(owner_for) and callable(read_author_original)
+            and type(timeout) is int and 1 <= timeout <= 24,
+            "foo_git_custody_observer_binding")
+
+    async def capture(issue_id, operation):
+        pair = await asyncio.to_thread(current_verified_delivery, composition, issue_id)
+        require(pair is not None, "foo_git_custody_observer_original")
+        proof, claim = pair
+        proof = replace(proof, claim=claim)
+        binding = proof.candidate.binding
+        require(claim.attempt_id == dict(proof.stage_attempts)["publish"]
+                and binding.issue_id == issue_id, "foo_git_custody_observer_publish")
+        owner, loop = owner_for(issue_id)
+        require(owner.project_name == "UIF" and asyncio.get_running_loop() is loop,
+                "foo_git_custody_observer_owner")
+        issue = await owner._ensure_linear_client().fetch_issue(issue_id, owner.cfg.tracker.project_slug)
+        require(issue is not None and issue.id == issue_id and issue.identifier == binding.issue
+                and publication.scope(issue) == binding.scope_sha256, "foo_git_custody_observer_scope")
+        stage = owner._states_for(issue).get("publish")
+        require(stage is not None and type(stage.publication) is dict
+                and stage.publication.get("role") == "publish", "foo_git_custody_observer_publish")
+        authority = owner._delivery_authority(stage.publication)
+        record = await asyncio.to_thread(publication.accepted, proof.workspace, issue, binding.run, authority)
+        require(type(record) is dict and set(record) == {"binding", "accepted_review", "publication_intent"}
+                and record["binding"] == asdict(binding)
+                and record["publication_intent"] == {"binding": asdict(binding), "operation": operation},
+                "foo_git_custody_observer_intent")
+        comments = await owner._publication_comments(issue_id)
+        require(publication.tracked_acceptance(record, comments) is True
+                and publication.tracked_intent(record, comments) == record["publication_intent"],
+                "foo_git_custody_observer_review")
+        author_pin = pinned_sha(await read_author_original(proof))
+        require(await asyncio.to_thread(current_verified_delivery, composition, issue_id) == pair
+                and await asyncio.to_thread(publication.accepted, proof.workspace, issue, binding.run, authority)
+                == record, "foo_git_custody_observer_changed")
+        record_pin = sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        return proof, operation, record_pin, author_pin
+
+    def observe(issue_id, operation):
+        _, loop = owner_for(issue_id)
+        require(loop.is_running() and not loop.is_closed(), "foo_git_custody_observer_owner")
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        require(running is not loop, "foo_git_custody_observer_listener_loop")
+        future = asyncio.run_coroutine_threadsafe(capture(issue_id, operation), loop)
+        try:
+            return future.result(timeout=timeout)
+        except TimeoutError:
+            future.cancel()
+            raise
+
+    return observe
