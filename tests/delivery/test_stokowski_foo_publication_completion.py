@@ -53,3 +53,39 @@ class PublicationCompletion(unittest.IsolatedAsyncioTestCase):
             'pr': {**self.canonical['pr'], 'state': 'OPEN'}})
         with self.assertRaisesRegex(Hold, 'canonical'):
             await self.observe()
+
+
+    async def test_control_attests_exact_publication_receipt_without_a_tracker_write(self):
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+        from uif.stokowski_control_normal_terminal import bind_normal_publication_completion
+
+        capture = await self.observe()
+        root = Path(self.enterContext(TemporaryDirectory()))
+        root.chmod(0o700)
+        posts = {}
+
+        def request(path, body, **kwargs):
+            if path == '/v1/attest':
+                self.assertNotIn(body['request_id'], posts)
+                posts[body['request_id']] = {'fact_sha256': digest(body['fact'])}
+                return posts[body['request_id']]
+            self.assertEqual(path, '/v1/transition/original')
+            return posts[body['request_id']]
+
+        read = Mock(return_value=capture)
+        proof = self.proof
+        attest = bind_normal_publication_completion(read_continuation=lambda _: proof, read_publication=read,
+            transport=SimpleNamespace(request=request), journal_root=root, control_identity=proof.control_identity,
+            installation_sha256=proof.installation_sha256, control_uid=os.geteuid())
+        hint = OrdinaryAdmissionCandidate('UIF', capture['issue_id'], capture['scope_sha256'])
+        expected = digest(capture)
+        self.assertEqual(attest(hint, expected)['completion']['receipt_sha256'], expected)
+        self.assertEqual(attest(hint, expected)['completion']['accepted'], True)
+        read.assert_called_once()
+        self.assertEqual(len(posts), 1)
+        self.assertFalse((root / 'normal-terminals').exists())
