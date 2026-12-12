@@ -86,6 +86,47 @@ def _selected(stage, choice, route):
     )
 
 
+def bind_foo_control_scoped_git_publisher(*, composition, port):
+    """Bind custody to the issue's verified Control continuation.
+
+    This preserves the enrolled execution identity and custody callback.
+    It neither implements a transfer nor grants repository access.
+    """
+    import asyncio
+
+    from .handoff_store import require
+    from .stokowski_native_git_publisher import ProtectedGitPublicationRequest
+    from .stokowski_normal_delivery_native import current_verified_delivery
+
+    require(type(port) is FooGitPublisher and callable(port.transfer_custody),
+            "foo_git_publisher_owner")
+
+    async def transfer(request):
+        require(type(request) is ProtectedGitPublicationRequest and callable(request.assert_current),
+                "foo_git_publisher_request")
+
+        async def assert_current():
+            await request.assert_current()
+            pair = await asyncio.to_thread(current_verified_delivery, composition, request.binding.issue_id)
+            require(pair is not None, "foo_git_publisher_control_original_absent")
+            proof, claim = pair
+            require(request.binding == proof.candidate.binding
+                    and request.workspace == proof.workspace
+                    and request.binding.issue_id == proof.assignment.scope.key.issue_id
+                    and request.binding.scope_sha256 == proof.assignment.scope_sha256
+                    and request.binding.repo == proof.assignment.source.repository
+                    and claim.project == proof.claim.project == "UIF"
+                    and claim.attempt_id == dict(proof.stage_attempts)["publish"],
+                    "foo_git_publisher_control_original_changed")
+
+        await assert_current()
+        receipt = await port.transfer_custody(replace(request, assert_current=assert_current))
+        await assert_current()
+        return receipt
+
+    return replace(port, transfer_custody=transfer)
+
+
 def bind_foo_git_publisher(publication, port):
     """Reserve Core's original operation using the existing protected writer."""
     if (type(port) is not FooGitPublisher or type(port.adapter) is not Adapter
