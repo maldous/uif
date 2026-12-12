@@ -145,7 +145,7 @@ theorem noPolicyBlocks (env : Env) (accepted : List Event) (e : Event)
   exact h hp
 
 theorem wrongActorBlocks (env : Env) (accepted : List Event) (e : Event)
-    (h : ∀ g, g.identity = e.record.authority → g.principal ≠ e.record.actor) :
+    (h : ∀ g : Grant, g.identity = e.record.authority → g.principal ≠ e.record.actor) :
     ¬ eligible env accepted e := by
   intro he
   obtain ⟨_,g,_,_,_,_,hi,ha,_,_,_,_,_⟩ := he
@@ -158,6 +158,51 @@ theorem beforeBoundaryNotEffective (env : Env) (v : View) (rows : List Event) (g
   obtain ⟨r,hm,ht,hb⟩ := he
   exact Int.not_lt_of_ge hb (h r hm ht)
 
+-- Exact equality to the independently selected ordered event list,
+-- not a candidate supplied completeness flag. Authenticity of the
+-- independent source and catalogue projection are separate obligations.
+def closedPopulation (env : Env) (expected rows : List Event) : Prop :=
+  expected = rows ∧ ordered rows ∧
+    (env.grants.map Grant.identity).Nodup
+
+noncomputable def checkedAcceptedAt (env : Env) (v : View)
+    (expected rows : List Event) : Option (List Event) := by
+  classical
+  exact if closedPopulation env expected rows then some (acceptedAt env v rows)
+    else none
+
+theorem checkedRequiresClosure (env : Env) (v : View) (expected rows out : List Event)
+    (h : checkedAcceptedAt env v expected rows = some out) :
+    closedPopulation env expected rows := by
+  classical
+  by_contra hn
+  simp [checkedAcceptedAt,hn] at h
+
+theorem omissionOrReorderBlocks (env : Env) (v : View) (expected rows : List Event)
+    (h : expected ≠ rows) : checkedAcceptedAt env v expected rows = none := by
+  classical
+  have hn : ¬ closedPopulation env expected rows := fun hc => h hc.1
+  simp [checkedAcceptedAt,hn]
+
+theorem unorderedBlocks (env : Env) (v : View) (expected rows : List Event)
+    (h : ¬ ordered rows) : checkedAcceptedAt env v expected rows = none := by
+  classical
+  have hn : ¬ closedPopulation env expected rows := fun hc => h hc.2.1
+  simp [checkedAcceptedAt,hn]
+
+theorem preUsableOwnAppendIff (env : Env) (accepted : List Event) (e : Event) (g : Grant) :
+    preUsable env (accepted ++ [e]) e g ↔ preUsable env accepted e g := by
+  simp only [preUsable,priorEffectOwnAppendIff]
+
+theorem eligibleOwnAppendIff (env : Env) (accepted : List Event) (e : Event) :
+    eligible env (accepted ++ [e]) e ↔ eligible env accepted e := by
+  simp only [eligible,preUsableOwnAppendIff]
+
+#print axioms checkedRequiresClosure
+#print axioms omissionOrReorderBlocks
+#print axioms unorderedBlocks
+#print axioms preUsableOwnAppendIff
+#print axioms eligibleOwnAppendIff
 #print axioms stepAccept
 #print axioms stepReject
 #print axioms stepMembership
