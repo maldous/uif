@@ -43,7 +43,7 @@ theorem binaryKnownRequiresBoth {α β γ : Type} (f : α → β → γ)
     (a : Value α) (b : Value β) :
     status (strictTwo f a b) = .known ↔
       status a = .known ∧ status b = .known := by
-  cases a <;> cases b <;> decide
+  cases a <;> cases b <;> simp [strictTwo,status]
 
 #print axioms strictOneStatus
 #print axioms strictTwoStatus
