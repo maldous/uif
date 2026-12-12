@@ -2848,6 +2848,12 @@ class NativeComposition:
         return grant, claim, path
 
     async def skip_protected_ordinary_bootstrap(self, owner, path):
+        # A writable grant also has a protected digest. Only the task that
+        # inherited this pair can use its separately enrolled workspace.
+        binding = _bound_writable_author.get()
+        if binding is not None and binding[0] is self and binding[1] is self._running.get():
+            await binding[3](owner, path)
+            return False  # Use Core project bootstrap for writable work.
         scope = self._review_checkpoint_context.get()
         pair = self._running.get()
         if pair is None or pair[0].expected_grant_sha256 is None:
