@@ -48,7 +48,11 @@
  (ite (is-noRoles rs) true
   (let ((r (firstRole rs))) (and (is-nRecord (nHistorical (participant r))) (= (participantType r) (nType (nHistorical (participant r))))
    (= (participantType r) (select roleTypesN (roleId r))) (>= (position r) 0) (nRolesTyped (restRoles rs))))))
-(define-fun nTupleValid ((t NTuple)) Bool (and (>= (nRoleCount (tupleBindings t)) 2) (nRolesTyped (tupleBindings t))))
+(define-fun-rec nHasPosition ((p Int) (rs NRoles)) Bool
+ (ite (is-noRoles rs) false (or (= p (position (firstRole rs))) (nHasPosition p (restRoles rs)))))
+(define-fun-rec nUniquePositions ((rs NRoles)) Bool
+ (ite (is-noRoles rs) true (and (not (nHasPosition (position (firstRole rs)) (restRoles rs))) (nUniquePositions (restRoles rs)))))
+(define-fun nTupleValid ((t NTuple)) Bool (and (>= (nRoleCount (tupleBindings t)) 2) (nRolesTyped (tupleBindings t)) (nUniquePositions (tupleBindings t))))
 ; Feature occurrences have their own count, not the length of a nested payload.
 (declare-datatypes () ((NFeature (feature (featureRoot Int) (featureTy Ty) (featureMin Int) (featureMax Int) (featureRepresentation Int)))))
 (declare-const featureN NFeature)
@@ -61,6 +65,7 @@
 (declare-datatypes () ((NPackage (package (pkgNamespace Int) (pkgEdition Int)))))
 (declare-datatypes () ((NImport (importPin (importer NPackage) (imported NPackage) (importRank Int) (importedRank Int)))))
 (declare-const importN NImport)
+(declare-const trustedPackageRanksN (Array NPackage Int))
 (declare-const oldPackageN NPackage)
 (declare-const newPackageN NPackage)
 (declare-const termN Int)
@@ -68,10 +73,11 @@
 (declare-datatypes () ((NMigration noMigration (migration (migFrom NPackage) (migTo NPackage) (migTerm Int) (migProof Int)))))
 (declare-const migrationN NMigration)
 (declare-const verifiedMigrationProofN (Array Int Bool))
-(define-fun nImportOK ((i NImport)) Bool (and (distinct (importer i) (imported i)) (< (importedRank i) (importRank i))))
+(declare-const verifiedMigrationStatementN (Array Int NMigration))
+(define-fun nImportOK ((i NImport)) Bool (and (distinct (importer i) (imported i)) (= (importRank i) (select trustedPackageRanksN (importer i))) (= (importedRank i) (select trustedPackageRanksN (imported i))) (< (importedRank i) (importRank i))))
 (define-fun nMigrationOK ((o NPackage) (n NPackage) (term Int) (m NMigration)) Bool
  (or (= (select (select packageMeaningN o) term) (select (select packageMeaningN n) term))
-  (and (is-migration m) (= (migFrom m) o) (= (migTo m) n) (= (migTerm m) term) (select verifiedMigrationProofN (migProof m)))))
+  (and (is-migration m) (= (migFrom m) o) (= (migTo m) n) (= (migTerm m) term) (select verifiedMigrationProofN (migProof m)) (= (select verifiedMigrationStatementN (migProof m)) m))))
 ; A canonical compilation input is a finite map, not an input enumeration.
 (declare-datatypes () ((NCompileInput (compileInput (compilePkg NPackage) (compileProfile Int) (compileTerms (Array Int Int))))))
 (declare-const compileN NCompileInput)
@@ -116,7 +122,7 @@
   (=> (is-nPresent (writeExpected x)) (let ((p (nHistorical (nRevision (writeExpected x)))))
     (and (is-nRecord p) (= (nType p) (transformType t)) (= (nState p) (transformSource t)) (= (nDimension p) (transformDimension t)))))
   (=> (is-nPresent (writeProposed x)) (let ((p (nHistorical (nRevision (writeProposed x)))))
-    (and (is-nRecord p) (= (nType p) (transformType t)) (= (nState p) (transformTarget t)) (= (nDimension p) (transformDimension t)))))))
+    (and (is-nRecord p) (= (nType p) (transformType t)) (= (nState p) (transformTarget t)) (= (nContent p) (transformEffect t)) (= (nDimension p) (transformDimension t)))))))
 (define-fun nCommit ((w World) (c AuthChain) (who Actor) (t NTransform) (x NWrite)) Bool
  (and (= expectedBaselineN selectedBaselineN) (= protectedSelectionN selectionN)
   (= currentFenceN presentedFenceN) (nValidWrite w x) (nTransformOK t x) (strictCompetent w c who #b10)))
@@ -140,18 +146,19 @@
 (declare-const newBaselineN Int)
 (define-fun nReceiptOK ((w World) (c AuthChain) (who Actor) (t NTransform) (x NWrite) (r NReceipt)) Bool
  (and (= (receiptOp r) opN) (= (receiptAttempt r) attemptN) (> attemptN 0)
-  (= (receiptBefore r) selectedBaselineN) (= (receiptDelta r) x) (select integrityVerifiedN (receiptIntegrity r))
+  (= (receiptBefore r) selectedBaselineN) (= (receiptEffect r) effectN) (= (receiptDelta r) x) (select integrityVerifiedN (receiptIntegrity r))
   (ite (nCommit w c who t x) (and (= (receiptCommit r) nCommitted) (= (receiptAfter r) newBaselineN) (distinct newBaselineN selectedBaselineN))
    (and (= (receiptCommit r) nRejected) (= (receiptAfter r) selectedBaselineN)))))
 (define-fun nReplay ((o NOperationKey) (p NOperationKey) (i Int) (j Int) (r NReceipt)) NReplay
  (ite (or (distinct o p) (distinct i j)) nConflict
-  (ite (or (distinct (receiptOp r) p) (= (receiptEffect r) effectUnknown)) nUnsettled (nPriorReceipt r))))
+  (ite (or (distinct (receiptOp r) p) (not (select integrityVerifiedN (receiptIntegrity r))) (= (receiptEffect r) effectUnknown)) nUnsettled (nPriorReceipt r))))
 (declare-const retryLimitN Int)
 (declare-const acceptedRecoveryBaselineN Int)
 (declare-const recoveryBaselineN Int)
+(declare-const recoveryOperationN NOperationKey)
 (define-fun nRetryOK ((r NReceipt)) Bool
  (and (> (receiptAttempt r) 0) (< (receiptAttempt r) retryLimitN) (not (= (receiptEffect r) effectUnknown))
-  (= recoveryBaselineN acceptedRecoveryBaselineN)))
+  (= recoveryBaselineN acceptedRecoveryBaselineN) (= recoveryOperationN (receiptOp r))))
 ; Pinned artifacts and manifest dependencies, rank-decreasing mandatory dependency graph.
 (declare-datatypes () ((NArtifact (artifact (artifactIdentity Int) (artifactEdition Int) (artifactContent Int)))))
 (declare-datatypes ((NArtifacts 0)) (((noArtifacts) (artifactCons (firstArtifact NArtifact) (restArtifacts NArtifacts)))))
@@ -199,10 +206,11 @@
 (declare-const adapterN NAdapter)
 (declare-const otherAdapterN NAdapter)
 (declare-const verifiedCapabilityN (Array Int Bool))
+(declare-const verifiedAdapterN (Array Int NAdapter))
 (define-fun nAdapterOK ((c NCapability) (a NAdapter)) Bool
  (and (= (adapterCap a) (capId c)) (= (adapterIn a) (capInput c)) (= (adapterOut a) (capOutput c))
   (= (adapterCondition a) (capCondition c)) (= (adapterProperty a) (capProperty c))
-  (select verifiedCapabilityN (adapterProof a))))
+  (select verifiedCapabilityN (adapterProof a)) (= (select verifiedAdapterN (adapterProof a)) a)))
 ; Resource quantities: selected single-unit two-lease profile over all symbolic instants.
 (declare-datatypes () ((NLease (lease (leaseResource Int) (leaseQty Int) (leaseFrom Int) (leaseUntil Int) (leaseUnit Int)))))
 (declare-const leaseN NLease)
@@ -235,11 +243,12 @@
 (declare-const evidenceN NEvidenceRecord)
 (declare-const expectedObserverN Actor)
 (declare-const evidenceVerifiedN (Array Int Bool))
+(declare-const verifiedEvidenceStatementN (Array Int NEvidenceRecord))
 (define-fun nEvidenceFits ((w World) (e NEvidenceRecord) (c NCriterion) (o NObligation)) Bool
  (and (nCriterionOK c o) (= (evidenceSubject e) (oblTarget o)) (= (evidenceCriterion e) c)
   (= (evidenceBaseline e) (oblBaseline o)) (= (evidenceBaseline e) selectedBaselineN)
   (= (evidenceContext e) (oblContext o)) (= (evidenceObserver e) expectedObserverN)
-  (distinct (evidenceObserver e) (evidenceAuthor e)) (select evidenceVerifiedN (evidenceProof e))
+  (distinct (evidenceObserver e) (evidenceAuthor e)) (select evidenceVerifiedN (evidenceProof e)) (= (select verifiedEvidenceStatementN (evidenceProof e)) e)
   (<= 1 (evidenceSequence e)) (<= (evidenceSequence e) (watermark w)) (<= (evidenceRecordedAt e) (knownAt w))
   (<= (evidenceObservedAt e) (validAt w)) (<= (evidenceFrom e) (validAt w)) (< (validAt w) (evidenceUntil e))
   (nVisible w (evidenceSubject e))))
@@ -250,7 +259,8 @@
 (declare-datatypes () ((NProjection (projection (projectionIdentity NProjectionKey) (projectionRevision NRevision) (projectionExternal Int)))))
 (declare-const projectionN NProjection)
 (declare-const otherProjectionN NProjection)
-(define-fun nProjectionOK ((p NProjection)) Bool (= (projectionSource (projectionIdentity p)) (nrSubject (projectionRevision p))))
+(declare-const projectionAllocationN (Array Int NProjectionKey))
+(define-fun nProjectionOK ((p NProjection)) Bool (and (= (projectionSource (projectionIdentity p)) (nrSubject (projectionRevision p))) (=> (distinct (projectionExternal p) 0) (= (select projectionAllocationN (projectionExternal p)) (projectionIdentity p)))))
 ; Exact exception applicability, independently verified authority and bounded validity.
 (declare-datatypes () ((NException (exception (exceptionObligation NObligation) (exceptionAuthority AuthChain)
  (exceptionFrom Int) (exceptionUntil Int) (exceptionProof Int)))))
