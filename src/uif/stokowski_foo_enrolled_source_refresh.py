@@ -30,15 +30,19 @@ class ApprovedFooSourceRefresh:
 
 
 def bind_foo_enrolled_source_refresh(*, project, authority, source_root, source_records,
-        publication_journal, refresh_journal, read_approval):
+        publication_journal, refresh_journal, read_approval, observe_enrolled_source=None):
     """Bind on the existing protected source owner, not in Native or a worker.
 
     Read the enrolled checkout proposal and authenticate its existing Native
     bundle record. Publish only through the project's standing-source owner.
     The proposal producer and its approval storage stay with their owner.
     """
-    roots = (source_root, source_records, publication_journal, refresh_journal)
+    roots = (source_root, publication_journal, refresh_journal)
+    if observe_enrolled_source is None:
+        roots += (source_records,)
     require(type(authority) is SourceAuthority and callable(read_approval)
+            and (observe_enrolled_source is None or
+                 source_records is None and callable(observe_enrolled_source))
             and all(isinstance(root, Path) and root.is_absolute()
                     and root != Path("/") and ".." not in root.parts for root in roots),
             "foo_checkout_refresh_owner_binding")
@@ -47,7 +51,8 @@ def bind_foo_enrolled_source_refresh(*, project, authority, source_root, source_
             require(not left.is_relative_to(right) and not right.is_relative_to(left),
                     "foo_checkout_refresh_owner_roots")
 
-    observe_source = _source_reader(source_records)
+    observe_source = (_source_reader(source_records) if observe_enrolled_source is None
+                      else observe_enrolled_source)
     select = bind_standing_source_selector(source_root=source_root, authorities={project: authority},
                                           observe_source=observe_source)
     publish, observe_publication = bind_standing_source_publisher(
