@@ -51,3 +51,43 @@ def authorize_normal_git_custody(request, *, continuation, current, author_origi
     return NormalGitCustodyOriginal(continuation.workspace, continuation.workspace_directory,
         issue_id, assignment.scope_sha256, current.attempt_id, observed_operation,
         observed_record_sha256, pinned_sha(author_original_sha256))
+
+
+def bind_normal_git_custody_owner(*, read_current, observe_transfer, freeze_original, clock):
+    """Adapt existing enrolled readers and the existing exclusive freeze owner.
+
+    The owner must authenticate and serialize freeze_original by exact original.
+    An uncertain freeze is read back, never retried by this invocation.
+    """
+    from .stokowski_github_publisher_runtime import RepositoryMetadataReceipt
+
+    require(all(callable(port) for port in
+                (read_current, observe_transfer, freeze_original, clock)),
+            "foo_normal_git_custody_owner_ports")
+
+    async def transfer(request):
+        async def checked():
+            await request.assert_current()
+            values = await read_current(request.binding.issue_id)
+            return authorize_normal_git_custody(request, now=clock(), **values)
+
+        original = await checked()
+        receipt = await observe_transfer(original)
+        if receipt is None:
+            require(await checked() == original, "foo_normal_git_custody_original_changed")
+            # The effect owner reconciles idempotence durably under its own
+            # operation identity; no local lock is substituted for its custody.
+            try:
+                await freeze_original(original)
+            except (OSError, TimeoutError):
+                pass
+            receipt = await observe_transfer(original)
+        require(type(receipt) is RepositoryMetadataReceipt and receipt.workspace == original.workspace
+                and receipt.exclusive_publisher is True
+                and receipt.author_git_config_read_only is True
+                and receipt.author_auth_config_read_only is True,
+                "foo_normal_git_custody_transfer_unverified")
+        require(await checked() == original, "foo_normal_git_custody_original_changed")
+        return receipt
+
+    return transfer
