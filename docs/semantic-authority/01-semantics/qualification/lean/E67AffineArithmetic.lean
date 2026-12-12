@@ -121,11 +121,13 @@ def canonicalUnit : UnitSpec := ⟨fun _ => 0, 1, 1, 0⟩
 theorem absoluteConversionWitness :
     conversion ⟨4,sampleUnit,.absolute⟩ ⟨11,canonicalUnit,.absolute⟩ := by
   refine ⟨⟨rfl,rfl,by decide,by decide⟩,rfl,?_⟩
+  change (2 : Rat) * 4 + 3 = 1 * 11 + 0
   decide
 
 theorem differenceConversionWitness :
     conversion ⟨4,sampleUnit,.difference⟩ ⟨8,canonicalUnit,.difference⟩ := by
   refine ⟨⟨rfl,rfl,by decide,by decide⟩,rfl,?_⟩
+  change (2 : Rat) * 4 = 1 * 8
   decide
 
 #print axioms differenceIgnoresOffset
