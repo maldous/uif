@@ -60,7 +60,7 @@ theorem positiveRequiresWitness (rows : List Row) (h : interpret rows = .known t
       Bool.eq_false_iff.mpr hp
     unfold interpret at h
     rw [hn] at h
-    simp at h
+    cases ha : rows.all (fun r => decide (r.applicability = .known false)) <;> simp [ha] at h
 
 theorem negativeRequiresKnownFalse (rows : List Row) (h : interpret rows = .known false) :
     ∀ r, r ∈ rows → r.applicability = .known false := by
