@@ -3,8 +3,8 @@
 The existing tools/delivery/commit_commissioned_normal_upgrade.py:
 commit_normal_upgrade is a stopped-preimage disk transaction, not a running
 release activation authority. Its disk receipt alone is never accepted here.
-Production must enroll that owner's running selection/activation transaction
-and independent original reader; absence holds without issuing a manager action.
+For the dynamic helper, bind FooReleaseOwner through bind_dynamic_publish_installer.
+Missing enrollment holds without issuing a manager action.
 """
 from dataclasses import asdict
 

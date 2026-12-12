@@ -14,8 +14,10 @@ Native roles use the Foo Unix authority. Provider selection is per model-using
 stage. A qualified inference provider can come and go independently of the
 scheduler. Morgan and Cloudflare control-plane services are outside this
 runtime. A protected publisher performs Git operations after independent
-review. The ordinary workflow verifies the Linear outcome and releases the
-original reservation before admitting a waiting issue.
+review. In [publication-only mode](native-delivery-binding.md#publication-based-completion-linear-done-tracked-separately),
+verify the accepted merge, exact deployment and independent no-effect probe.
+Linear Done is separate. Preserve the original completion contract for older
+runs. Verify release of the original reservation before admitting a waiting issue.
 
 On 10 December 2026 at 09:35 UTC the service was running with all six project
 lanes paused, zero occupied slots and zero queued issues. Seven settling
@@ -46,7 +48,7 @@ use it as proof of fresh intake or automatic refill.
 | --- | --- |
 | Provider owner and Native runtime connect the current model catalogue to each model-using workflow state. | Assess, writable Author and independent Review each select a qualified account, model and capability set. Removing a model withdraws new reservations and preserves in-flight originals. Control, Git and tracker effects use their existing deterministic paths. |
 | Control and workspace owners bind the first issue's source, allowed paths, private writer and grant. | The selected Author can change the approved files checked out from the admitted base. The same claim and exact resulting commit pass into independent review. |
-| Delivery owners connect independent review, protected Git publication, Linear reporting and terminal settlement. | A reviewer from an independent lineage accepts the candidate. The protected publisher verifies the merged commit, and Native reads the matching Linear report and terminal outcome for the original issue. [Delivery bindings](native-delivery-binding.md) |
+| Delivery owners connect independent review, protected Git publication and settlement. | A reviewer from an independent lineage accepts the candidate. The protected publisher verifies the merged commit and Native verifies the selected completion evidence for that issue. [Delivery bindings](native-delivery-binding.md) |
 | The release owner prepares the paired launcher and selector for the currently installed Foo stage. | Independent readback matches the new release and its role bindings. Recovery restores the previous selection while preserving all current claims and held originals. The existing restoration runbook carries the private inputs. |
 
 One release writer installs the verified selection with lanes paused. Re-read
@@ -54,7 +56,7 @@ the effective unit, Native and Control listeners, selected workflow, fresh
 roster, occupied slots and every held original. Enable only UIF for the first
 job, with one available UIF slot; leave the second eligible and waiting. Follow
 the first job through the configured workflow and read back its reviewed Git
-result, Linear report, Done state and slot release. Observe whether that
+result, selected completion evidence and slot release. Observe whether that
 release admits the waiting issue automatically. If an outcome is unknown,
 reconcile its existing original before another submission. Resolve the waiting
 issue's checkout from the current `develop` after the first merge. Expand UIF capacity

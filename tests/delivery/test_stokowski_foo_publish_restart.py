@@ -191,3 +191,113 @@ class Restart(IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Hold, 'already_sealed'):
             with self.fence.sending(self.binding):
                 self.fail('duplicate Git send')
+
+    async def test_lost_install_reply_to_independent_probe_and_publication_release(self):
+        """Synthetic role boundaries. No deployment, model, Git or tracker effects."""
+        from dataclasses import asdict
+        import test_stokowski_foo_independent_probe_owner as probes
+        import test_stokowski_foo_deployment_evidence_writer as writers
+        from uif.effect_authority import ReleaseRequest, ReleaseReceipt, transition_request_sha256
+        from uif.handoff_store import decode
+        from uif.stokowski_foo_deployment_owner_originals import bind_foo_deployment_owner_originals
+        from uif.stokowski_foo_publication_completion import FooPublicationCompletionJournal
+        from uif.stokowski_foo_publication_owner_site import bind_foo_publication_deployment_readers
+        from uif.stokowski_foo_publication_completion import observe_publication_completion
+        from uif.stokowski_foo_publication_settlement import install_foo_publication_settlement
+        from uif.stokowski_foo_refill import bind_publication_release_observer
+
+        f = self.f
+        f.lose_activation_response = True
+        with self.assertRaises(OutcomeUnknown):
+            f.run_candidate()
+        original = f.run_candidate()
+        probe, writer = probes.ProbeOwner(), writers.DeploymentEvidenceWriter()
+        for fixture in (probe, writer):
+            self.addCleanup(fixture.doCleanups)
+            fixture.setUp()
+        proof = f.proof
+        self.assertEqual((proof, f.op), (probe.f.proof, probe.loc.operation))
+        self.enterContext(patch('uif.stokowski_foo_deployment_owner_originals.protected_record',
+                                side_effect=lambda path: decode(path.read_bytes())))
+        installed, read_probe = bind_foo_deployment_owner_originals(install_root=f.path,
+            probe_root=probe.receipt, install_enrollment_sha256='f'*64, probe_enrollment_sha256='9'*64)
+        selected = installed(proof, f.op)
+        # Each service reads the exact same protected install, including invocation.
+        from uif.stokowski_foo_independent_probe import (
+            bind_foo_no_effect_probe_original, bind_foo_probe_retained_confirmation)
+        probe.f.install.side_effect = installed
+        probe.f.args['install_enrollment_sha256'] = 'f'*64
+        probe.f.dest = writer.dest
+        probe.f.args['destination'] = writer.dest
+        probe.f.source.return_value = replace(probe.f.source.return_value,
+            selected=selected.selected, release_sha256=f.target.release_sha256,
+            entry_sha256=selected.entry_sha256, install_original_sha256=digest(original))
+        probe.f.live.return_value = (selected.selected, selected.argv_sha256, selected.entry_sha256)
+        probe.f.selected = selected.selected
+        probe.f.canonical.return_value = f.canonical
+        probe.health_check.side_effect = bind_foo_no_effect_probe_original(**probe.f.args)
+        probe.confirm.side_effect = bind_foo_probe_retained_confirmation(**{
+            k:v for k,v in probe.f.args.items() if k not in ('observe_probe_owner','observe_health')})
+        writer.formation = selected.formation
+        writer.install.side_effect = installed
+        writer.live.return_value = probe.f.live.return_value
+        writer.probe.side_effect = read_probe
+        writer.canonical.return_value = f.canonical
+        with self.assertRaises(FileNotFoundError):
+            writer.publish(proof, f.op)
+        self.assertFalse(writer.written)
+        probe.abort_final = True
+        with self.assertRaises(OSError):
+            probe.publish(probe.loc)
+        probe.abort_final = False
+        probe.publish(probe.loc)
+        deployed = writer.publish(proof, f.op)
+        self.assertEqual((f.installs, probe.f.health.call_count), (1, 1))
+        self.enterContext(patch('uif.stokowski_cloudflare.remote_authority.protected_record',
+                                side_effect=lambda path: decode(path.read_bytes())))
+        read, health = bind_foo_publication_deployment_readers(evidence_root=writer.paths[2],
+            verify_live_deployment=AsyncMock(side_effect=lambda p,d:p == proof and d == asdict(deployed)))
+        capture = await observe_publication_completion(proof,
+            read_publication=AsyncMock(return_value=(f.op, f.canonical)), read_deployment=read, read_probe=health)
+        pin = digest(capture)
+        self.assertEqual(capture['deployment']['source_commit'], f.target.source_commit)
+        journal = FooPublicationCompletionJournal(f.path)
+        b = proof.candidate.binding
+        issue = NS(id=b.issue_id, identifier=b.issue, state='In Progress')
+        attempt = NS(settlement_record=dict(self.record, event='complete', target='terminal'))
+        owner = NS(project_name='UIF', pool=None, running={issue.id: attempt},
+            _tasks={issue.id:asyncio.current_task()}, claimed={issue.id}, _pending_gates={},
+            _issue_state_runs={issue.id:b.run}, _issue_current_state={issue.id:'publish'},
+            _states_for=lambda _: {'publish':NS(publication={'role':'publish'},
+                transitions={'complete':'terminal'}), 'terminal':NS(type='terminal')},
+            _save_settlement=Mock(), _consume_retry=Mock(), _finish_worker_bookkeeping=Mock())
+        releases = {}
+        def request(completion):
+            return ReleaseRequest(proof.control_identity, completion, '9'*64)
+        def release(completion):
+            req = request(completion)
+            self.assertEqual(completion.fence, proof.claim.lease.fence)
+            self.assertEqual(completion.receipt_sha256, pin)
+            releases[req.request_id] = ReleaseReceipt(req.kind, req.request_id,
+                transition_request_sha256(req), completion)
+            raise OSError('synthetic lost release reply')
+        remote = NS(historical_release_request=request, release=Mock(side_effect=release),
+            observe_release_in_realm=lambda req,realm:releases.get(req.request_id))
+        notify = AsyncMock()
+        orch = NS(_resume_settlement=AsyncMock(side_effect=AssertionError('no tracker transition')))
+        install_foo_publication_settlement(orch, NS(scope=lambda _:b.scope_sha256),
+            composition=NS(remote=remote), journal=journal,
+            observe_completion=AsyncMock(return_value=capture), notify_release=notify,
+            attest_completion=AsyncMock(return_value={'completion':{'fence':asdict(proof.claim.lease.fence),
+                'accepted':True, 'receipt_sha256':pin}}))
+        with patch('uif.stokowski_foo_publication_settlement.current_verified_delivery',
+                   return_value=(proof,proof.claim)):
+            self.assertFalse(await orch._resume_settlement(owner, issue, attempt))
+            self.assertTrue(await orch._resume_settlement(owner, issue, attempt))
+        remote.release.assert_called_once()
+        notify.assert_awaited_once()
+        self.assertNotIn(issue.id, owner.claimed)
+        self.assertEqual(issue.state, 'In Progress')
+        observe = bind_publication_release_observer(remote=remote, repository=b.repo,
+            read_retained=AsyncMock(side_effect=journal.read_original))
+        self.assertEqual((await observe(pin)).verified_merge, f.target.source_commit)
