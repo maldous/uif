@@ -30,7 +30,7 @@ theorem rankBound (xs : List Status) : reducedRank xs ≤ 3 := by
   induction xs with
   | nil => decide
   | cons h t ih =>
-    cases h <;> simp [reducedRank, rankStatus, ih]
+    cases h <;> simp only [reducedRank, rankStatus] <;> omega
 
 theorem memberRankBound (xs : List Status) (s : Status) (h : s ∈ xs) :
     rankStatus s ≤ reducedRank xs := by
@@ -67,9 +67,10 @@ theorem knownOnlyWhenAllKnown (xs : List Status) :
     have lo := memberRankBound xs s hs
     have hi := rankBound xs
     have zero : reducedRank xs = 0 := by
-      by_contra hn
-      have casesN : reducedRank xs = 1 ∨ reducedRank xs = 2 ∨ reducedRank xs = 3 := by omega
-      rcases casesN with he | he | he <;> simp [strictStatus, fromRank, he] at h
+      by_cases hn : reducedRank xs = 0
+      · exact hn
+      · have casesN : reducedRank xs = 1 ∨ reducedRank xs = 2 ∨ reducedRank xs = 3 := by omega
+        rcases casesN with he | he | he <;> simp [strictStatus, fromRank, he] at h
     rw [zero] at lo
     cases s <;> simp [rankStatus] at lo ⊢
   · intro h
@@ -98,7 +99,7 @@ theorem joinInflationary (a b : Support) : knowledgeLE a (knowledgeJoin a b) := 
   | mk ap an =>
     cases b with
     | mk bp bn =>
-      cases ap <;> cases an <;> cases bp <;> cases bn <;> decide
+      cases ap <;> cases an <;> cases bp <;> cases bn <;> simp [knowledgeLE, knowledgeJoin]
 
 -- Extensional semantics on arbitrary established semantic element/key domains.
 def setEq {A : Type} (xs ys : List A) : Prop := ∀ a, a ∈ xs ↔ a ∈ ys
@@ -114,7 +115,7 @@ def mapUnique {K V : Type} (xs : List (K × V)) : Prop :=
   ∀ k v w, (k,v) ∈ xs → (k,w) ∈ xs → v = w
 
 theorem setPermutation {A : Type} {xs ys : List A} (h : xs.Perm ys) : setEq xs ys :=
-  fun a => h.mem_iff
+  fun _a => h.mem_iff
 
 theorem bagPermutation {A : Type} [DecidableEq A] {xs ys : List A}
     (h : xs.Perm ys) : bagEq xs ys := by
@@ -122,11 +123,11 @@ theorem bagPermutation {A : Type} [DecidableEq A] {xs ys : List A}
   induction h with
   | nil => rfl
   | cons x h ih => simp [countOf, ih]
-  | swap x y l => simp [countOf, Nat.add_comm, Nat.add_left_comm, Nat.add_assoc]
+  | swap x y l => simp [countOf, Nat.add_left_comm]
   | trans h₁ h₂ ih₁ ih₂ => exact ih₁.trans ih₂
 
 theorem mapPermutation {K V : Type} {xs ys : List (K × V)} (h : xs.Perm ys) : mapEq xs ys :=
-  fun k v => h.mem_iff
+  fun _k _v => h.mem_iff
 
 theorem mapUniquePreserved {K V : Type} {xs ys : List (K × V)}
     (heq : mapEq xs ys) (hu : mapUnique xs) : mapUnique ys := by
@@ -168,11 +169,13 @@ theorem finiteHeightFixed {A : Type} (step : A → A) (start : A)
     (rank : A → Nat) (height : Nat) (bounded : ∀ x, rank x ≤ height)
     (increase : ∀ x, step x ≠ x → rank x < rank (step x)) :
     step (iterate step start height) = iterate step start height := by
-  by_contra hn
-  have lo := rankAtNonfixed step start rank increase height hn
-  have inc := increase (iterate step start height) hn
-  have hi := bounded (step (iterate step start height))
-  omega
+  classical
+  by_cases hf : step (iterate step start height) = iterate step start height
+  · exact hf
+  · have lo := rankAtNonfixed step start rank increase height hf
+    have inc := increase (iterate step start height) hf
+    have hi := bounded (step (iterate step start height))
+    omega
 
 theorem iterateBelowFixed {A : Type} (step : A → A) (start : A)
     (le : A → A → Prop) (monotone : ∀ a b, le a b → le (step a) (step b))
