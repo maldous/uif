@@ -10,7 +10,7 @@ class EnrolledReplayBridge:
     do not pass a locator-controlled resolver, storage path or identity.
     The bridge is not installed when the protected owner binding is absent.
     """
-    def __init__(self, composition, project: str, replay: PlanReadyReplay) -> None:
+    def __init__(self, composition, project: str, replay: PlanReadyReplay | None) -> None:
         self.composition=composition
         self.project=project
         self.replay=replay
@@ -45,7 +45,7 @@ class EnrolledReplayBridge:
         # Its failure can only defer a plan-ready notice. Neither the existing
         # release handler's return values nor claim finalization is touched.
         registered = self._owner()
-        if registered is None or opaque_owner is not registered:
+        if registered is None or opaque_owner is not registered or self.replay is None:
             return 0
         try:
             return await self.replay.reconcile()

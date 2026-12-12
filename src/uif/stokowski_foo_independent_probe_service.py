@@ -1,0 +1,187 @@
+"""Enroll a dedicated probe owner and expose read-only original lookup."""
+from dataclasses import asdict, dataclass
+import os
+from pathlib import Path
+import socket
+from subprocess import SubprocessError
+from typing import Callable
+
+from .effect_authority import pinned_sha
+from .handoff_store import Hold, decode, digest, require, wire
+from .service_identity_readback import IdentityReadbackExpectation
+from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _peer_equals, _read_deadline
+from .stokowski_cloudflare.ordinary_provisioning import _protected_directory, _read_record_at
+from .stokowski_cloudflare.remote_authority import protected_record
+from .stokowski_foo_admission_publication_transport import ControlProcessIdentity, bind_control_systemd_identity
+from .stokowski_foo_deployment_owner_originals import bind_foo_deployment_owner_originals
+from .stokowski_foo_independent_health import bind_foo_independent_health
+from .stokowski_foo_independent_probe import (
+    PreparedProbeOriginal, bind_foo_no_effect_probe_original, bind_foo_probe_retained_confirmation,
+)
+from .stokowski_foo_independent_probe_owner import (
+    ProbeOriginalLocator, _exact_output, _separate_roots,
+    bind_foo_protected_probe_owner, bind_protected_probe_original_reader,
+)
+from .stokowski_foo_normal_git_custody_ingress import _socket_custody
+from .stokowski_foo_production_readbacks import FooSelectedDestination, bind_foo_live_destination_observer
+
+_LIMIT = 4096
+
+
+@dataclass(frozen=True)
+class ProbeServiceCallbacks:
+    """Supplied by the trusted installed launcher, not imported from a profile."""
+    enrollment_sha256: str
+    expected_status: IdentityReadbackExpectation
+    observe_status: Callable
+    observe_installed_source: Callable
+    observe_listener: Callable
+    observe_effect_trace: Callable
+    observe_canonical: Callable
+    observe_current_claim: Callable
+
+
+@dataclass(frozen=True)
+class ProbeOwnerService:
+    endpoint: OwnerEndpoint
+    peer_gid: int
+    publish_protected_original: Callable
+    lookup: Callable
+
+
+def _path(value):
+    require(type(value) is str, "foo_probe_service_path")
+    path = Path(value)
+    require(path.is_absolute() and path != Path("/") and str(path) == value
+            and ".." not in path.parts, "foo_probe_service_path")
+    return path
+
+
+def bind_foo_probe_service(*, profile_path, profile_sha256, callbacks, check_only=False):
+    """Validate a protected profile; check-only opens neither socket nor originals."""
+    require(isinstance(profile_path, Path) and type(callbacks) is ProbeServiceCallbacks
+            and type(check_only) is bool, "foo_probe_service_binding")
+    _path(str(profile_path))
+    row = protected_record(profile_path)
+    require(type(row) is dict and set(row) == {"schema", "callback_enrollment_sha256",
+            "probe_enrollment_sha256", "publisher_enrollment_sha256", "install_enrollment_sha256",
+            "owner_unit", "peer_unit", "peer_uid", "peer_gid", "socket", "destination",
+            "input_root", "journal_root", "receipt_root", "health_root", "install_root", "listeners"}
+            and row["schema"] == "uif.foo-independent-probe-site/1"
+            and digest(row) == pinned_sha(profile_sha256), "foo_probe_service_profile")
+    keys = ("callback_enrollment_sha256", "probe_enrollment_sha256",
+            "publisher_enrollment_sha256", "install_enrollment_sha256")
+    require(len({pinned_sha(row[k]) for k in keys}) == len(keys)
+            and row[keys[0]] == pinned_sha(callbacks.enrollment_sha256)
+            and all(callable(getattr(callbacks, k)) for k in ("observe_status",
+                "observe_installed_source", "observe_listener", "observe_effect_trace",
+                "observe_canonical", "observe_current_claim")), "foo_probe_service_callbacks")
+    require(all(type(row[k]) is int and 0 < row[k] < 2**32-1 for k in ("peer_uid", "peer_gid"))
+            and row["peer_unit"] != row["owner_unit"], "foo_probe_service_peer")
+    endpoint = OwnerEndpoint(_path(row["socket"]), 0)
+    live_owner = bind_control_systemd_identity(row["owner_unit"])
+    live_peer = bind_control_systemd_identity(row["peer_unit"])
+    roots = {k: _path(row[k]) for k in ("input_root", "journal_root", "receipt_root",
+                                       "health_root", "install_root")}
+    _separate_roots(*roots.values(), endpoint.path, profile_path)
+    raw_destination = row["destination"]
+    require(type(raw_destination) is dict and set(raw_destination) ==
+            {"repository", "unit", "selection_path", "receipt_root", "entry_path"}
+            and raw_destination["unit"] != row["owner_unit"], "foo_probe_service_destination")
+    destination = FooSelectedDestination(**{k: _path(v) if k.endswith(("_path", "_root")) else v
+                                           for k,v in raw_destination.items()})
+    _separate_roots(*roots.values(), destination.receipt_root)
+    live = bind_foo_live_destination_observer(destination)
+    require(type(row["listeners"]) is list and all(type(x) is list and len(x) == 2
+                                                      for x in row["listeners"]),
+            "foo_probe_service_listener_profile")
+    health = bind_foo_independent_health(destination=destination, expected_status=callbacks.expected_status,
+        listener_enrollments=tuple(tuple(x) for x in row["listeners"]),
+        observe_status=callbacks.observe_status, observe_live=live,
+        observe_installed_source=callbacks.observe_installed_source,
+        observe_listener=callbacks.observe_listener, observe_effect_trace=callbacks.observe_effect_trace)
+    if check_only:
+        return None
+    def owner():
+        selected = live_owner()
+        require(os.getresuid() == (0, 0, 0) and type(selected) is ControlProcessIdentity
+                and selected.pid == os.getpid() and protected_record(profile_path) == row,
+                "foo_probe_service_current_owner")
+        return selected
+
+    owner()
+    enrollment = row["probe_enrollment_sha256"]
+    installer = row["install_enrollment_sha256"]
+    publisher = row["publisher_enrollment_sha256"]
+    read_install, _ = bind_foo_deployment_owner_originals(install_root=roots["install_root"],
+        probe_root=roots["receipt_root"], install_enrollment_sha256=installer, probe_enrollment_sha256=enrollment)
+    dependencies = dict(destination=destination, install_enrollment_sha256=installer,
+        probe_enrollment_sha256=enrollment, observe_install=read_install, observe_live=live,
+        observe_installed_source=callbacks.observe_installed_source, observe_canonical=callbacks.observe_canonical)
+    prepare = bind_foo_no_effect_probe_original(**dependencies, observe_probe_owner=owner, observe_health=health)
+    publish = bind_foo_protected_probe_owner(owner_unit=row["owner_unit"],
+        probe_enrollment_sha256=enrollment, publisher_enrollment_sha256=publisher, prepare=prepare,
+        confirm_retained_current=bind_foo_probe_retained_confirmation(**dependencies),
+        observe_current_claim=callbacks.observe_current_claim,
+        **{k:v for k,v in roots.items() if k != "install_root"})
+    read_source = bind_protected_probe_original_reader(input_root=roots["input_root"],
+                                                       publisher_enrollment_sha256=publisher)
+    def lookup(connection, request):
+        selected, peer = owner(), live_peer()
+        require(type(peer) is ControlProcessIdentity and peer.pid != selected.pid, "foo_probe_service_peer")
+        _peer_equals(connection, row["peer_uid"], peer.pid)
+        message = decode(request, limit=_LIMIT)
+        require(type(message) is dict and set(message) == {"schema", "operation", "continuation_sha256"}
+                and message["schema"] == "uif.foo-independent-probe-lookup/1" and request == wire(message),
+                "foo_probe_service_lookup")
+        locator = ProbeOriginalLocator(message["operation"], message["continuation_sha256"])
+        proof = read_source(locator)
+        with _protected_directory(roots["journal_root"], 0) as fd:
+            raw = _read_record_at(fd, "pending-" + locator.operation + ".json", 0)
+        require(raw is not None, "foo_probe_service_original_missing")
+        saved = decode(raw, limit=65536)
+        require(type(saved) is dict and set(saved) == {"schema", "locator", "leaf",
+                "probe_original", "health_original"}
+                and saved["schema"] == "uif.foo-independent-probe-pending/1"
+                and saved["locator"] == asdict(locator) and wire(saved) == raw, "foo_probe_service_original")
+        output = PreparedProbeOriginal(saved["leaf"], wire(saved["probe_original"]), wire(saved["health_original"]))
+        _, receipt, _ = _exact_output(locator, proof, output, enrollment)
+        with _protected_directory(roots["receipt_root"], 0) as fd:
+            require(_read_record_at(fd, output.leaf, 0) == output.raw, "foo_probe_service_receipt_missing")
+        health_leaf = "health-" + receipt["probe"]["receipt_sha256"] + ".json"
+        with _protected_directory(roots["health_root"], 0) as fd:
+            require(_read_record_at(fd, health_leaf, 0) == output.health_original, "foo_probe_service_health_missing")
+        require(owner() == selected and live_peer() == peer and read_source(locator) == proof,
+                "foo_probe_service_lookup_changed")
+        return wire({"schema": message["schema"], "request_sha256": digest(message),
+                     "owner_invocation": selected.invocation, "probe_sha256": digest(receipt)})
+
+    def publish_protected_original(locator):
+        owner()
+        return publish(locator)
+
+    return ProbeOwnerService(endpoint, row["peer_gid"], publish_protected_original, lookup)
+
+
+def run_foo_probe_owner_entry(*, profile_path, profile_sha256, callbacks, check_only=False):
+    """Installed host launcher supplies callbacks; activation only serves lookups."""
+    service = bind_foo_probe_service(profile_path=profile_path, profile_sha256=profile_sha256,
+                                     callbacks=callbacks, check_only=check_only)
+    if check_only:
+        return
+    require(os.environ.get("LISTEN_PID") == str(os.getpid()) and os.environ.get("LISTEN_FDS") == "1",
+            "foo_probe_service_activation")
+    _socket_custody(service.endpoint, service.peer_gid)
+    with socket.socket(fileno=3) as server:
+        require(server.family == socket.AF_UNIX and server.type == socket.SOCK_STREAM
+                and server.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
+                and server.getsockname() == str(service.endpoint.path), "foo_probe_service_socket")
+        while True:
+            connection, _ = server.accept()
+            with connection:
+                try:
+                    result = service.lookup(connection, _read_deadline(connection, 5, limit=_LIMIT))
+                    connection.settimeout(5)
+                    connection.sendall(result)
+                except (Hold, OSError, SubprocessError):
+                    pass

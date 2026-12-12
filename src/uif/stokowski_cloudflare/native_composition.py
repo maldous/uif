@@ -573,6 +573,21 @@ class NativeComposition:
         self._foo_release_events = events
         return events.subscribe
 
+    def install_normal_plan_ready_replay(self, project, selected, released_source, outbox, journal):
+        """Optional sibling to existing release reconciliation; never auto-mount."""
+        from ..stokowski_foo_plan_ready import ReadyWake
+        from ..stokowski_foo_plan_ready_native import EnrolledReplayBridge
+        from ..stokowski_foo_plan_ready_outbox import PlanReadyReplay
+
+        require(getattr(self, '_foo_plan_ready_replay', None) is None,
+                'normal_plan_ready_binding')
+        bridge = EnrolledReplayBridge(self, project, None)
+        bridge.replay = PlanReadyReplay(outbox, ReadyWake(
+            selected, released_source, bridge.can_wake, bridge.request_wake, journal,
+        ))
+        self._foo_plan_ready_replay = bridge
+        return bridge
+
     def install_normal_delivery_reader(self, reader):
         require(callable(reader) and not asyncio.iscoroutinefunction(reader)
                 and not asyncio.iscoroutinefunction(getattr(reader, '__call__', None))
@@ -2243,6 +2258,12 @@ class NativeComposition:
                 await events.reconcile(native_owner)
             except (OSError, Hold):
                 logger.warning('Native retained release notifications unavailable')
+        plan_ready = getattr(self, '_foo_plan_ready_replay', None)
+        if plan_ready is not None:
+            try:
+                await plan_ready.reconcile(native_owner)
+            except (OSError, Hold):
+                logger.warning('Native plan-ready notifications unavailable')
         if getattr(self, '_source_free_terminal', None) is not None:
             try:
                 await self._source_free_terminal.reconcile(native_owner)
