@@ -103,16 +103,20 @@ def main():
     enrollment = protected_record(Path(profile["publisher_enrollment"]))
     read_publisher = repository_receipt_reader(config,enrollment)
     native = bind_control_systemd_identity(profile["native_unit"])
-    isolation = None
+    isolation = retain_repository = None
     if profile_pins <= set(profile):
         from uif.stokowski_foo_publisher_isolation import bind_foo_publisher_isolation
         isolation = bind_foo_publisher_isolation(configuration=config,
             profile_path=Path(profile["publisher_profile"]), profile_sha256=profile["publisher_profile_sha256"],
             observe_native=native)
+        from uif.stokowski_foo_repository_custody_receipt import bind_foo_repository_custody_receipt
+        retain_repository = bind_foo_repository_custody_receipt(configuration=config,
+            enrollment=enrollment, publisher_profile=protected_record(Path(profile["publisher_profile"])))
     asyncio.run(run_ordinary_custody_site(custody_endpoint=OwnerEndpoint(Path(profile["socket"]),0),
         native_uid=config.native_workspace_endpoint.uid, native_gid=profile["native_gid"],
         native_endpoint=config.native_workspace_endpoint, release_sha256=config.release_sha256,
         observe_native_process=native, read_publisher_isolation=isolation,
+        retain_repository_receipt=retain_repository,
         read_enrolled_writer=bind_retained_writer_enrollment(enrollment_root=Path(profile["writer_root"])),
         namespace_site=namespace_site(Path(profile["namespace_site"]),profile["namespace_sha256"]),
         journal_root=Path(profile["journal_root"]), read_repository_receipt=read_publisher, clock=time.time))

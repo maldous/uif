@@ -29,7 +29,8 @@ class EnrolledStockWriter:
 def bind_ordinary_custody_site(*, native_endpoint, native_uid, native_gid, release_sha256,
         observe_native_process, read_enrolled_writer, namespace_site, journal_root,
         read_repository_receipt, clock, observe_mount_namespace=None,
-        writer_identity_for=bind_control_systemd_identity, read_publisher_isolation=None):
+        writer_identity_for=bind_control_systemd_identity, read_publisher_isolation=None,
+        retain_repository_receipt=None):
     """The socket selects an original, which selects the enrolled writer.
 
     Only the protected repository reader can attest the publisher's Git and
@@ -40,7 +41,9 @@ def bind_ordinary_custody_site(*, native_endpoint, native_uid, native_gid, relea
             and type(native_gid) is int and native_gid > 0
             and all(callable(x) for x in (read_enrolled_writer, observe_native_process,
                          read_repository_receipt, writer_identity_for, clock))
-            and (read_publisher_isolation is None or callable(read_publisher_isolation)),
+            and (read_publisher_isolation is None or callable(read_publisher_isolation))
+            and (retain_repository_receipt is None
+                 or read_publisher_isolation is not None and callable(retain_repository_receipt)),
             "foo_ordinary_custody_binding")
     require(isinstance(namespace_site.Refused, type) and issubclass(namespace_site.Refused, ValueError),
             "foo_ordinary_custody_namespace_port")
@@ -149,7 +152,16 @@ def bind_ordinary_custody_site(*, native_endpoint, native_uid, native_gid, relea
                         and (isolation.writer_namespace, isolation.publisher_namespace)
                             == (facts.writer_namespace, facts.publisher_namespace),
                         "foo_ordinary_custody_publisher_isolation")
+            if retain_repository_receipt is not None:
+                def assert_frozen():
+                    assert_current()
+                    require(mount_pair(original, view, native) == writer,
+                            "foo_ordinary_custody_mount_changed")
+                expected_receipt = retain_repository_receipt(original, native, writer=selected_writer,
+                    isolation=isolation, assert_current=assert_frozen)
             receipt = await read_repository_receipt(original, native)
+            require(retain_repository_receipt is None or receipt == expected_receipt,
+                    "foo_ordinary_custody_repository_receipt_changed")
             require(type(receipt) is RepositoryMetadataReceipt
                     and receipt.publisher_uid == native_uid and receipt.workspace == original.workspace,
                     "foo_ordinary_custody_publisher_receipt")

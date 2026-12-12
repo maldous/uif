@@ -30,6 +30,13 @@ class OrdinaryCustodySite(unittest.IsolatedAsyncioTestCase):
         self.options = {'ro'}
         from uif.stokowski_foo_publisher_isolation import PublisherIsolationReadback
         self.isolation = Mock(return_value=PublisherIsolationReadback(42, 43, (1, 3), (1, 4), "a"*64))
+        def retain(original, native, *, writer, isolation, assert_current):
+            self.assertEqual((original, native, writer), (self.original, self.native, self.writer))
+            self.assertEqual(isolation, self.isolation.return_value)
+            self.assertTrue(self.mounted)
+            assert_current()
+            return self.receipt.return_value
+        self.retain = Mock(side_effect=retain)
         self.ports = {}
         with patch('uif.stokowski_foo_ordinary_custody_site.build_ordinary_git_custody_receiver',
                    side_effect=self.capture):
@@ -40,7 +47,7 @@ class OrdinaryCustodySite(unittest.IsolatedAsyncioTestCase):
                                  nearest=self.mount, freeze_handles=self.effect),
                 journal_root=root / 'journal', read_repository_receipt=self.receipt, clock=lambda: 1,
                 observe_mount_namespace=lambda _: 43, writer_identity_for=lambda _: lambda: self.writer,
-                read_publisher_isolation=self.isolation)
+                read_publisher_isolation=self.isolation, retain_repository_receipt=self.retain)
 
     def capture(self, **ports):
         self.ports.update(ports)
@@ -109,6 +116,7 @@ class OrdinaryCustodySite(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Hold, "publisher_isolation"):
             await self.ports["freeze_original"](self.original)
         self.receipt.assert_not_awaited()
+        self.retain.assert_not_called()
         self.assertEqual(self.effects, 1)
         with self.assertRaisesRegex(Hold, "publisher_isolation"):
             await self.ports["freeze_original"](self.original)
