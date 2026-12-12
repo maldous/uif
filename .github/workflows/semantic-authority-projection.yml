@@ -1,0 +1,70 @@
+name: Semantic authority finite projection correspondence
+on:
+  push:
+    branches: ['feature/semantic-authority']
+    paths:
+      - '.github/workflows/semantic-authority-projection.yml'
+      - 'docs/semantic-authority/01-semantics/qualification/z3/catalogue-projection-witness.mjs'
+      - 'docs/semantic-authority/01-semantics/qualification/z3/check_catalogue_projection.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  closure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/semantic-authority/01-semantics
+      - name: Install pinned Z3
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/z3env"
+          "$RUNNER_TEMP/z3env/bin/pip" install --disable-pip-version-check 'z3-solver==4.13.3.0'
+          "$RUNNER_TEMP/z3env/bin/z3" --version
+          echo "$RUNNER_TEMP/z3env/bin" >> "$GITHUB_PATH"
+      - name: Export exact model and independently qualify graph correspondence
+        working-directory: docs/semantic-authority/01-semantics/qualification/z3
+        run: |
+          set -euo pipefail
+          test "$(git hash-object ../../specification/rc4.2-proposed-catalogue.json)" = 5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0
+          test "$(git hash-object catalogue-signature.smt2)" = c04c7abbf13f7f48a8f2121f1b9b261ea6f0550c
+          test "$(git hash-object catalogue-signature-manifest.json)" = aa957efce1c9ba1a70d836f8ad42cb351e674d40
+          test "$(git hash-object catalogue-dynamic-reference.mjs)" = 22326ec1a62ac69daf22df6a2fbc287e8a91f5ba
+          python3 -c 'from pathlib import Path; assert Path("catalogue-projection-witness.mjs").read_bytes().startswith(Path("catalogue-dynamic-reference.mjs").read_bytes())'
+          git rev-parse HEAD
+          git hash-object catalogue-projection-witness.mjs check_catalogue_projection.py
+          mkdir -p "$RUNNER_TEMP/projection"
+          node catalogue-projection-witness.mjs catalogue-signature.smt2 catalogue-signature-manifest.json ../../specification/rc4.2-proposed-catalogue.json "$RUNNER_TEMP/projection"
+          python3 check_catalogue_projection.py "$RUNNER_TEMP/projection" catalogue-signature-manifest.json ../../specification/rc4.2-proposed-catalogue.json
+          python3 - <<'PY'
+          import json, pathlib, subprocess, os
+          d=pathlib.Path(os.environ['RUNNER_TEMP'])/'projection'
+          cases=[('variant.sat.smt2','sat'),('projection-equivalence.smt2','unsat')]
+          results=[]
+          for name, expected in cases:
+              try:
+                  p=subprocess.run(['z3','-smt2','-T:180',str(d/name)],text=True,capture_output=True,timeout=190)
+                  row={'query':name,'expected':expected,'actual':p.stdout.strip(),'stderr':p.stderr,'pass':p.returncode==0 and p.stdout.strip()==expected}
+              except subprocess.TimeoutExpired:
+                  row={'query':name,'expected':expected,'actual':'timeout','pass':False}
+              results.append(row)
+              print('PROJECTION_SOLVER_RESULT',json.dumps(row),flush=True)
+          (d/'solver-results.json').write_text(json.dumps(results,indent=2)+'\n')
+          assert all(r['pass'] for r in results),'Correspondence not established'
+          PY
+      - name: Retain exact projection qualification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: catalogue-projection-evidence
+          path: |
+            ${{ runner.temp }}/projection/model-witness.json
+            ${{ runner.temp }}/projection/typed-graph.json
+            ${{ runner.temp }}/projection/projection-results.json
+            ${{ runner.temp }}/projection/solver-results.json
+            ${{ runner.temp }}/projection/projection-equivalence.smt2
+          if-no-files-found: error
+          retention-days: 30
