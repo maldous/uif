@@ -1,0 +1,510 @@
+{
+  "z3": "4.13.3.0",
+  "scope": "0..2 nested list slots; exact ordered occurrence tags and no children on nonknown values; not full catalogue or SMT translator equivalence",
+  "results": [
+    {
+      "outer": 0,
+      "inner": 0,
+      "name": "equivalence",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n(assert (not (= exact flat)))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 0,
+      "inner": 0,
+      "name": "root_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n(assert (and exact (not (= submittedRoot root))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 0,
+      "inner": 0,
+      "name": "nonknown_payload_children",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n(assert (and exact (not known) (not (= submittedLength 0))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 0,
+      "inner": 0,
+      "name": "known_witness",
+      "expected": "sat",
+      "actual": "sat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n(assert (and exact known))\n(check-sat)\n(get-model)\n",
+      "model": "(\n  (define-fun leaf () Int\n    0)\n  (define-fun inner () Int\n    0)\n  (define-fun root () Int\n    0)\n  (define-fun submittedRoot () Int\n    0)\n  (define-fun submittedLength () Int\n    0)\n  (define-fun known () Bool\n    true)\n  (define-fun exact () Bool\n    (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n  (define-fun flat () Bool\n    (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n)"
+    },
+    {
+      "outer": 0,
+      "inner": 1,
+      "name": "equivalence",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n(assert (not (= exact flat)))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 0,
+      "inner": 1,
+      "name": "root_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n(assert (and exact (not (= submittedRoot root))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 0,
+      "inner": 1,
+      "name": "nonknown_payload_children",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n(assert (and exact (not known) (not (= submittedLength 0))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 0,
+      "inner": 1,
+      "name": "known_witness",
+      "expected": "sat",
+      "actual": "sat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n(assert (and exact known))\n(check-sat)\n(get-model)\n",
+      "model": "(\n  (define-fun leaf () Int\n    0)\n  (define-fun inner () Int\n    0)\n  (define-fun root () Int\n    0)\n  (define-fun submittedRoot () Int\n    0)\n  (define-fun submittedLength () Int\n    0)\n  (define-fun known () Bool\n    true)\n  (define-fun exact () Bool\n    (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n  (define-fun flat () Bool\n    (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n)"
+    },
+    {
+      "outer": 0,
+      "inner": 2,
+      "name": "equivalence",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n(assert (not (= exact flat)))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 0,
+      "inner": 2,
+      "name": "root_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n(assert (and exact (not (= submittedRoot root))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 0,
+      "inner": 2,
+      "name": "nonknown_payload_children",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n(assert (and exact (not known) (not (= submittedLength 0))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 0,
+      "inner": 2,
+      "name": "known_witness",
+      "expected": "sat",
+      "actual": "sat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n(assert (and exact known))\n(check-sat)\n(get-model)\n",
+      "model": "(\n  (define-fun inner () Int\n    0)\n  (define-fun root () Int\n    0)\n  (define-fun leaf () Int\n    0)\n  (define-fun submittedRoot () Int\n    0)\n  (define-fun submittedLength () Int\n    0)\n  (define-fun known () Bool\n    true)\n  (define-fun exact () Bool\n    (and (= submittedRoot root) (= submittedLength (ite known 0 0)) (=> known true)))\n  (define-fun flat () Bool\n    (and (= submittedRoot root) (= submittedLength (ite known 0 0))))\n)"
+    },
+    {
+      "outer": 1,
+      "inner": 0,
+      "name": "equivalence",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 0 0)) (=> known0 true))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 0 0)))))\n(assert (not (= exact flat)))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 0,
+      "name": "root_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 0 0)) (=> known0 true))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 0 0)))))\n(assert (and exact (not (= submittedRoot root))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 0,
+      "name": "nonknown_payload_children",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 0 0)) (=> known0 true))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 0 0)))))\n(assert (and exact (not known) (not (= submittedLength 0))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 0,
+      "name": "known_witness",
+      "expected": "sat",
+      "actual": "sat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 0 0)) (=> known0 true))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 0 0)))))\n(assert (and exact known known0))\n(check-sat)\n(get-model)\n",
+      "model": "(\n  (define-fun leaf () Int\n    0)\n  (define-fun inner () Int\n    0)\n  (define-fun root () Int\n    0)\n  (define-fun submittedRoot () Int\n    0)\n  (define-fun length0 () Int\n    0)\n  (define-fun inner0 () Int\n    0)\n  (define-fun submittedLength () Int\n    1)\n  (define-fun known0 () Bool\n    true)\n  (define-fun known () Bool\n    true)\n  (define-fun exact () Bool\n    (let ((a!1 (=> known\n               (and (= inner0 inner)\n                    (= length0 (ite known0 0 0))\n                    (=> known0 true)))))\n  (and (= submittedRoot root) (= submittedLength (ite known 1 0)) a!1)))\n  (define-fun flat () Bool\n    (and (= submittedRoot root)\n     (= submittedLength (ite known 1 0))\n     (=> known (= inner0 inner))\n     (=> known (= length0 (ite known0 0 0)))))\n)"
+    },
+    {
+      "outer": 1,
+      "inner": 0,
+      "name": "inner_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 0 0)) (=> known0 true))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 0 0)))))\n(assert (and exact known (not (= inner0 inner))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 0,
+      "name": "missing_inner",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 0 0)) (=> known0 true))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 0 0)))))\n(assert (and exact known (not (= submittedLength 1))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 1,
+      "name": "equivalence",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 1 0))) (=> (and known known0) (= leaf0_0 leaf))))\n(assert (not (= exact flat)))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 1,
+      "name": "root_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 1 0))) (=> (and known known0) (= leaf0_0 leaf))))\n(assert (and exact (not (= submittedRoot root))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 1,
+      "name": "nonknown_payload_children",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 1 0))) (=> (and known known0) (= leaf0_0 leaf))))\n(assert (and exact (not known) (not (= submittedLength 0))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 1,
+      "name": "known_witness",
+      "expected": "sat",
+      "actual": "sat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 1 0))) (=> (and known known0) (= leaf0_0 leaf))))\n(assert (and exact known known0))\n(check-sat)\n(get-model)\n",
+      "model": "(\n  (define-fun leaf () Int\n    0)\n  (define-fun inner () Int\n    0)\n  (define-fun root () Int\n    0)\n  (define-fun submittedRoot () Int\n    0)\n  (define-fun length0 () Int\n    1)\n  (define-fun leaf0_0 () Int\n    0)\n  (define-fun inner0 () Int\n    0)\n  (define-fun submittedLength () Int\n    1)\n  (define-fun known0 () Bool\n    true)\n  (define-fun known () Bool\n    true)\n  (define-fun exact () Bool\n    (let ((a!1 (and (= inner0 inner)\n                (= length0 (ite known0 1 0))\n                (=> known0 (and (= leaf0_0 leaf))))))\n  (and (= submittedRoot root)\n       (= submittedLength (ite known 1 0))\n       (=> known a!1))))\n  (define-fun flat () Bool\n    (and (= submittedRoot root)\n     (= submittedLength (ite known 1 0))\n     (=> known (= inner0 inner))\n     (=> known (= length0 (ite known0 1 0)))\n     (=> (and known known0) (= leaf0_0 leaf))))\n)"
+    },
+    {
+      "outer": 1,
+      "inner": 1,
+      "name": "inner_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 1 0))) (=> (and known known0) (= leaf0_0 leaf))))\n(assert (and exact known (not (= inner0 inner))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 1,
+      "name": "missing_inner",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 1 0))) (=> (and known known0) (= leaf0_0 leaf))))\n(assert (and exact known (not (= submittedLength 1))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 1,
+      "name": "leaf_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 1 0))) (=> (and known known0) (= leaf0_0 leaf))))\n(assert (and exact known known0 (not (= leaf0_0 leaf))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 1,
+      "name": "mutation_ignore_leaf",
+      "expected": "sat",
+      "actual": "sat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 1 0))) (=> (and known known0) (= leaf0_0 leaf))))\n(assert (and known (= submittedRoot root) (= submittedLength 1) known0 (= inner0 inner) (= length0 1) (not (= leaf0_0 leaf)) (not exact)))\n(check-sat)\n(get-model)\n",
+      "model": "(\n  (define-fun exact () Bool\n    (let ((a!1 (and (= inner0 inner)\n                (= length0 (ite known0 1 0))\n                (=> known0 (and (= leaf0_0 leaf))))))\n  (and (= submittedRoot root)\n       (= submittedLength (ite known 1 0))\n       (=> known a!1))))\n  (define-fun leaf () Int\n    0)\n  (define-fun leaf0_0 () Int\n    1)\n  (define-fun root () Int\n    0)\n  (define-fun inner () Int\n    0)\n  (define-fun flat () Bool\n    (and (= submittedRoot root)\n     (= submittedLength (ite known 1 0))\n     (=> known (= inner0 inner))\n     (=> known (= length0 (ite known0 1 0)))\n     (=> (and known known0) (= leaf0_0 leaf))))\n  (define-fun submittedRoot () Int\n    0)\n  (define-fun length0 () Int\n    1)\n  (define-fun inner0 () Int\n    0)\n  (define-fun submittedLength () Int\n    1)\n  (define-fun known0 () Bool\n    true)\n  (define-fun known () Bool\n    true)\n)"
+    },
+    {
+      "outer": 1,
+      "inner": 2,
+      "name": "equivalence",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf))))\n(assert (not (= exact flat)))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 2,
+      "name": "root_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf))))\n(assert (and exact (not (= submittedRoot root))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 2,
+      "name": "nonknown_payload_children",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf))))\n(assert (and exact (not known) (not (= submittedLength 0))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 2,
+      "name": "known_witness",
+      "expected": "sat",
+      "actual": "sat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf))))\n(assert (and exact known known0))\n(check-sat)\n(get-model)\n",
+      "model": "(\n  (define-fun root () Int\n    0)\n  (define-fun leaf0_1 () Int\n    0)\n  (define-fun inner () Int\n    0)\n  (define-fun submittedRoot () Int\n    0)\n  (define-fun length0 () Int\n    2)\n  (define-fun leaf0_0 () Int\n    0)\n  (define-fun submittedLength () Int\n    1)\n  (define-fun known () Bool\n    true)\n  (define-fun inner0 () Int\n    0)\n  (define-fun leaf () Int\n    0)\n  (define-fun known0 () Bool\n    true)\n  (define-fun exact () Bool\n    (let ((a!1 (and (= inner0 inner)\n                (= length0 (ite known0 2 0))\n                (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf))))))\n  (and (= submittedRoot root)\n       (= submittedLength (ite known 1 0))\n       (=> known a!1))))\n  (define-fun flat () Bool\n    (and (= submittedRoot root)\n     (= submittedLength (ite known 1 0))\n     (=> known (= inner0 inner))\n     (=> known (= length0 (ite known0 2 0)))\n     (=> (and known known0) (= leaf0_0 leaf))\n     (=> (and known known0) (= leaf0_1 leaf))))\n)"
+    },
+    {
+      "outer": 1,
+      "inner": 2,
+      "name": "inner_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf))))\n(assert (and exact known (not (= inner0 inner))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 2,
+      "name": "missing_inner",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf))))\n(assert (and exact known (not (= submittedLength 1))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 2,
+      "name": "leaf_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf))))\n(assert (and exact known known0 (not (= leaf0_0 leaf))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 1,
+      "inner": 2,
+      "name": "mutation_ignore_leaf",
+      "expected": "sat",
+      "actual": "sat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const length0 Int)\n(declare-const known0 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= length0 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 1 0)) (=> known (= inner0 inner)) (=> known (= length0 (ite known0 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf))))\n(assert (and known (= submittedRoot root) (= submittedLength 1) known0 (= inner0 inner) (= length0 2) (not (= leaf0_0 leaf)) (not exact)))\n(check-sat)\n(get-model)\n",
+      "model": "(\n  (define-fun exact () Bool\n    (let ((a!1 (and (= inner0 inner)\n                (= length0 (ite known0 2 0))\n                (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf))))))\n  (and (= submittedRoot root)\n       (= submittedLength (ite known 1 0))\n       (=> known a!1))))\n  (define-fun leaf () Int\n    1)\n  (define-fun root () Int\n    0)\n  (define-fun inner () Int\n    0)\n  (define-fun leaf0_1 () Int\n    0)\n  (define-fun leaf0_0 () Int\n    0)\n  (define-fun flat () Bool\n    (and (= submittedRoot root)\n     (= submittedLength (ite known 1 0))\n     (=> known (= inner0 inner))\n     (=> known (= length0 (ite known0 2 0)))\n     (=> (and known known0) (= leaf0_0 leaf))\n     (=> (and known known0) (= leaf0_1 leaf))))\n  (define-fun submittedRoot () Int\n    0)\n  (define-fun length0 () Int\n    2)\n  (define-fun inner0 () Int\n    0)\n  (define-fun submittedLength () Int\n    1)\n  (define-fun known0 () Bool\n    true)\n  (define-fun known () Bool\n    true)\n)"
+    },
+    {
+      "outer": 2,
+      "inner": 0,
+      "name": "equivalence",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 0 0)) (=> known0 true)) (and (= inner1 inner) (= length1 (ite known1 0 0)) (=> known1 true))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 0 0))) (=> known (= length1 (ite known1 0 0)))))\n(assert (not (= exact flat)))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 0,
+      "name": "root_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 0 0)) (=> known0 true)) (and (= inner1 inner) (= length1 (ite known1 0 0)) (=> known1 true))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 0 0))) (=> known (= length1 (ite known1 0 0)))))\n(assert (and exact (not (= submittedRoot root))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 0,
+      "name": "nonknown_payload_children",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 0 0)) (=> known0 true)) (and (= inner1 inner) (= length1 (ite known1 0 0)) (=> known1 true))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 0 0))) (=> known (= length1 (ite known1 0 0)))))\n(assert (and exact (not known) (not (= submittedLength 0))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 0,
+      "name": "known_witness",
+      "expected": "sat",
+      "actual": "sat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 0 0)) (=> known0 true)) (and (= inner1 inner) (= length1 (ite known1 0 0)) (=> known1 true))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 0 0))) (=> known (= length1 (ite known1 0 0)))))\n(assert (and exact known known0 known1))\n(check-sat)\n(get-model)\n",
+      "model": "(\n  (define-fun root () Int\n    0)\n  (define-fun leaf () Int\n    0)\n  (define-fun inner0 () Int\n    0)\n  (define-fun submittedRoot () Int\n    0)\n  (define-fun length1 () Int\n    0)\n  (define-fun inner1 () Int\n    0)\n  (define-fun length0 () Int\n    0)\n  (define-fun submittedLength () Int\n    2)\n  (define-fun known () Bool\n    true)\n  (define-fun known1 () Bool\n    true)\n  (define-fun inner () Int\n    0)\n  (define-fun known0 () Bool\n    true)\n  (define-fun exact () Bool\n    (let ((a!1 (=> known\n               (and (= inner0 inner)\n                    (= length0 (ite known0 0 0))\n                    (=> known0 true)\n                    (= inner1 inner)\n                    (= length1 (ite known1 0 0))\n                    (=> known1 true)))))\n  (and (= submittedRoot root) (= submittedLength (ite known 2 0)) a!1)))\n  (define-fun flat () Bool\n    (and (= submittedRoot root)\n     (= submittedLength (ite known 2 0))\n     (=> known (= inner0 inner))\n     (=> known (= inner1 inner))\n     (=> known (= length0 (ite known0 0 0)))\n     (=> known (= length1 (ite known1 0 0)))))\n)"
+    },
+    {
+      "outer": 2,
+      "inner": 0,
+      "name": "inner_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 0 0)) (=> known0 true)) (and (= inner1 inner) (= length1 (ite known1 0 0)) (=> known1 true))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 0 0))) (=> known (= length1 (ite known1 0 0)))))\n(assert (and exact known (not (= inner0 inner))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 0,
+      "name": "missing_inner",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 0 0)) (=> known0 true)) (and (= inner1 inner) (= length1 (ite known1 0 0)) (=> known1 true))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 0 0))) (=> known (= length1 (ite known1 0 0)))))\n(assert (and exact known (not (= submittedLength 2))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 1,
+      "name": "equivalence",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf1_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf1_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf)))) (and (= inner1 inner) (= length1 (ite known1 1 0)) (=> known1 (and (= leaf1_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 1 0))) (=> known (= length1 (ite known1 1 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known1) (= leaf1_0 leaf))))\n(assert (not (= exact flat)))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 1,
+      "name": "root_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf1_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf1_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf)))) (and (= inner1 inner) (= length1 (ite known1 1 0)) (=> known1 (and (= leaf1_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 1 0))) (=> known (= length1 (ite known1 1 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known1) (= leaf1_0 leaf))))\n(assert (and exact (not (= submittedRoot root))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 1,
+      "name": "nonknown_payload_children",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf1_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf1_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf)))) (and (= inner1 inner) (= length1 (ite known1 1 0)) (=> known1 (and (= leaf1_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 1 0))) (=> known (= length1 (ite known1 1 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known1) (= leaf1_0 leaf))))\n(assert (and exact (not known) (not (= submittedLength 0))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 1,
+      "name": "known_witness",
+      "expected": "sat",
+      "actual": "sat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf1_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf1_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf)))) (and (= inner1 inner) (= length1 (ite known1 1 0)) (=> known1 (and (= leaf1_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 1 0))) (=> known (= length1 (ite known1 1 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known1) (= leaf1_0 leaf))))\n(assert (and exact known known0 known1))\n(check-sat)\n(get-model)\n",
+      "model": "(\n  (define-fun leaf1_0 () Int\n    0)\n  (define-fun inner0 () Int\n    0)\n  (define-fun root () Int\n    0)\n  (define-fun submittedRoot () Int\n    0)\n  (define-fun length0 () Int\n    1)\n  (define-fun length1 () Int\n    1)\n  (define-fun inner1 () Int\n    0)\n  (define-fun leaf0_0 () Int\n    0)\n  (define-fun submittedLength () Int\n    2)\n  (define-fun known () Bool\n    true)\n  (define-fun known1 () Bool\n    true)\n  (define-fun leaf () Int\n    0)\n  (define-fun known0 () Bool\n    true)\n  (define-fun inner () Int\n    0)\n  (define-fun exact () Bool\n    (let ((a!1 (and (= inner0 inner)\n                (= length0 (ite known0 1 0))\n                (=> known0 (and (= leaf0_0 leaf)))\n                (= inner1 inner)\n                (= length1 (ite known1 1 0))\n                (=> known1 (and (= leaf1_0 leaf))))))\n  (and (= submittedRoot root)\n       (= submittedLength (ite known 2 0))\n       (=> known a!1))))\n  (define-fun flat () Bool\n    (and (= submittedRoot root)\n     (= submittedLength (ite known 2 0))\n     (=> known (= inner0 inner))\n     (=> known (= inner1 inner))\n     (=> known (= length0 (ite known0 1 0)))\n     (=> known (= length1 (ite known1 1 0)))\n     (=> (and known known0) (= leaf0_0 leaf))\n     (=> (and known known1) (= leaf1_0 leaf))))\n)"
+    },
+    {
+      "outer": 2,
+      "inner": 1,
+      "name": "inner_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf1_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf1_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf)))) (and (= inner1 inner) (= length1 (ite known1 1 0)) (=> known1 (and (= leaf1_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 1 0))) (=> known (= length1 (ite known1 1 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known1) (= leaf1_0 leaf))))\n(assert (and exact known (not (= inner0 inner))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 1,
+      "name": "missing_inner",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf1_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf1_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf)))) (and (= inner1 inner) (= length1 (ite known1 1 0)) (=> known1 (and (= leaf1_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 1 0))) (=> known (= length1 (ite known1 1 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known1) (= leaf1_0 leaf))))\n(assert (and exact known (not (= submittedLength 2))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 1,
+      "name": "leaf_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf1_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf1_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf)))) (and (= inner1 inner) (= length1 (ite known1 1 0)) (=> known1 (and (= leaf1_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 1 0))) (=> known (= length1 (ite known1 1 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known1) (= leaf1_0 leaf))))\n(assert (and exact known known0 (not (= leaf0_0 leaf))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 1,
+      "name": "mutation_ignore_leaf",
+      "expected": "sat",
+      "actual": "sat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf1_0 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf1_0 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 1 0)) (=> known0 (and (= leaf0_0 leaf)))) (and (= inner1 inner) (= length1 (ite known1 1 0)) (=> known1 (and (= leaf1_0 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 1 0))) (=> known (= length1 (ite known1 1 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known1) (= leaf1_0 leaf))))\n(assert (and known (= submittedRoot root) (= submittedLength 2) known0 known1 (= inner0 inner) (= inner1 inner) (= length0 1) (= length1 1) (not (= leaf0_0 leaf)) (not exact)))\n(check-sat)\n(get-model)\n",
+      "model": "(\n  (define-fun root () Int\n    0)\n  (define-fun inner1 () Int\n    0)\n  (define-fun leaf1_0 () Int\n    0)\n  (define-fun leaf () Int\n    0)\n  (define-fun leaf0_0 () Int\n    1)\n  (define-fun exact () Bool\n    (let ((a!1 (and (= inner0 inner)\n                (= length0 (ite known0 1 0))\n                (=> known0 (and (= leaf0_0 leaf)))\n                (= inner1 inner)\n                (= length1 (ite known1 1 0))\n                (=> known1 (and (= leaf1_0 leaf))))))\n  (and (= submittedRoot root)\n       (= submittedLength (ite known 2 0))\n       (=> known a!1))))\n  (define-fun flat () Bool\n    (and (= submittedRoot root)\n     (= submittedLength (ite known 2 0))\n     (=> known (= inner0 inner))\n     (=> known (= inner1 inner))\n     (=> known (= length0 (ite known0 1 0)))\n     (=> known (= length1 (ite known1 1 0)))\n     (=> (and known known0) (= leaf0_0 leaf))\n     (=> (and known known1) (= leaf1_0 leaf))))\n  (define-fun submittedRoot () Int\n    0)\n  (define-fun length1 () Int\n    1)\n  (define-fun length0 () Int\n    1)\n  (define-fun submittedLength () Int\n    2)\n  (define-fun known () Bool\n    true)\n  (define-fun inner0 () Int\n    0)\n  (define-fun known1 () Bool\n    true)\n  (define-fun inner () Int\n    0)\n  (define-fun known0 () Bool\n    true)\n)"
+    },
+    {
+      "outer": 2,
+      "inner": 2,
+      "name": "equivalence",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(declare-const leaf1_0 Int)\n(declare-const leaf1_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(assert (>= leaf1_0 0))\n(assert (>= leaf1_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf)))) (and (= inner1 inner) (= length1 (ite known1 2 0)) (=> known1 (and (= leaf1_0 leaf) (= leaf1_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 2 0))) (=> known (= length1 (ite known1 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf)) (=> (and known known1) (= leaf1_0 leaf)) (=> (and known known1) (= leaf1_1 leaf))))\n(assert (not (= exact flat)))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 2,
+      "name": "root_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(declare-const leaf1_0 Int)\n(declare-const leaf1_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(assert (>= leaf1_0 0))\n(assert (>= leaf1_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf)))) (and (= inner1 inner) (= length1 (ite known1 2 0)) (=> known1 (and (= leaf1_0 leaf) (= leaf1_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 2 0))) (=> known (= length1 (ite known1 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf)) (=> (and known known1) (= leaf1_0 leaf)) (=> (and known known1) (= leaf1_1 leaf))))\n(assert (and exact (not (= submittedRoot root))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 2,
+      "name": "nonknown_payload_children",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(declare-const leaf1_0 Int)\n(declare-const leaf1_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(assert (>= leaf1_0 0))\n(assert (>= leaf1_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf)))) (and (= inner1 inner) (= length1 (ite known1 2 0)) (=> known1 (and (= leaf1_0 leaf) (= leaf1_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 2 0))) (=> known (= length1 (ite known1 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf)) (=> (and known known1) (= leaf1_0 leaf)) (=> (and known known1) (= leaf1_1 leaf))))\n(assert (and exact (not known) (not (= submittedLength 0))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 2,
+      "name": "known_witness",
+      "expected": "sat",
+      "actual": "sat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(declare-const leaf1_0 Int)\n(declare-const leaf1_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(assert (>= leaf1_0 0))\n(assert (>= leaf1_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf)))) (and (= inner1 inner) (= length1 (ite known1 2 0)) (=> known1 (and (= leaf1_0 leaf) (= leaf1_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 2 0))) (=> known (= length1 (ite known1 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf)) (=> (and known known1) (= leaf1_0 leaf)) (=> (and known known1) (= leaf1_1 leaf))))\n(assert (and exact known known0 known1))\n(check-sat)\n(get-model)\n",
+      "model": "(\n  (define-fun inner0 () Int\n    0)\n  (define-fun root () Int\n    0)\n  (define-fun leaf1_1 () Int\n    0)\n  (define-fun submittedRoot () Int\n    0)\n  (define-fun leaf0_0 () Int\n    0)\n  (define-fun length1 () Int\n    2)\n  (define-fun inner1 () Int\n    0)\n  (define-fun leaf0_1 () Int\n    0)\n  (define-fun submittedLength () Int\n    2)\n  (define-fun known () Bool\n    true)\n  (define-fun leaf1_0 () Int\n    0)\n  (define-fun length0 () Int\n    2)\n  (define-fun known1 () Bool\n    true)\n  (define-fun leaf () Int\n    0)\n  (define-fun known0 () Bool\n    true)\n  (define-fun inner () Int\n    0)\n  (define-fun exact () Bool\n    (let ((a!1 (and (= inner0 inner)\n                (= length0 (ite known0 2 0))\n                (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf)))\n                (= inner1 inner)\n                (= length1 (ite known1 2 0))\n                (=> known1 (and (= leaf1_0 leaf) (= leaf1_1 leaf))))))\n  (and (= submittedRoot root)\n       (= submittedLength (ite known 2 0))\n       (=> known a!1))))\n  (define-fun flat () Bool\n    (and (= submittedRoot root)\n     (= submittedLength (ite known 2 0))\n     (=> known (= inner0 inner))\n     (=> known (= inner1 inner))\n     (=> known (= length0 (ite known0 2 0)))\n     (=> known (= length1 (ite known1 2 0)))\n     (=> (and known known0) (= leaf0_0 leaf))\n     (=> (and known known0) (= leaf0_1 leaf))\n     (=> (and known known1) (= leaf1_0 leaf))\n     (=> (and known known1) (= leaf1_1 leaf))))\n)"
+    },
+    {
+      "outer": 2,
+      "inner": 2,
+      "name": "inner_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(declare-const leaf1_0 Int)\n(declare-const leaf1_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(assert (>= leaf1_0 0))\n(assert (>= leaf1_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf)))) (and (= inner1 inner) (= length1 (ite known1 2 0)) (=> known1 (and (= leaf1_0 leaf) (= leaf1_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 2 0))) (=> known (= length1 (ite known1 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf)) (=> (and known known1) (= leaf1_0 leaf)) (=> (and known known1) (= leaf1_1 leaf))))\n(assert (and exact known (not (= inner0 inner))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 2,
+      "name": "missing_inner",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(declare-const leaf1_0 Int)\n(declare-const leaf1_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(assert (>= leaf1_0 0))\n(assert (>= leaf1_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf)))) (and (= inner1 inner) (= length1 (ite known1 2 0)) (=> known1 (and (= leaf1_0 leaf) (= leaf1_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 2 0))) (=> known (= length1 (ite known1 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf)) (=> (and known known1) (= leaf1_0 leaf)) (=> (and known known1) (= leaf1_1 leaf))))\n(assert (and exact known (not (= submittedLength 2))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 2,
+      "name": "leaf_mismatch",
+      "expected": "unsat",
+      "actual": "unsat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(declare-const leaf1_0 Int)\n(declare-const leaf1_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(assert (>= leaf1_0 0))\n(assert (>= leaf1_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf)))) (and (= inner1 inner) (= length1 (ite known1 2 0)) (=> known1 (and (= leaf1_0 leaf) (= leaf1_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 2 0))) (=> known (= length1 (ite known1 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf)) (=> (and known known1) (= leaf1_0 leaf)) (=> (and known known1) (= leaf1_1 leaf))))\n(assert (and exact known known0 (not (= leaf0_0 leaf))))\n(check-sat)\n",
+      "model": null
+    },
+    {
+      "outer": 2,
+      "inner": 2,
+      "name": "mutation_ignore_leaf",
+      "expected": "sat",
+      "actual": "sat",
+      "smt": "(reset)\n(set-logic QF_LIA)\n(declare-const root Int)\n(declare-const inner Int)\n(declare-const leaf Int)\n(declare-const submittedRoot Int)\n(declare-const submittedLength Int)\n(declare-const known Bool)\n(declare-const inner0 Int)\n(declare-const inner1 Int)\n(declare-const length0 Int)\n(declare-const length1 Int)\n(declare-const known0 Bool)\n(declare-const known1 Bool)\n(declare-const leaf0_0 Int)\n(declare-const leaf0_1 Int)\n(declare-const leaf1_0 Int)\n(declare-const leaf1_1 Int)\n(assert (>= root 0))\n(assert (>= inner 0))\n(assert (>= leaf 0))\n(assert (>= submittedRoot 0))\n(assert (>= submittedLength 0))\n(assert (>= inner0 0))\n(assert (>= inner1 0))\n(assert (>= length0 0))\n(assert (>= length1 0))\n(assert (>= leaf0_0 0))\n(assert (>= leaf0_1 0))\n(assert (>= leaf1_0 0))\n(assert (>= leaf1_1 0))\n(define-fun exact () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (and (and (= inner0 inner) (= length0 (ite known0 2 0)) (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf)))) (and (= inner1 inner) (= length1 (ite known1 2 0)) (=> known1 (and (= leaf1_0 leaf) (= leaf1_1 leaf))))))))\n(define-fun flat () Bool (and (= submittedRoot root) (= submittedLength (ite known 2 0)) (=> known (= inner0 inner)) (=> known (= inner1 inner)) (=> known (= length0 (ite known0 2 0))) (=> known (= length1 (ite known1 2 0))) (=> (and known known0) (= leaf0_0 leaf)) (=> (and known known0) (= leaf0_1 leaf)) (=> (and known known1) (= leaf1_0 leaf)) (=> (and known known1) (= leaf1_1 leaf))))\n(assert (and known (= submittedRoot root) (= submittedLength 2) known0 known1 (= inner0 inner) (= inner1 inner) (= length0 2) (= length1 2) (not (= leaf0_0 leaf)) (not exact)))\n(check-sat)\n(get-model)\n",
+      "model": "(\n  (define-fun leaf () Int\n    0)\n  (define-fun inner1 () Int\n    0)\n  (define-fun leaf1_0 () Int\n    0)\n  (define-fun exact () Bool\n    (let ((a!1 (and (= inner0 inner)\n                (= length0 (ite known0 2 0))\n                (=> known0 (and (= leaf0_0 leaf) (= leaf0_1 leaf)))\n                (= inner1 inner)\n                (= length1 (ite known1 2 0))\n                (=> known1 (and (= leaf1_0 leaf) (= leaf1_1 leaf))))))\n  (and (= submittedRoot root)\n       (= submittedLength (ite known 2 0))\n       (=> known a!1))))\n  (define-fun root () Int\n    0)\n  (define-fun leaf0_0 () Int\n    1)\n  (define-fun leaf0_1 () Int\n    0)\n  (define-fun leaf1_1 () Int\n    0)\n  (define-fun flat () Bool\n    (and (= submittedRoot root)\n     (= submittedLength (ite known 2 0))\n     (=> known (= inner0 inner))\n     (=> known (= inner1 inner))\n     (=> known (= length0 (ite known0 2 0)))\n     (=> known (= length1 (ite known1 2 0)))\n     (=> (and known known0) (= leaf0_0 leaf))\n     (=> (and known known0) (= leaf0_1 leaf))\n     (=> (and known known1) (= leaf1_0 leaf))\n     (=> (and known known1) (= leaf1_1 leaf))))\n  (define-fun submittedRoot () Int\n    0)\n  (define-fun length1 () Int\n    2)\n  (define-fun length0 () Int\n    2)\n  (define-fun submittedLength () Int\n    2)\n  (define-fun known () Bool\n    true)\n  (define-fun inner0 () Int\n    0)\n  (define-fun known1 () Bool\n    true)\n  (define-fun inner () Int\n    0)\n  (define-fun known0 () Bool\n    true)\n)"
+    }
+  ]
+}
