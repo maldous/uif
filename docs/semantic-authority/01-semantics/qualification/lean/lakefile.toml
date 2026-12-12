@@ -37,3 +37,6 @@ name = "DisclosureInformation"
 
 [[lean_lib]]
 name = "QualifiedValueProjection"
+
+[[lean_lib]]
+name = "FeatureContracts"
