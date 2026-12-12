@@ -1,0 +1,307 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "sourceBlob": "215766ff610cdf0937a1394b69d72120ad47e90c",
+  "workflowCommit": "d139091fbd89dd2f62f984b1cbcb8cbfce35a361",
+  "runId": 48921321491,
+  "jobId": 150460969558,
+  "solver": "Z3 4.13.3",
+  "conclusion": "success",
+  "stats": {
+    "baseSorts": 238,
+    "carrierElements": 1007,
+    "recordElements": 128,
+    "originalAxioms": 1404,
+    "additionalAxioms": 1220,
+    "referenceModes": 3,
+    "pathKinds": 6,
+    "valueSorts": 20,
+    "statuses": 6,
+    "slotRelations": 867,
+    "directPolicies": 355,
+    "ownerPolicies": 22,
+    "dynamicPolicies": 12,
+    "logicalPolicies": 9,
+    "recordKindCarriers": 97,
+    "booleanCarriers": 2,
+    "supportCarriers": 4,
+    "logicalAxioms": 16,
+    "indexedSlots": 12,
+    "occurrences": 16,
+    "mutants": 31
+  },
+  "results": [
+    {
+      "file": "variant.sat.smt2",
+      "expected": "sat",
+      "status": "sat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "efbb7e18000079c4bc29930231cb80666a562acaab849ecd4bca87540ce384ba"
+    },
+    {
+      "file": "variant.counterexample.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "f5eb4d40e977ee2c80b4065413b117fcbeb12e9b9522e3abb639cdab9745a92d"
+    },
+    {
+      "file": "lostBagSupport.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "d6576ef79aad2bb94fe3de70a6c7f1b3a69038944b28a7706f3d963de294e977"
+    },
+    {
+      "file": "wrongSequenceDomain.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "843f9550ca855d298b938d8f428a7308fa2d2972ef9346264c7d3e1c16f4f789"
+    },
+    {
+      "file": "unknownDistinctKey.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "d0755c1d557d4d98a03e640cfa81272ca3213597bd16cf4664be49fbd7fd634a"
+    },
+    {
+      "file": "scalarUnbounded.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "e5ba4826622bb267f5168b849b4c687f14726bd53623bf9eea0974e7ba54bcaa"
+    },
+    {
+      "file": "narrowedListScalar.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "90714233580067bce51e39b7b67244925f732ad912b8410df396cb2ff7e68382"
+    },
+    {
+      "file": "unknownPopulationDeclaredKnown.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "a57aaa1879b011743bdd86164437b256679b39902f69b2180e7931d9e1f96b6e"
+    },
+    {
+      "file": "wrongFeatureOccurrenceDomain.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "ff0211ee969cda7974ac3c23bf68f81d36212a5ddc7b1c89672f89727e6c92d6"
+    },
+    {
+      "file": "supportCollapsedPair.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "48b9f37d3a32c19320320888aa4154a06921bacea5f0d68d41d88475d38dc9ee"
+    },
+    {
+      "file": "knownSupportMissingPayload.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "e519ef80b4f6902bc20b70a8bfed57943700fef5368995972c4bd512c8dcf7a2"
+    },
+    {
+      "file": "conflictTagUnknown.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "f1588bb3f9d1085c309b0c7b48a1888f7bd2f54574908a4178164a6421764435"
+    },
+    {
+      "file": "unknownFalsePayload.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "c4d6de5cb603274c1cd63618d649307d098c3d4d6086b9b0fc788316c63c5c5b"
+    },
+    {
+      "file": "unknownExactRevision.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "eafa587774b04f2d598dce426ef4bd76bae6fe94196dc83d9055888266fd36c5"
+    },
+    {
+      "file": "wrongLogicalPartition.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "878b645c9ae6bea33e1b392497807d150358d2d651a9a652c855ec75087ea9bb"
+    },
+    {
+      "file": "wrongDynamicRoleTarget.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "851111f69ac02efa42c9a5c333c1639e8130e80d1010a002dab4122bbbe74381"
+    },
+    {
+      "file": "wrongDynamicEvidenceMode.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "93454271a95509ab96c4154d640f908d4f1d42460e84376155a9495f81d69ad5"
+    },
+    {
+      "file": "wrongProjectionEdition.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "348c7f4e26a56f72c57c3ef50f81a55d136d174714f2052e44429868e4727d95"
+    },
+    {
+      "file": "wrongStateDimension.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "f2206b8d5a1373fc776579e0363818a182ed5526875180f9be1329d57066825a"
+    },
+    {
+      "file": "wrongReceiptState.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "7d0b18d100318eb48079d397d9ad5ef17e344986c88eb62a35d371ab5153cb85"
+    },
+    {
+      "file": "missingCrossScope.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "abbee2f882e08362333bcfd51f7bea1553d329ef5cfeaf41393429f0332a8a9d"
+    },
+    {
+      "file": "inactiveInverseAnchor.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "bdc6df0e926cc1f92a0dfc8227b96ddd2f8681526669a24356d09d7080370cf6"
+    },
+    {
+      "file": "omittedControlSubject.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "836cbe45de1df5f2010dfb49be1fe354605fb0594d4ee50a02358778e6f12988"
+    },
+    {
+      "file": "wrongControlKey.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "54cfc214f6f0a00625c72ff398fcc62cb5d729bff0cfda18799353f56fb0e5d5"
+    },
+    {
+      "file": "missingCriterionCoverage.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "9a505ac110aefdeb57a45cc49b6e85a6b44d9e417b1a4c77e27877c0232b5610"
+    },
+    {
+      "file": "externalReferenceWithRevision.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "7ce46d88c83b0be196a316363d3a2785e030a05c6fc4920e35af8a404aac5919"
+    },
+    {
+      "file": "knownWithoutPayload.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "8a0173a129c10c8a9770901b19e11ff92a2858f767a5a31ee6391892858b9e3e"
+    },
+    {
+      "file": "nonknownWithPayload.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "5f25127854581596f9c4de543e1f6570673d20d97e29453b7583f9f57817167d"
+    },
+    {
+      "file": "wrongPayloadSort.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "c3f28d147d5ccb03c11297f45c7465b18dd9164c85b9ebb84b71fad0372c9f73"
+    },
+    {
+      "file": "bagWrongCollectionKind.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "fbad73c0a5c96439da0c06ab24372fb8fd26e4ec12cf3b7442861fad9502885c"
+    },
+    {
+      "file": "referenceBothTargets.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "0633b9fa2325b0dae2a73d08da59c9fae4ec4026dfa07871e88b47b80a209ac8"
+    },
+    {
+      "file": "policyDerivedEffect.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "7ff2ea623862819a707bbe07a67d95b9aa79a7b196a0ea8be531873120a0b802"
+    },
+    {
+      "file": "pathExtraIndex.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "13409604c8c107b128b4a73042331122b671415609ad02cf28d05d968ace9c7c"
+    }
+  ],
+  "artifacts": [
+    {
+      "id": 16594255440,
+      "name": "catalogue-occurrence-semantics-evidence",
+      "digest": "sha256:61fe35a6c0bb11ef0cf7fdf5dbd387947877a822685db378a056da8511c6f250",
+      "expired": false
+    }
+  ],
+  "scope": "E54 refined finite interpretation; 12 indexed slots, selected integer payloads and feature populations. Occurrence-support relation, index uniqueness, exact count, repeated bag elements, typed integer elements, finite bounds, scalar/list/set/bag occurrence domains, and selected stable access examples. Collection access returns representation/count, not full payload. Actual inheritance, applicability expression denotation, general nested semantic equality of arbitrary catalogue values and other primitive/domain semantics remain open. Original binary cardinality clauses remain present; counts in this profile have no positive lower bound requiring repeated identical targets. No whole-catalogue model or full parent warrant accepted."
+}
