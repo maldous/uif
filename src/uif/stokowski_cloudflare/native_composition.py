@@ -444,6 +444,11 @@ async def _read_provider_thread(read):
         raise
 
 
+# Only the task created inside the scoped dispatch inherits this exact pair.
+# An expanded normal-delivery assignment must use its own authority path.
+_bound_writable_author = ContextVar('bound_writable_author', default=None)
+
+
 class NativeComposition:
     def __init__(self, remote, path, *, codex_metadata=None, managed_codex=None, openrouter_text=None):
         from .managed_codex import ManagedCodexBinding
@@ -2547,7 +2552,16 @@ class NativeComposition:
         require(pair is not None and pair[0].scope.key.issue_id == issue_id, 'authority_native_context')
         grant, original = pair
         recipient = self._recipient_execution.get()
-        if recipient is None:
+        binding = _bound_writable_author.get()
+        scoped = binding is not None and binding[0] is self and binding[1] is pair
+        if scoped:
+            installed = self.installation()
+            require(recipient is None and original.project == 'UIF'
+                    and installed['coordinator_epoch'] == grant.expected_coordinator_epoch
+                    and installed['assignments'].get(issue_id) is None
+                    and grant.attempts == (original.attempt_id,)
+                    and binding[2]() is True, 'authority_native_author_changed')
+        elif recipient is None:
             require(self.assignment(original.project, issue_id, grant.scope_sha256) == grant,
                     'authority_native_grant_changed')
         else:
@@ -2555,6 +2569,8 @@ class NativeComposition:
             require(original == recipient.claim, 'authority_recovery_selected_original_changed')
         claim = self.remote.read_claim(original.project, original.attempt_id, True)
         require(claim is not None and claim.lease.fence == original.lease.fence
+                and (not scoped or (claim.project == original.project and claim.attempt_id == original.attempt_id
+                                    and self.remote.verify_claim(self.remote.identity, claim) is True))
                 and (recipient is None or claim.attempt_id == original.attempt_id)
                 and self.remote.clock().timestamp() < claim.lease.expires_at, 'authority_original_lease_changed')
         if recipient is not None:

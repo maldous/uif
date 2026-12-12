@@ -1,3 +1,4 @@
+import asyncio
 from contextvars import ContextVar
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
@@ -119,6 +120,75 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.callbacks.resolve_author_admission(
             replace(self.claim, lease=replace(self.claim.lease,
                 fence=replace(self.claim.lease.fence, generation=2)))))
+
+    async def test_registered_writable_worker_observes_only_its_bound_live_original(self):
+        from uif.stokowski_cloudflare.native_composition import NativeComposition
+        composition = self.composition
+        composition._recipient_execution = ContextVar("recipient", default=None)
+        installed = {"coordinator_epoch": 4, "assignments": {}}
+        composition.installation = Mock(return_value=installed)
+        composition.assignment = Mock(return_value=None)
+        self.remote.read_claim.side_effect = (None, self.claim)
+        self.owner._tasks = {}
+
+        async def worker():
+            self.assertIs(self.owner._tasks[self.issue.id], asyncio.current_task())
+            current = lambda: NativeComposition.current(composition, self.issue.id)
+            self.assertIs(current(), self.claim)
+            composition.assignment.assert_not_called()
+            self.read_admission.return_value = replace(self.admission, approved_paths=("other",))
+            with self.assertRaises(Hold):
+                current()
+            self.read_admission.return_value = self.admission
+            for claim in (None, replace(self.claim, attempt_id="different"),
+                          replace(self.claim, lease=replace(self.claim.lease, expires_at=999)),
+                          replace(self.claim, lease=replace(self.claim.lease,
+                              fence=replace(self.claim.lease.fence, generation=2)))):
+                self.remote.read_claim.return_value = claim
+                with self.assertRaises(Hold):
+                    current()
+            self.remote.read_claim.return_value = self.claim
+            self.remote.verify_claim.return_value = False
+            with self.assertRaises(Hold):
+                current()
+            self.remote.verify_claim.return_value = True
+            installed["assignments"][self.issue.id] = {}
+            with self.assertRaises(Hold):
+                current()
+            installed["assignments"].clear()
+            installed["coordinator_epoch"] += 1
+            with self.assertRaises(Hold):
+                current()
+            installed["coordinator_epoch"] -= 1
+            # Transition to a new pair must go back to normal assignment verification.
+            token = composition._running.set((self.assignment, self.claim))
+            try:
+                with self.assertRaisesRegex(Hold, "authority_native_grant_changed"):
+                    current()
+            finally:
+                composition._running.reset(token)
+            self.assertIs(current(), self.claim)
+            journal, = self.evidence.glob("*.author-only-admission")
+            journal.unlink()
+            with self.assertRaises(Hold):
+                current()
+
+        with patch(_MODULE + "._placement"):
+            with self.callbacks.bind_author_dispatch(self.owner, self.issue, self.admission):
+                self.owner._tasks[self.issue.id] = asyncio.create_task(worker())
+        self.assertIsNone(composition._running.get())
+        self.remote.read_claim.side_effect = None
+        await self.owner._tasks[self.issue.id]
+        self.remote.acquire.assert_called_once()
+        self.remote.transport.request.assert_not_called()
+
+    async def test_missing_prologue_record_preserves_original_without_settlement(self):
+        self.enter()
+        del self.attempt.settlement_record
+        self.assertFalse(await self.callbacks.settle_author_dispatch(
+            self.owner, self.issue, self.attempt, self.admission))
+        self.remote.submit_journaled_historical_release.assert_not_called()
+        self.read_control.assert_not_called()
 
     async def test_bad_admission_or_prior_claim_inhibits_acquisition(self):
         self.read_admission.return_value = None
