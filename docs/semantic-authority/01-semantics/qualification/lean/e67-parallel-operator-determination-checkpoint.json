@@ -1,0 +1,123 @@
+{
+  "status": "SCOPED QUALIFICATION; E67 HOLD",
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "modules": [
+    {
+      "name": "E67ReferenceDenotation",
+      "sourceBlob": "68fc20da9a248581ad2bb7f1fe806934a40cdb62",
+      "runId": 48950464157,
+      "jobId": 150556171183,
+      "statements": 9,
+      "conclusion": "success",
+      "scope": "Internal exact historical and logical scoped reference denotation; independent archive and baseline population, full reference contracts and identity authentication open.",
+      "axiomAudit": "pass",
+      "freshKernelReplay": "pass"
+    },
+    {
+      "name": "E67CapabilityDenotation",
+      "sourceBlob": "3cb1e5ea8f4378c09aee8a09f89e9e7374a5d500",
+      "runId": 48950614421,
+      "jobId": 150556662810,
+      "failedRun": 48950467541,
+      "statements": 8,
+      "conclusion": "success",
+      "scope": "Closed interpreted capability membership, not permission; exact catalogue query and condition interpretation open.",
+      "axiomAudit": "pass",
+      "freshKernelReplay": "pass"
+    },
+    {
+      "name": "E67PropositionDenotation",
+      "sourceBlob": "b41491051902c729a081bae36c56f60bd4bd6943",
+      "runId": 48950471215,
+      "jobId": 150556194520,
+      "statements": 10,
+      "conclusion": "success",
+      "scope": "Exact ordered argument and qualifier population validation, semantic payload premise. Full canonical key quotient and catalogue projection open.",
+      "axiomAudit": "pass",
+      "freshKernelReplay": "pass"
+    },
+    {
+      "name": "E67FieldDetermination",
+      "sourceBlob": "c36b879827df9a3aed3e7cc9bc5658edbf120bad",
+      "runId": 48950754479,
+      "jobId": 150557126150,
+      "statements": 8,
+      "conclusion": "success",
+      "scope": "General field-derived outcome versus constructed finite interpretation; qualification oracle remains explicit.",
+      "axiomAudit": "pass",
+      "freshKernelReplay": "pass"
+    },
+    {
+      "name": "E67DeterminationWitness",
+      "sourceBlob": "9386dcf9370dcbad5b74a5b193d9e80e6a944056",
+      "runId": 48951161015,
+      "jobId": 150558473839,
+      "failedRun": 48951048156,
+      "statements": 11,
+      "conclusion": "success",
+      "scope": "Shared nonempty two-record replacement witness, passing result in both representations, omitted edge blocks; explicit authority premise.",
+      "axiomAudit": "pass",
+      "freshKernelReplay": "pass"
+    }
+  ],
+  "solver": {
+    "remainingOperators": {
+      "sourceBlob": "a45d6f7617660cf7c61074c6c7b04cbf9b041c30",
+      "resultsBlob": "ef31f646b5d2b237a7c8f5d5777ac119524a9274",
+      "sha256": "07db4e3f73a3a08d87e8d594ec379b8bf3a8930704fc4922d5ebc5a9dcc50ba5",
+      "checks": 77,
+      "sat": 25,
+      "unsat": 52,
+      "runId": 48950933445,
+      "jobId": 150557708549,
+      "ciReplay": "success; byte-identical"
+    },
+    "fieldDetermination": {
+      "sourceBlob": "31d2d8ebceab7e7d2141fc00e04eebade54886c1",
+      "baseSourceBlob": "d9a8c5daaf9dd17d55b6c2ecf3fbb1f49cc4b45d",
+      "localResultsBlob": "763cee3c85d4105ecdcde5263d585d38813f6548",
+      "sha256": "796312ef72378e8149557dbc63c1c291920748f931bf100f6dc22a35ff5766ff",
+      "checks": 13,
+      "sat": 5,
+      "unsat": 8,
+      "runId": 48951254370,
+      "jobId": 150558772399,
+      "ciReplay": "success; byte-identical",
+      "rawResultLocation": "Local downloadable execution artifact; source and replay digest committed."
+    },
+    "version": "4.13.3.0",
+    "scope": "Bounded selected representations; abstract exact identities, closed source assumptions and existing per-edge qualification oracle. Not a verified external SMT serializer or independent UNSAT certificate checker."
+  },
+  "rootEvidence": {
+    "sourceBlob": "a6cff86f8444d370f64b0223cefe0d231bafaa1b",
+    "failedRun": 48951388493,
+    "runId": 48951523077,
+    "jobId": 150559656481,
+    "statements": 9,
+    "statusAtObservation": "in_progress"
+  },
+  "rootBinding": {
+    "sourceBlob": "c4f0f184d7a3b63302728cb069efa82834331d9b",
+    "failedRun": 48951492752,
+    "runId": 48951559512,
+    "jobId": 150559775829,
+    "statements": 7,
+    "statusAtObservation": "in_progress"
+  },
+  "coverageRegister": {
+    "blob": "b6d900bd389ca69b4d10a629bc059f6110375ef5",
+    "operatorSignatures": 35,
+    "associatedScopedModules": 35,
+    "fullDenotations": 0,
+    "parentWarrants": 0
+  },
+  "cumulativeScopedLeanStatements": 515,
+  "completeParentWarrants": 0,
+  "open": [
+    "Full catalogue identity, domain, operator and reference decoding; complete proposition canonical semantic key equality and qualifier applicability",
+    "Trusted source authenticity and independent population selection",
+    "Competent issuance and exact root profile/namespace/package binding; normative temporal semantics; determination qualification predicate still external",
+    "Actual complete typed SMT serializer and independent UNSAT proof certificates",
+    "Integrated E67 joint satisfiability, normative entailment, general proof and 52 complete parent warrants"
+  ]
+}
