@@ -66,17 +66,17 @@ def core (complete : Bool) (ds : List Decision) : Decision :=
 theorem emptyNeverPermits : combine [] = .notApplicable := rfl
 
 theorem denyDominates (ds : List Decision) (h : ds.contains .deny = true) :
-    combine ds = .deny := by simp [combine,h]
+    combine ds = .deny := by simp_all [combine]
 
 theorem unresolvedBlocks (ds : List Decision)
     (hn : ds.contains .deny = false) (hu : ds.contains .indeterminate = true) :
-    combine ds = .indeterminate := by simp [combine,hn,hu]
+    combine ds = .indeterminate := by simp_all [combine]
 
 theorem permitCharacterisation (ds : List Decision) :
     combine ds = .permit ↔ ds.contains .deny = false ∧
       ds.contains .indeterminate = false ∧ ds.contains .permit = true := by
   cases hd : ds.contains .deny <;> cases hu : ds.contains .indeterminate <;>
-    cases hp : ds.contains .permit <;> simp [combine,hd,hu,hp]
+    cases hp : ds.contains .permit <;> simp_all [combine]
 
 theorem corePermitCharacterisation (b : Bool) (ds : List Decision) :
     core b ds = .permit ↔ b = true ∧ ds.contains .deny = false ∧
