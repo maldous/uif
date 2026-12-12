@@ -57,10 +57,22 @@ theorem malformedMayShareMeaning :
     semanticEq (.set .integer) single duplicate := by
   apply (setMeaningExact .integer _ _).mpr
   intro x
-  simp [single,duplicate]
+  change x ∈ ([denote .integer (.inr 1)] : List (Meaning .integer)) ↔
+    x ∈ [denote .integer (.inr 1),denote .integer (.inr 1)]
+  simp only [List.mem_cons,List.not_mem_nil,or_false,or_self]
 
 theorem singleWellformed : wellformed (.set .integer) single := by
-  simp [single,wellformed,uniqueSet,deepKnown]
+  change uniqueSet .integer [(.inr 1 : Raw .integer)] ∧
+    (∀ v, v ∈ [(.inr 1 : Raw .integer)] → wellformed .integer v)
+  refine ⟨⟨?_,?_⟩,?_⟩
+  · intro v hv
+    have he : v = (.inr 1 : Raw .integer) := List.mem_singleton.mp hv
+    subst v
+    trivial
+  · change ([denote .integer (.inr 1)] : List (Meaning .integer)).Nodup
+    simp
+  · intro _ _
+    trivial
 
 theorem duplicateMalformed : ¬ wellformed (.set .integer) duplicate :=
   wellformedSetRejectsDuplicates .integer _ _ (semanticRefl .integer _)
