@@ -180,14 +180,8 @@ class FooSelectedDestination:
     entry_path: Path
 
 
-def bind_foo_systemd_active_deployment(*, destination, observe_process=None, observe_argv=None,
-                                       observe_entry=None):
-    """Check the exact retained install receipt against Foo's current process.
-
-    This is a destination backend, not a synthetic receipt issuer. Only the
-    deployment owner can retain the selected release and its receipt. A merge,
-    a selector change alone, or selecting an already-running old PID fails.
-    """
+def _bound_foo_systemd_destination(destination, observe_process=None,
+                                     observe_argv=None, observe_entry=None):
     from hashlib import sha256
     import os
     import stat
@@ -224,6 +218,38 @@ def bind_foo_systemd_active_deployment(*, destination, observe_process=None, obs
         require(0 < len(data) <= 4194304, "foo_systemd_deployment_entry")
         return sha256(data).hexdigest()
 
+    return process, observe_argv or process_argv, observe_entry or protected_entry
+
+
+def bind_foo_live_destination_observer(destination):
+    """Observe the actual current invocation, selected argv and entry bytes."""
+    process, process_argv, protected_entry = _bound_foo_systemd_destination(destination)
+
+    def read(expected):
+        require(expected == destination, "foo_live_destination_identity")
+        selected = process()
+        require(type(selected) is ControlProcessIdentity, "foo_live_destination_active")
+        argv = process_argv(selected.pid)
+        entry_sha = protected_entry()
+        require(str(destination.entry_path) in argv and process() == selected and
+                process_argv(selected.pid) == argv and protected_entry() == entry_sha,
+                "foo_live_destination_changed")
+        return selected, digest(argv), entry_sha
+
+    return read
+
+
+def bind_foo_systemd_active_deployment(*, destination, observe_process=None, observe_argv=None,
+                                       observe_entry=None):
+    """Check the exact retained install receipt against Foo's current process.
+
+    This is a destination backend, not a synthetic receipt issuer. Only the
+    deployment owner can retain the selected release and its receipt. A merge,
+    a selector change alone, or selecting an already-running old PID fails.
+    """
+    process, process_argv, read_entry = _bound_foo_systemd_destination(
+        destination, observe_process, observe_argv, observe_entry)
+
     def read(locator):
         require(locator["repository"] == destination.repository, "foo_systemd_deployment_destination")
         formation = {key: locator[key] for key in
@@ -244,8 +270,7 @@ def bind_foo_systemd_active_deployment(*, destination, observe_process=None, obs
                     "release_sha256": formation["release_sha256"], "source_commit": formation["source_commit"],
                     "invocation_id": selected.invocation, "argv_sha256": pinned_sha(receipt["argv_sha256"]),
                     "entry_sha256": pinned_sha(receipt["entry_sha256"])}
-        argv = (observe_argv or process_argv)(selected.pid)
-        read_entry = observe_entry or protected_entry
+        argv = process_argv(selected.pid)
         require(protected_record(destination.selection_path) == expected
                 and str(destination.entry_path) in argv and digest(argv) == expected["argv_sha256"]
                 and read_entry() == expected["entry_sha256"]
