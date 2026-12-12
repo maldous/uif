@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/semantic-authority-e67-root-binding.yml'
       - 'docs/semantic-authority/01-semantics/qualification/lean/E67RootBinding.lean'
+      - 'docs/semantic-authority/01-semantics/qualification/lean/E67RootEvidence.lean'
   workflow_dispatch:
 permissions:
   contents: read
