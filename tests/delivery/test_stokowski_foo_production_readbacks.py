@@ -73,3 +73,39 @@ class DeploymentReadback(unittest.IsolatedAsyncioTestCase):
             identity.side_effect = [owner, replace(owner, invocation='3'*32)]
             with self.assertRaisesRegex(Hold, 'unverified'):
                 await verify(case.proof, case.deployment)
+
+
+class SystemdDeployment(unittest.TestCase):
+    def test_stale_selection_or_runtime_cannot_verify_retained_receipt(self):
+        from uif.stokowski_foo_production_readbacks import (
+            FooSelectedDestination, bind_foo_systemd_active_deployment,
+        )
+        select = Path('/selected/production.json')
+        root = Path('/records')
+        destination = FooSelectedDestination('owner/repo', 'foo.service', select, root, Path('/selected/entry.py'))
+        identity = ControlProcessIdentity(42, '1'*32)
+        formation = {'installation_sha256': '2'*64, 'repository': 'owner/repo',
+                     'issue_id': 'de38ef49-343d-471a-859a-742e1e4fe899', 'scope_sha256': '3'*64,
+                     'source_commit': '4'*40, 'release_sha256': '5'*64, 'candidate': '6'*40, 'run': 2}
+        argv = ['/usr/bin/python3', '/selected/entry.py']
+        receipt = dict(schema='uif.foo-destination-install-receipt/1', formation=formation,
+                       destination_unit='foo.service', invocation_id=identity.invocation,
+                       argv_sha256=digest(argv), entry_sha256='8'*64)
+        records = {select: dict(schema='uif.foo-live-destination-selection/1', unit='foo.service',
+            repository='owner/repo', installation_sha256='2'*64, release_sha256='5'*64,
+            source_commit='4'*40, invocation_id=identity.invocation, argv_sha256=digest(argv), entry_sha256='8'*64),
+            root/('install-'+digest(formation)+'.json'):receipt}
+        process = Mock(return_value=identity)
+        running = Mock(return_value=argv)
+        read = bind_foo_systemd_active_deployment(destination=destination, observe_process=process,
+                                                observe_argv=running, observe_entry=lambda: '8'*64)
+        with patch('uif.stokowski_foo_production_readbacks.protected_record',
+                   side_effect=lambda path: records[path]):
+            self.assertEqual(read(formation), FooDeploymentReadback('2'*64,'5'*64,'4'*40,digest(receipt)))
+            running.return_value = ['/usr/bin/python3', '/old/entry.py']
+            with self.assertRaisesRegex(Hold, 'not_selected'):
+                read(formation)
+            running.return_value = argv
+            process.return_value = replace(identity, invocation='7'*32)
+            with self.assertRaisesRegex(Hold, 'invocation'):
+                read(formation)

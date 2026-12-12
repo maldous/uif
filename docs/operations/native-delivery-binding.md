@@ -448,3 +448,11 @@ destination supplies `bind_foo_deployment_readback_owner` with its real
 active-release observation. Scope the observation to the exact repository,
 candidate, run and deployed revision. A protected receipt file alone does not
 prove a live deployment; no effect or probe can be launched by this socket.
+
+For a Foo systemd destination, the enrolled deployment owner can use
+`bind_foo_systemd_active_deployment` as the socket's observation backend. It
+checks the same-formation install receipt against the protected selected
+release, active systemd invocation and actual process arguments before and
+after readback. Those records come from the real destination installation;
+never translate a Git merge or an incumbent startup receipt into a new
+deployment receipt. A destination that cannot supply them remains unverified.

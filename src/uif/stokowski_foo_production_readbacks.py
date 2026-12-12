@@ -168,3 +168,91 @@ def bind_foo_deployment_readback_owner(*, native_uid, observe_native, owner_invo
                      "verified_receipt_sha256": pinned_sha(active.verification_sha256), "active": True})
 
     return receive
+
+
+@dataclass(frozen=True)
+class FooSelectedDestination:
+    """One operator-enrolled production destination and its protected selection."""
+    repository: str
+    unit: str
+    selection_path: Path
+    receipt_root: Path
+    entry_path: Path
+
+
+def bind_foo_systemd_active_deployment(*, destination, observe_process=None, observe_argv=None,
+                                       observe_entry=None):
+    """Check the exact retained install receipt against Foo's current process.
+
+    This is a destination backend, not a synthetic receipt issuer. Only the
+    deployment owner can retain the selected release and its receipt. A merge,
+    a selector change alone, or selecting an already-running old PID fails.
+    """
+    from hashlib import sha256
+    import os
+    import stat
+    from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+
+    require(type(destination) is FooSelectedDestination and type(destination.repository) is str
+            and re.fullmatch(r"[\w.-]+/[\w.-]+", destination.repository)
+            and all(isinstance(p, Path) and p.is_absolute() and p != Path("/")
+                    and ".." not in p.parts for p in (destination.selection_path, destination.receipt_root, destination.entry_path))
+            and destination.selection_path.parent != destination.receipt_root
+            and not destination.selection_path.is_relative_to(destination.receipt_root),
+            "foo_systemd_deployment_binding")
+    process = observe_process or bind_control_systemd_identity(destination.unit)
+
+    def process_argv(pid):
+        with Path(f"/proc/{pid}/cmdline").open("rb") as stream:
+            raw = stream.read(32769)
+        require(0 < len(raw) <= 32768 and raw.endswith(b"\0"), "foo_systemd_deployment_argv")
+        return raw[:-1].decode("utf-8").split("\0")
+
+    def protected_entry():
+        path = destination.entry_path
+        for parent in path.parents:
+            info = parent.lstat()
+            require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
+                    "foo_systemd_deployment_entry_directory")
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                    and not info.st_mode & 0o022 and 0 < info.st_size <= 4194304,
+                    "foo_systemd_deployment_entry")
+            data = stream.read(4194305)
+        require(0 < len(data) <= 4194304, "foo_systemd_deployment_entry")
+        return sha256(data).hexdigest()
+
+    def read(locator):
+        require(locator["repository"] == destination.repository, "foo_systemd_deployment_destination")
+        formation = {key: locator[key] for key in
+            ("installation_sha256", "repository", "issue_id", "scope_sha256", "source_commit",
+             "release_sha256", "candidate", "run")}
+        receipt_path = destination.receipt_root / ("install-" + digest(formation) + ".json")
+        receipt = protected_record(receipt_path)
+        require(type(receipt) is dict and set(receipt) == {"schema", "formation", "destination_unit",
+                "invocation_id", "argv_sha256", "entry_sha256"}
+                and (receipt["schema"], receipt["formation"], receipt["destination_unit"]) ==
+                ("uif.foo-destination-install-receipt/1", formation, destination.unit),
+                "foo_systemd_deployment_install_receipt")
+        selected = process()
+        require(type(selected) is ControlProcessIdentity and selected.invocation == receipt["invocation_id"],
+                "foo_systemd_deployment_invocation")
+        expected = {"schema": "uif.foo-live-destination-selection/1", "unit": destination.unit,
+                    "repository": destination.repository, "installation_sha256": formation["installation_sha256"],
+                    "release_sha256": formation["release_sha256"], "source_commit": formation["source_commit"],
+                    "invocation_id": selected.invocation, "argv_sha256": pinned_sha(receipt["argv_sha256"]),
+                    "entry_sha256": pinned_sha(receipt["entry_sha256"])}
+        argv = (observe_argv or process_argv)(selected.pid)
+        read_entry = observe_entry or protected_entry
+        require(protected_record(destination.selection_path) == expected
+                and str(destination.entry_path) in argv and digest(argv) == expected["argv_sha256"]
+                and read_entry() == expected["entry_sha256"]
+                and process() == selected and protected_record(destination.selection_path) == expected
+                and protected_record(receipt_path) == receipt and read_entry() == expected["entry_sha256"],
+                "foo_systemd_deployment_not_selected")
+        return FooDeploymentReadback(formation["installation_sha256"], formation["release_sha256"],
+                                     formation["source_commit"], digest(receipt))
+
+    return read
