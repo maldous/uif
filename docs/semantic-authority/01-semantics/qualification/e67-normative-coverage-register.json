@@ -199,9 +199,11 @@
       "code": "lookup",
       "signature": "TypedReference, explicit Baseline, Instant",
       "result": "ValueSort.reference (exact target reference)",
-      "scopedRelatedModules": [],
+      "scopedRelatedModules": [
+        "E67ReferenceDenotation"
+      ],
       "fullDenotation": "OPEN",
-      "remaining": "Exact/logical reference resolution against pinned baseline, partition and time."
+      "remaining": "Scoped internal exact/historical and logical-at-baseline selection with exact independent population; external reference verification, full reference contracts, identity/manifest authentication and complete typed AST correspondence remain open."
     },
     {
       "code": "supports",
@@ -229,9 +231,11 @@
       "code": "hasCapability",
       "signature": "typed subject, exact Capability",
       "result": "Boolean",
-      "scopedRelatedModules": [],
+      "scopedRelatedModules": [
+        "E67CapabilityDenotation"
+      ],
       "fullDenotation": "OPEN",
-      "remaining": "Complete typed capability relation, no permission from scope/absence."
+      "remaining": "Scoped complete interpreted capability relation membership; exact catalogue subject/capability/context projection, full condition denotation and population authentication remain open. Capability is not permission."
     },
     {
       "code": "isApplicable",
@@ -365,9 +369,11 @@
       "code": "makeProposition",
       "signature": "Expression.predicate exact Predicate; ordered known argument operands; qualifierTerms",
       "result": "ValueSort.proposition",
-      "scopedRelatedModules": [],
+      "scopedRelatedModules": [
+        "E67PropositionDenotation"
+      ],
       "fullDenotation": "OPEN",
-      "remaining": "Canonical exact predicate, typed ordered arguments and qualifier occurrence semantics."
+      "remaining": "Scoped exact predicate argument and qualifier population construction, with lawful semantic payload identity premise; canonical key equality across full catalogue sorts, qualifier applicability and exact AST decode remain open."
     }
   ],
   "requirements": [
@@ -1114,5 +1120,17 @@
     "exactArithmeticZ3": 48949477808,
     "affineArithmeticLean": 48949802913,
     "affineArithmeticZ3": 48949877288
+  },
+  "remainingOperatorEvidence": {
+    "referenceLean": 48950464157,
+    "capabilityLean": 48950614421,
+    "propositionLean": 48950471215,
+    "boundedReplay": 48950933445
+  },
+  "determinationOutcomeEvidence": {
+    "lean": 48950754479,
+    "sharedWitnessLean": 48951161015,
+    "boundedReplay": 48951254370,
+    "scope": "Scoped field-derived outcome and finite representation, explicit qualification predicate remains an input."
   }
 }
