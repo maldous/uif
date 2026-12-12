@@ -1,0 +1,52 @@
+name: E67 scoped solver independent replay
+on:
+  push:
+    branches: ['feature/semantic-authority']
+    paths:
+      - '.github/workflows/semantic-authority-e67-solver-replay.yml'
+      - 'docs/semantic-authority/01-semantics/qualification/z3/e67/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            docs/semantic-authority/01-semantics/specification
+            docs/semantic-authority/01-semantics/qualification/z3/e67
+      - name: Install pinned solver and independently replay
+        working-directory: docs/semantic-authority/01-semantics/qualification/z3/e67
+        run: |
+          set -euo pipefail
+          test "$(git hash-object ../../../specification/rc4.2-proposed-catalogue.json)" = 5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0
+          test "$(git hash-object check_integrated_correspondence.py)" = d9a8c5daaf9dd17d55b6c2ecf3fbb1f49cc4b45d
+          test "$(git hash-object integrated-correspondence-results.json)" = a794736499699c574e0841835ade17f68d47c23e
+          python3 -m venv "$RUNNER_TEMP/z3env"
+          "$RUNNER_TEMP/z3env/bin/pip" install --disable-pip-version-check 'z3-solver==4.13.3.0'
+          LIB=$("$RUNNER_TEMP/z3env/bin/python" -c 'import z3,pathlib; print(pathlib.Path(z3.__file__).parent/"lib")')
+          # Bind the installed pinned shared library explicitly, not the OS default.
+          "$RUNNER_TEMP/z3env/bin/python" - "$LIB/libz3.so" "$RUNNER_TEMP/e67-replay.json" <<'PY'
+          import ctypes.util,runpy,sys,contextlib
+          path,out=sys.argv[1:]
+          original=ctypes.util.find_library
+          ctypes.util.find_library=lambda name: path if name=='z3' else original(name)
+          with open(out,'w') as f,contextlib.redirect_stdout(f):
+              runpy.run_path('check_integrated_correspondence.py',run_name='__main__')
+          PY
+          python3 - "$RUNNER_TEMP/e67-replay.json" <<'PY'
+          import json,sys
+          a=json.load(open('integrated-correspondence-results.json'))
+          b=json.load(open(sys.argv[1]))
+          assert b['z3']=='4.13.3.0',b['z3']
+          def statuses(x):
+              return [(r['name'],r['expected'],r['actual']) for r in x['results']]
+          assert statuses(a)==statuses(b)
+          assert len(b['results'])==21
+          assert all(r['actual']==r['expected'] for r in b['results'])
+          print('E67_SOLVER_REPLAY PASS 21',b['z3'])
+          PY
