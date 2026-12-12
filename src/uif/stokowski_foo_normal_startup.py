@@ -145,6 +145,24 @@ class FooNormalLauncherHooks:
         self._startup = selected
         return selected.delivery_ports
 
+    def verify_startup_hooks(self, composition):
+        """Read the assembled normal publication/refill binding without effects."""
+        from .stokowski_foo_refill import FooReleaseRefill
+        from .stokowski_foo_publication_settlement import FooPublicationOnlyPorts
+        require(self._startup is not None and composition is self._original[0],
+                "foo_normal_launcher_delivery_unmounted")
+        ports = self._startup.delivery_ports
+        require(type(ports.publisher) is FooGitPublisher
+                and callable(ports.publisher.transfer_custody)
+                and bool(ports.reviewers or ports.reviewer_sources)
+                and type(ports.publication_only) is FooPublicationOnlyPorts
+                and ports.publication_only.composition is composition
+                and all(callable(fn) for fn in (ports.publication_only.observe_completion,
+                    ports.publication_only.attest_completion, ports.publication_only.notify_release))
+                and type(ports.refill) is FooReleaseRefill
+                and ports.refill.publication_completion is True,
+                "foo_normal_launcher_delivery_binding")
+
     def get_inputs(self, *, assembly, stop, composition):
         require(self._startup is not None and composition is self._original[0],
                 "foo_normal_launcher_site_original")

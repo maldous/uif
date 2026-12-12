@@ -64,10 +64,14 @@ class Startup(unittest.TestCase):
         with self.assertRaisesRegex(Hold, 'original'):
             hooks.build_foo_delivery_ports(**startup_args, release=release)
         self.assertIs(hooks.build_author_ports(**startup_args), ports)
+        with self.assertRaisesRegex(Hold, 'delivery_unmounted'):
+            hooks.verify_startup_hooks(compose)
         with self.assertRaisesRegex(Hold, 'original'):
             hooks.build_foo_delivery_ports(**(startup_args | {'composition': object()}), release=release)
         self.assertIs(hooks.build_foo_delivery_ports(**startup_args, release=release), delivery)
         self.assertIs(build_delivery.call_args.kwargs['author'], author)
+        with self.assertRaisesRegex(Hold, 'delivery_binding'):
+            hooks.verify_startup_hooks(compose)
         assembly, stop = object(), object()
         self.assertEqual(hooks.get_inputs(assembly=assembly,stop=stop,composition=compose),
                          {'normal_workspace': True})

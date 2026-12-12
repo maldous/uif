@@ -182,6 +182,9 @@ def _rebind_adapter(text, relative, prior, successor):
         text = once(text, anchor, f'("{name}", {successor!r})')
         if name == 'launcher':
             text = once(text, f'!= "{prior}"):', f'!= "{successor}"):')
+    if relative == 'stokowski_foo_author_runtime.py' and prior in text:
+        anchor = f'if _CHash.sha256(_CRaw(_bridge_path, 131072)).hexdigest() != {prior!r}:'
+        text = once(text, anchor, anchor.replace(prior, successor))
     # Refuse a remaining known preimage rather than silently bypass its assertion.
     if prior != successor and prior in text:
         raise ValueError('Unresolved launcher protection pin for ' + relative)
@@ -317,6 +320,39 @@ def bind_delivery_owner(site, owner):
                 replacement + anchor).encode()
 
 
+def replace_selected_delivery_mount_guard(text):
+    """Replace the known selected guard, not the underlying owner checks."""
+    name = "_require_normal_canary_mounts"
+    selected = [node for node in ast.walk(ast.parse(text)) if isinstance(node, ast.FunctionDef)
+                and node.name == name]
+    if not selected:
+        return text
+    if len(selected) != 1:
+        raise ValueError("Ambiguous selected delivery mount guard")
+    node = selected[0]
+    body = ast.get_source_segment(text, node)
+    if ('"_uif_canary_delivery_mount"' not in body or 'ProtectedNativeTerminalPort' not in body
+            or '"_roster_mounted"' not in body or 'normal_delivery_ready' not in body):
+        raise ValueError("Unknown selected delivery mount guard")
+    old = ("    " + body + "\n    " + name + "()\n"
+           '    print("UIF normal canary required Author and delivery hooks registered; provider admission still uses live observations", flush=True)')
+    new = (
+        '    from uif.stokowski_foo_normal_startup import FooNormalLauncherHooks\n'
+        '    if _author_runtime is None or getattr(_author_runtime, "_roster_mounted", False) is not True:\n'
+        '        raise ValueError("Required normal Author roster did not mount; intake is closed")\n'
+        '    for _required in ("author_admission", "bind_author_dispatch", "settle_author_dispatch",\n'
+        '                      "continue_author_dispatch", "normal_delivery_ready"):\n'
+        '        if not callable(_author_options.get(_required)):\n'
+        '            raise ValueError("Required normal Author hook is absent; intake is closed")\n'
+        '    _normal_launcher = getattr(_RemoteComposition, "_foo_configured_normal_launcher", None)\n'
+        '    if type(_normal_launcher) is not FooNormalLauncherHooks:\n'
+        '        raise ValueError("Required normal delivery owner did not mount; intake is closed")\n'
+        '    _normal_launcher.verify_startup_hooks(_RemoteComposition)\n'
+        '    print("UIF normal Author, Review, Publish and refill hooks registered", flush=True)'
+    )
+    return once(text, old, new)
+
+
 def render(launcher, selection, predecessor_site, successor_site, *, site_name,
            modules=None, stock_scope=None, policies=None, metadata_by_target=None, normal_with_assess=False,
            delivery_owner_source=None, delivery_owner_sha256=None, project_scope=None, preconfigured=False,
@@ -419,6 +455,7 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
         text = replace_selected_canary_filter(text, project=normal_intake["project"],
                                               ready_aliases=tuple(normal_intake["ready_aliases"]),
                                               selection_module_sha256=digest(modules["stokowski_foo_issue_selection.py"][1]))
+        text = replace_selected_delivery_mount_guard(text)
     output = {}
     effects = []
     stage = record['stage']

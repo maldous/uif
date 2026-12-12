@@ -187,6 +187,25 @@ class DynamicReleaseTests(unittest.TestCase):
             M.replace_selected_canary_filter(
                 launcher.replace("raise ValueError(", "log_unexpected_effect("), **options)
 
+    def test_normal_publication_replaces_the_selected_legacy_mount_guard(self):
+        source = (
+            'def launch():\n'
+            '    def _require_normal_canary_mounts():\n'
+            '        from example import ProtectedNativeTerminalPort\n'
+            '        return getattr(runtime, "_roster_mounted"), "normal_delivery_ready", "_uif_canary_delivery_mount"\n'
+            '    _require_normal_canary_mounts()\n'
+            '    print("UIF normal canary required Author and delivery hooks registered; provider admission still uses live observations", flush=True)\n'
+            '    run_core()\n'
+        )
+        output = M.replace_selected_delivery_mount_guard(source)
+        compile(output, '<normal guard>', 'exec')
+        self.assertNotIn('_uif_canary_delivery_mount', output)
+        self.assertNotIn('ProtectedNativeTerminalPort', output)
+        self.assertIn('_normal_launcher.verify_startup_hooks(_RemoteComposition)', output)
+        self.assertIn('    run_core()', output)
+        with self.assertRaisesRegex(ValueError, 'Unknown selected delivery mount guard'):
+            M.replace_selected_delivery_mount_guard(source.replace('ProtectedNativeTerminalPort', 'OtherPort'))
+
     def test_optional_pin_rebind_requires_exact_installed_module_and_preserves_owners(self):
         installed,old_module=self.optional_inputs()
         site=installed['forward/assess/ordinary_assessment_site.optional-v9.py']
