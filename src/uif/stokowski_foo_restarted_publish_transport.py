@@ -103,7 +103,21 @@ def bind_restarted_publish_client(*, installation_sha256, endpoint, installer_ui
                 "restarted_publish_wire_owner")
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             connection.settimeout(timeout)
-            connection.connect(str(endpoint.path))
+            if restore:
+                # A newly started service can have a PID before it binds its
+                # socket. Only wait on pre-connect absence, never resend bytes.
+                import time
+                end = time.monotonic() + 15
+                while True:
+                    try:
+                        connection.connect(str(endpoint.path))
+                        break
+                    except (FileNotFoundError, ConnectionRefusedError):
+                        if time.monotonic() >= end or observe_native() != selected or observe_installer() != installer:
+                            raise
+                        time.sleep(0.2)
+            else:
+                connection.connect(str(endpoint.path))
             _peer_equals(connection, endpoint.uid, selected.pid)
             connection.sendall(wire(_request(installation, expected, schema)))
             connection.shutdown(socket.SHUT_WR)

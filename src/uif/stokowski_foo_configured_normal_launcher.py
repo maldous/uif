@@ -39,7 +39,7 @@ def _recovery(profile, config):
     from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
 
     row = profile["publish_recovery"]
-    require(type(row) is dict and set(row) == {
+    require(type(row) is dict and set(row) - {"installer_socket"} == {
         "native_unit", "installer_unit", "seal_root", "seal_device", "seal_inode",
         "plan_outbox", "plan_ack_root"}, "foo_configured_recovery")
     publisher_path, pin = _reference(profile, "publisher")
@@ -59,7 +59,14 @@ def _recovery(profile, config):
                 for i, a in enumerate(roots) for b in roots[i+1:] + protected),
             "foo_configured_recovery_roots")
     fence = PublishFence(seal, config.installation_sha256, row["seal_device"], row["seal_inode"])
-    return fence, dict(restart_units=units, plan_ready_outbox=ProtectedOutbox(outbox), plan_ready_ack_root=ack)
+    ports = dict(restart_units=units, plan_ready_outbox=ProtectedOutbox(outbox), plan_ready_ack_root=ack)
+    if "installer_socket" in row:
+        endpoint = OwnerEndpoint(_path(row["installer_socket"]), 0)
+        require(endpoint.path not in {config.publisher_endpoint.path, config.control_endpoint.path,
+                config.native_workspace_endpoint.path, _path(profile["deployment_socket"])},
+                "foo_configured_recovery_socket")
+        ports["install_notice"] = endpoint, pin
+    return fence, ports
 
 
 def bind_configured_normal_launcher(*, profile_path, profile_sha256):

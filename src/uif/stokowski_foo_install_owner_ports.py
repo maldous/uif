@@ -188,7 +188,7 @@ def bind_enrolled_publish_installer(*, config, fence, installer_unit, native_uni
                                     enrollment_sha256, originals, read_current, read_canonical,
                                     prepare, verify_protected_prepared, observe_active,
                                     release_transaction, read_release_original, authorize_rollback,
-                                    rollback, clock, quiesce=False):
+                                    rollback, clock, quiesce=False, bind_started_restore=None):
     """Bind the enrolled effect owner to the Native startup's two IPC routes.
 
     The selected owner supplies the existing release transaction and its
@@ -240,6 +240,9 @@ def bind_enrolled_publish_installer(*, config, fence, installer_unit, native_uni
     rehydrate = bind_bounded_started_native_readback(originals=originals,
         verify_restarted_publish=lambda expected: restore(expected) is True and observe(expected) is True,
         **readers)
+    if bind_started_restore is not None:
+        require(quiesce and callable(bind_started_restore), "foo_publish_started_binding")
+        bind_started_restore(rehydrate)
     ports = InstallerPorts(originals=originals, observe_owner=owner, read_canonical=read_canonical,
         read_current=read_current, prepare=prepare, verify_protected_prepared=verify_protected_prepared,
         observe_active=observe_active, activate=activation.activate, rehydrate=rehydrate,

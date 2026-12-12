@@ -4,6 +4,7 @@ Enrollment supplies reviewed input pins and independent current-claim/fence
 readers. No enrollment, seal, claim, rollback or service action is issued here
 apart from the helper's single apply. Use under the installer originals lock.
 """
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
@@ -62,6 +63,7 @@ class FooReleaseOwner:
         self.verify_prepared = verify_prepared
         self.verify_sealed_claim = verify_sealed_claim
         self.observe_active = observe_active
+        self._restore_started = None
 
     def _helper(self):
         # Bootstrap custody checks use the existing protected reader, then execute
@@ -170,6 +172,44 @@ class FooReleaseOwner:
         return {'schema': 'uif.foo-release-activation-original/1', 'intent': asdict(intent),
                 'selection_original_sha256': p.selection_sha256, 'selected': asdict(selected)}
 
+    def bind_started_restore(self, restore):
+        require(self._restore_started is None and callable(restore), 'foo_release_started_binding')
+        self._restore_started = restore
+
+    def _restore_during_start(self, intent, helper, operation, baseline, rows, child):
+        # The helper requires the *same* settling roster before writing terminal.
+        # Keep the originals lock on this thread. Only the single helper command
+        # runs in the worker. Never treat started as a successful installation.
+        while not wait([child], timeout=0.25).done:
+            try:
+                phases = self._phases(helper, operation)
+            except json.JSONDecodeError:
+                continue  # The helper may still be writing the phase file.
+            if phases['terminal'] is not None:
+                return
+            if phases['started'] is None:
+                continue
+            i, p = self.inputs, intent.prepared
+            process = phases['started']['process']
+            require(phases['intent'] == {'manifest_sha256': i.manifest_sha256,
+                    'baseline_sha256': i.baseline_sha256, 'action': 'apply',
+                    'predecessor': {'MainPID': str(p.prior.process.pid),
+                                    'InvocationID': p.prior.process.invocation},
+                    'holds': baseline['holds']}
+                    and phases['stopped']['process']['MainPID'] == '0'
+                    and phases['files'] == {'manifest_sha256': i.manifest_sha256}
+                    and helper.process() == process
+                    and process['InvocationID'] != p.prior.process.invocation
+                    and self._binding(intent)[1] == operation, 'foo_release_started_binding')
+            helper.selected_postimages(rows, 'apply')
+            helper.protected_sources(rows, 'apply')
+            selected = Active(ControlProcessIdentity(int(process['MainPID']), process['InvocationID']),
+                p.source_commit, p.release_sha256, p.selection_sha256, p.argv_sha256, p.entry_sha256)
+            require(self.observe_active() == selected and self.verify_sealed_claim(intent) is True
+                    and helper.process() == process, 'foo_release_started_process')
+            self._restore_started(intent, selected)
+            return
+
     def release_transaction(self, intent):
         binding, operation = self._binding(intent)
         name = 'release-' + intent.locator.operation + '.json'
@@ -191,10 +231,15 @@ class FooReleaseOwner:
         self.originals._write(intent.locator, name, binding)
         i = self.inputs
         try:
-            subprocess.run(['/usr/bin/python3', '-I', str(i.helper), '--bundle', str(i.bundle),
+            command = ['/usr/bin/python3', '-I', str(i.helper), '--bundle', str(i.bundle),
                 '--manifest-sha256', i.manifest_sha256, '--baseline', str(i.baseline),
                 '--baseline-sha256', i.baseline_sha256, '--operation-id', operation,
-                '--action', 'apply'], check=True, capture_output=True, timeout=360)
+                '--action', 'apply']
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                child = pool.submit(subprocess.run, command, check=True, capture_output=True, timeout=360)
+                if self._restore_started is not None:
+                    self._restore_during_start(intent, helper, operation, baseline, rows, child)
+                child.result()
         except Exception as exc:
             raise OutcomeUnknown('release reply uncertain; reconcile original without replay') from exc
         if self.read_release_original(intent) is None:
@@ -213,5 +258,6 @@ def bind_dynamic_publish_installer(*, inputs, verify_release_inputs, originals, 
             read_current=read_current, read_frozen_current=fence.frozen))
     return bind_enrolled_publish_installer(originals=originals, fence=fence, quiesce=True,
         read_current=read_current, observe_active=observe_active,
+        bind_started_restore=release.bind_started_restore,
         release_transaction=release.release_transaction,
         read_release_original=release.read_release_original, **installer)

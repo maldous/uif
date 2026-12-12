@@ -96,7 +96,7 @@ class ProbeOwner(unittest.TestCase):
         self.abort_final = True
         with self.assertRaisesRegex(OSError,'injected crash'):
             self.publish(self.loc)
-        self.assertEqual(self.events,['journal','health'])
+        self.assertEqual(self.events,['journal','journal','health'])
         self.assertEqual(self.health_check.call_count,1)
         self.assertEqual(self.f.health.call_count,1)
         self.assertEqual(list(self.receipt.iterdir()), [])
@@ -111,7 +111,7 @@ class ProbeOwner(unittest.TestCase):
         backing = decode((self.health/first['health_leaf']).read_bytes())
         self.assertEqual(backing['owner'],asdict(old_owner))
         self.assertEqual(result['probe']['receipt_sha256'],digest(backing))
-        self.assertEqual(self.events,['journal','health','out'])
+        self.assertEqual(self.events,['journal','journal','health','out'])
         self.assertEqual(self.health_check.call_count,1)
         self.assertEqual(self.f.health.call_count,1)
 
@@ -142,7 +142,7 @@ class ProbeOwner(unittest.TestCase):
         with self.assertRaisesRegex(Hold,'ordinary_provisioning_original_changed'):
             self.publish(self.loc)
         self.assertEqual(leaf.read_bytes(),b'{}')
-        pending = next(self.journal.iterdir())
+        pending = next(self.journal.glob("pending-*.json"))
         value = decode(pending.read_bytes())
         value['locator']['continuation_sha256'] = 'e'*64
         pending.write_bytes(wire(value))

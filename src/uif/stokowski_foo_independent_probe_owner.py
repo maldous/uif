@@ -148,6 +148,14 @@ def bind_foo_protected_probe_owner(*, owner_unit, probe_enrollment_sha256, publi
             fcntl.flock(fd, fcntl.LOCK_EX)
             pending = _read_record_at(fd, name, 0)
             if pending is None:
+                # A lost reply before the pending package exists cannot
+                # distinguish an interrupted measurement from an unused slot.
+                reservation = "measurement-" + locator.operation + ".json"
+                request = wire({"schema": "uif.foo-probe-measurement-intent/1",
+                    "locator": asdict(locator), "enrollment_sha256": enrollment,
+                    "publisher_enrollment_sha256": publisher})
+                require(_publish_at(fd, reservation, request, 0) is True,
+                        "foo_probe_owner_measurement_uncertain")
                 output = prepare(proof, locator.operation)
                 author, row, health = _exact_output(locator, proof, output, enrollment)
                 require(author == owner and this_owner() == owner and same_source(),

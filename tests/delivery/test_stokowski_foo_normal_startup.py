@@ -158,7 +158,12 @@ class Startup(unittest.TestCase):
             self.assertEqual(options["restart_units"], ("native.service","installer.service"))
             self.assertEqual(options["plan_ready_outbox"].root, Path("/outbox"))
             self.assertEqual(options["plan_ready_ack_root"], Path("/ack"))
-            for change in (dict(native_unit="other.service"), dict(installer_unit="verify.service"),
+            self.assertNotIn("install_notice", options)
+            profile["deployment_socket"] = "/run/deploy.sock"
+            recovery["installer_socket"] = "/run/installer.sock"
+            self.assertEqual(_recovery(profile, config)[1]["install_notice"],
+                (OwnerEndpoint(Path("/run/installer.sock"), 0), digest(publisher)))
+            for change in (dict(installer_socket="/run/deploy.sock"), dict(native_unit="other.service"), dict(installer_unit="verify.service"),
                            dict(plan_outbox="/seal"),dict(seal_root="/example/work")):
                 with self.assertRaises(Hold):
                     _recovery(dict(profile,publish_recovery=recovery | change), config)

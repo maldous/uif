@@ -149,3 +149,43 @@ class ReleaseOwnerTests(TestCase):
             self.assertIs(owner, kwargs['read_release_original'].__self__)
             self.assertIs(owner.originals, self.store)
             self.assertIs(owner.observe_active, kwargs['observe_active'])
+
+    def test_restore_before_helper_terminal_keeps_same_install_original(self):
+        from threading import Event
+        restored = Event()
+        with self.store.lock(self.intent.locator):
+            self.complete()
+            terminal = self.phases.pop('terminal')
+            self.phases['terminal'] = None
+            # While inside the existing helper startup wait the original is
+            # incomplete. Only the authenticated restore may run at this point.
+            def restore(intent, active):
+                self.assertEqual((intent, active), (self.intent, self.selected))
+                with self.assertRaises(OutcomeUnknown):
+                    self.owner.read_release_original(intent)
+                restored.set()
+            self.owner.bind_started_restore(restore)
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                child = pool.submit(restored.wait, 2)
+                self.owner._restore_during_start(self.intent, self.helper, terminal['operation_id'],
+                                                 self.baseline, [], child)
+                self.assertTrue(child.result())
+            self.phases['terminal'] = terminal
+            self.assertEqual(self.owner.read_release_original(self.intent)['selected'], asdict(self.selected))
+            self.owner.release_transaction(self.intent)
+        self.run.assert_not_called()
+
+    def test_changed_started_invocation_never_restores(self):
+        from concurrent.futures import Future
+        restore = Mock()
+        self.owner.bind_started_restore(restore)
+        with self.store.lock(self.intent.locator):
+            self.complete()
+            terminal = self.phases.pop('terminal')
+            self.phases['terminal'] = None
+            self.helper.process.return_value = {'MainPID': '33', 'InvocationID': 'a'*32}
+            with self.assertRaises(Hold):
+                self.owner._restore_during_start(self.intent, self.helper, terminal['operation_id'],
+                                                 self.baseline, [], Future())
+        restore.assert_not_called()
