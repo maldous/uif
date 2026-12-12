@@ -64,3 +64,6 @@ name = "E67TemporalLineage"
 
 [[lean_lib]]
 name = "E67RevocationFold"
+
+[[lean_lib]]
+name = "E67PolicyPopulation"
