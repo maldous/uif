@@ -154,7 +154,7 @@ class CoordinatedPublication(IsolatedAsyncioTestCase):
                 read_retained=AsyncMock(side_effect=journal.read_original)),
             observe_refresh=AsyncMock(side_effect=retained.get), refresh_source=refresh,
             select_standing_source=AsyncMock(side_effect=lambda _: selected),
-            can_refill=lambda: not paused, request_refill=lambda: wakes.append(pin))
+            can_refill=lambda: not paused, request_refill=lambda: wakes.append(pin) or True)
         self.assertFalse(await receive(pin))
         self.assertFalse(refreshes)
         paused = False

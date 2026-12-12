@@ -151,7 +151,32 @@ class ProductionPreparationTests(TestCase):
         return producer.produce_foo_install_preparation(profile_path=self.production_profile,
                                                         profile_sha256=digest(self.row))
 
+    def test_canonical_sibling_round_trip(self):
+        profile = self.row['profile']
+        sibling = self.publication_path.with_name('canonical-' + self.operation + '.json')
+        self.records[sibling] = self.records.pop(Path(profile['canonical_path']))
+        profile['canonical_path'] = str(sibling)
+        self._round_trip()
+
+    def test_denies_wrong_sibling_and_other_overlapping_inputs(self):
+        profile = self.row['profile']
+        root = self.publication_path.parent
+        leaf = 'canonical-' + self.operation + '.json'
+        other = 'a' * 32 if self.operation != 'a' * 32 else 'b' * 32
+        for path in (self.publication_path, root / 'canonical-other.json', root / 'other' / leaf,
+                     root / ('canonical-' + other + '.json'), root):
+            with self.subTest(path=path), self.assertRaisesRegex(Hold, 'foo_install_site_separation'):
+                profile['canonical_path'] = str(path)
+                self.produce()
+        profile['canonical_path'] = str(root / leaf)
+        self.row['build_path'] = str(root / 'build.json')
+        with self.assertRaisesRegex(Hold, 'foo_install_site_separation'):
+            self.produce()
+
     def test_only_provisions_through_real_reviewed_preparation_consumer(self):
+        self._round_trip()
+
+    def _round_trip(self):
         files = self.produce()
         self.assertEqual(files, self.produce())
         review = decode(files['review-proposal.json'], limit=65536)

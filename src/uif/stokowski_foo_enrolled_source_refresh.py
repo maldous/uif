@@ -102,5 +102,6 @@ def bind_foo_enrolled_source_refresh(*, project, authority, source_root, source_
         project=project, repository=authority.repository, journal_root=refresh_journal,
         read_approved_source=read_approved_async, publish=publish_async,
         read_publication_original=observe_async, select_standing_source=select_async,
+        resume_local_publication=publish_async,
     )
     return refresh, observe, select_async

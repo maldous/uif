@@ -27,6 +27,7 @@ from uif.stokowski_foo_admission_publication_transport import ControlProcessIden
 from uif.stokowski_foo_install_preparation import PreparationPins
 from uif.stokowski_foo_install_site import _path, _separate
 from uif.stokowski_foo_normal_install_handoff import Active, _canonical
+from uif.stokowski_foo_release_preparation_owner import _preparation_paths
 from uif.stokowski_normal_delivery_transport import parse_continuation
 from uif.stokowski_normal_terminal_completion import continuation_fingerprint
 
@@ -109,8 +110,9 @@ def render(request, artifacts):
         for key, value in row.items():
             if key.endswith('_sha256'):
                 pinned_sha(value)
-    _separate([_path(profile[k]) for k in ('preparation_root', 'install_root', 'input_root',
-                'canonical_path')] + [_path(inputs[k]) for k in ('helper', 'bundle', 'baseline')]
+    _preparation_paths(_path(profile['input_root']), _path(profile['canonical_path']),
+              request['operation'], [_path(profile[k]) for k in ('preparation_root', 'install_root')]
+              + [_path(inputs[k]) for k in ('helper', 'bundle', 'baseline')]
               + [_path(v) for k, v in pins.items() if k.endswith('_path')]
               + [_path(destination[k]) for k in ('selection_path', 'receipt_root', 'entry_path')])
 

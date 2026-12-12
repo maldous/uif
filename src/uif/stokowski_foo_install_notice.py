@@ -146,22 +146,46 @@ def bind_install_notice_receiver(*, input_root, publisher_enrollment_sha256, nat
         notice = _parse(raw)
         original = await read_owner_original(notice.current)
         proof = _exact(notice, original)
-        # Reobserve owner evidence before committing; never wait for install/drain.
-        require(await read_owner_original(notice.current) == original
-                and authenticate() == identities, 'foo_install_notice_changed')
+        canonical = wire(original[2])
+        continuation = continuation_document(proof)
         payload = wire({'schema': 'uif.foo-protected-publish-probe-input/1',
             'publisher_enrollment_sha256': publisher, **asdict(notice.locator),
-            'continuation': continuation_document(proof)})
-        leaf = 'publish-' + notice.locator.operation + '.json'
-        # This original contains the Control grant and workspace. Publish
-        # privately, using the same custody as the install intent.
-        require(len(payload) <= LIMIT, 'foo_install_notice_size')
+            'continuation': continuation})
+        operation = notice.locator.operation
+        publish_leaf = f'publish-{operation}.json'
+        records = ((f'canonical-{operation}.json', canonical), (publish_leaf, payload))
+        require(all(len(body) <= LIMIT for _, body in records), 'foo_install_notice_size')
+        # Reobserve owner evidence before committing; never wait for install/drain.
+        current = await read_owner_original(notice.current)
+        require(current == original and wire(current[2]) == canonical
+                and continuation_document(current[0]) == continuation and authenticate() == identities,
+                'foo_install_notice_changed')
+
         with _handoff_directory(input_root) as fd:
-            try:
-                _publish_private_original(fd, leaf, payload, prefix='.publish-input-')
-            except FileExistsError:
-                pass
-            require(_retained_handoff_bytes(fd, leaf, LIMIT) == payload,
+            missing = []
+            for name, body in records:
+                try:
+                    retained = _retained_handoff_bytes(fd, name, LIMIT)
+                except FileNotFoundError:
+                    missing.append((name, body))
+                else:
+                    require(retained == body, 'foo_install_notice_original_changed')
+
+            # The discovery leaf is committed last. A crash can leave a
+            # canonical original alone, which a same-notice retry can finish.
+            # A legacy discovery leaf can also acquire its missing sidecar
+            # after the same authenticated owner read and exact byte comparison.
+            for name, body in missing:
+                if name == publish_leaf:
+                    # Also persist a canonical leaf found after a lost fsync.
+                    os.fsync(fd)
+                try:
+                    _publish_private_original(fd, name, body, prefix='.publish-input-')
+                except FileExistsError:
+                    pass
+                require(_retained_handoff_bytes(fd, name, LIMIT) == body,
+                        'foo_install_notice_original_changed')
+            require(all(_retained_handoff_bytes(fd, name, LIMIT) == body for name, body in records),
                     'foo_install_notice_original_changed')
             os.fsync(fd)
         require(authenticate() == identities, 'foo_install_notice_changed')

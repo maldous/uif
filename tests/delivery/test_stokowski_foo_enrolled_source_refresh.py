@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase, skipUnless
+from unittest.mock import patch
 
 from uif.effect_authority import SourcePin
 from uif.handoff_store import Hold, digest, wire
@@ -99,3 +100,20 @@ class EnrolledSourceRefreshTest(IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Hold, "remote_changed"):
             await self.bind()[0](self.witness)
         self.assertEqual(self.pointer.read_bytes(), before)
+
+    async def test_restart_completes_exact_refresh_after_failure_before_replace(self):
+        second = self.next_source("second")
+        self.approve(second)
+        before = self.pointer.read_bytes()
+        with patch("uif.stokowski_foo_standing_source_publish.os.replace",
+                   side_effect=OSError("crash before pointer replacement")):
+            with self.assertRaises(OSError):
+                await self.bind()[0](self.witness)
+        self.assertEqual(self.pointer.read_bytes(), before)
+        refresh, observe, _ = self.bind()
+        self.assertIsNone(await observe(self.witness.operation))
+        receipt = await refresh(self.witness)
+        self.assertEqual(receipt.source, second)
+        pointer_inode = self.pointer.stat().st_ino
+        self.assertEqual(await refresh(self.witness), receipt)
+        self.assertEqual(self.pointer.stat().st_ino, pointer_inode)

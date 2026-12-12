@@ -27,10 +27,11 @@ class FooSourceRefreshTest(IsolatedAsyncioTestCase):
         self.read = AsyncMock(return_value=None)
         self.publish = AsyncMock()
 
-    def bind(self):
+    def bind(self, *, resume=None):
         return bind_foo_source_refresh_owner(project="UIF", repository="maldous/uif",
             journal_root=self.root, read_approved_source=self.approved, publish=self.publish,
-            read_publication_original=self.read, select_standing_source=self.select)
+            read_publication_original=self.read, select_standing_source=self.select,
+            resume_local_publication=resume)
 
     async def test_restart_after_lost_reply_reads_same_original_instead_of_publishing_again(self):
         async def lost(expected, approved):
@@ -65,6 +66,33 @@ class FooSourceRefreshTest(IsolatedAsyncioTestCase):
         self.select.return_value = replace(self.current, current_develop="7"*40)
         with self.assertRaisesRegex(Hold, "current_changed"):
             await observe(self.witness.operation)
+
+    async def test_restart_resumes_only_the_pinned_local_source(self):
+        self.publish.side_effect = OSError("crash before local publication")
+        refresh, _ = self.bind()
+        with self.assertRaises(OSError):
+            await refresh(self.witness)
+        expected = self.publish.await_args.args[0]
+
+        async def complete(intent, approved):
+            self.assertEqual(intent, expected)
+            self.assertEqual(approved, self.current)
+            self.read.return_value = intent
+
+        resume = AsyncMock(side_effect=complete)
+        refresh, observe = self.bind(resume=resume)
+        changed = replace(self.current.source, head="8"*40, base="8"*40)
+        self.approved.return_value = replace(self.current, source=changed, current_develop=changed.base)
+        with self.assertRaisesRegex(Hold, "approval_changed"):
+            await refresh(self.witness)
+        resume.assert_not_awaited()
+
+        self.approved.return_value = self.current
+        self.assertEqual(await refresh(self.witness), expected)
+        self.assertEqual(await observe(self.witness.operation), expected)
+        self.assertEqual(await refresh(self.witness), expected)
+        resume.assert_awaited_once_with(expected, self.current)
+        self.publish.assert_awaited_once()
 
     async def test_stale_source_does_not_reserve_any_effect(self):
         refresh, _ = self.bind()

@@ -1,6 +1,7 @@
 """Independent protected preparation producer; never approves or installs a release."""
 from dataclasses import asdict
 import os
+import re
 from pathlib import Path
 
 from .effect_authority import pinned_sha
@@ -19,6 +20,20 @@ from .stokowski_foo_install_site import _path, _separate
 from .stokowski_foo_normal_install_handoff import DeploymentOwnerIdentity, Locator, _canonical
 from .stokowski_foo_production_readbacks import FooSelectedDestination
 from .stokowski_foo_release_owner import ReleaseInputs
+
+
+def _preparation_paths(input_root, canonical, operation, others):
+    """Permit the install receiver's exact sibling of publish-<operation>.json.
+
+    Existing independently supplied canonical exports remain separate. No
+    other profile input may share the protected publication directory.
+    """
+    require(type(operation) is str and re.fullmatch('[0-9a-f]{32}', operation),
+            'foo_preparation_owner_operation')
+    paths = [input_root, *others]
+    if canonical != input_root / ('canonical-' + operation + '.json'):
+        paths.append(canonical)
+    _separate(paths)
 
 
 def _fields(cls, fields):
@@ -61,11 +76,12 @@ def prepare_foo_install_original(*, profile_path, profile_sha256, check_only=Fal
     destination = FooSelectedDestination(**{k: _path(v) if k.endswith(('_path', '_root')) else v
                                            for k, v in raw.items()})
     require(destination.unit == row['native_unit'], 'foo_preparation_owner_destination')
-    _separate([*roots, path, canonical_path, destination.selection_path,
+    locator = Locator(**row['locator'])
+    _preparation_paths(roots[2], canonical_path, locator.operation,
+              [*roots[:2], path, destination.selection_path,
                destination.receipt_root, destination.entry_path, inputs.helper,
                inputs.bundle, inputs.baseline, *[getattr(pins, k) for k in
                    pins.__dataclass_fields__ if k.endswith('_path')]])
-    locator = Locator(**row['locator'])
     selected = ProbeOriginalLocator(locator.operation, locator.continuation_sha256)
     pinned_sha(locator.canonical_sha256)
     read = bind_protected_probe_original_reader(input_root=roots[2],

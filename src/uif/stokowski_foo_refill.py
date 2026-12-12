@@ -193,6 +193,8 @@ def bind_foo_refill(*, project, repository, observe_released, observe_refresh,
     select_standing_source re-observes the current selected source. The wake
     is the existing coalescing Native scan and does not select a successor.
     can_refill observes its existing pause/stop boundary, not issue approval.
+    request_refill must return True only when the existing scheduler accepted
+    or coalesced the wake. Rejection leaves the original available for retry.
     """
     require(type(project) is str and bool(project) and type(repository) is str
             and bool(repository) and all(callable(port) for port in (
@@ -247,7 +249,8 @@ def bind_foo_refill(*, project, repository, observe_released, observe_refresh,
                     "foo_refill_release_changed")
             if can_refill() is not True:
                 return False
-            request_refill()
+            if request_refill() is not True:
+                return False
             woken[witness.operation] = None
             if len(woken) > 64:
                 del woken[next(iter(woken))]

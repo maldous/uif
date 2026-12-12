@@ -68,3 +68,38 @@ class StandingSourcePublishTest(unittest.TestCase):
             self.publish(self.receipt, self.approved, expected_predecessor=digest(self.previous))
         self.assertEqual(self.path.read_bytes(), wire(self.previous))
         self.assertIsNone(self.observe(self.receipt.operation))
+
+    def test_restart_before_replace_requires_unchanged_predecessor_and_current_source(self):
+        predecessor = digest(self.previous)
+        with patch.object(publisher_module.os, "replace", side_effect=OSError("crash before replace")):
+            with self.assertRaises(OSError):
+                self.publish(self.receipt, self.approved, expected_predecessor=predecessor)
+        self.assertEqual(self.path.read_bytes(), wire(self.previous))
+        intent = self.journal / (self.receipt.operation + ".publish-intent")
+        original = intent.read_bytes()
+        publish, observe = self.bind()
+        self.assertIsNone(observe(self.receipt.operation))
+
+        self.verify.return_value = False
+        with self.assertRaisesRegex(Hold, "publisher_changed"):
+            publish(self.receipt, self.approved, expected_predecessor=predecessor)
+        self.verify.return_value = True
+        successor = SourcePin("maldous/uif", "develop", "8"*40, "8"*40, "9"*40)
+        next_receipt = RefillSourceReceipt("a"*64, successor, "b"*64)
+        next_approved = CurrentOrdinarySource(successor, successor.base, self.approved.bundle,
+                                             self.approved.bundle_sha256)
+        self.assertEqual(publish(next_receipt, next_approved, expected_predecessor=predecessor), next_receipt)
+        with self.assertRaisesRegex(Hold, "publisher_changed"):
+            publish(self.receipt, self.approved, expected_predecessor=predecessor)
+        self.assertEqual(intent.read_bytes(), original)
+        self.assertIsNone(observe(self.receipt.operation))
+
+    def test_restart_before_replace_finishes_the_existing_intent(self):
+        predecessor = digest(self.previous)
+        with patch.object(publisher_module.os, "replace", side_effect=OSError("crash before replace")):
+            with self.assertRaises(OSError):
+                self.publish(self.receipt, self.approved, expected_predecessor=predecessor)
+        publish, observe = self.bind()
+        self.assertIsNone(observe(self.receipt.operation))
+        self.assertEqual(publish(self.receipt, self.approved, expected_predecessor=predecessor), self.receipt)
+        self.assertEqual(observe(self.receipt.operation), self.receipt)

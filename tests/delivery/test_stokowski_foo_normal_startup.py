@@ -24,7 +24,7 @@ class Startup(unittest.TestCase):
             reviewers=(reviewer,),deployment_endpoint=OwnerEndpoint(Path('/run/d.sock'),0),
             deployment_unit='deploy.service',custody_unit='custody.service',journal_root=Path('/journal'),
             event_root=Path('/event'),evidence_root=Path('/evidence'),observe_refresh=Mock(),refresh_source=Mock(),
-            select_standing_source=Mock(),can_refill=Mock(),request_refill=Mock())
+            select_standing_source=Mock(),can_refill=Mock(),request_refill=Mock(return_value=True))
         with patch(m+'bind_bounded_foo_deployment_verifier') as verifier, \
              patch(m+'bind_foo_publication_runtime',return_value=('settlement','refill',lambda x:x)) as runtime, \
              patch('uif.stokowski_cloudflare.ordinary_foo_native_site.get_inputs',

@@ -27,13 +27,13 @@ from uif.stokowski_foo_independent_probe_owner import (
 )
 from uif.stokowski_foo_install_owner_ports import ProtectedInstallOriginals
 from uif.stokowski_foo_install_preparation import PreparationPins
-from uif.stokowski_foo_install_site import _path, _separate
+from uif.stokowski_foo_install_site import _path
 from uif.stokowski_foo_normal_install_handoff import Active, Locator, _canonical
 from uif.stokowski_foo_production_readbacks import (
     FooSelectedDestination, bind_foo_live_destination_observer,
 )
 from uif.stokowski_foo_release_owner import FooReleaseOwner, ReleaseInputs
-from uif.stokowski_foo_release_preparation_owner import _fields
+from uif.stokowski_foo_release_preparation_owner import _fields, _preparation_paths
 from uif.stokowski_normal_delivery_transport import continuation_document
 
 SCHEMA = 'uif.foo-release-preparation-production/1'
@@ -120,7 +120,8 @@ def produce_foo_install_preparation(*, profile_path, profile_sha256):
     inputs = _fields(ReleaseInputs, profile['inputs'])
     roots = {k: _path(profile[k]) for k in ('input_root', 'install_root', 'preparation_root')}
     canonical_path, build_path = _path(profile['canonical_path']), _path(row['build_path'])
-    _separate([path, canonical_path, build_path, *roots.values(), inputs.helper, inputs.bundle,
+    _preparation_paths(roots['input_root'], canonical_path, locator.operation,
+        [path, build_path, roots['install_root'], roots['preparation_root'], inputs.helper, inputs.bundle,
         inputs.baseline, destination.selection_path, destination.receipt_root,
         destination.entry_path, *(_path(v) for k, v in pins.items() if k.endswith('_path'))])
     for key in ('publication_sha256', 'build_sha256'):

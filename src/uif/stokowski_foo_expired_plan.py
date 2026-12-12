@@ -76,8 +76,63 @@ class _Head:
         return current, archived, old
 
 
+def rotation_successor_leaf(rotation):
+    """Content-bound subdirectory shared by the immutable successor inboxes."""
+    require(type(rotation) is dict and {'subject_sha256', 'plan_policy_sha256',
+        'stage_policy_sha256'} <= rotation.keys(), 'foo_expired_plan_rotation_successor')
+    return 'rotation-' + digest({key: pinned_sha(rotation[key]) for key in
+        ('subject_sha256', 'plan_policy_sha256', 'stage_policy_sha256')})
+
+
+def _rotation(config, hint, approval):
+    installation, release = pinned_sha(config.installation_sha256), pinned_sha(config.release_sha256)
+    subject = digest(dict(project=hint.project, issue_id=hint.issue_id, scope_sha256=hint.scope_sha256))
+    rotation = _document(wire(approval))
+    require(rotation.keys() == {'schema', 'installation_sha256', 'release_sha256', 'subject_sha256',
+            'prior_plan_head_sha256', 'prior_stage_head_sha256', 'prior_valid_until',
+            'plan_policy_sha256', 'stage_policy_sha256', 'valid_until'}
+            and (rotation['schema'], rotation['installation_sha256'], rotation['release_sha256'],
+                 rotation['subject_sha256']) == (_SCHEMA, installation, release, subject),
+            'foo_expired_plan_rotation')
+    old_hashes = tuple(pinned_sha(rotation[k]) for k in
+        ('prior_plan_head_sha256', 'prior_stage_head_sha256'))
+    successor_pins = tuple(pinned_sha(rotation[k]) for k in ('plan_policy_sha256', 'stage_policy_sha256'))
+    return rotation, old_hashes, successor_pins
+
+
+def _heads(config, hint, plan_fd, stage_fd, old_hashes, successor_pins):
+    return tuple(_Head(
+        fd, name, f'expired-{hint.issue_id}-{old_pin}.json', old_pin,
+        _head(hint, config.installation_sha256, new_pin, plan_records=records))
+        for fd, name, old_pin, new_pin, records in zip(
+            (plan_fd, stage_fd), (f'{hint.issue_id}.json', f'head-{hint.issue_id}.json'),
+            old_hashes, successor_pins, (config.plan_records, None)))
+
+
+def _completion_name(hint, rotation):
+    return f'rotated-{hint.issue_id}-{digest(rotation)}.json'
+
+
+def observe_foo_expired_plan_completion(config, hint, approval):
+    """Recognize the exact durable guarded retirement before staged adoption."""
+    require(type(hint) is OrdinaryAdmissionCandidate and hint.project == 'UIF'
+            and str(UUID(hint.issue_id)) == hint.issue_id, 'foo_expired_plan_owner')
+    rotation, old_hashes, successor_pins = _rotation(config, hint, approval)
+    with _protected_directory(config.plan_heads, 0) as plan_fd:
+        receipt = _read_record_at(plan_fd, _completion_name(hint, rotation), 0)
+        if receipt is None:
+            return False
+        require(receipt == wire(rotation), 'foo_expired_plan_completion')
+        with _protected_directory(config.stage_policies, 0) as stage_fd:
+            for head in _heads(config, hint, plan_fd, stage_fd, old_hashes, successor_pins):
+                current, archive, _ = head.observe()
+                require(archive is not None and current in (None, head.successor),
+                        'foo_expired_plan_completion')
+    return True
+
+
 def reconcile_foo_expired_plan(*, config, hint, read_rotation, read_successor, observe_source,
-                               observe_retained_source, guard, clock):
+                               observe_retained_source, guard, clock, retained_inbox_pins=None):
     """Archive exact expired heads before removing them for create-only adoption.
 
     Both readers are enrolled protected readers. The rotation reader returns the
@@ -94,22 +149,15 @@ def reconcile_foo_expired_plan(*, config, hint, read_rotation, read_successor, o
     approval = read_rotation()
     if approval is None:
         return False
-    require(os.getresuid() == (0, 0, 0)
+    require(os.getresuid() == (0, 0, 0) and (retained_inbox_pins is None or type(retained_inbox_pins) is tuple
+                 and len(retained_inbox_pins) == 2
+                 and all(pinned_sha(pin) for pin in retained_inbox_pins))
             and all(callable(port) for port in
                 (read_successor, observe_source, observe_retained_source, guard, clock)),
             'foo_expired_plan_dependencies')
-    installation, release = pinned_sha(config.installation_sha256), pinned_sha(config.release_sha256)
-    subject = digest(dict(project=hint.project, issue_id=hint.issue_id, scope_sha256=hint.scope_sha256))
-    rotation = _document(wire(approval))
-    require(rotation.keys() == {'schema', 'installation_sha256', 'release_sha256', 'subject_sha256',
-            'prior_plan_head_sha256', 'prior_stage_head_sha256', 'prior_valid_until',
-            'plan_policy_sha256', 'stage_policy_sha256', 'valid_until'}
-            and (rotation['schema'], rotation['installation_sha256'], rotation['release_sha256'],
-                 rotation['subject_sha256']) == (_SCHEMA, installation, release, subject),
-            'foo_expired_plan_rotation')
-    old_hashes = tuple(pinned_sha(rotation[k]) for k in
-        ('prior_plan_head_sha256', 'prior_stage_head_sha256'))
-    successor_pins = tuple(pinned_sha(rotation[k]) for k in ('plan_policy_sha256', 'stage_policy_sha256'))
+    installation = config.installation_sha256
+    rotation, old_hashes, successor_pins = _rotation(config, hint, approval)
+    subject, release = rotation['subject_sha256'], rotation['release_sha256']
     expired_at, deadline = wire_seconds(rotation['prior_valid_until']), wire_seconds(rotation['valid_until'])
 
     def successor_approvals():
@@ -139,18 +187,16 @@ def reconcile_foo_expired_plan(*, config, hint, read_rotation, read_successor, o
     with _protected_directory(config.plan_heads, 0) as plan_fd, \
             _protected_directory(config.stage_policies, 0) as stage_fd, \
             _protected_directory(config.plan_records, 0) as policy_fd:
-        plan_head, stage_head = heads = tuple(_Head(
-            fd, name, f'expired-{hint.issue_id}-{old_pin}.json', old_pin,
-            _head(hint, installation, new_pin, plan_records=records))
-            for fd, name, old_pin, new_pin, records in zip(
-                (plan_fd, stage_fd), (f'{hint.issue_id}.json', f'head-{hint.issue_id}.json'),
-                old_hashes, successor_pins, (config.plan_records, None)))
+        plan_head, stage_head = heads = _heads(config, hint, plan_fd, stage_fd,
+                                                old_hashes, successor_pins)
         selected = [head.observe() for head in heads]
         old_plan, old_stage = (_document(selected[i][2]) for i in range(2))
         prior_hint = OrdinaryAdmissionCandidate(hint.project, hint.issue_id,
                                                pinned_sha(old_plan.get('scope_sha256')))
         prior_pins = tuple(pinned_sha(row.get('policy_sha256')) for row in (old_plan, old_stage))
-        require(all(prior != successor for prior, successor in zip(prior_pins, successor_pins))
+        require((retained_inbox_pins is None
+                    or prior_hint == hint and prior_pins == retained_inbox_pins)
+                and all(prior != successor for prior, successor in zip(prior_pins, successor_pins))
                 and selected[0][2] == _head(prior_hint, installation, prior_pins[0],
                                            plan_records=config.plan_records)
                 and selected[1][2] == _head(prior_hint, installation, prior_pins[1]),
@@ -201,4 +247,6 @@ def reconcile_foo_expired_plan(*, config, hint, read_rotation, read_successor, o
                     [(None if remove else live, old, old)
                         for (live, _, old), remove in zip(selected, retiring)],
                     'foo_expired_plan_head_readback')
+            if retained_inbox_pins is not None:
+                _publish_at(plan_fd, _completion_name(hint, rotation), wire(rotation), 0)
     return True

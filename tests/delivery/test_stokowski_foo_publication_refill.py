@@ -126,6 +126,7 @@ class PublicationRefill(unittest.IsolatedAsyncioTestCase):
         scans = []
         def request_refill():
             scans.append(asyncio.create_task(owner._tick()))
+            return True
         receive = bind_foo_refill(project='UIF', repository=b.repo,
             observe_released=bind_publication_release_observer(remote=remote, repository=b.repo,
                 read_retained=AsyncMock(side_effect=journal.read_original)),

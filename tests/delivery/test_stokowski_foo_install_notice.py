@@ -61,7 +61,9 @@ class InstallNotice(unittest.IsolatedAsyncioTestCase):
             reader = bind_protected_probe_original_reader(input_root=self.root,
                 publisher_enrollment_sha256='7'*64)
             self.assertEqual(reader(self.notice.locator), self.proof)
-        self.assertEqual(len(list(self.root.iterdir())), 1)
+        canonical = self.root / ('canonical-' + self.notice.locator.operation + '.json')
+        self.assertEqual(set(self.root.iterdir()), {path, canonical})
+        self.assertEqual(canonical.read_bytes(), wire(self.original[2]))
 
     async def test_request_proof_injection_refused_before_owner_read(self):
         row = decode(m._request(self.notice))
@@ -89,7 +91,7 @@ class InstallNotice(unittest.IsolatedAsyncioTestCase):
 
     async def test_conflicting_create_only_input_preserved(self):
         await self.send()
-        path = next(self.root.iterdir())
+        path = self.root / ('publish-' + self.notice.locator.operation + '.json')
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         path.write_bytes(b'original-conflict')
 

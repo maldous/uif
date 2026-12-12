@@ -307,7 +307,7 @@ class PublicationCompletion(unittest.IsolatedAsyncioTestCase):
         settlement, refill, select = bind_foo_publication_runtime(config=config, composition=composition,
             publication=SimpleNamespace(read=Mock()), journal_root=Path('/enrolled/journal'),
             event_root=Path('/enrolled/events'), evidence_root=Path('/protected/evidence'),
-            can_refill=Mock(), request_refill=Mock(), **ports)
+            can_refill=Mock(), request_refill=Mock(return_value=True), **ports)
         self.assertIs(settlement.composition, composition)
         self.assertTrue(refill.publication_completion)
         self.assertFalse(composition.install_normal_release_events.called)

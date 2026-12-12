@@ -1,11 +1,13 @@
 import asyncio
 from dataclasses import asdict, replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import AsyncMock, Mock
 
 from uif.effect_authority import SourcePin
-from uif.handoff_store import Hold, digest
+from uif.handoff_store import Hold, digest, wire
 from uif.stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinarySource
 from uif.stokowski_foo_refill import RefillSourceReceipt, ReleasedTerminal, bind_foo_refill
 from uif.stokowski_native_terminal_settlement import NativeTerminalOriginal, NativeTerminalReceipt
@@ -24,7 +26,7 @@ class FooRefillTest(unittest.IsolatedAsyncioTestCase):
         self.observe_refresh = AsyncMock(return_value=None)
         self.select = AsyncMock(return_value=self.current)
         self.refresh = AsyncMock(side_effect=self.publish)
-        self.wake = Mock()
+        self.wake = Mock(return_value=True)
         self.available = Mock(return_value=True)
 
     async def publish(self, witness):
@@ -40,7 +42,7 @@ class FooRefillTest(unittest.IsolatedAsyncioTestCase):
         # Existing Native owns scan order and admission. The source/refill
         # adapter does not know any of these candidate identities.
         wake = asyncio.Event()
-        self.wake.side_effect = wake.set
+        self.wake.side_effect = lambda: wake.set() or True
         claimed = {"first"}
         candidates = [("first", "5"*40), ("unrelated", self.source.base)]
 
@@ -110,6 +112,47 @@ class FooRefillTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await callback(self.original.operation))
         self.refresh.assert_awaited_once()
 
+    async def test_rejected_or_unconfirmed_wake_retries_without_refresh_replay(self):
+        callback = self.bind()
+        for rejected in (False, None, 1, object()):
+            with self.subTest(result=rejected):
+                self.wake.return_value = rejected
+                self.assertFalse(await callback(self.original.operation))
+        self.refresh.assert_awaited_once_with(self.event)
+        self.wake.return_value = True
+        self.assertTrue(await callback(self.original.operation))
+        self.assertFalse(await callback(self.original.operation))
+        self.refresh.assert_awaited_once_with(self.event)
+        self.assertEqual(self.wake.call_count, 5)
+
+    async def test_stopping_wake_keeps_durable_notice_pending_through_restart(self):
+        from uif.stokowski_foo_release_events import FooNativeReleaseEvents
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        pin = self.original.operation
+        notice = root / (pin + '.notice')
+        raw = wire({'terminal_operation': pin, 'release_sha256': self.event.release_sha256})
+        notice.write_bytes(raw)
+        owner = NS(project_name='UIF', pool=NS(is_paused=lambda _:False))
+        events = FooNativeReleaseEvents(root, NS(read=Mock()))
+        events.subscribe(self.bind())
+        # The earlier availability probe succeeds; stopping wins at the wake.
+        self.wake.return_value = False
+        await events.reconcile(owner)
+        self.assertEqual(events._pending(), (pin,))
+        self.assertFalse((root / (pin + '.delivered')).exists())
+        self.assertEqual(notice.read_bytes(), raw)
+        # A fresh subscription reconciles the same source original and notice.
+        self.wake.return_value = True
+        restarted = FooNativeReleaseEvents(root, NS(read=Mock()))
+        restarted.subscribe(self.bind())
+        await restarted.reconcile(owner)
+        self.assertEqual(restarted._pending(), ())
+        self.assertTrue((root / (pin + '.delivered')).is_file())
+        self.assertEqual(notice.read_bytes(), raw)
+        self.refresh.assert_awaited_once_with(self.event)
+        self.assertEqual(self.wake.call_count, 2)
+
     async def test_foreign_project_or_unconfirmed_refresh_never_wakes(self):
         callback = self.bind()
         foreign = replace(self.original, project="OffMenu")
@@ -147,7 +190,7 @@ class FooRefillTest(unittest.IsolatedAsyncioTestCase):
             await finish_scan.wait()
             await requested.wait()  # pending wake retained through first scan
 
-        self.wake.side_effect = requested.set
+        self.wake.side_effect = lambda: requested.set() or True
         task = asyncio.create_task(existing_scanner())
         self.addCleanup(task.cancel)
         self.assertTrue(await callback(self.original.operation))
