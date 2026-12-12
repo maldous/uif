@@ -79,3 +79,87 @@ class SourceReleaseReadback(TestCase):
             with self.assertRaisesRegex(Hold,"owner_changed"):
                 ingress(peer,raw,decode(raw),prior)
             peer.sendall.assert_called_once()
+
+    def test_checkout_packet_cannot_export_without_the_exact_release_and_enrolled_process(self):
+        from hashlib import sha256
+        from unittest.mock import patch
+        from uif.stokowski_foo_checkout_export import FooCheckoutExport
+        from uif.stokowski_foo_normal_source_transport import (
+            _EXPORT_SCHEMA, _release_request, bind_foo_native_source_release_ingress,
+        )
+        owner = ControlProcessIdentity(os.getpid(), "5"*32)
+        witness = ReleasedPublication("UIF", "maldous/uif", "3"*64, "4"*64, "a"*40)
+        source = SourcePin(witness.repository, "develop", "b"*40, "b"*40, "c"*40)
+        bundle = b"fixture pack\x00\n"
+        proof = AsyncMock(return_value=witness)
+        checkout = Mock(return_value=FooCheckoutExport(source, bundle, sha256(bundle).hexdigest()))
+        ingress = bind_foo_native_source_release_ingress(installation_sha256="1"*64,
+            release_sha256="2"*64, observe_source_owner=lambda: owner,
+            observe_release=proof, export_checkout=checkout)
+        peer, prior = Mock(), Mock()
+        raw = _release_request("1"*64, "2"*64, witness.completion_sha256, schema=_EXPORT_SCHEMA)
+        with patch("uif.stokowski_foo_normal_source_transport._peer_equals") as auth:
+            self.assertTrue(ingress(peer, raw, decode(raw), prior))
+            auth.assert_called_once_with(peer, 0, owner.pid)
+            checkout.assert_called_once_with(witness)
+            header, payload = peer.sendall.call_args.args[0].split(b"\n", 1)
+            self.assertEqual(payload, bundle)
+            self.assertEqual(decode(header)["source"], asdict(source))
+            proof.side_effect = [witness, None]
+            with self.assertRaisesRegex(Hold, "checkout_changed"):
+                ingress(peer, raw, decode(raw), prior)
+            peer.sendall.assert_called_once()
+
+
+class SourceCheckoutReader(IsolatedAsyncioTestCase):
+    async def test_socket_roundtrip_binds_the_wire_to_the_exact_witness(self):
+        from hashlib import sha256
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from threading import Thread
+        from unittest.mock import patch
+        from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _read_deadline
+        from uif.stokowski_foo_checkout_export import FooCheckoutExport
+        from uif.stokowski_foo_normal_source_transport import (
+            bind_foo_native_source_release_ingress, bind_foo_source_checkout_reader,
+        )
+        native_uid = os.geteuid()
+        witness = ReleasedPublication("UIF", "maldous/uif", "3"*64, "4"*64, "a"*40)
+        bundle = b"test payload\n\x00"
+        source = SourcePin(witness.repository, "develop", "b"*40, "b"*40, "c"*40)
+        export = FooCheckoutExport(source, bundle, sha256(bundle).hexdigest())
+        process = ControlProcessIdentity(os.getpid(), "5"*32)
+        with TemporaryDirectory() as directory, socket.socket(socket.AF_UNIX) as listener:
+            path = Path(directory) / "native.sock"
+            listener.bind(str(path))
+            listener.listen()
+            ingress = bind_foo_native_source_release_ingress(installation_sha256="1"*64,
+                release_sha256="2"*64, observe_source_owner=lambda: process,
+                observe_release=AsyncMock(return_value=witness), export_checkout=lambda _: export)
+
+            def server():
+                for _ in range(2):
+                    peer, _ = listener.accept()
+                    with peer:
+                        raw = _read_deadline(peer, 2)
+                        ingress(peer, raw, decode(raw), Mock())
+
+            def peer_identity(_peer, uid, pid):
+                # Both test peers are in this process. Check the requested
+                # role/PID separately from the real AF_UNIX framing.
+                self.assertIn(uid, (0, native_uid))
+                self.assertEqual(pid, process.pid)
+
+            reader = bind_foo_source_checkout_reader(endpoint=OwnerEndpoint(path, native_uid),
+                installation_sha256="1"*64, release_sha256="2"*64,
+                observe_native=lambda: process, timeout=2)
+            with patch("uif.stokowski_foo_normal_source_transport._peer_equals", side_effect=peer_identity), \
+                 patch("uif.stokowski_foo_normal_source_transport.os.geteuid", return_value=0):
+                worker = Thread(target=server, daemon=True)
+                worker.start()
+                self.assertEqual(await reader(witness), export)
+                from dataclasses import replace
+                with self.assertRaisesRegex(Hold, "checkout_reply"):
+                    await reader(replace(witness, verified_merge="d"*40))
+                worker.join(2)
+                self.assertFalse(worker.is_alive())

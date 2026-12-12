@@ -16,9 +16,12 @@ from uif.stokowski_cloudflare.ordinary_owner_transport import _read_deadline
 from uif.stokowski_cloudflare.ordinary_standing_source import SourceAuthority, parse_standing_source
 from uif.stokowski_cloudflare.remote_authority import protected_record
 from uif.stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+from uif.stokowski_foo_checkout_refresh_approval import bind_foo_checkout_refresh_approval
 from uif.stokowski_foo_enrolled_source_refresh import ApprovedFooSourceRefresh, bind_foo_enrolled_source_refresh
 from uif.stokowski_foo_normal_owner_configuration import read_foo_normal_owner_configuration
-from uif.stokowski_foo_normal_source_transport import bind_foo_normal_source_owner, bind_foo_source_release_reader
+from uif.stokowski_foo_normal_source_transport import (
+    bind_foo_normal_source_owner, bind_foo_source_checkout_reader, bind_foo_source_release_reader,
+)
 
 
 def bind_service(config, profile, pin):
@@ -35,8 +38,9 @@ def bind_service(config, profile, pin):
         require(path.is_absolute() and path != Path("/") and ".." not in path.parts,
                 "foo_source_service_root")
         info = path.lstat()
-        require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
-                "foo_source_service_custody")
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022
+                and (name not in ("publication_journal", "refresh_journal")
+                     or stat.S_IMODE(info.st_mode) == 0o700), "foo_source_service_custody")
     require(all(not a.is_relative_to(b) and not b.is_relative_to(a)
                 for i,a in enumerate(roots.values()) for b in list(roots.values())[i+1:]),
             "foo_source_service_separate_roots")
@@ -72,10 +76,22 @@ def bind_service(config, profile, pin):
     refresh, observe, _ = bind_foo_enrolled_source_refresh(project="UIF",authority=authority,
         source_root=roots["source_root"],source_records=None,publication_journal=roots["publication_journal"],
         refresh_journal=roots["refresh_journal"],read_approval=read_approval,observe_enrolled_source=source)
+    checkout = bind_foo_source_checkout_reader(endpoint=config.native_workspace_endpoint,
+        installation_sha256=config.installation_sha256, release_sha256=config.release_sha256,
+        observe_native=native)
+    prepare = bind_foo_checkout_refresh_approval(installation=config.installation_sha256,
+        source_root=roots["source_root"], approval_root=roots["approval_root"],
+        authority=authority, read_approval=read_approval, read_checkout=checkout,
+        observe_release=observe_release, observe_source=source)
+
+    async def prepare_and_refresh(witness):
+        await prepare(witness)
+        return await refresh(witness)
+
     receive = bind_foo_normal_source_owner(installation_sha256=config.installation_sha256,
         release_sha256=config.release_sha256,repository=authority.repository,
         native_uid=config.native_workspace_endpoint.uid,observe_native=native,
-        observe_release=observe_release,refresh_source=refresh,observe_refresh=observe)
+        observe_release=observe_release,refresh_source=prepare_and_refresh,observe_refresh=observe)
     return endpoint, owner, receive
 
 

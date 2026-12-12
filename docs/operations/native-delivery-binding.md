@@ -310,12 +310,21 @@ this only under the existing source owner. Qualify the reader with both
 standing-source formats before selecting the operation-bearing writer; the
 old reader does not accept that format.
 
-`bind_foo_enrolled_source_refresh` joins these callbacks in the protected
-checkout-owner process. It accepts the enrolled owner's operation-bound
-proposal and uses the existing Native source-record verifier to stream-check
-the bundle and read the current Git ref. Source records, the selected pointer,
-and both journals are separate roots. Only this role writes the pointer;
-Native consumes its authenticated observation, not the publisher's reply.
+The enrolled source owner requests a checkout export only for an authenticated
+release carrying the verified deployment merge. The Native process performs
+the bounded Git fetch as its enrolled non-root UID and confirms that the merge
+is an ancestor of current canonical `develop`. The export request cannot
+choose its own repository, ref, or filesystem path.
+
+The root source owner writes the immutable bundle and source record into the
+existing protected source-record directory, verifies them through Native, and
+only then retains the operation's source-refresh approval. It never runs Git.
+`bind_foo_enrolled_source_refresh` consumes that approval using the existing
+predecessor comparison and original-publication journals. Both root journals
+must be separate private directories (0700), and the source unit must be able
+to write the dedicated approval directory. The selected pointer is only written
+by the normal source owner; stop the legacy source writers at the coordinated
+switch. A build or paused startup does not prove live automatic refill.
 
 ### Reproducing the joined qualification
 

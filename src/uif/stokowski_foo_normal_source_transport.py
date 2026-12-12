@@ -1,13 +1,16 @@
 """Exact publication-release handoff to the separately enrolled checkout owner."""
 import asyncio
 from dataclasses import asdict
+from hashlib import sha256
 import os
 import socket
+import subprocess
 
 from .effect_authority import SourcePin, pinned_sha
-from .handoff_store import decode, digest, require, wire
+from .handoff_store import Hold, decode, digest, require, wire
 from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _peer_equals, _read_deadline
 from .stokowski_foo_admission_publication_transport import ControlProcessIdentity
+from .stokowski_foo_checkout_export import FooCheckoutExport, MAX_BUNDLE_BYTES
 from .stokowski_foo_refill import RefillSourceReceipt, ReleasedPublication
 
 _SCHEMA = "uif.foo-normal-source-refresh/1"
@@ -113,39 +116,62 @@ def bind_foo_normal_source_client(*, endpoint, installation_sha256, release_sha2
 
 
 _RELEASE_SCHEMA = "uif.foo-normal-source-release-read/1"
+_EXPORT_SCHEMA = "uif.foo-normal-source-checkout-export/1"
 
 
-def _release_request(installation, release, completion):
-    return wire({"schema": _RELEASE_SCHEMA, "installation_sha256": installation,
+def _release_request(installation, release, completion, *, schema=_RELEASE_SCHEMA):
+    return wire({"schema": schema, "installation_sha256": installation,
                  "release_sha256": release, "completion_sha256": pinned_sha(completion)})
 
 
 def bind_foo_native_source_release_ingress(*, installation_sha256, release_sha256,
-                                           observe_source_owner, observe_release):
+                                           observe_source_owner, observe_release, export_checkout=None):
     """Offer the checkout owner read-only proof of one retired publication."""
     installation, release = pinned_sha(installation_sha256), pinned_sha(release_sha256)
-    require(callable(observe_source_owner) and callable(observe_release),
+    require(callable(observe_source_owner) and callable(observe_release)
+            and (export_checkout is None or callable(export_checkout)),
             "foo_normal_source_release_binding")
 
     def receive(peer, raw, record, prior):
-        if type(record) is not dict or record.get("schema") != _RELEASE_SCHEMA:
+        if type(record) is not dict or record.get("schema") not in (_RELEASE_SCHEMA, _EXPORT_SCHEMA):
             return prior(peer, raw, record)
         selected = observe_source_owner()
         require(type(selected) is ControlProcessIdentity, "foo_normal_source_release_owner")
         _peer_equals(peer, 0, selected.pid)
         require(set(record) == {"schema", "installation_sha256", "release_sha256", "completion_sha256"},
                 "foo_normal_source_release_request")
-        key = record["completion_sha256"]
-        require(raw == _release_request(installation, release, key), "foo_normal_source_release_scope")
+        key, schema = record["completion_sha256"], record["schema"]
+        require(raw == _release_request(installation, release, key, schema=schema), "foo_normal_source_release_scope")
         observed = asyncio.run(observe_release(key))
         require(observed is None or type(observed) is ReleasedPublication
                 and (observed.project, observed.repository, observed.completion_sha256) ==
                     ("UIF", "maldous/uif", key) and observed.verified_merge is not None
                     and pinned_sha(observed.release_sha256),
                 "foo_normal_source_release_original")
+        reply = {"schema": schema, "request_sha256": digest(record),
+                 "witness": None if observed is None else asdict(observed)}
+        bundle = None
+        if schema == _EXPORT_SCHEMA:
+            require(observed is not None and export_checkout is not None,
+                    "foo_normal_source_checkout_unavailable")
+            try:
+                result = export_checkout(observed)
+            except subprocess.SubprocessError as error:
+                raise Hold("foo_normal_source_checkout_git") from error
+            require(type(result) is FooCheckoutExport and type(result.bundle) is bytes
+                    and 0 < len(result.bundle) <= MAX_BUNDLE_BYTES
+                    and sha256(result.bundle).hexdigest() == result.bundle_sha256
+                    and asyncio.run(observe_release(key)) == observed,
+                    "foo_normal_source_checkout_changed")
+            _checkout_source(result.source, observed.repository)
+            bundle = result.bundle
+            reply.update(source=asdict(result.source), bundle_sha256=result.bundle_sha256)
         require(observe_source_owner() == selected, "foo_normal_source_release_owner_changed")
-        peer.sendall(wire({"schema": _RELEASE_SCHEMA, "request_sha256": digest(record),
-                           "witness": None if observed is None else asdict(observed)}))
+        if bundle is None:
+            peer.sendall(wire(reply))
+        else:
+            peer.settimeout(5)
+            peer.sendall(wire(reply) + b"\n" + bundle)
         return True
 
     return receive
@@ -186,5 +212,51 @@ def bind_foo_source_release_reader(*, endpoint, installation_sha256, release_sha
 
     async def read(key):
         return await asyncio.to_thread(exchange, key)
+
+    return read
+
+
+def _checkout_source(source, repository):
+    require(type(source) is SourcePin and
+            (source.repository, source.branch, source.head) == (repository, "develop", source.base),
+            "foo_normal_source_checkout_scope")
+
+
+def bind_foo_source_checkout_reader(*, endpoint, installation_sha256, release_sha256,
+                                     observe_native, timeout=45):
+    """Fetch a bounded exact-original Git export from the enrolled Native process."""
+    installation, release = pinned_sha(installation_sha256), pinned_sha(release_sha256)
+    require(type(endpoint) is OwnerEndpoint and endpoint.uid > 0 and callable(observe_native)
+            and type(timeout) is int and 1 <= timeout <= 60, "foo_normal_source_checkout_reader")
+
+    def exchange(witness):
+        require(os.geteuid() == 0 and type(witness) is ReleasedPublication
+                and (witness.project, witness.repository) == ("UIF", "maldous/uif")
+                and witness.verified_merge is not None, "foo_normal_source_checkout_original")
+        raw = _release_request(installation, release, witness.completion_sha256, schema=_EXPORT_SCHEMA)
+        native = observe_native()
+        require(type(native) is ControlProcessIdentity, "foo_normal_source_release_native")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+            peer.settimeout(timeout)
+            peer.connect(str(endpoint.path))
+            _peer_equals(peer, endpoint.uid, native.pid)
+            peer.sendall(raw)
+            peer.shutdown(socket.SHUT_WR)
+            response = _read_deadline(peer, timeout, limit=_LIMIT + 1 + MAX_BUNDLE_BYTES)
+        header, separator, bundle = response.partition(b"\n")
+        require(bool(separator) and 0 < len(bundle) <= MAX_BUNDLE_BYTES, "foo_normal_source_checkout_frame")
+        row = decode(header, limit=_LIMIT)
+        require(type(row) is dict and set(row) == {"schema", "request_sha256", "witness",
+                "source", "bundle_sha256"} and row["schema"] == _EXPORT_SCHEMA
+                and row["request_sha256"] == digest(decode(raw))
+                and row["witness"] == asdict(witness) and header == wire(row)
+                and sha256(bundle).hexdigest() == row["bundle_sha256"]
+                and observe_native() == native, "foo_normal_source_checkout_reply")
+        source = SourcePin(**row["source"])
+        _checkout_source(source, witness.repository)
+        return FooCheckoutExport(source, bundle, row["bundle_sha256"])
+
+    async def read(witness):
+        return await asyncio.to_thread(exchange, witness)
 
     return read

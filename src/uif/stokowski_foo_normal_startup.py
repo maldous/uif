@@ -70,6 +70,7 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         from .stokowski_foo_normal_source_transport import bind_foo_native_source_release_ingress
         from .stokowski_foo_publication_completion import FooPublicationCompletionJournal
         from .stokowski_foo_refill import bind_publication_release_observer
+        from .stokowski_foo_checkout_export import bind_foo_checkout_export
         import asyncio
 
         journal = FooPublicationCompletionJournal(journal_root)
@@ -80,7 +81,10 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         root_source_release = bind_foo_native_source_release_ingress(
             installation_sha256=config.installation_sha256, release_sha256=config.release_sha256,
             observe_source_owner=bind_control_systemd_identity(source_owner_unit),
-            observe_release=observe_release)
+            observe_release=observe_release,
+            export_checkout=bind_foo_checkout_export(
+                checkout_uid=config.native_workspace_endpoint.uid, scratch=journal_root,
+                observe_released=lambda key: asyncio.run(observe_release(key))))
 
     def site(*, assembly, stop, composition, observe_publication_completion):
         inputs = get_inputs(assembly=assembly,stop=stop,composition=composition,

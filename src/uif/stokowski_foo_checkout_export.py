@@ -7,6 +7,7 @@ import re
 import stat
 import subprocess
 from tempfile import TemporaryDirectory
+from time import monotonic
 
 from .effect_authority import SourcePin, pinned_sha
 from .handoff_store import require
@@ -48,6 +49,7 @@ def bind_foo_checkout_export(*, checkout_uid, scratch, observe_released):
         require(scratch.resolve(strict=True) == scratch and stat.S_ISDIR(root.st_mode)
                 and root.st_uid == checkout_uid and stat.S_IMODE(root.st_mode) == 0o700,
                 "foo_checkout_export_scratch")
+        deadline = monotonic() + 30
         with TemporaryDirectory(prefix="foo-canonical-develop-", dir=scratch) as directory:
             path = Path(directory)
             repo, bundle = path / "checkout.git", path / "source.bundle"
@@ -59,7 +61,9 @@ def bind_foo_checkout_export(*, checkout_uid, scratch, observe_released):
                 command = ["/usr/bin/git", "-c", "core.hooksPath=/dev/null"]
                 if not outside:
                     command.extend(("-C", str(repo)))
-                return subprocess.run([*command, *args], env=env, check=True, timeout=75,
+                remaining = deadline - monotonic()
+                require(remaining > 0, "foo_checkout_export_timeout")
+                return subprocess.run([*command, *args], env=env, check=True, timeout=remaining,
                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.strip()
 
             git("init", "--bare", "--", str(repo), outside=True)
