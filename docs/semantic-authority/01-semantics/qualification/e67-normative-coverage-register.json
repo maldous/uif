@@ -1,0 +1,1106 @@
+{
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "source": "RC4.2 operatorSignatures/requirements/contracts; direct catalogue inventory, not proof of coverage",
+  "acceptance": "HOLD",
+  "operators": [
+    {
+      "code": "literal",
+      "signature": "node.literal:Value",
+      "result": "same exact declared domain",
+      "scopedRelatedModules": [
+        "E67TypedScalar",
+        "E67DomainTags"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Exact catalogue payload/status/variant and domain decode for all sorts."
+    },
+    {
+      "code": "variable",
+      "signature": "node.variable:lexically bound Identifier",
+      "result": "binder domain",
+      "scopedRelatedModules": [
+        "E67NamedLowering",
+        "E67BindingProjection"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Named binding and exact domain projection over complete recursive typed AST."
+    },
+    {
+      "code": "feature",
+      "signature": "record or internal reference; node.feature exact AttributeDefinition",
+      "result": "exact AttributeDefinition.occurrenceDomain",
+      "scopedRelatedModules": [
+        "FeatureContracts"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Full catalogue occurrence representation, inheritance, dereference and exact result-domain payload."
+    },
+    {
+      "code": "eq",
+      "signature": "two known same-domain equality-comparable values",
+      "result": "Boolean",
+      "scopedRelatedModules": [
+        "RecursiveValueMeaning",
+        "QualifiedValueProjection",
+        "E67TypedScalar"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Total typed equality across all declared sorts, statuses and established comparability."
+    },
+    {
+      "code": "neq",
+      "signature": "two known same-domain equality-comparable values",
+      "result": "Boolean",
+      "scopedRelatedModules": [
+        "RecursiveValueMeaning",
+        "E67TypedScalar"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "General typed equality and complement denotation, not merely integer or abstract equality."
+    },
+    {
+      "code": "lt",
+      "signature": "two known same-domain ordered values",
+      "result": "Boolean",
+      "scopedRelatedModules": [
+        "E67TypedScalar"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "All declared ordered domains, units and exact precision."
+    },
+    {
+      "code": "le",
+      "signature": "two known same-domain ordered values",
+      "result": "Boolean",
+      "scopedRelatedModules": [
+        "E67TypedScalar"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Typed non-strict order across all declared domains."
+    },
+    {
+      "code": "gt",
+      "signature": "two known same-domain ordered values",
+      "result": "Boolean",
+      "scopedRelatedModules": [
+        "E67TypedScalar"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Typed reverse strict order across all declared domains."
+    },
+    {
+      "code": "ge",
+      "signature": "two known same-domain ordered values",
+      "result": "Boolean",
+      "scopedRelatedModules": [
+        "E67TypedScalar"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Typed reverse non-strict order across all declared domains."
+    },
+    {
+      "code": "member",
+      "signature": "known value and known complete finite collection of same element domain",
+      "result": "Boolean",
+      "scopedRelatedModules": [
+        "E67RangeRepresentation",
+        "RecursiveValueMeaning"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Exact collection-domain equality and known complete map-key/element membership."
+    },
+    {
+      "code": "count",
+      "signature": "known complete finite collection plus explicit CountUnit",
+      "result": "Integer",
+      "scopedRelatedModules": [
+        "E67RangeRepresentation",
+        "RecursiveValueMeaning"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "All CountUnit alternatives and exact identity/equality basis, no implicit flattening."
+    },
+    {
+      "code": "add",
+      "signature": "two numeric same-domain or same-dimension quantities with qualified conversion",
+      "result": "same numeric/quantity domain",
+      "scopedRelatedModules": [
+        "E67TypedScalar"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Exact rational/quantity semantics, bounds, rounding and units."
+    },
+    {
+      "code": "sub",
+      "signature": "two numeric same-domain or same-dimension quantities with qualified conversion",
+      "result": "same numeric/quantity domain",
+      "scopedRelatedModules": [
+        "E67TypedScalar"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Exact rational/quantity semantics, bounds, rounding and units."
+    },
+    {
+      "code": "mul",
+      "signature": "two declared numeric/quantity domains",
+      "result": "explicit numeric/derived-dimension domain",
+      "scopedRelatedModules": [],
+      "fullDenotation": "OPEN",
+      "remaining": "Numeric/quantity product, explicit result dimensions, affine restrictions, bounds."
+    },
+    {
+      "code": "div",
+      "signature": "two declared numeric/quantity domains",
+      "result": "explicit numeric/derived-dimension domain",
+      "scopedRelatedModules": [],
+      "fullDenotation": "OPEN",
+      "remaining": "Exact division, zero divisor, dimensions, rounding and bounds."
+    },
+    {
+      "code": "if",
+      "signature": "known Boolean condition; same-domain branches",
+      "result": "branch domain",
+      "scopedRelatedModules": [
+        "E67TypedScalar",
+        "E67ScalarClosure"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Exact branch domain identity, complete AST/variant validation across all sorts."
+    },
+    {
+      "code": "exists",
+      "signature": "quantify binder over complete finite collection, known Boolean predicate",
+      "result": "Boolean",
+      "scopedRelatedModules": [
+        "E67FiniteQuantifiers",
+        "E67RangeSelection"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "General recursive typed binder and complete catalogue range selector."
+    },
+    {
+      "code": "forall",
+      "signature": "quantify binder over complete finite collection, known Boolean predicate",
+      "result": "Boolean",
+      "scopedRelatedModules": [
+        "E67FiniteQuantifiers",
+        "E67RangeSelection"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "General recursive typed binder and complete catalogue range selector."
+    },
+    {
+      "code": "lookup",
+      "signature": "TypedReference, explicit Baseline, Instant",
+      "result": "ValueSort.reference (exact target reference)",
+      "scopedRelatedModules": [],
+      "fullDenotation": "OPEN",
+      "remaining": "Exact/logical reference resolution against pinned baseline, partition and time."
+    },
+    {
+      "code": "supports",
+      "signature": "PropositionKey or exact Proposition identity, Context, Baseline, Instant",
+      "result": "LogicalSupport",
+      "scopedRelatedModules": [
+        "LogicalWarrant",
+        "GroundRuleDenotation"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Exact proposition/context/baseline/time query and independently complete signed population."
+    },
+    {
+      "code": "status",
+      "signature": "Value",
+      "result": "known enum ValueStatus",
+      "scopedRelatedModules": [
+        "E67ScalarStatusCorrespondence",
+        "ValueInference"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Status as exact catalogue enumeration value for every domain, including nested values."
+    },
+    {
+      "code": "hasCapability",
+      "signature": "typed subject, exact Capability",
+      "result": "Boolean",
+      "scopedRelatedModules": [],
+      "fullDenotation": "OPEN",
+      "remaining": "Complete typed capability relation, no permission from scope/absence."
+    },
+    {
+      "code": "isApplicable",
+      "signature": "typed subject, declared applicable contract, Context",
+      "result": "Boolean",
+      "scopedRelatedModules": [
+        "E67RangeSelection",
+        "E67DomainExpression"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Exact declared contract references and typed context/subject predicate semantics."
+    },
+    {
+      "code": "policyDecision",
+      "signature": "exact Action, subject, Principal, Context",
+      "result": "known enum PolicyDecision",
+      "scopedRelatedModules": [
+        "E67Policy",
+        "E67PolicyPopulation",
+        "E67PolicyBinding"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Exact action/subject/principal/context projection, complete policy and competent grant semantics."
+    },
+    {
+      "code": "boolNot",
+      "signature": "known Boolean",
+      "result": "Boolean",
+      "scopedRelatedModules": [
+        "E67TypedScalar"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Complete catalogue Boolean expression signature and exact domain identity."
+    },
+    {
+      "code": "boolAnd",
+      "signature": "finite known Boolean operands",
+      "result": "Boolean",
+      "scopedRelatedModules": [
+        "E67TypedScalar",
+        "E67FiniteQuantifiers"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "N-ary typed AST and explicit profile handling, strict status and completeness."
+    },
+    {
+      "code": "boolOr",
+      "signature": "finite known Boolean operands",
+      "result": "Boolean",
+      "scopedRelatedModules": [
+        "E67TypedScalar",
+        "E67FiniteQuantifiers"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "N-ary typed AST and explicit profile handling, strict status and completeness."
+    },
+    {
+      "code": "supportNot",
+      "signature": "LogicalSupport",
+      "result": "LogicalSupport",
+      "scopedRelatedModules": [
+        "ValueInference"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Exact typed support AST and status denotation."
+    },
+    {
+      "code": "supportAnd",
+      "signature": "finite LogicalSupport operands",
+      "result": "LogicalSupport",
+      "scopedRelatedModules": [
+        "ValueInference",
+        "E67FiniteQuantifiers"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "N-ary typed support AST and exact carrier correspondence."
+    },
+    {
+      "code": "supportOr",
+      "signature": "finite LogicalSupport operands",
+      "result": "LogicalSupport",
+      "scopedRelatedModules": [
+        "ValueInference",
+        "E67FiniteQuantifiers"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "N-ary typed support AST and exact carrier correspondence."
+    },
+    {
+      "code": "supportExists",
+      "signature": "finite complete collection and support predicate bound to variable",
+      "result": "LogicalSupport",
+      "scopedRelatedModules": [
+        "E67FiniteQuantifiers"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "General typed support binder and complete catalogue range."
+    },
+    {
+      "code": "supportForall",
+      "signature": "finite complete collection and support predicate bound to variable",
+      "result": "LogicalSupport",
+      "scopedRelatedModules": [
+        "E67FiniteQuantifiers"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "General typed support binder and complete catalogue range."
+    },
+    {
+      "code": "qualifies",
+      "signature": "LogicalSupport",
+      "result": "Boolean",
+      "scopedRelatedModules": [
+        "ValueInference",
+        "LogicalWarrant"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Exact typed support to Boolean AST and independent evidence gates."
+    },
+    {
+      "code": "liftKnown",
+      "signature": "known Boolean",
+      "result": "LogicalSupport",
+      "scopedRelatedModules": [
+        "LogicalWarrant"
+      ],
+      "fullDenotation": "OPEN",
+      "remaining": "Exact known Boolean lift, nonknown status propagation and typed AST."
+    },
+    {
+      "code": "makeProposition",
+      "signature": "Expression.predicate exact Predicate; ordered known argument operands; qualifierTerms",
+      "result": "ValueSort.proposition",
+      "scopedRelatedModules": [],
+      "fullDenotation": "OPEN",
+      "remaining": "Canonical exact predicate, typed ordered arguments and qualifier occurrence semantics."
+    }
+  ],
+  "requirements": [
+    {
+      "id": "SEM-001",
+      "meaning": "Canonical identity",
+      "direct": "Envelope;Revision",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "SEM-002",
+      "meaning": "Typed/cardinal attributes",
+      "direct": "AttributeDefinition;ValueDomain;ReferenceContract",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C20",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "SEM-003",
+      "meaning": "N-ary roles",
+      "direct": "RelationType;RoleBinding",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C20",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "SEM-004",
+      "meaning": "Definitions/assertions/observations",
+      "direct": "Schema;Assertion;Observation",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C20",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "SEM-005",
+      "meaning": "Unknown/false/conflict/inapplicable",
+      "direct": "ValueStatus;TruthSupport",
+      "contractIds": "",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "SEM-006",
+      "meaning": "Versioned extensions",
+      "direct": "Package;Import;Migration",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "SEM-007",
+      "meaning": "Deterministic compilation",
+      "direct": "Package;Schema;BootstrapManifest",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "SEM-008",
+      "meaning": "Deterministic inference",
+      "direct": "Rule;Completeness",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C20",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "SEM-009",
+      "meaning": "Completeness",
+      "direct": "Completeness;Scope",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C20",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "SEM-010",
+      "meaning": "Historical reconstruction",
+      "direct": "Baseline;Revision",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "MUT-001",
+      "meaning": "Defined transformations",
+      "direct": "Transformation",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "MUT-002",
+      "meaning": "Preconditions/outcomes/invariants",
+      "direct": "Transformation;Constraint;EffectSpecification",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "MUT-003",
+      "meaning": "Independent authority after bootstrap",
+      "direct": "Authority;Acceptance;TrustRoot",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C20",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "MUT-004",
+      "meaning": "Reject stale/conflicting/unauthorised writes",
+      "direct": "Mutation;WriteIntent;Lease",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "MUT-005",
+      "meaning": "Authoritative receipts",
+      "direct": "Receipt;Integrity",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "MUT-006",
+      "meaning": "External execution separation",
+      "direct": "Operation;Receipt;EffectDisposition",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "MUT-007",
+      "meaning": "Recovery/compensation",
+      "direct": "RecoveryPlan;Attempt;Operation",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "MUT-008",
+      "meaning": "Prohibit self-approval",
+      "direct": "Acceptance;TrustRoot",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C20",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "WR-001",
+      "meaning": "Clean host",
+      "direct": "BootstrapManifest;DeploymentProfile",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "WR-002",
+      "meaning": "No prior deployment dependency",
+      "direct": "BootstrapManifest;DependencyBinding",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "WR-003",
+      "meaning": "Pinned dependencies",
+      "direct": "Artifact;DependencyBinding",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "WR-004",
+      "meaning": "Default isolation",
+      "direct": "DeploymentProfile;Scope",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "WR-005",
+      "meaning": "No production secrets/unapproved data",
+      "direct": "DeploymentProfile;Authority;ExternalReference",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "WR-006",
+      "meaning": "Multiple adapters",
+      "direct": "Capability;RealisationBinding",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "WR-007",
+      "meaning": "Fidelity evidence",
+      "direct": "FidelityProfile;Criterion;Evidence",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "WR-008",
+      "meaning": "Disposable zero standby",
+      "direct": "Resource;Lease;DeploymentProfile",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "WR-009",
+      "meaning": "Evidence retained at teardown",
+      "direct": "DeploymentProfile;Artifact;Evidence",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "WR-010",
+      "meaning": "Reconstruct UIF itself",
+      "direct": "BootstrapManifest;Acceptance;RecoveryPlan",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C20",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "DEL-001",
+      "meaning": "Derive obligations",
+      "direct": "Rule;Obligation;OriginBinding",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C20",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "DEL-002",
+      "meaning": "Measurable criteria",
+      "direct": "Criterion;Procedure",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "DEL-003",
+      "meaning": "Stable external issue mapping",
+      "direct": "Projection;ExternalReference",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "DEL-004",
+      "meaning": "No duplicates",
+      "direct": "Operation;Projection",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "DEL-005",
+      "meaning": "Credit accepted evidence",
+      "direct": "EvidenceApplicability;Assessment",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "DEL-006",
+      "meaning": "Exact branch baseline",
+      "direct": "Baseline;Artifact;Revision",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "DEL-007",
+      "meaning": "Independent promotion after bootstrap",
+      "direct": "Acceptance;Authority",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C20",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "DEL-008",
+      "meaning": "Harness integration",
+      "direct": "Capability;Transformation;Operation",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "GOV-001",
+      "meaning": "First-class assurance",
+      "direct": "Control;Requirement;Criterion",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "GOV-002",
+      "meaning": "Control mapping",
+      "direct": "Control;OriginBinding",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "GOV-003",
+      "meaning": "Evidence provenance",
+      "direct": "Evidence;Provenance;Integrity",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "GOV-004",
+      "meaning": "Assessed satisfaction",
+      "direct": "Assessment;Satisfaction",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "GOV-005",
+      "meaning": "Impact invalidation",
+      "direct": "EvidenceApplicability;Migration",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "GOV-006",
+      "meaning": "Authorised isolated replica",
+      "direct": "DeploymentProfile;Authority;FidelityProfile",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "GOV-007",
+      "meaning": "Applicability/residual risk",
+      "direct": "Exception;Assessment",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "GOV-008",
+      "meaning": "Same promotion lifecycle",
+      "direct": "Acceptance;RealisationBinding",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C20",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "OPS-001",
+      "meaning": "Independent observation",
+      "direct": "Observation;Principal;Criterion",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "OPS-002",
+      "meaning": "Drift vs capability gap",
+      "direct": "ModelGap;Capability;StateSnapshot",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17,C19,C20",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "OPS-003",
+      "meaning": "Scoped remediation",
+      "direct": "Transformation;Authority;Obligation",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "OPS-004",
+      "meaning": "Bounded exceptions",
+      "direct": "Exception;Interval",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "OPS-005",
+      "meaning": "Recoverable trust",
+      "direct": "TrustRoot;RecoveryPlan",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "OPS-006",
+      "meaning": "Adapter capability",
+      "direct": "Capability;RealisationBinding",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "OPS-007",
+      "meaning": "Delegated operator governance",
+      "direct": "Delegation;Authority",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    },
+    {
+      "id": "OPS-008",
+      "meaning": "Cost/capacity/lifetime policy",
+      "direct": "Resource;Lease;Policy;ValueDomain",
+      "contractIds": "C01,C02,C03,C04,C05,C06,C07,C08,C09,C10,C11,C12,C13,C14,C15,C16,C17",
+      "parentWarrant": "OPEN",
+      "qualification": "carrier reachability only; actual warrant/criterion/evidence must qualify under C17"
+    }
+  ],
+  "contracts": [
+    {
+      "id": "C01",
+      "subject": "Identity and package",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C02",
+      "subject": "Bootstrap and digest",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C03",
+      "subject": "Typed values",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C04",
+      "subject": "Reference/ownership",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C05",
+      "subject": "Cardinality",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C06",
+      "subject": "Relations and propositions",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C07",
+      "subject": "State",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C08",
+      "subject": "Rules and authority",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C09",
+      "subject": "Evidence",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C10",
+      "subject": "Operations",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C11",
+      "subject": "Allocation",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C12",
+      "subject": "Realisation",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C13",
+      "subject": "Recursive acceptance",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C14",
+      "subject": "Projection/migration",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C15",
+      "subject": "Temporal",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C16",
+      "subject": "Minimality",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C17",
+      "subject": "Closed assurance and entailment",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C18",
+      "subject": "Logical sorts and effective assessments",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C19",
+      "subject": "Lifecycle templates",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C20",
+      "subject": "Fixed and dynamic reference policies",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C21",
+      "subject": "Type ontology, identity and admissible instantiation",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C22",
+      "subject": "Closed control population and exact criterion instantiation",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C23",
+      "subject": "Contextual lifecycle subjects",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C24",
+      "subject": "Assessment replacement and no resurrection",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C25",
+      "subject": "Qualified warrant proof binding",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C26",
+      "subject": "Identity, symmetric association and observational occurrence",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C27",
+      "subject": "Interpretation closure and semantic projection",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C28",
+      "subject": "Nested structural semantics and instantiation closure",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C29",
+      "subject": "Operator and proof obligation closure",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C30",
+      "subject": "Closed declarative evaluation environment and rule binding",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C31",
+      "subject": "Total typed operator carriers and statuses",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C32",
+      "subject": "Feature identity, multiplicity and inheritance",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C33",
+      "subject": "Selection deltas and commitment",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C34",
+      "subject": "Partition-qualified identity and selection",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C35",
+      "subject": "Well-founded metamathematics and units",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C36",
+      "subject": "Recursive reference traversal and well-founded assurance",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C37",
+      "subject": "Subject-qualified coverage and proof binding",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C38",
+      "subject": "Bitemporal selection, policy and authority chains",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C39",
+      "subject": "Total lifecycle classification",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C40",
+      "subject": "Finite stratified denotational inference",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C41",
+      "subject": "Stable feature declaration identity and occurrence representation",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C42",
+      "subject": "Exact write targets and replay response",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C43",
+      "subject": "Explicit dimensional and affine quantity interpretation",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C44",
+      "subject": "Bitemporal journal watermark and complete overlay manifest",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C45",
+      "subject": "Exact assurance-instance responsibility and exclusion",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C46",
+      "subject": "Typed nested occurrence paths and assurance dependency inventory",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C47",
+      "subject": "Complete policy selection and composition",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C48",
+      "subject": "Knowledge monotonicity and safe stratification",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C49",
+      "subject": "Bound authenticity and observed verification",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C50",
+      "subject": "Closed determination populations and historical replacement",
+      "e67ReviewFocus": true,
+      "completeWarrant": "NOT ESTABLISHED"
+    },
+    {
+      "id": "C51",
+      "subject": "Observer-scoped disclosure and semantic noninterference",
+      "e67ReviewFocus": false,
+      "completeWarrant": "NOT ESTABLISHED"
+    }
+  ],
+  "interpretationDecisions": [
+    "Single-journal prior sequence qualification; cross-journal composition and retroactivity not fully warranted.",
+    "Exact natural identifiers abstract resolved catalogue identities; authenticated injective projection outstanding.",
+    "Canonical submission ordering in selected policy and revocation models; normative set/order correspondence open.",
+    "Existing structural grammar covers only selected sorts; arbitrary predicates and knownness remain distinct.",
+    "Bounded model correspondence and Lean fresh kernel replay do not constitute a verified external SMT serializer or independently validated UNSAT certificates."
+  ],
+  "integratedResults": {
+    "jointSatisfiability": "OPEN",
+    "normativeEntailment": "OPEN",
+    "generalMathematicalProof": "OPEN",
+    "endToEndLeanSMTEquivalence": "OPEN"
+  }
+}
