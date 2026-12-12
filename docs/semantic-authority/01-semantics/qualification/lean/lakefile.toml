@@ -79,3 +79,6 @@ name = "E67ScalarClosure"
 
 [[lean_lib]]
 name = "E67ScalarStatusCorrespondence"
+
+[[lean_lib]]
+name = "E67NamedParameters"
