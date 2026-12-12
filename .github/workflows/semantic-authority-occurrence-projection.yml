@@ -1,0 +1,94 @@
+name: Semantic authority occurrence projection correspondence
+on:
+  push:
+    branches: ['feature/semantic-authority']
+    paths:
+      - '.github/workflows/semantic-authority-occurrence-projection.yml'
+      - 'docs/semantic-authority/01-semantics/qualification/z3/catalogue-occurrence-projection-witness.mjs'
+      - 'docs/semantic-authority/01-semantics/qualification/z3/check_occurrence_projection.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  closure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/semantic-authority/01-semantics
+      - name: Install pinned Z3
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/z3env"
+          "$RUNNER_TEMP/z3env/bin/pip" install --disable-pip-version-check 'z3-solver==4.13.3.0'
+          "$RUNNER_TEMP/z3env/bin/z3" --version
+          echo "$RUNNER_TEMP/z3env/bin" >> "$GITHUB_PATH"
+      - name: Export exact model and independently qualify graph correspondence
+        working-directory: docs/semantic-authority/01-semantics/qualification/z3
+        run: |
+          set -euo pipefail
+          test "$(git hash-object ../../specification/rc4.2-proposed-catalogue.json)" = 5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0
+          test "$(git hash-object catalogue-signature.smt2)" = c04c7abbf13f7f48a8f2121f1b9b261ea6f0550c
+          test "$(git hash-object catalogue-signature-manifest.json)" = aa957efce1c9ba1a70d836f8ad42cb351e674d40
+          test "$(git hash-object catalogue-occurrence-semantics.mjs)" = 215766ff610cdf0937a1394b69d72120ad47e90c
+          python3 -c 'from pathlib import Path; assert Path("catalogue-occurrence-projection-witness.mjs").read_bytes().startswith(Path("catalogue-occurrence-semantics.mjs").read_bytes())'
+          git rev-parse HEAD
+          git hash-object catalogue-occurrence-projection-witness.mjs check_occurrence_projection.py
+          mkdir -p "$RUNNER_TEMP/projection"
+          node catalogue-occurrence-projection-witness.mjs catalogue-signature.smt2 catalogue-signature-manifest.json ../../specification/rc4.2-proposed-catalogue.json "$RUNNER_TEMP/projection"
+          python3 check_occurrence_projection.py "$RUNNER_TEMP/projection" catalogue-signature-manifest.json ../../specification/rc4.2-proposed-catalogue.json
+          python3 - <<'PY'
+          import json, pathlib, subprocess, os, z3, hashlib
+          d=pathlib.Path(os.environ['RUNNER_TEMP'])/'projection'
+          sat=subprocess.run(['z3','-smt2','-T:120',str(d/'variant.sat.smt2')],text=True,capture_output=True,timeout=130)
+          assert sat.returncode==0 and sat.stdout.strip()=='sat',(sat.stdout,sat.stderr)
+          print('PROJECTION_BASE SAT',flush=True)
+          original=z3.parse_smt2_file(str(d/'projection-clauses.smt2'))
+          expected=json.loads((d/'projection-results.json').read_text())['stats']['solverCorrespondenceClauses']
+          assert len(original)==expected
+          residual=[]; simplified=0
+          for i,c in enumerate(original):
+              reduced=z3.simplify(c)
+              if z3.is_true(reduced): simplified+=1
+              else: residual.append((i,reduced))
+          print('PROJECTION_SIMPLIFIED',simplified,'RESIDUAL',len(residual),flush=True)
+          results=[]
+          def check(group):
+              if not group:return
+              solver=z3.Solver();solver.set(timeout=15000)
+              # No original cardinality assertion or other equivalence clause
+              # is assumed. Only the parsed definition expansion is used.
+              solver.add(z3.Not(z3.And(*[c for _,c in group])))
+              status=str(solver.check())
+              if status=='unknown' and len(group)>1:
+                  mid=len(group)//2;check(group[:mid]);check(group[mid:]);return
+              row={'indices':[i for i,_ in group],'status':status}
+              if status=='unknown':row['reason']=solver.reason_unknown()
+              if status=='sat':row['countermodel']=str(solver.model())
+              results.append(row)
+          for i in range(0,len(residual),32):check(residual[i:i+32])
+          proved=simplified+sum(len(r['indices']) for r in results if r['status']=='unsat')
+          data={'base':'sat','clauses':expected,'simplifiedTrue':simplified,'proved':proved,'groups':results,
+                'clauseFileSHA256':hashlib.sha256((d/'projection-clauses.smt2').read_bytes()).hexdigest(),
+                'originalCombinedQuery':'not run; clauses checked separately',
+                'scope':'Individual equivalence clauses checked using exact model definitions alone. A finite conjunction follows from all clauses; no general normative-model correspondence claimed.'}
+          (d/'solver-results.json').write_text(json.dumps(data,indent=2)+'\n')
+          print('PROJECTION_CLAUSE_RESULTS',json.dumps(data),flush=True)
+          assert proved==expected,'Projection clauses remain unresolved'
+          PY
+      - name: Retain exact projection qualification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: catalogue-occurrence-projection-evidence
+          path: |
+            ${{ runner.temp }}/projection/model-witness.json
+            ${{ runner.temp }}/projection/typed-graph.json
+            ${{ runner.temp }}/projection/projection-results.json
+            ${{ runner.temp }}/projection/solver-results.json
+            ${{ runner.temp }}/projection/projection-equivalence.smt2
+            ${{ runner.temp }}/projection/projection-clauses.smt2
+          if-no-files-found: error
+          retention-days: 30
