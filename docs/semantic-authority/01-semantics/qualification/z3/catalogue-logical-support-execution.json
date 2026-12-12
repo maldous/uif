@@ -1,0 +1,249 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "sourceBlob": "871e8a4285ea078ac3f2421718b2abceffcefeaa",
+  "workflowCommit": "801671b0547d0c241fb5f69db808dc11be698601",
+  "runId": 48918593315,
+  "jobId": 150451778710,
+  "solver": "Z3 4.13.3",
+  "conclusion": "success",
+  "stats": {
+    "baseSorts": 238,
+    "carrierElements": 988,
+    "recordElements": 125,
+    "originalAxioms": 1404,
+    "additionalAxioms": 1169,
+    "referenceModes": 3,
+    "pathKinds": 6,
+    "valueSorts": 20,
+    "statuses": 6,
+    "slotRelations": 867,
+    "directPolicies": 355,
+    "ownerPolicies": 22,
+    "dynamicPolicies": 12,
+    "logicalPolicies": 9,
+    "recordKindCarriers": 97,
+    "booleanCarriers": 2,
+    "supportCarriers": 4,
+    "logicalAxioms": 16,
+    "mutants": 24
+  },
+  "results": [
+    {
+      "file": "variant.sat.smt2",
+      "expected": "sat",
+      "status": "sat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "f91f7aed5922eb94d8e5a14716d5a6442e2721de83db8eaa0d768d5c5d38b350"
+    },
+    {
+      "file": "variant.counterexample.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "138bcd6aeb6088d771ea7ecc5ef3c623e096b1559358b2e59df8e3fa385055e6"
+    },
+    {
+      "file": "supportCollapsedPair.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "f3798160e3655198be8433283fd96dcbcc758365aa090cfdf238755aa27f8913"
+    },
+    {
+      "file": "knownSupportMissingPayload.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "cda850a760e1ca9938ba568be9360a69aa35377a2c339916b80dfb9c3fc5bf02"
+    },
+    {
+      "file": "conflictTagUnknown.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "ce1722ffc8f3328d27687e3cbf38a7a349c43844c1e4ee82984973a1c1e828c5"
+    },
+    {
+      "file": "unknownFalsePayload.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "a5b834b18575cba56679d9a461a7ae1026cb54962a17aae0629548eb6f5e546c"
+    },
+    {
+      "file": "unknownExactRevision.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "c52cf9c20fd36d20998787899aff11ddb4ccc627582d27cc3cbb7752bc25eccb"
+    },
+    {
+      "file": "wrongLogicalPartition.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "0d6bfcd573fbda1deff34fbb261b61b6f426b71cdeabf7b8dcc4b36df72eafae"
+    },
+    {
+      "file": "wrongDynamicRoleTarget.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "6437e41fabfca168252e3ce04d2723ec38e0480209bbcd707e079f042be9912d"
+    },
+    {
+      "file": "wrongDynamicEvidenceMode.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "fd2bec6543a76b71a02a5c55c6a373aa98f35209c9a5279aa9ff7b6314249c1f"
+    },
+    {
+      "file": "wrongProjectionEdition.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "c71a05ef4ce590b2f2b9d256843e7408241c4fa3007d78ee36d93c45d8269241"
+    },
+    {
+      "file": "wrongStateDimension.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "302b8cc07d8bf8c80587761fe1a6ba9e3e9b56896d6a8fd11aa500fa99bdc361"
+    },
+    {
+      "file": "wrongReceiptState.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "9b75058a3bcd710d995af8843ac67988df29b15ef55c331f6ab2741a6e029ba3"
+    },
+    {
+      "file": "missingCrossScope.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "1889c4161c3caf9ec493fbfd9f0510346538b6258a55bf63cbceb4095906a3f4"
+    },
+    {
+      "file": "inactiveInverseAnchor.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "6c8f7f787ae9be667cdd62d0913bf38e1eba66e9a906e8968063935218a3eb2f"
+    },
+    {
+      "file": "omittedControlSubject.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "e843eab1689c859177a1f34534c312e7af882fa1c78a5d31231281b591f2d8c1"
+    },
+    {
+      "file": "wrongControlKey.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "9312be405421ca5ff841ee6cf57d7456dafa766b2cb219f8de1fcf783bd7aad9"
+    },
+    {
+      "file": "missingCriterionCoverage.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "7fcad3129eaf1b78d1b75f599aed9744abec8d6153fbb171f06c1e0eece3556a"
+    },
+    {
+      "file": "externalReferenceWithRevision.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "1e3999be4d0822365d075fec62e90700d70ab8a6d5aaa4724f4e95981bb9c0b0"
+    },
+    {
+      "file": "knownWithoutPayload.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "741a0473ff9d5f4e21f7fe2963f0afddce3f36077d71926f2b0c29b773141255"
+    },
+    {
+      "file": "nonknownWithPayload.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "fd9eb40874bd7b8d036a0141d5391a08e07349b5b7aa07483853ba3ffd0f3576"
+    },
+    {
+      "file": "wrongPayloadSort.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "7632be5d56e834a0075a03ddbc545da57d068cedb9a2cab504064267888c7f5e"
+    },
+    {
+      "file": "bagWrongCollectionKind.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "3e40708e331cb8a65e762ad08a6355604d49b274193400288aca2cb9b3e03890"
+    },
+    {
+      "file": "referenceBothTargets.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "f2aa7b483ac6325bd92325fddf2bf2a476f90827c9c2b99be01049a2a07040fa"
+    },
+    {
+      "file": "policyDerivedEffect.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "bc0bc8d9aaf15742a4b70d5ac3ba0ecc20ace7e7e33975546e3e622995c69185"
+    },
+    {
+      "file": "pathExtraIndex.smt2",
+      "expected": "unsat",
+      "status": "unsat",
+      "stderr": "",
+      "pass": true,
+      "querySHA256": "d121cf36133dd3a1611453d8376a2f70e428d9f0d498ea0a7a3e32caf77e88e9"
+    }
+  ],
+  "artifacts": [
+    {
+      "id": 16592690599,
+      "name": "catalogue-logical-support-evidence",
+      "digest": "sha256:ba680e1d63c0cb1537b97c06bb503407f3ac12ddd70eab87336c3ca24df2296a",
+      "expired": false
+    }
+  ],
+  "scope": "E51 selected finite interpretation extended to both Boolean values, four LogicalSupport bit pairs, known support/Boolean value witnesses and nonknown statuses, selected support operator denotations. SEM-005 actual logical carrier semantics supported, but arbitrary domain/typed expression interpretation, complete support query derivation from authoritative observations and all normative correspondence remain open. No full parent warrant accepted."
+}
