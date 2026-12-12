@@ -22,7 +22,7 @@ theorem journalClosed : UIF.DeterminationSelection.journalOK journal := by
   constructor
   · simp [journal,old,newer]
   · intro a b ha hb hj hs
-    simp only [journal,List.mem_cons,List.mem_singleton] at ha hb
+    simp only [journal,List.mem_cons,List.not_mem_nil,or_false] at ha hb
     rcases ha with ha | ha <;> rcases hb with hb | hb <;>
       subst a <;> subst b
     all_goals first | rfl | simp [old,newer] at hs
@@ -33,7 +33,7 @@ theorem fieldsClosed : UIF.DeterminationFieldPopulation.fieldRowsOK rows journal
   · intro r
     simp [rows,journal,eq_comm]
   · intro r hr
-    simp only [rows,List.mem_cons,List.mem_singleton] at hr
+    simp only [rows,List.mem_cons,List.not_mem_nil,or_false] at hr
     rcases hr with hr | hr <;> subst r <;> simp
 
 theorem exactEdgePopulation (e : RawEdge) :
@@ -41,7 +41,7 @@ theorem exactEdgePopulation (e : RawEdge) :
   constructor
   · intro h
     obtain ⟨r,hr,hv,hs,ht,hb⟩ := h
-    simp only [rows,List.mem_cons,List.mem_singleton] at hr
+    simp only [rows,List.mem_cons,List.not_mem_nil,or_false] at hr
     rcases hr with hr | hr
     · subst r
       simp at ht
@@ -53,7 +53,7 @@ theorem exactEdgePopulation (e : RawEdge) :
     subst e
     exact ⟨⟨newer,[1],some 2⟩,by simp [rows],by
       simp [UIF.DeterminationSelection.relevant,UIF.DeterminationSelection.visible,frame,newer],
-      rfl,by simp,rfl⟩
+      rfl,by simp [edge],rfl⟩
 
 theorem validEdgeWitness :
     UIF.DeterminationFieldPopulation.validEdge frame journal q edge := by
@@ -92,7 +92,7 @@ theorem passedWitness : determine frame rows journal q [edge] = .passed := by
   refine ⟨completeWitness,⟨newer,newEffective,rfl⟩,?_,?_⟩
   · rintro ⟨r,hr,hv⟩
     have hm := hr.1
-    simp only [journal,List.mem_cons,List.mem_singleton] at hm
+    simp only [journal,List.mem_cons,List.not_mem_nil,or_false] at hm
     rcases hm with hm | hm
     · subst r
       exact noOldEffective hr
@@ -100,7 +100,7 @@ theorem passedWitness : determine frame rows journal q [edge] = .passed := by
       cases hv
   · rintro ⟨r,hr,hv⟩
     have hm := hr.1
-    simp only [journal,List.mem_cons,List.mem_singleton] at hm
+    simp only [journal,List.mem_cons,List.not_mem_nil,or_false] at hm
     rcases hm with hm | hm <;> subst r <;> cases hv
 
 theorem indexedPassedWitness :
