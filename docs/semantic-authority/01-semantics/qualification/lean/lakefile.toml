@@ -129,3 +129,6 @@ name = "E67PropositionDenotation"
 
 [[lean_lib]]
 name = "E67FieldDetermination"
+
+[[lean_lib]]
+name = "E67DeterminationWitness"
