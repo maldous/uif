@@ -262,3 +262,30 @@ class PublicationCompletion(unittest.IsolatedAsyncioTestCase):
                 await capture(hint, proof)
         self.assertEqual(issue.state, 'In Progress')
         self.assertEqual(result['publication_operation'], self.operation)
+
+    async def test_deployment_reader_requires_current_owner_and_exact_protected_probe(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        from uif.stokowski_foo_publication_owner_site import bind_foo_publication_deployment_readers
+
+        root = Path('/enrolled/evidence')
+        b = self.proof.candidate.binding
+        formation = {'issue_id': b.issue_id, 'scope_sha256': b.scope_sha256, 'repository': b.repo,
+                     'run': b.run, 'candidate': b.candidate}
+        pin = digest(self.probe)
+        records = {root / ('deployment-' + digest(formation) + '.json'): {
+            'schema': 'uif.foo-publication-deployment-record/1', 'formation': formation,
+            'deployment': self.deployment, 'probe_sha256': pin},
+            root / ('probe-' + pin + '.json'): self.probe}
+        verify = AsyncMock(return_value=True)
+        with patch('uif.stokowski_cloudflare.remote_authority.protected_record', side_effect=records.__getitem__):
+            read, probe = bind_foo_publication_deployment_readers(evidence_root=root,
+                                                               verify_live_deployment=verify)
+            self.assertEqual(await read(self.proof), self.deployment)
+            self.assertEqual(await probe(self.proof, self.deployment), self.probe)
+            verify.return_value = False
+            with self.assertRaisesRegex(Hold, 'live_deployment'):
+                await read(self.proof)
+            records[root / ('probe-' + pin + '.json')] = {**self.probe, 'model_calls': 1}
+            with self.assertRaisesRegex(Hold, 'probe_record_changed'):
+                await probe(self.proof, self.deployment)

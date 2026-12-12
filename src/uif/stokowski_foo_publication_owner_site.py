@@ -79,3 +79,54 @@ def bind_foo_publication_owner_site(*, composition, publication, owner_for,
             raise
 
     return capture, observe
+
+
+def bind_foo_publication_deployment_readers(*, evidence_root, verify_live_deployment):
+    """Read the deployment owner's independently recorded release and probe.
+
+    The path is derived from the immutable reviewed formation. The selected
+    live destination verifier still has to prove the recorded release.
+    """
+    from pathlib import Path
+    from .effect_authority import pinned_sha
+    from .handoff_store import digest
+    from .stokowski_cloudflare.remote_authority import protected_record
+
+    require(isinstance(evidence_root, Path) and evidence_root.is_absolute()
+            and ".." not in evidence_root.parts and callable(verify_live_deployment),
+            "foo_publication_deployment_owner")
+
+    def selected(proof):
+        binding = proof.candidate.binding
+        formation = {"issue_id": binding.issue_id, "scope_sha256": binding.scope_sha256,
+                     "repository": binding.repo, "run": binding.run, "candidate": binding.candidate}
+        require(proof.assignment.scope.key.issue_id == binding.issue_id
+                and proof.assignment.scope_sha256 == binding.scope_sha256
+                and proof.assignment.source.repository == binding.repo,
+                "foo_publication_deployment_formation")
+        row = protected_record(evidence_root / ("deployment-" + digest(formation) + ".json"))
+        require(type(row) is dict and set(row) == {"schema", "formation", "deployment", "probe_sha256"}
+                and row["schema"] == "uif.foo-publication-deployment-record/1"
+                and row["formation"] == formation and type(row["deployment"]) is dict
+                and row["deployment"].get("installation_sha256") == proof.installation_sha256,
+                "foo_publication_deployment_record")
+        probe_pin = pinned_sha(row["probe_sha256"])
+        return row["deployment"], probe_pin
+
+    async def read_deployment(proof):
+        deployment, pin = await asyncio.to_thread(selected, proof)
+        require(await verify_live_deployment(proof, deployment) is True,
+                "foo_publication_live_deployment")
+        require(await asyncio.to_thread(selected, proof) == (deployment, pin),
+                "foo_publication_deployment_record_changed")
+        return deployment
+
+    async def read_probe(proof, deployment):
+        chosen, pin = await asyncio.to_thread(selected, proof)
+        require(chosen == deployment, "foo_publication_deployment_record_changed")
+        record = await asyncio.to_thread(protected_record, evidence_root / ("probe-" + pin + ".json"))
+        require(type(record) is dict and digest(record) == pin,
+                "foo_publication_probe_record_changed")
+        return record
+
+    return read_deployment, read_probe
