@@ -425,3 +425,13 @@ Git custody. Mount the independently enrolled Git custody and Review owners, the
 verify the same Control attestation, authority release and automatic refill.
 Retain the attested issue/scope before releasing its claim so the still-open
 Linear issue does not launch the unchanged work again.
+
+The normal root custody service starts via `run_ordinary_custody_site` on its
+inherited systemd socket. It resolves the writer by the retained, authenticated
+Author original, not the issue ID or data from the socket. Supply the protected
+writer enrollment, pinned namespace observer and enrolled Publisher metadata
+reader. Custody is successful only after exact mount, invocation and Publisher
+readback. It is not deployment evidence: the separate deployment owner must
+verify the exact merged release and its protected probe before Control attests
+completion or Native releases the slot. A refusal or unavailable verifier
+does not replay the freeze or create a completion receipt.
