@@ -132,3 +132,6 @@ name = "E67FieldDetermination"
 
 [[lean_lib]]
 name = "E67DeterminationWitness"
+
+[[lean_lib]]
+name = "E67RootEvidence"
