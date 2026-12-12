@@ -1,0 +1,86 @@
+{
+  "status": "SCOPED QUALIFIED; E67 HOLD",
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "finiteQuantifiers": {
+    "commit": "e6929b1c78f64ea2c7e00b7d2de3d8b0af7afb64",
+    "sourceBlob": "dfe22a492f8f5183b140a94a4ec071589b383185",
+    "runId": 48946044249,
+    "jobId": 150541990945,
+    "statements": 14,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "Finite known range and evaluated predicates; classical and support folds, typed integer binder example; independently complete range premise."
+  },
+  "quantifierPopulation": {
+    "commit": "316f0f244ed5568a0164fd3417834ebf6bc7c1e3",
+    "sourceBlob": "8d238a7afde1450660455217a5712569f5e342ab",
+    "runId": 48946394688,
+    "jobId": 150543123608,
+    "statements": 17,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "Commutative associative strict folds, exact independently expected unordered population and multiplicities; no external selector or arbitrary element semantics."
+  },
+  "rangeRepresentation": {
+    "commit": "0296ef96c7bd2d514691df96326f26e39fa33ba5",
+    "sourceBlob": "1204c3572405b92d8f5bafda2ca930d7b22502b3",
+    "failedRun": 48946773286,
+    "failure": "missing decidability instance for ordered reversal witness; explicit reduction corrected",
+    "runId": 48946865371,
+    "jobId": 150544642349,
+    "statements": 9,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "General finite union histogram iff permutation under lawful element equality; separate ordered, set and bag populations; malformed vs incomplete range distinctions."
+  },
+  "rangeSelection": {
+    "commit": "ce57db5a1fc7d5f694678fd522a5aab976b75b17",
+    "sourceBlob": "efe15345b6f15527c1cc74a041843794232bf05b",
+    "runId": 48947016783,
+    "jobId": 150545136250,
+    "statements": 11,
+    "statusAtObservation": "in_progress",
+    "scope": "Derived selector from complete interpreted source; all predicates must be known before selecting."
+  },
+  "solver": {
+    "finiteQuantifiers": {
+      "sourceBlob": "2fdcce4f6d5e3bfcc090f0fe484a0a21322c4478",
+      "resultsBlob": "e9c1a6b4617511892a95899a4359206daeb3d239",
+      "resultSha256": "0f3244c35e41a13c29a739a6fb78174364aaa0d4e888b0653e08c0735a508458",
+      "checks": 58,
+      "sat": 15,
+      "unsat": 43,
+      "runId": 48946201815,
+      "jobId": 150542497987,
+      "ciReplay": "success; byte-identical result"
+    },
+    "quantifierPopulation": {
+      "sourceBlob": "c570825468e819eaf65ee80bed47b0500a757d42",
+      "resultsBlob": "bfa810369b29ea0b49c82ce7b0ac1bdb48bb5b1f",
+      "resultSha256": "c5bdc5469108cb8dcc1515db7403b16df886efbbfb9d997562c4247a0c086678",
+      "checks": 97,
+      "sat": 7,
+      "unsat": 90,
+      "mutationWitnesses": 2,
+      "cardinalityCombinations": 25,
+      "runId": 48946620794,
+      "jobId": 150543849497,
+      "ciReplay": "success; byte-identical result"
+    },
+    "version": "4.13.3.0",
+    "scope": "bounded populations 0..4, already interpreted identities/statuses; no external SMT serializer proof"
+  },
+  "cumulativeScopedLeanStatements": 393,
+  "completeParentWarrants": 0,
+  "open": [
+    "Full recursive typed expression and domain predicates and complete 35-signature interpretation",
+    "Exact catalogue source projection and authenticated independent selection",
+    "Competent grant issuance and trust roots; integrated determination semantics; normative temporal interpretation",
+    "Actual typed SMT-LIB serializer correctness and integrated Lean/Z3 correspondence",
+    "Full E67 joint satisfiability, normative entailment and general proofs",
+    "Independent proof certificate validation and all 52 parent warrants"
+  ]
+}
