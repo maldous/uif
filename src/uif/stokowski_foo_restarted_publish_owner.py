@@ -62,7 +62,7 @@ def read_restarted_publish_settlement(workspace, directory_identity, native_uid)
 
 def bind_foo_restarted_publish_owner(*, composition, native_uid, installation_sha256,
                                      installer_uid, observe_native, observe_installer, timeout=4,
-                                     restore=None, quiesce_fence=None):
+                                     restore=None, quiesce_fence=None, restart_pause=None):
     """Return an unmounted ingress using Native's actual owner registration."""
     require(type(timeout) is int and 1 <= timeout <= 4, "restarted_publish_owner_timeout")
 
@@ -116,7 +116,12 @@ def bind_foo_restarted_publish_owner(*, composition, native_uid, installation_sh
                 and attempt.settlement_record is record and record == captured_record,
                 "restarted_publish_owner_changed")
         if quiesce_fence is not None:
+            enabled = restart_pause is not None and owner.pool.is_paused("UIF") is False
             quiesce_verified_worker(owner, attempt, expected, proof, quiesce_fence)
+            if enabled:
+                restart_pause.remember(expected)
+        elif restart_pause is not None and restore is not None:
+            restart_pause.restored(expected, owner, proof)
         return claim
 
     def verify(expected):
@@ -223,7 +228,8 @@ def bind_paused_publish_restore(*, composition, publication, fence, native_uid, 
     return restore
 
 
-def bind_foo_publish_restart_routes(*, composition, publication, config, fence, native_unit, installer_unit):
+def bind_foo_publish_restart_routes(*, composition, publication, config, fence, native_unit, installer_unit,
+                                    restart_pause=None):
     """Mount both messages on the enrolled Native root evidence listener."""
     from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
     from .stokowski_foo_restarted_publish_transport import _SCHEMA, _RESTORE, _QUIESCE
@@ -234,6 +240,7 @@ def bind_foo_publish_restart_routes(*, composition, publication, config, fence, 
         native_uid=uid, fence=fence, observe_native=native)
     require(fence.installation_sha256 == config.installation_sha256, "restarted_publish_installation")
     args = dict(composition=composition, native_uid=uid, installation_sha256=config.installation_sha256,
+                restart_pause=restart_pause,
                 installer_uid=0, observe_native=native, observe_installer=bind_control_systemd_identity(installer_unit))
     routes = {_QUIESCE: bind_foo_restarted_publish_owner(**args, quiesce_fence=fence),
               _SCHEMA: bind_foo_restarted_publish_owner(**args),

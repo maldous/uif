@@ -17,6 +17,7 @@ from .stokowski_foo_publication_owner_site import bind_foo_publication_runtime
 class FooNormalStartup:
     delivery_ports: FooDeliveryPorts
     native_site: object
+    restart_pause: object = None
 
 
 def bind_foo_normal_native_startup(*, config, composition, publication, mounted_author_site,
@@ -69,14 +70,22 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         read_author_original=observe_author_original)
     custody_process = bind_control_systemd_identity(custody_unit)
 
-    restart_ingress = None
+    restart_ingress = restart_pause = None
     if restart_units is not None:
         from .stokowski_foo_restarted_publish_owner import bind_foo_publish_restart_routes
         require(type(restart_units) is tuple and len(restart_units) == 2
                 and restart_units[0] != restart_units[1], "foo_normal_restart_units")
+        if probe_unit is not None and plan_ready_ack_root is not None:
+            from .stokowski_foo_restart_settlement import RestartPause, bind_restart_settlement_assessment
+            assess = bind_restart_settlement_assessment(
+                composition=composition, native_uid=config.native_workspace_endpoint.uid,
+                observe_native=bind_control_systemd_identity(restart_units[0]),
+                fence=publisher.publish_fence, observe_completion=settlement.observe_completion)
+            restart_pause = RestartPause(plan_ready_ack_root, assess, evidence_root)
         restart_ingress = bind_foo_publish_restart_routes(
             composition=composition, publication=publication, config=config,
-            fence=publisher.publish_fence, native_unit=restart_units[0], installer_unit=restart_units[1])
+            fence=publisher.publish_fence, native_unit=restart_units[0], installer_unit=restart_units[1],
+            restart_pause=restart_pause)
     require((restart_units is None) == (publisher.publish_fence is None),
             "foo_normal_restart_enrollment")
     install_ingress = None
@@ -165,7 +174,8 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         return mounted_author_site(assembly=assembly,stop=stop,composition=composition,inputs=inputs)
 
     return FooNormalStartup(FooDeliveryPorts(reviewers=reviewers,publisher=publisher,
-        reviewer_sources=reviewer_sources,refill=refill,publication_only=settlement),select_site(site))
+        reviewer_sources=reviewer_sources,refill=refill,publication_only=settlement),select_site(site),
+        restart_pause)
 
 
 class FooNormalLauncherHooks:
@@ -206,6 +216,8 @@ class FooNormalLauncherHooks:
                 and selected.delivery_ports.publication_only is not None
                 and selected.delivery_ports.refill is not None
                 and callable(selected.native_site), "foo_normal_launcher_delivery_binding")
+        if selected.restart_pause is not None:
+            selected.restart_pause.install(orchestration.MultiOrchestrator)
         self._startup = selected
         return selected.delivery_ports
 
