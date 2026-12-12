@@ -1,0 +1,6 @@
+name = "uif-foundation"
+version = "0.1.0"
+defaultTargets = ["Foundation"]
+
+[[lean_lib]]
+name = "Foundation"
