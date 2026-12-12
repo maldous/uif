@@ -92,8 +92,7 @@ theorem admittedBatchExact {K V : Type} [DecidableEq K]
     (w : Write K V) (present : w ∈ ws) :
     commit s readSnapshot authorized predicates ws w.target = w.proposed := by
   classical
-  rw [commit, if_pos good]
-  exact batchWritesExact s ws w good.2.2.2.1 present
+  simpa [commit, good] using batchWritesExact s ws w good.2.2.2.1 present
 
 theorem admittedBatchUntouched {K V : Type} [DecidableEq K]
     (s readSnapshot : Selection K V) (authorized : Prop)
@@ -102,8 +101,7 @@ theorem admittedBatchUntouched {K V : Type} [DecidableEq K]
     (k : K) (absent : k ∉ writeKeys ws) :
     commit s readSnapshot authorized predicates ws k = s k := by
   classical
-  rw [commit, if_pos good]
-  exact batchUntouched s ws k absent
+  simpa [commit, good] using batchUntouched s ws k absent
 
 -- Exact historic archive is immutable by definition; active selection alone changes.
 structure History (K R V : Type) where
