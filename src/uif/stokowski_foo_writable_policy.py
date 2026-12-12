@@ -135,6 +135,42 @@ def bind_foo_control_initial_plan_publisher(*, installation_sha256, workspace_ro
     return publish
 
 
+def bind_foo_control_initial_plan_source(*, installation_sha256, workspace_root,
+                                         observe_source, issue_policies):
+    """Publish one reviewed writable policy and its first upstream head.
+
+    The independently retained approval digest and envelope must come from
+    the enrolled approval owner. Verification occurs before any write. The
+    record is published first, so an interrupted operation can leave only
+    inert approved bytes, never a dangling or unapproved head.
+    """
+    publish_head = bind_foo_control_initial_plan_publisher(
+        installation_sha256=installation_sha256, workspace_root=workspace_root,
+        observe_source=observe_source, issue_policies=issue_policies)
+    installation = pinned_sha(installation_sha256)
+
+    def publish(hint, *, reviewed_record, independently_approved_sha256):
+        require(os.getresuid() == (0, 0, 0)
+                and type(hint) is OrdinaryAdmissionCandidate and hint.project == "UIF",
+                "foo_control_initial_plan_source_role")
+        pin = pinned_sha(independently_approved_sha256)
+        raw = wire(reviewed_record)
+        # Verify and publish the same canonical bytes, not mutable caller input.
+        reviewed = decode(raw)
+        validated = _approved_foo_plan_from_envelope(
+            envelope=reviewed, hint=hint, policy_pin=pin, installation=installation,
+            workspace_root=workspace_root, observe_source=observe_source)
+        require(validated is not None and len(reviewed["entries"]) == 1,
+                "foo_control_initial_plan_source_exact_issue")
+        with _protected_directory(issue_policies.policies, 0) as fd:
+            name = "policy-" + pin + ".json"
+            _publish_at(fd, name, raw, 0)
+            require(_read_record_at(fd, name, 0) == raw, "foo_control_initial_policy_readback")
+        return publish_head(hint, pin)
+
+    return publish
+
+
 def _control_issue_roots(issue_policies, workspace_root, observe_source):
     require(type(issue_policies) is WritableIssuePolicyDirectories
             and isinstance(issue_policies.heads, Path)
@@ -271,6 +307,47 @@ def bind_retained_foo_writable_policy_reader(*, policy_path, policy_sha256, inst
     )
 
 
+def _approved_foo_plan_from_envelope(*, envelope, hint, policy_pin, installation,
+                                     workspace_root, observe_source, retained=False):
+    require(type(envelope) is dict and envelope.keys() == {"schema", "installation_sha256", "entries"}
+            and envelope["schema"] == _POLICY and envelope["installation_sha256"] == installation
+            and type(envelope["entries"]) is list and digest(envelope) == policy_pin,
+            "foo_writable_policy_pin")
+    selected = {}
+    for row in envelope["entries"]:
+        require(type(row) is dict and row.keys() == {"ordinary", "approved_paths", "decision_sha256"}
+                and type(row["approved_paths"]) is list
+                and all(type(path) is str for path in row["approved_paths"]),
+                "foo_writable_policy_entry")
+        entry = _plan(row["ordinary"])
+        attempt = entry.plan.attempt
+        key = attempt.scope.key.issue_id
+        require(key not in selected and entry.plan.project == "UIF" and entry.plan.stage == "investigate"
+                and attempt.scope.key.project_id == _PROJECT and attempt.scope.repository_id == _REPOSITORY
+                and attempt.source.repository == "maldous/uif" and attempt.source.branch == "develop"
+                and entry.workspace_root == workspace_root and entry.installation_sha256 == installation,
+                "foo_writable_policy_scope")
+        pinned_sha(row["decision_sha256"])
+        selected[key] = (entry, _approved_paths(row["approved_paths"]), row["decision_sha256"])
+    item = selected.get(hint.issue_id)
+    if item is None:
+        return None
+    entry, paths, decision_sha = item
+    source = entry.plan.attempt.source
+    require(hint.scope_sha256 == entry.plan.attempt.scope_sha256, "foo_writable_policy_scope")
+    observed = observe_source(source)
+    require(type(observed) is CurrentOrdinarySource and type(observed.source) is SourcePin
+            and observed.source == source
+            and (retained or observed.current_develop == source.base),
+            "foo_writable_policy_source")
+    checkout = ReviewedOrdinaryWorkspace(entry.plan, observed.bundle, observed.bundle_sha256,
+                                        entry.approved_workspace_sha256)
+    plan = ReviewedWritableControlPlan(checkout, entry.grant, paths)
+    require(digest(checkout.preimage()) == entry.approved_workspace_sha256
+            and digest(plan.proof()) == decision_sha, "foo_writable_policy_decision")
+    return plan, decision_sha
+
+
 def _bind_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_sha256,
                                      workspace_root, observe_source, retained):
     require(isinstance(policy_path, Path) and isinstance(workspace_root, Path)
@@ -283,44 +360,10 @@ def _bind_foo_writable_policy_reader(*, policy_path, policy_sha256, installation
         require(type(hint) is OrdinaryAdmissionCandidate, "foo_writable_policy_hint")
         if hint.project != "UIF":
             return None
-        envelope = protected_record(path)
-        require(type(envelope) is dict and envelope.keys() == {"schema", "installation_sha256", "entries"}
-                and envelope["schema"] == _POLICY and envelope["installation_sha256"] == installation
-                and type(envelope["entries"]) is list and digest(envelope) == policy_pin,
-                "foo_writable_policy_pin")
-        selected = {}
-        for row in envelope["entries"]:
-            require(type(row) is dict and row.keys() == {"ordinary", "approved_paths", "decision_sha256"}
-                    and type(row["approved_paths"]) is list
-                    and all(type(path) is str for path in row["approved_paths"]),
-                    "foo_writable_policy_entry")
-            entry = _plan(row["ordinary"])
-            attempt = entry.plan.attempt
-            key = attempt.scope.key.issue_id
-            require(key not in selected and entry.plan.project == "UIF" and entry.plan.stage == "investigate"
-                    and attempt.scope.key.project_id == _PROJECT and attempt.scope.repository_id == _REPOSITORY
-                    and attempt.source.repository == "maldous/uif" and attempt.source.branch == "develop"
-                    and entry.workspace_root == workspace_root and entry.installation_sha256 == installation,
-                    "foo_writable_policy_scope")
-            pinned_sha(row["decision_sha256"])
-            selected[key] = (entry, _approved_paths(row["approved_paths"]), row["decision_sha256"])
-        item = selected.get(hint.issue_id)
-        if item is None:
-            return None
-        entry, paths, decision_sha = item
-        source = entry.plan.attempt.source
-        require(hint.scope_sha256 == entry.plan.attempt.scope_sha256, "foo_writable_policy_scope")
-        observed = observe_source(source)
-        require(type(observed) is CurrentOrdinarySource and type(observed.source) is SourcePin
-                and observed.source == source
-                and (retained or observed.current_develop == source.base),
-                "foo_writable_policy_source")
-        checkout = ReviewedOrdinaryWorkspace(entry.plan, observed.bundle, observed.bundle_sha256,
-                                            entry.approved_workspace_sha256)
-        plan = ReviewedWritableControlPlan(checkout, entry.grant, paths)
-        require(digest(checkout.preimage()) == entry.approved_workspace_sha256
-                and digest(plan.proof()) == decision_sha, "foo_writable_policy_decision")
-        return plan, decision_sha
+        return _approved_foo_plan_from_envelope(
+            envelope=protected_record(path), hint=hint, policy_pin=policy_pin,
+            installation=installation, workspace_root=workspace_root,
+            observe_source=observe_source, retained=retained)
 
     def read_plan(hint):
         found = get(hint)

@@ -361,8 +361,14 @@ record. The writer validates that record against the current source,
 creates only the upstream head for that immutable issue, and reads back
 the exact bytes. The same bytes are idempotent; a different existing
 head is not overwritten. A moving head remains the separate enrolled
-refresh operation. This action does not approve or create a policy,
-prepare a checkout, or issue a grant.
+refresh operation. When the approved bytes are not yet in the policy
+shelf, `build_foo_configured_initial_plan_source` verifies that exact
+single-issue envelope and separately retained digest before any write.
+It publishes the immutable policy first, then verifies current source
+again before publishing its head. An interruption between writes leaves
+only inert policy bytes. Resume the same original; never substitute a
+different approval. Neither action approves a decision, prepares a
+checkout, or issues a grant.
 
 ### Coordinated normal cutover on Foo
 

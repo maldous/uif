@@ -361,3 +361,40 @@ class FooWritablePolicyTest(unittest.TestCase):
         with patch(_MOD + ".os.getresuid", return_value=(983, 983, 983)):
             with self.assertRaisesRegex(Hold, "initial_plan_publisher_role"):
                 publisher(self.hint, head["policy_sha256"])
+
+    def test_approved_source_is_published_before_the_head_and_drives_control_lookup(self):
+        from uif.stokowski_foo_writable_policy import bind_foo_control_initial_plan_source
+
+        head, _ = self.issue_head()
+        pin = head["policy_sha256"]
+        roots = WritableIssuePolicyDirectories(Path('/var/lib/ui/heads'), Path('/var/lib/ui/policies'))
+        opts = dict(installation_sha256=self.installation, workspace_root=self.root,
+                    observe_source=self.source, issue_policies=roots)
+        publish = bind_foo_control_initial_plan_source(**opts)
+        lookup = select_foo_writable_policy(policy_path=None, policy_sha256=None, **opts)
+        files = {}
+        events = []
+
+        def put(fd, name, raw, uid):
+            key = (fd, name)
+            events.append(key)
+            if fd == 11 and not files:
+                raise AssertionError("head before policy")
+            old = files.setdefault(key, raw)
+            self.assertEqual(old, raw)
+            return True
+
+        with patch(_MOD + ".os.getresuid", return_value=(0, 0, 0)), \
+             patch(_MOD + "._protected_directory", side_effect=lambda p, uid:
+                   nullcontext(11 if p == roots.heads else 22)), \
+             patch(_MOD + "._publish_at", side_effect=put), \
+             patch(_MOD + "._read_record_at", side_effect=lambda fd, n, uid: files.get((fd, n))), \
+             patch(_MOD + ".protected_record", side_effect=lambda p: self.envelope):
+            with self.assertRaisesRegex(Hold, "policy_pin"):
+                publish(self.hint, reviewed_record=self.envelope, independently_approved_sha256="9" * 64)
+            self.assertEqual(events, [])
+            self.assertTrue(publish(self.hint, reviewed_record=self.envelope,
+                                    independently_approved_sha256=pin)["created"])
+            self.assertEqual(events, [(22, "policy-" + pin + ".json"),
+                                      (11, self.hint.issue_id + ".json")])
+            self.assertEqual(lookup.read_plan(self.hint), self.approved)

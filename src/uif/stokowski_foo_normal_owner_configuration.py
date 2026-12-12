@@ -23,6 +23,7 @@ from .stokowski_foo_normal_owner_package import bind_foo_normal_control_package
 from .stokowski_foo_writable_owner_site import bind_foo_writable_site_policy
 from .stokowski_foo_writable_policy import (
     WritableIssuePolicyDirectories, bind_foo_control_initial_plan_publisher,
+    bind_foo_control_initial_plan_source,
 )
 
 
@@ -140,6 +141,15 @@ def build_foo_configured_initial_plan_publisher(*, config, observe_source):
     """Use the same upstream roots as Control; never write Publisher leaves."""
     require(type(config) is FooNormalOwnerConfiguration, "foo_normal_owner_configuration")
     return bind_foo_control_initial_plan_publisher(
+        installation_sha256=config.installation_sha256, workspace_root=config.workspace_root,
+        observe_source=observe_source, issue_policies=WritableIssuePolicyDirectories(
+            config.plan_heads, config.plan_records))
+
+
+def build_foo_configured_initial_plan_source(*, config, observe_source):
+    """Bind the upstream adoption action to the same root pair as Control."""
+    require(type(config) is FooNormalOwnerConfiguration, "foo_normal_owner_configuration")
+    return bind_foo_control_initial_plan_source(
         installation_sha256=config.installation_sha256, workspace_root=config.workspace_root,
         observe_source=observe_source, issue_policies=WritableIssuePolicyDirectories(
             config.plan_heads, config.plan_records))
