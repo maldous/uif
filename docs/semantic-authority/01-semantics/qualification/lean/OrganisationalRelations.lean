@@ -146,39 +146,41 @@ theorem viewRoundTrip (keep : Occurrence → Bool) (xs : List Occurrence) :
   graphRoundTrip _
 
 def ident (n : Nat) : Identity := ⟨1,n,1⟩
-def meta (n : Nat) : Metadata := ⟨ident n,ident 100,0,10⟩
+def occMeta (n : Nat) : Metadata := ⟨ident n,ident 100,0,10⟩
 
 -- The same actor supplies a feature in one context and consumes a
 -- service in another occurrence. No claim of unconditional compatibility.
 def dualRole : List Occurrence :=
-  [⟨meta 20,.supplies ⟨ident 1⟩ ⟨ident 2⟩ ⟨ident 3⟩⟩,
-   ⟨meta 21,.consumes ⟨ident 1⟩ ⟨ident 4⟩⟩]
+  [⟨occMeta 20,.supplies ⟨ident 1⟩ ⟨ident 2⟩ ⟨ident 3⟩⟩,
+   ⟨{occMeta 21 with context := ident 101},.consumes ⟨ident 1⟩ ⟨ident 4⟩⟩]
 
 theorem dualRoleWitness :
     (dualRole.map encode).map decode = dualRole.map some ∧ dualRole.length = 2 :=
   ⟨graphRoundTrip dualRole,rfl⟩
 
 -- General typed vocabulary can encode a graph not having seven functions.
+def twoFunctionPopulation : List (Ref .orgFunction) := [⟨ident 1⟩,⟨ident 2⟩]
+
 def twoFunctionCycle : List Occurrence :=
-  [⟨meta 30,.depends ⟨ident 1⟩ ⟨ident 2⟩⟩,
-   ⟨meta 31,.depends ⟨ident 2⟩ ⟨ident 1⟩⟩]
+  [⟨occMeta 30,.depends ⟨ident 1⟩ ⟨ident 2⟩⟩,
+   ⟨occMeta 31,.depends ⟨ident 2⟩ ⟨ident 1⟩⟩]
 theorem optionalLayerWitness :
     (twoFunctionCycle.map encode).map decode = twoFunctionCycle.map some ∧
-      twoFunctionCycle.length ≠ 7 :=
-  ⟨graphRoundTrip twoFunctionCycle,by decide⟩
+      twoFunctionPopulation.length = 2 ∧ twoFunctionPopulation.length ≠ 7 :=
+  ⟨graphRoundTrip twoFunctionCycle,rfl,by decide⟩
 
 -- Explicit shared identities across the historical chain. The witness
 -- asserts representability of relation shape, not real-world authority,
 -- outcome satisfaction, evidence fitness or normative catalogue validity.
 def historicalChain : List Occurrence :=
-  [⟨meta 40,.produces ⟨ident 1⟩ ⟨ident 2⟩⟩,
-   ⟨meta 41,.hasFeature ⟨ident 2⟩ ⟨ident 3⟩⟩,
-   ⟨meta 42,.supplies ⟨ident 4⟩ ⟨ident 3⟩ ⟨ident 5⟩⟩,
-   ⟨meta 43,.realises ⟨ident 6⟩ ⟨ident 2⟩⟩,
-   ⟨meta 44,.uses ⟨ident 6⟩ ⟨ident 7⟩⟩,
-   ⟨meta 45,.delivers ⟨ident 6⟩ ⟨ident 8⟩⟩,
-   ⟨meta 46,.consumes ⟨ident 9⟩ ⟨ident 8⟩⟩,
-   ⟨meta 47,.serviceFor ⟨ident 8⟩ ⟨ident 5⟩ ⟨ident 9⟩⟩]
+  [⟨occMeta 40,.produces ⟨ident 1⟩ ⟨ident 2⟩⟩,
+   ⟨occMeta 41,.hasFeature ⟨ident 2⟩ ⟨ident 3⟩⟩,
+   ⟨occMeta 42,.supplies ⟨ident 4⟩ ⟨ident 3⟩ ⟨ident 5⟩⟩,
+   ⟨occMeta 43,.realises ⟨ident 6⟩ ⟨ident 2⟩⟩,
+   ⟨occMeta 44,.uses ⟨ident 6⟩ ⟨ident 7⟩⟩,
+   ⟨occMeta 45,.delivers ⟨ident 6⟩ ⟨ident 8⟩⟩,
+   ⟨occMeta 46,.consumes ⟨ident 9⟩ ⟨ident 8⟩⟩,
+   ⟨occMeta 47,.serviceFor ⟨ident 8⟩ ⟨ident 5⟩ ⟨ident 9⟩⟩]
 
 theorem historicalChainWitness :
     (historicalChain.map encode).map decode = historicalChain.map some ∧
