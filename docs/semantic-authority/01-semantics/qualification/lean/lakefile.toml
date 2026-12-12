@@ -1,6 +1,9 @@
 name = "uif-foundation"
 version = "0.1.0"
-defaultTargets = ["Foundation"]
+defaultTargets = ["Foundation", "FoundationReview"]
 
 [[lean_lib]]
 name = "Foundation"
+
+[[lean_lib]]
+name = "FoundationReview"
