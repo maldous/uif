@@ -1,0 +1,59 @@
+{
+  "status": "SCOPED QUALIFICATION; E67 HOLD",
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "recursiveDomain": {
+    "commit": "eaacce6538333edfdba8a185f50be97ba3370db7",
+    "sourceBlob": "fe9e6155c7a72b2bf14188e35ef84c6a9a9dda01",
+    "failedRuns": [
+      {
+        "id": 48947638047,
+        "defect": "map-match indentation and nested witness proof"
+      },
+      {
+        "id": 48947749376,
+        "defect": "singleton membership transparency"
+      }
+    ],
+    "runId": 48947858528,
+    "jobId": 150547838186,
+    "statements": 14,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "Recursive refinement predicates over previously qualified Raw/Meaning grammar; known root must satisfy local semantic predicate, nested known payloads enforce child predicates, structural uniqueness inherited. Nonknown child is a representable disposition, not a proof of known satisfaction. Exact revision IDs are attached to domain specifications but not independently checked against every raw occurrence; arbitrary predicates, reference resolution and additional catalogue sorts remain open."
+  },
+  "domainExpression": {
+    "commit": "0209c72575ab1edd4ab265dc6c6c4a41f09c1c35",
+    "sourceBlob": "5af1c97ee6ff2ecb434223ede166f90f0804d59a",
+    "runId": 48947984019,
+    "jobId": 150548241393,
+    "statements": 7,
+    "statusAtObservation": "in_progress",
+    "scope": "Known Boolean/integer domain predicates interpreted by existing checked scalar AST with explicit value binder and fixed positional frame."
+  },
+  "solver": {
+    "sourceBlob": "afcb199d59bd2d3efbf4d1ea0ae27e1615f8a1a9",
+    "sourceSha256": "fc04c5684eb68fbf44fb85eed0239b1c2b8be4cceb89ba361a0ebae264404b98",
+    "resultsBlob": "5feff88011c2d5002d2d6ade6797c2248c503b99",
+    "resultSha256": "bf79046722859145ad50ceea01d840fd3ff2b51e6eb1b27d3b22e5b2428f39c9",
+    "version": "4.13.3.0",
+    "checks": 103,
+    "sat": 25,
+    "unsat": 78,
+    "mutationWitnesses": 9,
+    "cardinalityCombinations": 16,
+    "runId": 48947822515,
+    "jobId": 150547718106,
+    "ciReplay": "success; byte-identical result SHA-256",
+    "scope": "Nested integer lists at 0..3 outer and inner slots; knownness, abstract parent predicates and leaf bounds. No general SMT serializer or whole catalogue equivalence."
+  },
+  "cumulativeScopedLeanStatements": 418,
+  "completeParentWarrants": 0,
+  "open": [
+    "Complete catalogue sort and operator semantics, exact recursively tagged domain identities and authenticated source projection",
+    "Full domain-predicate AST and reference-resolution semantics",
+    "Trusted roots and competent grant issuance; integrated authority, temporal and determination interpretation",
+    "Actual typed SMT-LIB serializer correspondence, independent proof certificate validation",
+    "Integrated E67 joint satisfiability, normative entailment and general proof; all 52 complete parent warrants"
+  ]
+}
