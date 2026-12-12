@@ -6,6 +6,7 @@ on:
       - '.github/workflows/semantic-authority-lean.yml'
       - 'docs/semantic-authority/00-program/lean/**'
       - 'docs/semantic-authority/01-semantics/qualification/lean/**'
+      - 'docs/semantic-authority/01-semantics/specification/rc4.2-proposed-catalogue.json'
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +21,13 @@ jobs:
           sparse-checkout: |
             docs/semantic-authority/00-program/lean
             docs/semantic-authority/01-semantics/qualification/lean
+            docs/semantic-authority/01-semantics/specification
+      - name: Verify exact normative candidate before any qualification
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object docs/semantic-authority/01-semantics/specification/rc4.2-proposed-catalogue.json)" = 5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0
+          echo "Exact RC4.2 candidate pin: PASS"
       - name: Install exact official Lean distribution in disposable runner
         shell: bash
         run: |
