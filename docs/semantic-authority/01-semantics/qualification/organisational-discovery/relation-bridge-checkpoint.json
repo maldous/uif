@@ -1,0 +1,264 @@
+{
+  "status": "SCOPED QUALIFICATION; PHASE 0 HOLD",
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "previousBaseline": "8b84eac87c9be6e9036c79a92a99e598805caf8e",
+  "previousE67CheckpointBlob": "1390ece743a480382cb176bc2668d0f7c47d0ce5",
+  "previousSupplementalCheckpointBlob": "f654d3a0e066d6b26970b6b48d9c079f0125cb4d",
+  "sharedLean": {
+    "sourceBlob": "d52191352c4131d35ba6f4e06525c34a25844544",
+    "module": "E67RelationPopulation",
+    "failedRun": 48954718122,
+    "failure": "Filter elaboration and deprecated or unused simp arguments",
+    "runId": 48954856000,
+    "jobId": 150570358848,
+    "statements": 13,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "Exact relation/role/binding identities; independently supplied resolved participant type membership and role/binding populations; cardinality, ordered/absent positions and distinct logical subjects, binding-order invariance. Natural positions and logical-subject distinction are scoped modelling choices. ReferenceContract.countUnit and inverse counts are separate."
+  },
+  "bridgeLean": {
+    "sourceBlob": "2935f1b645b17691f05bdfa1accd76a088479387",
+    "module": "OrganisationalRelationBridge",
+    "failedRun": 48955034252,
+    "failure": "List.mapM implementation unfolding left unsolved goal; replaced by extensional equality",
+    "runId": 48955190349,
+    "jobId": 150571453476,
+    "statements": 13,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "Ten provisional relationship signatures mapped to exact abstract relation/role/type keys and selected RoleBinding fields; no global ordinal; conditional reconstruction of arbitrary source occurrence independent of submitted storage order. Exact independently supplied expected bindings are assumed to correspond to source; full catalogue/package decoding and source authenticity not proved."
+  },
+  "witnessLean": {
+    "sourceBlob": "bfddb5a1b008d45c7b1dcb204b54d5e980b127af",
+    "module": "OrganisationalBridgeWitness",
+    "runId": 48955301422,
+    "jobId": 150571790687,
+    "statements": 5,
+    "statusAtObservation": "in_progress",
+    "scope": "Independently specified concrete three-role supply example; not counted until successful audit and fresh replay."
+  },
+  "solver": {
+    "sourceBlob": "dabb8c5fe0e070a904922aa897a131d9adfca07d",
+    "version": "4.13.3.0",
+    "localResultBlob": "a1813731f02cc02cc791c5509de28929cb4d6881",
+    "resultSha256": "fb08c8fed5e266cab0dab47cf06fc8d07d787eb2ba98481c3e55859326662c1b",
+    "checks": 92,
+    "unsat": 80,
+    "sat": 12,
+    "nonemptyWitnesses": 6,
+    "mutationWitnesses": 6,
+    "runId": 48955129417,
+    "jobId": 150571255694,
+    "ciReplay": "success; byte-identical",
+    "rawResultLocation": "Local downloadable artifact; repository contains pinned source and replay digest",
+    "scope": "Two or three independently declared role slots; zero to four binding slots; finite maxima and abstract exact/logical IDs; resolved type facts supplied; not whole Lean/SMT translation."
+  },
+  "catalogueFieldAudit": {
+    "fields": [
+      {
+        "anchor": "Relation.type",
+        "target": "RelationType",
+        "forward": "1",
+        "meaning": "relation type whose exact TypeDefinition is concrete relation-kind; cannot realise an interface or abstract type",
+        "resolution": "exact revision"
+      },
+      {
+        "anchor": "Relation.attributes",
+        "target": "FeatureValue",
+        "forward": "0..*",
+        "meaning": "unique applicable relation feature bindings with explicit occurrence population; same interpretation as Instance.attributes",
+        "resolution": "—"
+      },
+      {
+        "anchor": "RelationType.type",
+        "target": "TypeDefinition",
+        "forward": "1",
+        "meaning": "exact relation-kind type; abstract relation definitions permitted, realised Relation requires concrete type",
+        "resolution": "exact revision"
+      },
+      {
+        "anchor": "RelationType.uniqueness",
+        "target": "Expression",
+        "forward": "1",
+        "meaning": "predicate identifying duplicate association instances",
+        "resolution": "—"
+      },
+      {
+        "anchor": "RoleDefinition.owner",
+        "target": "RelationType",
+        "forward": "1",
+        "meaning": "declaring or lifecycle-responsible owner as specified by association",
+        "resolution": "exact revision"
+      },
+      {
+        "anchor": "RoleDefinition.participantType",
+        "target": "TypeDefinition",
+        "forward": "1",
+        "meaning": "type permitted in role",
+        "resolution": "exact revision"
+      },
+      {
+        "anchor": "RoleDefinition.min",
+        "target": "Integer",
+        "forward": "1",
+        "meaning": "inclusive minimum count",
+        "resolution": "—"
+      },
+      {
+        "anchor": "RoleDefinition.max",
+        "target": "Bound",
+        "forward": "1",
+        "meaning": "inclusive maximum count or explicit unbounded",
+        "resolution": "—"
+      },
+      {
+        "anchor": "RoleDefinition.ordered",
+        "target": "Boolean",
+        "forward": "1",
+        "meaning": "whether role positions have semantic significance",
+        "resolution": "—"
+      },
+      {
+        "anchor": "RoleDefinition.distinct",
+        "target": "Boolean",
+        "forward": "1",
+        "meaning": "whether repeated participant identities prohibited",
+        "resolution": "—"
+      },
+      {
+        "anchor": "RoleDefinition.referenceContract",
+        "target": "ReferenceContract",
+        "forward": "1",
+        "meaning": "participant resolution and participation contract",
+        "resolution": "exact revision"
+      },
+      {
+        "anchor": "RoleBinding.owner",
+        "target": "Relation",
+        "forward": "1",
+        "meaning": "declaring or lifecycle-responsible owner as specified by association",
+        "resolution": "exact revision"
+      },
+      {
+        "anchor": "RoleBinding.role",
+        "target": "RoleDefinition",
+        "forward": "1",
+        "meaning": "declared participant position",
+        "resolution": "exact revision"
+      },
+      {
+        "anchor": "RoleBinding.participant",
+        "target": "TypedReference",
+        "forward": "1",
+        "meaning": "exact typed reference to participant permitted by role definition",
+        "resolution": "exact revision"
+      },
+      {
+        "anchor": "RoleBinding.position",
+        "target": "Integer",
+        "forward": "0..1",
+        "meaning": "ordinal within ordered role",
+        "resolution": "—"
+      },
+      {
+        "anchor": "Principal.kind",
+        "target": "PrincipalKind",
+        "forward": "1",
+        "meaning": "declared primary representation classification; no essential identity, disjointness, rigidity, membership, capability or permission inferred; contingent roles are typed associations",
+        "resolution": "—"
+      },
+      {
+        "anchor": "Instance.type",
+        "target": "TypeDefinition",
+        "forward": "1",
+        "meaning": "exact concrete nonabstract entity type; declared conformance includes all compatible inherited types",
+        "resolution": "exact revision"
+      },
+      {
+        "anchor": "ReferenceContract.target",
+        "target": "TypeDefinition",
+        "forward": "1",
+        "meaning": "declared permitted target type, including an interface only via concrete conforming target; never unconstrained runtime object",
+        "resolution": "exact revision"
+      },
+      {
+        "anchor": "ReferenceContract.countUnit",
+        "target": "CountUnit",
+        "forward": "1",
+        "meaning": "identity used for inverse counts",
+        "resolution": "—"
+      },
+      {
+        "anchor": "Envelope.valid",
+        "target": "Interval",
+        "forward": "0..1",
+        "meaning": "valid time where applicable to record kind",
+        "resolution": "—"
+      },
+      {
+        "anchor": "Envelope.scope",
+        "target": "Scope",
+        "forward": "1",
+        "meaning": "applicable boundary, not permission",
+        "resolution": "exact revision"
+      },
+      {
+        "anchor": "Context.scope",
+        "target": "Scope",
+        "forward": "1",
+        "meaning": "applicable boundary, not permission",
+        "resolution": "exact revision"
+      }
+    ],
+    "contracts": [
+      "C05",
+      "C06",
+      "C21",
+      "C28"
+    ],
+    "interpretationGaps": [
+      "Principal.kind does not establish conformance to RoleDefinition.participantType. Derive an exact typed interpretation for Principal and record-kind/schema identity; do not treat Principal as an Instance.",
+      "ReferenceContract.target, mode, applicability, scope, validity and countUnit are not yet enforced by the bridge; inverse exact-revision counts are separate from the chosen logical participant distinctness predicate.",
+      "RelationType.uniqueness and concrete TypeDefinition conformance, inheritance, unity, rigidity and identity scheme remain open.",
+      "Relation has no direct context field; actual contextual feature or assertion representation and full envelope metadata remain open.",
+      "Synthetic namespace/record-kind/type/role tokens are not authenticated catalogue references; all exact declarations and admissibility must qualify.",
+      "No full graph-wide closure or independent authority/evidence, temporal or disclosure correspondence established."
+    ]
+  },
+  "discoveryLinks": [
+    "NDR-005",
+    "NDR-006",
+    "NDR-008",
+    "NDR-013",
+    "NDR-014",
+    "NDR-015",
+    "NDR-016",
+    "NDR-017",
+    "NDR-020",
+    "NDR-021",
+    "NDR-076",
+    "NDR-118",
+    "NDR-127"
+  ],
+  "adversarialLinks": [
+    "ADV-B24"
+  ],
+  "linkDisposition": "Additional scoped evidence only; no full discovery or scenario discharged",
+  "totals": {
+    "originalE67VerifiedScopedStatements": 544,
+    "supplementalVerifiedScopedStatements": 38,
+    "completeOperatorDenotations": 0,
+    "completeParentWarrants": 0,
+    "completeSupplementalWarrants": 0
+  },
+  "open": [
+    "Competent historical issuance and integrated authority/determination",
+    "Complete catalogue type and reference interpretation, actual typed AST and operator semantics",
+    "Exact independently authenticated population selection and temporal composition",
+    "All 52 original warrants and 128 supplemental discovery dispositions",
+    "Joint satisfiability, normative entailment, general proof, conservativity and complete Lean/SMT translation",
+    "Independent certificate validation and observer-scoped disclosure"
+  ]
+}
