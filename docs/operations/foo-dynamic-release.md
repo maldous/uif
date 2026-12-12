@@ -192,3 +192,10 @@ access to Control and Native. Check independent Review and the original
 terminal Linear receipt before treating a delivery as complete. Verify the
 first exact claim release and automatic pickup of a distinct waiting issue;
 the two issues are acceptance evidence, not a production allowlist.
+
+`tools/delivery/rehearse_foo_combined_rollback.py` is an offline file-state
+model. It exercises every forward prefix and its reverse continuation,
+including creation of previously absent files, and refuses unknown or
+non-prefix observations. Its input pins cover file bytes and custody; it
+does not capture them or change services. Unchanged anchors or provisional
+staged files are not evidence for a missing final replacement.
