@@ -1,0 +1,52 @@
+{
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "status": "SCOPED QUALIFICATION; E67 HOLD",
+  "policy": {
+    "sourceBlob": "efb6348281fb2157d2314c98d95c3814b44a949b",
+    "commit": "345277473f96a43679f3f064cb56981f1b318cfc",
+    "failedRun": 48932906243,
+    "successfulRun": 48933046272,
+    "jobId": 150499716678,
+    "checkedStatements": 14,
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "C38/C47 decision composition after independently selected population and evaluated applicability; complete is input, not derived",
+    "z3": {
+      "sourceBlob": "f7692fbdfe04042196ca9d3e4124000ef8fd6127",
+      "resultSha256": "3356a94bb44dc4b5ed5ca2a21c1877d0d2a4bad1c8d8bfda2a7ebb174af2ffe6",
+      "version": "4.13.3.0",
+      "checks": 48,
+      "unsat": 26,
+      "sat": 22,
+      "mutationWitnesses": 6,
+      "localReplay": "pass"
+    }
+  },
+  "solverReplay": {
+    "commit": "9d87b5f188b8c6f9fab753e429a9c5747da62c82",
+    "runId": 48933157193,
+    "jobId": 150500078990,
+    "conclusion": "success",
+    "checks": 21,
+    "version": "4.13.3.0",
+    "scope": "reproduction of expected statuses in separate CI environment using same Python generator and pinned version, not an independent proof checker"
+  },
+  "booleanLowering": {
+    "commit": "57b1a8f3f957588a755ed209d735bc1ac59e03ef",
+    "runId": 48933244232,
+    "statusAtObservation": "in_progress",
+    "statements": 6,
+    "scope": "finite Boolean connective lowering; external SMT text serialization and typed atomic semantics not proved"
+  },
+  "open": [
+    "derive independently selected complete policy population",
+    "complete typed applicability expression denotation",
+    "authority chain and temporal revocation normative interpretation",
+    "exact journal authentication and catalogue projection",
+    "end-to-end SMT translation correctness",
+    "joint satisfiability and entailment for full E67",
+    "independent semantic review"
+  ],
+  "completeParentWarrants": 0,
+  "cumulativeScopedLeanStatements": 249
+}
