@@ -36,8 +36,11 @@
     "runId": 48955301422,
     "jobId": 150571790687,
     "statements": 5,
-    "statusAtObservation": "in_progress",
-    "scope": "Independently specified concrete three-role supply example; not counted until successful audit and fresh replay."
+    "statusAtObservation": "completed",
+    "scope": "Concrete independently specified three-role supply occurrence and resolved subject/type population; exact role/binding match, qualification, round-trip, and omission rejection. Synthetic domain declarations, not admission of an actual RC4.2 package.",
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass"
   },
   "solver": {
     "sourceBlob": "dabb8c5fe0e070a904922aa897a131d9adfca07d",
@@ -248,7 +251,7 @@
   "linkDisposition": "Additional scoped evidence only; no full discovery or scenario discharged",
   "totals": {
     "originalE67VerifiedScopedStatements": 544,
-    "supplementalVerifiedScopedStatements": 38,
+    "supplementalVerifiedScopedStatements": 43,
     "completeOperatorDenotations": 0,
     "completeParentWarrants": 0,
     "completeSupplementalWarrants": 0
@@ -260,5 +263,11 @@
     "All 52 original warrants and 128 supplemental discovery dispositions",
     "Joint satisfiability, normative entailment, general proof, conservativity and complete Lean/SMT translation",
     "Independent certificate validation and observer-scoped disclosure"
-  ]
+  ],
+  "baselineRegression": {
+    "runId": 48955190322,
+    "jobId": 150571453453,
+    "statusAtObservation": "in_progress",
+    "conclusion": null
+  }
 }
