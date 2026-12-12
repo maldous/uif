@@ -61,3 +61,6 @@ name = "E67BooleanLowering"
 
 [[lean_lib]]
 name = "E67TemporalLineage"
+
+[[lean_lib]]
+name = "E67RevocationFold"
