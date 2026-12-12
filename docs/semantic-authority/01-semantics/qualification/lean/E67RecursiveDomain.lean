@@ -68,8 +68,9 @@ def fits : (t : Ty) → Domain t → Raw t → Prop
   | .bag t,d,x => localFits (.bag t) d.1 x ∧
     (match x with | .inl _ => True | .inr xs => ∀ a, a ∈ xs → fits t d.2 a)
   | .map k v,d,x => localFits (.map k v) d.1 x ∧
-    (match x with | .inl _ => True | .inr xs =>
-      ∀ p, p ∈ xs → fits k d.2.1 p.1 ∧ fits v d.2.2 p.2)
+    (match x with
+    | .inl _ => True
+    | .inr xs => ∀ p, p ∈ xs → fits k d.2.1 p.1 ∧ fits v d.2.2 p.2)
 
 def qualifies (t : Ty) (d : Domain t) (x : Raw t) : Prop :=
   wellformed t x ∧ fits t d x
@@ -143,11 +144,30 @@ theorem boundedInconsistentNoKnown (revision : Nat) (lo hi : Int) (h : hi < lo) 
 
 theorem nestedWitness :
     establishes (.list (.list .integer)) nested (.inr [.inr [.inr 4]]) := by
-  simp [establishes,qualifies,wellformed,fits,localFits,rootKnown,nested,bounded,denote]
+  refine ⟨⟨?_,?_⟩,trivial⟩
+  · intro a ha
+    have he := List.mem_singleton.mp ha
+    subst a
+    intro b _
+    trivial
+  · refine ⟨fun _ => trivial,?_⟩
+    intro a ha
+    have he := List.mem_singleton.mp ha
+    subst a
+    refine ⟨fun _ => trivial,?_⟩
+    intro b hb
+    have he := List.mem_singleton.mp hb
+    subst b
+    exact ((boundedKnownIff 1 0 10 4).mpr (by decide)).1.2
 
 theorem nestedBadValueRejects :
     ¬ qualifies (.list (.list .integer)) nested (.inr [.inr [.inr 11]]) := by
-  simp [qualifies,wellformed,fits,localFits,rootKnown,nested,bounded,denote]
+  intro h
+  have h1 := listChild (.list .integer) nested _ h (.inr [.inr 11]) (by simp)
+  have h2 := listChild .integer nested.2 _ h1 (.inr 11) (by simp)
+  have h3 : establishes .integer (bounded 1 0 10) (.inr 11) := ⟨h2,trivial⟩
+  have hb := (boundedKnownIff 1 0 10 11).mp h3
+  omega
 
 #print axioms rootRequired
 #print axioms knownPredicateRequired
