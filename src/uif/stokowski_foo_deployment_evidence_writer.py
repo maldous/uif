@@ -92,8 +92,7 @@ def bind_foo_deployment_evidence_writer(*, destination, evidence_root, observe_i
             fcntl.flock(fd, fcntl.LOCK_EX)
             prior = _read_record_at(fd, selection.name, 0)
             if prior != raw:
-                actual = None if prior is None else digest(__import__(
-                    "uif.handoff_store", fromlist=["decode"]).decode(prior))
+                actual = None if prior is None else digest(decode(prior))
                 require(actual == install.previous_selection_sha256,
                         "foo_deployment_evidence_writer_predecessor")
                 if actual is not None:

@@ -105,3 +105,49 @@ class DeploymentEvidenceWriter(TestCase):
             self.publish(self.proof, self.operation)
         self.assertEqual([p.name.split('-',1)[0] for p in self.written], ['install'])
         self.assertEqual(list(self.paths[2].iterdir()), [])
+
+
+class DeploymentOwnerOriginals(TestCase):
+    def test_reads_only_independent_exact_originals(self):
+        from uif.stokowski_foo_deployment_owner_originals import bind_foo_deployment_owner_originals
+        from uif.stokowski_normal_terminal_completion import continuation_fingerprint
+
+        fixture = fixtures.PublicationCompletion()
+        fixture.addCleanup = self.addCleanup
+        fixture.setUp()
+        proof, operation = fixture.proof, fixture.operation
+        b = proof.candidate.binding
+        deploy = FooDeploymentReadback(**fixture.deployment)
+        formation = dict(issue_id=b.issue_id, scope_sha256=b.scope_sha256,
+                         candidate=b.candidate, repository=b.repo, run=b.run,
+                         installation_sha256=deploy.installation_sha256,
+                         source_commit=deploy.source_commit, release_sha256=deploy.release_sha256)
+        install_root, probe_root = Path('/originals/install'), Path('/originals/probe')
+        exact = dict(schema='uif.foo-enrolled-install-original/1', enrollment_sha256='8'*64,
+            operation=operation, continuation_sha256=continuation_fingerprint(proof),
+            formation=formation, previous={'pid':31,'invocation':'1'*32},
+            selected={'pid':32,'invocation':'2'*32}, previous_selection_sha256=None,
+            argv_sha256='3'*64, entry_sha256='4'*64)
+        probe = dict(schema='uif.foo-enrolled-probe-original/1', enrollment_sha256='9'*64,
+            continuation_sha256=continuation_fingerprint(proof),
+            deployment_sha256=digest(fixture.deployment), probe=fixture.probe)
+        records = {install_root/f'install-{operation}.json':exact,
+            probe_root/f'probe-{digest(fixture.deployment)}.json':probe}
+        def read(path):
+            if path in records:
+                return records[path]
+            raise FileNotFoundError(path)
+        with patch('uif.stokowski_foo_deployment_owner_originals.protected_record', side_effect=read):
+            install, observe_probe = bind_foo_deployment_owner_originals(install_root=install_root,
+                probe_root=probe_root, install_enrollment_sha256='8'*64,
+                probe_enrollment_sha256='9'*64)
+            self.assertEqual(install(proof, operation).formation, formation)
+            self.assertEqual(observe_probe(proof, deploy), fixture.probe)
+            with self.assertRaises(FileNotFoundError):
+                install(proof, '0'*32)
+            probe['enrollment_sha256'] = '8'*64
+            with self.assertRaisesRegex(Hold, 'original_probe'):
+                observe_probe(proof, deploy)
+            exact['formation'] = dict(formation, candidate='0'*40)
+            with self.assertRaisesRegex(Hold, 'original_formation'):
+                install(proof, operation)
