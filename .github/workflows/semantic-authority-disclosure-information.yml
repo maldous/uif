@@ -43,11 +43,10 @@ jobs:
           expected={'jointInformationBound','hiddenDistinctionNotDetermined','publicPostprocessingNoninterference','denyAllNoGate','denyAllLow','deniedExistenceNotDetermined','fixedSlotCannotRevealPresence','variableSlotInventoryLeaks'}
           allowed={'propext','Classical.choice','Quot.sound'}
           found=set()
-          for line in open(sys.argv[1]):
-              m=re.search(r"'UIF\.DisclosureInformation\.([^']+)' (does not depend on any axioms|depends on axioms: \[(.*?)\])",line)
-              if m:
-                  found.add(m[1])
-                  assert {x.strip() for x in (m[3] or '').split(',') if x.strip()} <= allowed
+          report=open(sys.argv[1]).read()
+          for m in re.finditer(r"'UIF\.DisclosureInformation\.([^']+)' (does not depend on any axioms|depends on axioms: \[([^\]]*)\])",report):
+              found.add(m[1])
+              assert {x.strip() for x in (m[3] or '').split(',') if x.strip()} <= allowed
           assert found==expected,(found,expected)
           print('DISCLOSURE_INFORMATION_AXIOM_AUDIT PASS',len(found))
           PY
