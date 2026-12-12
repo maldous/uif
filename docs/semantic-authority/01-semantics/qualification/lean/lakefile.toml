@@ -46,3 +46,6 @@ name = "DeterminationSelection"
 
 [[lean_lib]]
 name = "DeterminationFieldPopulation"
+
+[[lean_lib]]
+name = "E67Correspondence"
