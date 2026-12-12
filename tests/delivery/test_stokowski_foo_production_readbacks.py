@@ -1,5 +1,6 @@
 from dataclasses import replace
 from pathlib import Path
+import os
 import socket
 import unittest
 from unittest.mock import Mock, patch
@@ -54,18 +55,24 @@ class DeploymentReadback(unittest.IsolatedAsyncioTestCase):
         case = completion.PublicationCompletion()
         case.addCleanup = self.addCleanup
         case.setUp()
-        native, owner = ControlProcessIdentity(42, '1'*32), ControlProcessIdentity(43, '2'*32)
+        native, owner = ControlProcessIdentity(os.getpid(), '1'*32), ControlProcessIdentity(43, '2'*32)
         active = Mock(return_value=FooDeploymentReadback(**case.deployment))
-        receive = bind_foo_deployment_readback_owner(native_uid=1000, observe_native=lambda: native,
+        receive = bind_foo_deployment_readback_owner(native_uid=os.geteuid(), observe_native=lambda: native,
                                                     owner_invocation=owner.invocation,
                                                     read_active_deployment=active)
         srv, peer = socket.socketpair()
-        with srv, peer, patch('uif.stokowski_foo_production_readbacks._peer_equals') as authenticate:
+        with srv, peer:
             identity = Mock(return_value=owner)
             verify = bind_bounded_foo_deployment_verifier(endpoint=OwnerEndpoint(Path('/run/d.sock'), 987),
                 observe_owner=identity, read_owner=lambda raw, _: receive(srv, raw))
             self.assertTrue(await verify(case.proof, case.deployment))
-            authenticate.assert_called_once_with(srv, 1000, native.pid)
+            active.assert_called_once()
+            foreign = bind_foo_deployment_readback_owner(native_uid=os.geteuid(),
+                observe_native=lambda: replace(native, pid=native.pid+1),
+                owner_invocation=owner.invocation, read_active_deployment=active)
+            with self.assertRaisesRegex(Hold, "transport_peer"):
+                foreign(srv, b"")
+            active.assert_called_once()
             active.return_value = replace(active.return_value, source_commit='b'*40)
             with self.assertRaisesRegex(Hold, 'active_release'):
                 await verify(case.proof, case.deployment)
