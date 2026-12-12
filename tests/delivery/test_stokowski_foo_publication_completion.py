@@ -289,3 +289,32 @@ class PublicationCompletion(unittest.IsolatedAsyncioTestCase):
             records[root / ('probe-' + pin + '.json')] = {**self.probe, 'model_calls': 1}
             with self.assertRaisesRegex(Hold, 'probe_record_changed'):
                 await probe(self.proof, self.deployment)
+
+    async def test_runtime_mount_uses_one_selected_native_and_control_binding(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from test_stokowski_foo_normal_owner_configuration import FooNormalOwnerConfigurationTest
+        from uif.stokowski_foo_publication_owner_site import bind_foo_publication_runtime
+
+        fixture = FooNormalOwnerConfigurationTest()
+        fixture.setUp()
+        config = fixture.config
+        composition = SimpleNamespace(remote=object(), install_normal_release_events=Mock())
+        ports = {name: AsyncMock() for name in ('verify_live_deployment', 'observe_refresh',
+                'refresh_source', 'select_standing_source')}
+        settlement, refill, select = bind_foo_publication_runtime(config=config, composition=composition,
+            publication=SimpleNamespace(read=Mock()), journal_root=Path('/enrolled/journal'),
+            event_root=Path('/enrolled/events'), evidence_root=Path('/protected/evidence'),
+            can_refill=Mock(), request_refill=Mock(), **ports)
+        self.assertIs(settlement.composition, composition)
+        self.assertTrue(refill.publication_completion)
+        self.assertFalse(composition.install_normal_release_events.called)
+        candidate = Mock(return_value={'inputs': 'verified'})
+        site = select(candidate)
+        assembly = SimpleNamespace(role='native', installation_sha256=config.installation_sha256,
+            release_sha256=config.release_sha256, endpoints=(('workspace-read', config.native_workspace_endpoint),))
+        self.assertEqual(site(assembly=assembly, stop=None, composition=composition), {'inputs': 'verified'})
+        self.assertTrue(callable(candidate.call_args.kwargs['observe_publication_completion']))
+        with self.assertRaisesRegex(Hold, 'native_assembly'):
+            site(assembly=assembly, stop=None, composition=object())

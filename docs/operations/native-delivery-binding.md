@@ -406,3 +406,22 @@ admission Publisher. Do not use either receipt as proof of the full handoff.
    previous coordinated selection, not just the Native launcher. If a grant
    or external send may already have happened, reconcile the original first;
    a restart or rollback does not undo effects.
+
+### Publication-based completion (Linear Done tracked separately)
+
+For the approved standalone Foo alternative, use separate publication evidence
+and attestation schemas. For new publication-only formations, the independently
+reviewed canonical merge and its exact verified deployment and probe finish the
+run, not a Linear state transition. No Linear receipt is generated. Historic
+terminal originals retain their original reader and are not replayed or
+reclassified by this mode.
+
+Select `publication_only=True` in the pinned Control site and
+`bind_foo_publication_runtime` in the paired Native site, using the same pinned
+installation, release and owner sockets. Supply the enrolled deployment owner’s
+live verifier and protected per-formation deployment/probe records; synthesis or
+a merged PR alone cannot qualify the deployment. This adapter does not enroll
+Git custody. Mount the independently enrolled Git custody and Review owners, then
+verify the same Control attestation, authority release and automatic refill.
+Retain the attested issue/scope before releasing its claim so the still-open
+Linear issue does not launch the unchanged work again.

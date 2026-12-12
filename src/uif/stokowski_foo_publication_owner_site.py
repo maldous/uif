@@ -130,3 +130,76 @@ def bind_foo_publication_deployment_readers(*, evidence_root, verify_live_deploy
         return record
 
     return read_deployment, read_probe
+
+
+def bind_foo_publication_runtime(*, config, composition, publication, journal_root,
+        event_root, evidence_root, verify_live_deployment, observe_refresh, refresh_source,
+        select_standing_source, can_refill, request_refill):
+    """Assemble the approved Native mode from the selected production owners."""
+    from .stokowski_cloudflare.ordinary_foo_native_site import get_inputs
+    from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+    from .stokowski_foo_normal_owner_configuration import FooNormalOwnerConfiguration
+    from .stokowski_foo_normal_terminal_transport import bind_foo_native_normal_terminal_client
+    from .stokowski_foo_publication_completion import FooPublicationCompletionJournal
+    from .stokowski_foo_publication_settlement import FooPublicationOnlyPorts
+    from .stokowski_foo_refill import FooReleaseRefill
+    from .stokowski_foo_release_events import FooNativeReleaseEvents
+    from .stokowski_normal_terminal_completion import continuation_fingerprint
+
+    require(type(config) is FooNormalOwnerConfiguration and
+            all(callable(port) for port in (observe_refresh, refresh_source, select_standing_source,
+                                            can_refill, request_refill)),
+            "foo_publication_runtime_ports")
+    journal = FooPublicationCompletionJournal(journal_root)
+    events = FooNativeReleaseEvents(event_root, publication)
+    deployment, probe = bind_foo_publication_deployment_readers(
+        evidence_root=evidence_root, verify_live_deployment=verify_live_deployment)
+    capture, observe = bind_foo_publication_owner_site(composition=composition, publication=publication,
+        owner_for=lambda hint: composition.ordinary_native_broker()._owner(hint.project),
+        read_deployment=deployment, read_probe=probe)
+    attest = bind_foo_native_normal_terminal_client(endpoint=config.control_endpoint,
+        native_uid=config.native_workspace_endpoint.uid, release_sha256=config.release_sha256,
+        observe_control_process=bind_control_systemd_identity(config.control_unit), publication_only=True)
+
+    async def attest_async(hint, pin):
+        return await asyncio.to_thread(attest, hint, pin)
+
+    async def notify(proof, receipt, pin):
+        await events.record_publication(proof, receipt, pin)
+        # Do not leave a released old in-memory continuation visible to the
+        # next formation. A different current original is never removed.
+        key = proof.assignment.scope.key.issue_id
+        with composition._normal_delivery_lock:
+            retained = composition._normal_deliveries.get(key)
+            if retained is not None:
+                require(continuation_fingerprint(retained[0]) == continuation_fingerprint(proof),
+                        "foo_publication_runtime_retire_original")
+                del composition._normal_deliveries[key]
+
+    async def read_retained(pin):
+        return await asyncio.to_thread(journal.read_original, pin)
+
+    def subscribe(callback):
+        return composition.install_normal_release_events(events)(callback)
+
+    enrolled_composition = composition
+
+    def select_site(candidate_site=get_inputs):
+        require(callable(candidate_site), "foo_publication_runtime_native_site")
+
+        def selected(*, assembly, stop, composition):
+            require(composition is enrolled_composition and assembly.role == "native"
+                    and assembly.installation_sha256 == config.installation_sha256
+                    and assembly.release_sha256 == config.release_sha256
+                    and dict(assembly.endpoints).get("workspace-read") == config.native_workspace_endpoint,
+                    "foo_publication_runtime_native_assembly")
+            return candidate_site(assembly=assembly, stop=stop, composition=composition,
+                                  observe_publication_completion=observe)
+
+        return selected
+
+    return (FooPublicationOnlyPorts(composition, journal, capture, attest_async, notify),
+            FooReleaseRefill(composition.remote, read_retained, observe_refresh, refresh_source,
+                            select_standing_source, can_refill, request_refill, subscribe,
+                            publication_completion=True),
+            select_site)
