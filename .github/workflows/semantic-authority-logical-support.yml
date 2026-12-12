@@ -1,0 +1,69 @@
+name: Semantic authority logical support interpretation
+on:
+  push:
+    branches: ['feature/semantic-authority']
+    paths:
+      - '.github/workflows/semantic-authority-logical-support.yml'
+      - 'docs/semantic-authority/01-semantics/qualification/z3/catalogue-logical-support.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  closure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/semantic-authority/01-semantics
+      - name: Install pinned Z3
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/z3env"
+          "$RUNNER_TEMP/z3env/bin/pip" install --disable-pip-version-check 'z3-solver==4.13.3.0'
+          "$RUNNER_TEMP/z3env/bin/z3" --version
+          echo "$RUNNER_TEMP/z3env/bin" >> "$GITHUB_PATH"
+      - name: Qualify catalogue-bound reference and assurance interpretation
+        working-directory: docs/semantic-authority/01-semantics/qualification/z3
+        run: |
+          set -euo pipefail
+          test "$(git hash-object ../../specification/rc4.2-proposed-catalogue.json)" = 5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0
+          test "$(git hash-object catalogue-signature.smt2)" = c04c7abbf13f7f48a8f2121f1b9b261ea6f0550c
+          test "$(git hash-object catalogue-signature-manifest.json)" = aa957efce1c9ba1a70d836f8ad42cb351e674d40
+          git rev-parse HEAD
+          git hash-object catalogue-logical-support.mjs
+          mkdir -p "$RUNNER_TEMP/closure"
+          node catalogue-logical-support.mjs catalogue-signature.smt2 catalogue-signature-manifest.json ../../specification/rc4.2-proposed-catalogue.json "$RUNNER_TEMP/closure"
+          python3 - <<'PY'
+          import concurrent.futures, json, os, pathlib, subprocess, hashlib
+          d=pathlib.Path(os.environ['RUNNER_TEMP'])/'closure'
+          m=json.loads((d/'variant-manifest.json').read_text())
+          print('REFERENCE_CLOSURE_MANIFEST',json.dumps(m['stats']),flush=True)
+          def check(case):
+              name, expected=case
+              path=d/name
+              try:
+                  p=subprocess.run(['z3','-smt2','-T:70',str(path)],text=True,capture_output=True,timeout=75)
+                  row={'file':name,'expected':expected,'status':p.stdout.strip(),'stderr':p.stderr,'pass':p.returncode==0 and p.stdout.strip()==expected}
+              except subprocess.TimeoutExpired:
+                  row={'file':name,'expected':expected,'status':'timeout','pass':False}
+              row['querySHA256']=hashlib.sha256(path.read_bytes()).hexdigest()
+              print('REFERENCE_CLOSURE_RESULT',json.dumps(row),flush=True)
+              return row
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+              rows=list(pool.map(check,m['queries']))
+          (d/'results.json').write_text(json.dumps({'stats':m['stats'],'results':rows,'scope':m['scope']},indent=2)+'\n')
+          print('REFERENCE_CLOSURE_RESULTS',json.dumps(rows),flush=True)
+          assert all(r['pass'] for r in rows), 'Reference interpretation qualification incomplete'
+          PY
+      - name: Retain manifest and exact query results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: catalogue-logical-support-evidence
+          path: |
+            ${{ runner.temp }}/closure/variant-manifest.json
+            ${{ runner.temp }}/closure/results.json
+          if-no-files-found: error
+          retention-days: 30
