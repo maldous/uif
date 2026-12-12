@@ -28,6 +28,10 @@ def prior (decision candidate : Stamp) : Prop :=
   candidate.journal = decision.journal ∧
   candidate.sequence < decision.sequence ∧ candidate.recordedAt ≤ decision.recordedAt
 
+instance (decision candidate : Stamp) : Decidable (prior decision candidate) := by
+  unfold prior
+  infer_instance
+
 structure Interval where
   start : Int
   finish : Int
@@ -81,6 +85,7 @@ structure Link (p g : Grant) (d : Delegation) : Prop where
   earlier : prior g.stamp p.stamp
   sameJournal : d.stamp.journal = g.stamp.journal
   delegationRecorded : d.stamp.sequence ≤ g.stamp.sequence
+  delegationRecordedAt : d.stamp.recordedAt ≤ g.stamp.recordedAt
   actionsSubset : ∀ a, a ∈ g.actions → a ∈ p.actions
   scopeSubset : ∀ s, s ∈ g.scope → s ∈ p.scope
   conditionsRetained : ∀ c, c ∈ p.conditions → c ∈ g.conditions
@@ -122,7 +127,7 @@ def usable (v : View) (rows : List Revocation)
   visible v g.stamp ∧ contains g.valid v.validAt ∧ g.issued = true ∧
     (∀ c, c ∈ g.conditions → condition c) ∧ ¬ withdrawn v rows judge g
 
-def warranted (roots : List Root) (ds : List Delegation) (v : View)
+def warranted (roots : List Root) (grants : List Grant) (ds : List Delegation) (v : View)
     (rows : List Revocation) (judge : List Revocation → Revocation → Prop)
     (condition : Nat → Prop) (policiesComplete : Bool)
     (policies : List UIF.E67Policy.Decision)
@@ -130,7 +135,7 @@ def warranted (roots : List Root) (ds : List Delegation) (v : View)
   g.principal = principal ∧ action ∈ g.actions ∧ scope ∈ g.scope ∧
     UIF.E67Policy.core policiesComplete policies = .permit ∧
     ∃ path, Lineage roots ds g path ∧
-      ∀ a, a ∈ path → usable v rows judge condition a
+      ∀ a, a ∈ path → a ∈ grants ∧ usable v rows judge condition a
 
 theorem halfOpenEnd (i : Interval) : ¬ contains i i.finish :=
   fun h => (Int.lt_irrefl _) h.2
@@ -227,6 +232,38 @@ theorem futureRevocationNotEffective (v : View) (r : Revocation)
     (h : v.validAt < r.effectiveAt) : ¬ r.effectiveAt ≤ v.validAt :=
   Int.not_le_of_gt h
 
+theorem delegationVisibleOfChild (v : View) (p g : Grant) (d : Delegation)
+    (hl : Link p g d) (hv : visible v g.stamp) : visible v d.stamp :=
+  ⟨hl.sameJournal.trans hv.1, Nat.le_trans hl.delegationRecorded hv.2.1,
+    Int.le_trans hl.delegationRecordedAt hv.2.2⟩
+
+theorem noPermitBlocks (roots : List Root) (grants : List Grant)
+    (ds : List Delegation) (v : View) (rows : List Revocation)
+    (judge : List Revocation → Revocation → Prop) (condition : Nat → Prop)
+    (b : Bool) (policies : List UIF.E67Policy.Decision)
+    (principal action scope : Nat) (g : Grant)
+    (hn : UIF.E67Policy.core b policies ≠ .permit) :
+    ¬ warranted roots grants ds v rows judge condition b policies principal action scope g :=
+  fun h => hn h.2.2.2.1
+
+theorem priorPopulationAppendStable (rows later : List Revocation) (r : Revocation)
+    (h : ∀ x, x ∈ later → r.stamp.sequence ≤ x.stamp.sequence) :
+    priorPopulation (rows ++ later) r = priorPopulation rows r := by
+  have empty : priorPopulation later r = [] := by
+    induction later with
+    | nil => rfl
+    | cons a tail ih =>
+      have hn : ¬ prior r.stamp a.stamp :=
+        fun hp => Nat.not_lt_of_ge (h a (by simp)) hp.2.1
+      have ht := ih (fun x hx => h x (List.mem_cons_of_mem a hx))
+      unfold priorPopulation at ht ⊢
+      simp [hn,ht]
+  unfold priorPopulation at empty ⊢
+  rw [List.filter_append,empty,List.append_nil]
+
+#print axioms delegationVisibleOfChild
+#print axioms noPermitBlocks
+#print axioms priorPopulationAppendStable
 #print axioms halfOpenEnd
 #print axioms watermarkExcludes
 #print axioms futureKnowledgeExcludes
