@@ -98,7 +98,8 @@ theorem mapMeaningExt {K V : Type} (xs ys : List (K × V))
 
 theorem listMeaningExact (t : Ty) (xs ys : List (Raw t)) :
     semanticEq (.list t) (.inr xs) (.inr ys) ↔ xs.map (denote t) = ys.map (denote t) := by
-  simp [semanticEq,denote,mapSum]
+  change Sum.inr (xs.map (denote t)) = Sum.inr (ys.map (denote t)) ↔ _
+  exact ⟨Sum.inr.inj, congrArg Sum.inr⟩
 
 theorem setMeaningExact (t : Ty) (xs ys : List (Raw t)) :
     semanticEq (.set t) (.inr xs) (.inr ys) ↔
