@@ -99,3 +99,80 @@ async def observe_publication_completion(proof, *, read_publication, read_deploy
             and await read_deployment(proof) == deployed
             and await read_probe(proof, deployed) == probe, "foo_publication_completion_changed")
     return record
+
+
+class FooPublicationCompletionJournal:
+    """Retain the attested original independently of Linear's issue status."""
+
+    def __init__(self, root):
+        from pathlib import Path
+        require(isinstance(root, Path) and root.is_absolute() and ".." not in root.parts,
+                "foo_publication_journal_binding")
+        self.root = root
+
+    @staticmethod
+    def _formation(project, issue_id, scope_sha256):
+        from uuid import UUID
+        try:
+            canonical = str(UUID(issue_id))
+        except (TypeError, ValueError, AttributeError):
+            canonical = None
+        require(project == "UIF" and type(issue_id) is str and issue_id == canonical,
+                "foo_publication_journal_formation")
+        return digest({"project": project, "issue_id": issue_id, "scope_sha256": pinned_sha(scope_sha256)})
+
+    def record(self, capture, proof, attestation):
+        from .handoff_store import wire
+        from .stokowski_cloudflare.native_composition import _retain_handoff_original
+        from .stokowski_normal_delivery_transport import continuation_document
+
+        validated = validate_publication_completion(capture, proof)
+        pin = digest(validated)
+        expected = {"completion": {"fence": asdict(proof.claim.lease.fence), "accepted": True,
+                                   "receipt_sha256": pin}}
+        require(attestation == expected, "foo_publication_journal_attestation")
+        formation = self._formation(capture["project"], capture["issue_id"], capture["scope_sha256"])
+        raw = wire({"schema": "uif.foo-publication-journal/1", "capture": validated,
+                    "continuation": continuation_document(proof), "attestation": attestation})
+        _retain_handoff_original(self.root, pin + ".original", raw, 65536)
+        _retain_handoff_original(self.root, formation + ".formation", pin.encode("ascii"), 64)
+        return pin
+
+    def _read(self, name, limit):
+        from .stokowski_cloudflare.native_composition import _handoff_directory, _retained_handoff_bytes
+
+        try:
+            with _handoff_directory(self.root) as fd:
+                return _retained_handoff_bytes(fd, name, limit)
+        except FileNotFoundError:
+            return None
+
+    def read_original(self, pin):
+        from .handoff_store import decode, wire
+        from .stokowski_normal_delivery_transport import parse_continuation
+
+        pin = pinned_sha(pin)
+        raw = self._read(pin + ".original", 65536)
+        if raw is None:
+            return None
+        row = decode(raw, limit=65536)
+        require(type(row) is dict and set(row) == {"schema", "capture", "continuation", "attestation"}
+                and row["schema"] == "uif.foo-publication-journal/1" and raw == wire(row),
+                "foo_publication_journal_original")
+        proof = parse_continuation(row["continuation"])
+        capture = validate_publication_completion(row["capture"], proof)
+        require(digest(capture) == pin and row["attestation"] == {"completion": {
+            "fence": asdict(proof.claim.lease.fence), "accepted": True, "receipt_sha256": pin}},
+            "foo_publication_journal_attestation")
+        return capture, proof
+
+    def completed(self, project, issue_id, scope_sha256):
+        name = self._formation(project, issue_id, scope_sha256)
+        raw = self._read(name + ".formation", 64)
+        if raw is None:
+            return False
+        original = self.read_original(raw.decode("ascii"))
+        require(original is not None and self._formation(original[0]["project"],
+            original[0]["issue_id"], original[0]["scope_sha256"]) == name,
+            "foo_publication_journal_formation_changed")
+        return True

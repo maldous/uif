@@ -114,3 +114,24 @@ class PublicationCompletion(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(hasattr(outcome, 'terminal'))
         with self.assertRaisesRegex(Hold, 'original'):
             await resolve('9' * 64)
+
+
+    async def test_attested_scope_stays_complete_across_restart_while_linear_is_open(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from uif.stokowski_foo_publication_completion import FooPublicationCompletionJournal
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        root.chmod(0o700)
+        journal = FooPublicationCompletionJournal(root)
+        capture = await self.observe()
+        key = (capture['project'], capture['issue_id'], capture['scope_sha256'])
+        self.assertFalse(journal.completed(*key))
+        attestation = {'completion': {'fence': asdict(self.proof.claim.lease.fence),
+                                       'accepted': True, 'receipt_sha256': digest(capture)}}
+        pin = journal.record(capture, self.proof, attestation)
+        recovered = FooPublicationCompletionJournal(root)
+        self.assertEqual(recovered.read_original(pin)[0], capture)
+        self.assertTrue(recovered.completed(*key))
+        self.assertFalse(recovered.completed(key[0], key[1], 'b' * 64))
+        self.assertEqual(journal.record(capture, self.proof, attestation), pin)
