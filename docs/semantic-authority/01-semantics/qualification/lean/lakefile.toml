@@ -138,3 +138,6 @@ name = "E67RootEvidence"
 
 [[lean_lib]]
 name = "E67RootBinding"
+
+[[lean_lib]]
+name = "OrganisationalCoverage"
