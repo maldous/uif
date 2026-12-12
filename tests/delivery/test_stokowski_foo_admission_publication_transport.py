@@ -76,6 +76,18 @@ class AdmissionPublicationTransportTest(TestCase):
         self.assertFalse(thread.is_alive())
         return result, errors
 
+    def test_control_original_has_a_bounded_multiread_budget(self):
+        from uif.stokowski_cloudflare.ordinary_owner_transport import _read_deadline
+
+        with patch(MODULE + "._read_deadline", wraps=_read_deadline) as bounded:
+            result, errors = self.exchange()
+        self.assertEqual(errors, [])
+        self.assertEqual(result, self.admission)
+        self.assertCountEqual([call.args[1] for call in bounded.call_args_list], [10, 60])
+        with self.assertRaises(Hold):
+            bind_foo_publication_control_client(endpoint=OwnerEndpoint(Path("/tmp/control"), 983),
+                release_sha256=self.release, observe_control_process=Mock(), timeout=61)
+
     def test_existing_control_original_round_trips_over_unix_socket(self):
         result, errors = self.exchange()
         self.assertEqual(errors, [])
