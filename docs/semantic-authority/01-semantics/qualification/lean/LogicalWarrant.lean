@@ -88,7 +88,7 @@ theorem qualifyExactly (complete : Bool) (xs : List Polarity) :
       all_goals simp_all
 
 theorem conflictNeverQualifies (complete : Bool) (xs : List Polarity)
-    (hp : Polarity.positive ∈ xs) (hn : Polarity.negative ∈ xs) :
+    (_hp : Polarity.positive ∈ xs) (hn : Polarity.negative ∈ xs) :
     qualifiesValue (supports complete xs) = false := by
   cases h : qualifiesValue (supports complete xs) with
   | false => rfl
