@@ -141,3 +141,6 @@ name = "E67RootBinding"
 
 [[lean_lib]]
 name = "OrganisationalCoverage"
+
+[[lean_lib]]
+name = "OrganisationalRelations"
