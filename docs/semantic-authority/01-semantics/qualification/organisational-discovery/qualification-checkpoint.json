@@ -1,0 +1,110 @@
+{
+  "status": "PROVISIONAL SCOPED QUALIFICATION; PHASE 0 HOLD",
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "originalE67Baseline": {
+    "commit": "1c879e95077e1c856b36543fc88e028e721050b5",
+    "verifiedScopedLeanStatements": 531,
+    "completeOperatorDenotations": 0,
+    "completeParentWarrants": 0,
+    "unchangedCheckpoint": true,
+    "unchangedCoverageRegister": true
+  },
+  "sourceAndRegisters": {
+    "inventoryBlob": "af2eef4b52c9c63311a47f5fd8cfc634d696b05b",
+    "impactBlob": "8c684f536272968e084a83dba2c0f69112a144d5",
+    "discoveryBlob": "b50fa0b36cc4e9b4d81f0b4e0c0ad4eceafe271c",
+    "adversarialBlob": "c49a79344d6a7b50640128801a9f6ffb72e1084f",
+    "inventoryChecks": 17,
+    "passed": 17,
+    "discoveryTotal": 128,
+    "unqualified": 128,
+    "admitted": 0,
+    "compositionCandidates": 86,
+    "domainCandidates": 42,
+    "scopedEvidenceLinked": 36,
+    "adversarialTotal": 30,
+    "fullAdversarialQualified": 0,
+    "partialEvidenceLinked": 10,
+    "contractsInitiallyReviewed": 51
+  },
+  "supplementalLean": [
+    {
+      "module": "OrganisationalCoverage",
+      "sourceBlob": "e171389301705e14f1de2d2e2a47341ac64891cc",
+      "failedRun": 48952844398,
+      "failure": "Reserved partial constructor and cascading parser errors; corrected to partiallyCovered",
+      "runId": 48953022451,
+      "jobId": 150564468261,
+      "statements": 12,
+      "conclusion": "success",
+      "axiomAudit": "pass",
+      "freshKernelReplay": "pass",
+      "scope": "Distinct outcome IDs, exact independent expected row population, classification and negative-only residuals, selected candidate classification separate. Support for whole selected combination and source completeness/authenticity are explicit independent inputs. Empty-required notApplicable and conflict priority are proposed decisions."
+    },
+    {
+      "module": "OrganisationalRelations",
+      "sourceBlob": "54ac3a022de2305a10eac4b3032e867eb574ab99",
+      "failedRun": 48953425635,
+      "failure": "Reserved meta identifier; corrected to occMeta and explicit two-function population witness",
+      "runId": 48953636704,
+      "jobId": 150566431112,
+      "statements": 13,
+      "conclusion": "success",
+      "axiomAudit": "pass",
+      "freshKernelReplay": "pass",
+      "scope": "Typed source relation vocabulary, generic role row encoding and round trip for arbitrary finite occurrence lists, preserved abstract identity/context/interval, retained-claim inclusion, historical eight-relation example and optional two-function population. No actual catalogue decoder, graph closure, authority/evidence or C51 disclosure proof."
+    }
+  ],
+  "solver": {
+    "sourceBlob": "d550c8881b422553ef656ecae61b2c908faf6629",
+    "version": "4.13.3.0",
+    "rawResultSha256": "efce801edfbbdde656663cf4a449cc977cb404fdb2078acc2680bb446b072198",
+    "localRawResultGitBlob": "9b307c7eb1c3f3dc8fa466702b58685855835f11",
+    "rawResultLocation": "Local downloadable result artifact; source, digest and CI replay evidence persistent in repository.",
+    "checks": 151,
+    "unsat": 124,
+    "sat": 27,
+    "mutationWitnesses": 8,
+    "bounds": {
+      "required": [
+        0,
+        3
+      ],
+      "submitted": [
+        0,
+        3
+      ],
+      "independentCardinalityCombinations": 16
+    },
+    "runId": 48953166676,
+    "jobId": 150564926480,
+    "ciReplay": "success; byte-identical SHA-256",
+    "scope": "Independently supplied finite outcome supports, exact population closure and coverage classification. No verified external SMT serializer, full Lean equivalence or complete T+B satisfiability."
+  },
+  "baselineRegression": {
+    "runId": 48953636686,
+    "jobs": [
+      {
+        "id": 150566431020,
+        "name": "phase0",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ],
+    "earlierBaselineRun": {
+      "id": 48953022470,
+      "conclusion": "success"
+    }
+  },
+  "verifiedSupplementalStatements": 25,
+  "completeSupplementalWarrants": 0,
+  "admittedCoreExtensions": 0,
+  "open": [
+    "All 128 full discovery dispositions and 30 complete adversarial scenario warrants; all 51 contract applicability questions",
+    "Exact catalogue domain-package instantiation and proof of translation, independently authenticated populations and competent issuance",
+    "Business decisions, instructions, commercial quantities and allocations, assurance and human/machine observer correspondence",
+    "Joint T+B satisfiability and nonvacuous full-domain witnesses, admitted entailments, general proof and conservative extension theorem",
+    "Bounded Lean–Z3 correspondence and independent proof certificate validation",
+    "Complete original E67 critical path and Phase 0 acceptance"
+  ]
+}
