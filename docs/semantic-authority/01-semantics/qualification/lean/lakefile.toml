@@ -16,3 +16,6 @@ name = "SemanticCorrespondence"
 
 [[lean_lib]]
 name = "ValueInference"
+
+[[lean_lib]]
+name = "SupportFixedPoint"
