@@ -1170,6 +1170,45 @@ class NativeRemoteTest(unittest.TestCase):
         with self.assertRaisesRegex(Hold,'completion_changed'):
             r.release_verified(RECORD.lease)
 
+    def test_standing_grant_absence_is_local_and_exact(self):
+        from uif.stokowski_cloudflare.remote_authority import UnixAuthorityTransport
+
+        local = UnixAuthorityTransport('/fixture/authority.sock', peer_uid=0, directory_uid=0)
+        first = '/v1/ordinary/delivery/initial-original'
+        successor = '/v1/ordinary/delivery/original'
+        with patch.object(local, '_connection') as connect:
+            reply = connect.return_value.getresponse.return_value
+            reply.status = 200
+            reply.getheader.return_value = 'application/json'
+            for path in (first, successor):
+                reply.read.return_value = b'null'
+                self.assertIsNone(local.request(path, {}, allow_absent=True))
+                with self.assertRaises(Hold):
+                    local.request(path, {})
+                for invalid in (b'', b'null\n', b'[]', b'false', b'null{}'):
+                    reply.read.return_value = invalid
+                    with self.assertRaises(Hold):
+                        local.request(path, {}, allow_absent=True)
+                reply.read.return_value = b'{"reserved":true}'
+                self.assertEqual(local.request(path, {}, allow_absent=True), {'reserved': True})
+            reply.read.return_value = b'null'
+            with self.assertRaises(Hold):
+                local.request('/v1/grant', {}, allow_absent=True)
+            with self.assertRaisesRegex(Hold, 'authority_route'):
+                local.request(first + '-other', {}, allow_absent=True)
+            reply.status = 404
+            with self.assertRaises(Hold):
+                local.request(first, {}, allow_absent=True)
+        remote = AccessTransport('https://authority.example', '/unused')
+        with patch.object(remote, '_connection') as connect, patch.object(remote, '_auth_headers', return_value={}):
+            reply = connect.return_value.getresponse.return_value
+            reply.status = 200
+            reply.getheader.return_value = 'application/json'
+            reply.read.return_value = b'null'
+            for path in (first, successor):
+                with self.assertRaises(Hold):
+                    remote.request(path, {}, allow_absent=True)
+
     def test_proxy_404_or_redirect_never_proves_absence(self):
         for value in ('http://example.com','https://example.com:443','https://u@example.com','https://example.com/v1'):
             with self.assertRaises(Hold):

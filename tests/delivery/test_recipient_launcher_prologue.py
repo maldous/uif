@@ -38,7 +38,7 @@ class RecipientLauncherPrologueTest(IsolatedAsyncioTestCase):
         source = Path(orchestrator.__file__)
         self.assertEqual(source.parent, Path(staged))
         self.native_sha = sha256(source.read_bytes()).hexdigest()
-        self.assertIn(self.native_sha, RECONCILE_PREIMAGES | {RECONCILE_POSTIMAGE})
+        self.assertIn(self.native_sha, RECONCILE_PREIMAGES | set(launcher._RECIPIENT_NATIVE_REVISIONS))
         self.orchestrator, self.runner, self.publication = orchestrator, runner, publication
         owner = self.owner = orchestrator.Orchestrator.__new__(orchestrator.Orchestrator)
         temp = TemporaryDirectory()
@@ -195,7 +195,7 @@ class RecipientLauncherPrologueTest(IsolatedAsyncioTestCase):
 
     def require_reconcile_patch(self):
         self.require_turn_binding()
-        if self.native_sha != RECONCILE_POSTIMAGE:
+        if self.native_sha not in launcher._RECIPIENT_NATIVE_REVISIONS:
             self.skipTest('apply the reviewed native reconciliation patch')
 
     def prepare_successor(self):
@@ -356,6 +356,28 @@ class RecipientLauncherPrologueTest(IsolatedAsyncioTestCase):
         self.fetch_issue.assert_not_awaited()
         native.recipient_assignment.assert_not_called()
         native.bind_dispatch.assert_not_called()
+
+    async def test_prologue_rejects_mixed_reviewed_core_closures(self):
+        self.require_reconcile_patch()
+        from tools.delivery.prepare_native_terminal_cleanup import prepare
+        source = Path('/opt/uif-stokowski/uif1313-normal-local-authority-7d054c2/venv/lib/python3.12/site-packages/stokowski')
+        before = {name: (source / name).read_bytes()
+                  for name in ('orchestrator.py', 'workspace.py', 'runner.py')}
+        after, _ = prepare(before)
+        install_sinks(self.orchestrator, self.lifecycle)
+        native = self.orchestrator.Orchestrator
+        def qualify():
+            return launcher._recipient_native_prologue(self.orchestrator,
+                native._dispatch, native._run_worker, self.lifecycle)
+        self.assertIsNotNone(qualify())
+        read = Path.read_bytes
+        for name in ('workspace.py', 'runner.py'):
+            target = Path(self.orchestrator.__file__).with_name(name)
+            other = after[name] if read(target) == before[name] else before[name]
+            def mixed(path, target=target, other=other):
+                return other if path == target else read(path)
+            with self.subTest(member=name), patch.object(Path, 'read_bytes', mixed):
+                self.assertIsNone(qualify())
 
     async def test_pins_native_prologue_and_uses_same_task_before_workspace_and_turn(self):
         self.require_reconcile_patch()
