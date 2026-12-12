@@ -110,7 +110,7 @@ theorem orderedReversalUnknown :
       (fun _ => .known true) = .unknown := by
   apply differentRangeUnknown
   · exact ⟨True.intro,True.intro⟩
-  · decide
+  · simp [sameRange]
 
 theorem sameDistinctMembersNotBag :
     (∀ a : Nat, a ∈ [1,1,2] ↔ a ∈ [1,2,2]) ∧
