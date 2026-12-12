@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/semantic-authority-lean.yml'
       - 'docs/semantic-authority/00-program/lean/**'
+      - 'docs/semantic-authority/01-semantics/qualification/lean/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +17,9 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-          sparse-checkout: docs/semantic-authority/00-program/lean
+          sparse-checkout: |
+            docs/semantic-authority/00-program/lean
+            docs/semantic-authority/01-semantics/qualification/lean
       - name: Install exact official Lean distribution in disposable runner
         shell: bash
         run: |
@@ -54,3 +57,34 @@ jobs:
           assert expected <= audited, expected - audited
           print("Scoped axiom audit: PASS", len(expected))
           PY
+      - name: Replay governance proof objects in a fresh kernel
+        working-directory: docs/semantic-authority/00-program/lean
+        shell: bash
+        run: |
+          set -euo pipefail
+          lake env leanchecker --fresh Governance
+          echo "Governance fresh kernel replay: PASS"
+      - name: Build and audit general foundation proofs
+        working-directory: docs/semantic-authority/01-semantics/qualification/lean
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum lean-toolchain lakefile.toml Foundation.lean
+          lake build
+          lean -DwarningAsError=true Foundation.lean | tee "$RUNNER_TEMP/lean-foundation-axioms.txt"
+          python3 - "$RUNNER_TEMP/lean-foundation-axioms.txt" <<'PY'
+          import re, sys
+          expected = {'decodeEncode','encodeDecode','encodeInjective','relationPreservation','predicatePreservation','structuralInhabitant','conformanceRoundTrip','closureSubset','closureIdempotent','denialWithholds','incompleteWithholds','observerNoninterference','derivedSumPreserved'}
+          allowed = {'propext', 'Quot.sound', 'Classical.choice'}
+          audited = set()
+          for line in open(sys.argv[1]):
+              match = re.search(r"'UIF\.Foundation\.([^']+)' (does not depend on any axioms|depends on axioms: \[(.*?)\])", line)
+              if match:
+                  audited.add(match[1])
+                  actual = {x.strip() for x in (match[3] or '').split(',') if x.strip()}
+                  assert actual <= allowed, (match[1], actual - allowed)
+          assert expected <= audited, expected - audited
+          print("Foundation axiom audit: PASS", len(expected))
+          PY
+          lake env leanchecker --fresh Foundation
+          echo "Foundation fresh kernel replay: PASS"
