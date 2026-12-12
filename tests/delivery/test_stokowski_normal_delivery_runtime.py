@@ -33,3 +33,29 @@ class NormalDeliveryRuntimeRecoveryTests(IsolatedAsyncioTestCase):
         self.assertTrue(all(call.kwargs["action"] == "read" for call in control.call_args_list))
         fresh.assert_not_called()
         compose.restore_normal_delivery.assert_called_once_with(owner, issue, proof)
+
+    async def test_author_checkpoint_precedes_control_advance(self):
+        admission = object.__new__(WritableNativeAuthorAdmission)
+        owner, issue = NS(project_name="UIF"), NS(id="00000000-0000-4000-8000-000000000043")
+        attempt = NS(state_name="investigate")
+        proof = object()
+        calls = []
+        async def prepare(*args):
+            self.assertEqual(args, (owner, issue, attempt, admission))
+            calls.append("prepare")
+        def read(_, *, action):
+            self.assertEqual(action, "advance")
+            self.assertEqual(calls, ["prepare"])
+            calls.append("advance")
+            return proof
+        runtime = bind_normal_delivery_runtime(
+            composition=NS(remote=object(), install_normal_delivery_reader=Mock()),
+            installation_sha256="a"*64, control_identity=object(), read_approved_plan=Mock(),
+            review_owner_ready=Mock(), publisher_owner_ready=Mock(), read_control=read,
+            read_admission=Mock(return_value=admission), scope_for=lambda _: "b"*64,
+            prepare_author_candidate=prepare)
+        resume = AsyncMock(return_value=True)
+        with patch("uif.stokowski_normal_delivery_runtime.verify_normal_delivery_continuation"):
+            self.assertTrue(await runtime.continue_dispatch(owner, issue, attempt, None, resume))
+        self.assertEqual(calls, ["prepare", "advance"])
+        resume.assert_awaited_once_with(owner, issue, attempt, proof)
