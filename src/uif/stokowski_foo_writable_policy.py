@@ -24,6 +24,7 @@ from .stokowski_writable_native_admission import WritableNativeAuthorAdmission, 
 _POLICY = "uif.foo-writable-author-policy/1"
 _CONTROL_HEAD = "uif.foo-control-writable-plan-head/1"
 _LEAF = "uif.foo-writable-native-admission/1"
+_PINNED_LEAF = "uif.foo-writable-native-admission/2"
 _PROJECT = "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
 _REPOSITORY = "1447590493"
 
@@ -33,6 +34,7 @@ class WritablePolicyLookup:
     read_plan: object
     read_pin: object
     read_hint: object = None
+    read_envelope_pin: object = None
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,7 @@ class RetainedWritablePolicyLookup:
 
     read_plan: object
     read_pin: object
+    read_envelope_pin: object = None
 
 
 def bind_foo_writable_policy_reader(*, policy_path, policy_sha256, installation_sha256,
@@ -224,7 +227,7 @@ def select_foo_writable_policy(*, policy_path, policy_sha256, installation_sha25
             policy_path=path, policy_sha256=pin, installation_sha256=installation,
             workspace_root=workspace_root, observe_source=observe_source,
         )
-        return raw, hint, policy
+        return raw, hint, policy, pin
 
     def get(project, issue_id, operation, expected_hint=None):
         if project != "UIF":
@@ -233,10 +236,10 @@ def select_foo_writable_policy(*, policy_path, policy_sha256, installation_sha25
             entry = read_head(fd, issue_id)
             if entry is None:
                 return None
-            raw, hint, policy = entry
+            raw, hint, policy, pin = entry
             require(expected_hint is None or hint == expected_hint,
                     "foo_writable_issue_policy_head")
-            value = operation(policy, hint)
+            value = operation(policy, hint, pin)
             require(_read_record_at(fd, issue_id + ".json", 0) == raw,
                     "foo_writable_issue_policy_changed")
             return value
@@ -249,13 +252,14 @@ def select_foo_writable_policy(*, policy_path, policy_sha256, installation_sha25
         # Returns a lookup hint only after checking the complete approved plan
         # and current source. Native still supplies a fresh tracker observation;
         # neither this read nor absence of a head authorizes any side effect.
-        return get(project, issue_id, lambda policy, hint:
+        return get(project, issue_id, lambda policy, hint, pin:
                    hint if policy.read_plan(hint) is not None else None)
 
     return WritablePolicyLookup(
-        lambda hint: for_hint(hint, lambda policy, key: policy.read_plan(key)),
-        lambda hint: for_hint(hint, lambda policy, key: policy.read_pin(key)),
+        lambda hint: for_hint(hint, lambda policy, key, pin: policy.read_plan(key)),
+        lambda hint: for_hint(hint, lambda policy, key, pin: policy.read_pin(key)),
         discover,
+        lambda hint: for_hint(hint, lambda policy, key, pin: pin),
     )
 
 
@@ -305,6 +309,49 @@ def bind_retained_foo_writable_policy_reader(*, policy_path, policy_sha256, inst
         policy_path=policy_path, policy_sha256=policy_sha256, installation_sha256=installation_sha256,
         workspace_root=workspace_root, observe_source=observe_retained_source, retained=True,
     )
+
+
+def bind_retained_foo_issue_policy_reader(*, admission_root, issue_policies, installation_sha256,
+                                          workspace_root, observe_retained_source):
+    """Select the original envelope from Publisher's immutable admission record.
+
+    Recovery can read an admitted envelope after the fresh head has moved.
+    This reader only selects its original approval; the separate admission
+    reader still verifies exact bytes, workspace observation and claim custody.
+    """
+    _control_issue_roots(issue_policies, workspace_root, observe_retained_source)
+    validate_foo_writable_output_root(issue_policies, admission_root)
+    installation = pinned_sha(installation_sha256)
+
+    def original(hint):
+        require(type(hint) is OrdinaryAdmissionCandidate and hint.project == "UIF",
+                "foo_writable_retained_issue_hint")
+        with _protected_directory(admission_root, 0) as fd:
+            raw = _read_record_at(fd, hint.issue_id + ".json", 0)
+            if raw is None:
+                return None
+            row = decode(raw)
+            require(type(row) is dict and set(row) == {"schema", "installation_sha256",
+                    "decision_sha256", "admission", "policy_sha256"}
+                    and row["schema"] == _PINNED_LEAF
+                    and row["installation_sha256"] == installation, "foo_writable_retained_issue_leaf")
+            envelope_pin = pinned_sha(row["policy_sha256"])
+            path = issue_policies.policies / ("policy-" + envelope_pin + ".json")
+            found = _approved_foo_plan_from_envelope(
+                envelope=protected_record(path), hint=hint, policy_pin=envelope_pin,
+                installation=installation, workspace_root=workspace_root,
+                observe_source=observe_retained_source, retained=True)
+            require(found is not None and found[1] == pinned_sha(row["decision_sha256"])
+                    and _read_record_at(fd, hint.issue_id + ".json", 0) == raw,
+                    "foo_writable_retained_issue_original")
+            return (*found, envelope_pin)
+
+    def member(hint, index):
+        row = original(hint)
+        return None if row is None else row[index]
+
+    return RetainedWritablePolicyLookup(lambda hint: member(hint, 0),
+        lambda hint: member(hint, 1), lambda hint: member(hint, 2))
 
 
 def _approved_foo_plan_from_envelope(*, envelope, hint, policy_pin, installation,
@@ -416,7 +463,7 @@ def _bind_foo_writable_admission_leaves(*, root, installation_sha256, workspace_
     _absolute(str(workspace_root))
     installation = pinned_sha(installation_sha256)
 
-    def render(hint, approved, pin, placement_sha, directory):
+    def render(hint, approved, pin, placement_sha, directory, envelope_pin):
         attempt = approved.checkout.plan.attempt
         plan = approved.checkout.plan
         grant_sha = digest(approved.grant.body()["grant"])
@@ -433,7 +480,13 @@ def _bind_foo_writable_admission_leaves(*, root, installation_sha256, workspace_
             "schema": _LEAF, "installation_sha256": installation, "decision_sha256": pin,
             "admission": asdict(admission) | {"workspace": str(target)},
         }
+        if envelope_pin is not None:
+            row.update(schema=_PINNED_LEAF, policy_sha256=pinned_sha(envelope_pin))
         return admission, wire(row)
+
+    def envelope(hint):
+        port = policy.read_envelope_pin
+        return None if port is None else pinned_sha(port(hint))
 
     def publish(hint):
         require(os.getresuid() == (0, 0, 0) and type(hint) is OrdinaryAdmissionCandidate
@@ -442,12 +495,14 @@ def _bind_foo_writable_admission_leaves(*, root, installation_sha256, workspace_
         require(type(approved) is ReviewedWritableControlPlan, "foo_writable_leaf_plan_absent")
         original = read_control_original(hint, approved)
         require(type(original) is WritableNativeAuthorAdmission, "foo_writable_leaf_control_original")
-        expected, raw = render(hint, approved, pin, original.placement_sha256, original.workspace_directory)
+        envelope_pin = envelope(hint)
+        expected, raw = render(hint, approved, pin, original.placement_sha256, original.workspace_directory,
+                               envelope_pin)
         require(original == expected, "foo_writable_leaf_control_scope")
         placement = observe_native_placement(hint, approved, expected)
         _placement(expected, workspace_root, native_uid, placement)
         with _protected_directory(root, 0) as fd:
-            require(policy.read_pin(hint) == pin
+            require(policy.read_pin(hint) == pin and envelope(hint) == envelope_pin
                     and read_control_original(hint, approved) == expected,
                     "foo_writable_leaf_control_changed")
             _publish_at(fd, hint.issue_id + ".json", raw, 0)
@@ -463,17 +518,20 @@ def _bind_foo_writable_admission_leaves(*, root, installation_sha256, workspace_
             if raw is None:
                 return None
             row = decode(raw)
-            require(type(row) is dict and row.keys() ==
-                {"schema", "installation_sha256", "decision_sha256", "admission"},
-                "foo_writable_leaf_shape")
+            envelope_pin = envelope(hint)
+            fields = {"schema", "installation_sha256", "decision_sha256", "admission"}
+            if envelope_pin is not None:
+                fields.add("policy_sha256")
+            require(type(row) is dict and row.keys() == fields, "foo_writable_leaf_shape")
             record = row["admission"]
             require(type(record) is dict and type(record.get("workspace_directory")) is list,
                     "foo_writable_leaf_shape")
             approved, pin = policy.read_plan(hint), policy.read_pin(hint)
             require(type(approved) is ReviewedWritableControlPlan, "foo_writable_leaf_plan_absent")
             admission, expected = render(hint, approved, pin, record["placement_sha256"],
-                                         tuple(record["workspace_directory"]))
-            require(expected == raw and policy.read_pin(hint) == pin, "foo_writable_leaf_changed")
+                                         tuple(record["workspace_directory"]), envelope_pin)
+            require(expected == raw and policy.read_pin(hint) == pin and envelope(hint) == envelope_pin,
+                    "foo_writable_leaf_changed")
             if retained:
                 observed = observe_native_placement(admission)
                 _placement(admission, workspace_root, native_uid, observed)

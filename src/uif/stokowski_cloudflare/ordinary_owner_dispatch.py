@@ -89,7 +89,7 @@ def mount_workspace_owner(*, root, workspace_roots, resolve_reviewed):
                                      resolve_verified_workspace=resolve), key)
 
 
-def mount_workspace_observer(*, root, workspace_roots, resolve_reviewed, classify_absence=False):
+def mount_workspace_observer(*, root, workspace_roots, resolve_reviewed, classify_absence=False, metadata_only=False):
     """Read the exact native original or explicitly classify novel admission."""
     roots = dict(workspace_roots)
     require(isinstance(root, Path) and root.is_absolute() and '..' not in root.parts
@@ -137,8 +137,9 @@ def mount_workspace_observer(*, root, workspace_roots, resolve_reviewed, classif
                 return None
         require(marker == wire({'key':key, 'preimage_sha256':digest(reviewed.preimage())}),
                 'ordinary_dispatch_retained_workspace_changed')
-        return FixedOrdinaryWorkspaceCaller(original_directory=directory, workspace_roots=roots,
-            resolve_verified_workspace=lambda: reviewed).observe_retained()
+        observer = FixedOrdinaryWorkspaceCaller(original_directory=directory, workspace_roots=roots,
+            resolve_verified_workspace=lambda: reviewed)
+        return observer.observe_retained(metadata_only=True) if metadata_only else observer.observe_retained()
 
     return observe
 

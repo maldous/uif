@@ -19,24 +19,10 @@ from .stokowski_foo_writable_policy import (
 from .stokowski_writable_native_admission import WritableNativeAuthorAdmission
 
 
-def build_foo_author_attempt_inputs(*, policy_path, policy_sha256, installation_sha256,
-                                   admission_root, workspace_root, journal_root,
-                                   native_uid, observe_source, senders, prepared_author=None,
-                                   continue_dispatch=None, normal_delivery_ready=None, normal_delivery_restore=None,
-                                   observe_retained_source=None, issue_policies=None):
-    """Return the actual inputs expected by render_foo_author_site.
-
-    Control first provisions the exact reviewed writable plan through its
-    existing owner port. Its authorized installer publishes the admission
-    leaf from authenticated Control and Native readback. Native reads that
-    leaf and its own same-original workspace journal here. A missing leaf or
-    changed decision never falls back to ordinary Assess approval.
-
-    Sender ports must come from their credential-owning enrolled site; they
-    cannot be reconstructed from Assess metadata or a public catalogue.
-    """
-    # Validate complete sender ownership before creating any runtime readers.
-    compose_foo_author_sender_ports(senders)
+def bind_foo_author_attempt_readers(*, policy_path, policy_sha256, installation_sha256,
+                                    admission_root, workspace_root, journal_root, native_uid,
+                                    observe_source, observe_retained_source=None, issue_policies=None):
+    """Bind policy and workspace readers before constructing the enrolled senders."""
     policy = select_foo_writable_policy(
         policy_path=policy_path, policy_sha256=policy_sha256,
         installation_sha256=installation_sha256, workspace_root=workspace_root,
@@ -77,22 +63,28 @@ def build_foo_author_attempt_inputs(*, policy_path, policy_sha256, installation_
                 "foo_author_attempt_decision_changed")
         return receipt
 
-    inputs = {"read_control_decision": read, "observe_workspace": observe_workspace,
-              "senders": senders}
+    inputs = {"read_control_decision": read, "observe_workspace": observe_workspace}
     if observe_retained_source is not None:
         from .stokowski_foo_writable_policy import (
             bind_retained_foo_writable_policy_reader, bind_retained_foo_writable_admission_reader,
+            bind_retained_foo_issue_policy_reader,
         )
-        retained_policy = bind_retained_foo_writable_policy_reader(
-            policy_path=policy_path, policy_sha256=policy_sha256,
-            installation_sha256=installation_sha256, workspace_root=workspace_root,
-            observe_retained_source=observe_retained_source)
+        if issue_policies is None:
+            retained_policy = bind_retained_foo_writable_policy_reader(
+                policy_path=policy_path, policy_sha256=policy_sha256,
+                installation_sha256=installation_sha256, workspace_root=workspace_root,
+                observe_retained_source=observe_retained_source)
+        else:
+            retained_policy = bind_retained_foo_issue_policy_reader(
+                admission_root=admission_root, issue_policies=issue_policies,
+                installation_sha256=installation_sha256, workspace_root=workspace_root,
+                observe_retained_source=observe_retained_source)
         def retained_reviewed(hint):
             plan = retained_policy.read_plan(hint)
             require(type(plan) is ReviewedWritableControlPlan, "foo_author_retained_plan_absent")
             return plan.checkout
         retained_observer = mount_workspace_observer(root=journal_root,
-            workspace_roots={"UIF":workspace_root}, resolve_reviewed=retained_reviewed)
+            workspace_roots={"UIF":workspace_root}, resolve_reviewed=retained_reviewed, metadata_only=True)
         def retained_workspace(admission):
             require(type(admission) is WritableNativeAuthorAdmission, "foo_author_retained_admission")
             assignment=admission.assignment
@@ -101,9 +93,39 @@ def build_foo_author_attempt_inputs(*, policy_path, policy_sha256, installation_
             require(replace(checkout.plan.attempt,expected_grant_sha256=assignment.expected_grant_sha256)==assignment,
                     "foo_author_retained_original_changed")
             return retained_observer(hint,expected_workspace_sha256=checkout.approved_workspace_sha256)
+        inputs["observe_retained_workspace"] = retained_workspace
         inputs["read_retained_control_decision"] = bind_retained_foo_writable_admission_reader(
             root=admission_root,installation_sha256=installation_sha256,workspace_root=workspace_root,
             native_uid=native_uid,policy=retained_policy,observe_retained_workspace=retained_workspace)
+    return inputs
+
+
+def build_foo_author_attempt_inputs(*, policy_path, policy_sha256, installation_sha256,
+                                   admission_root, workspace_root, journal_root,
+                                   native_uid, observe_source, senders, prepared_author=None,
+                                   continue_dispatch=None, normal_delivery_ready=None, normal_delivery_restore=None,
+                                   observe_retained_source=None, issue_policies=None):
+    """Return the actual inputs expected by render_foo_author_site.
+
+    Control first provisions the exact reviewed writable plan through its
+    existing owner port. Its authorized installer publishes the admission
+    leaf from authenticated Control and Native readback. Native reads that
+    leaf and its own same-original workspace journal here. A missing leaf or
+    changed decision never falls back to ordinary Assess approval.
+
+    Sender ports must come from their credential-owning enrolled site; they
+    cannot be reconstructed from Assess metadata or a public catalogue.
+    """
+    # Validate complete sender ownership before creating any runtime readers.
+    compose_foo_author_sender_ports(senders)
+    inputs = bind_foo_author_attempt_readers(
+        policy_path=policy_path, policy_sha256=policy_sha256,
+        installation_sha256=installation_sha256, admission_root=admission_root,
+        workspace_root=workspace_root, journal_root=journal_root, native_uid=native_uid,
+        observe_source=observe_source, observe_retained_source=observe_retained_source,
+        issue_policies=issue_policies)
+    inputs.pop("observe_retained_workspace", None)
+    inputs["senders"] = senders
     if prepared_author is not None:
         inputs["prepared_author"] = prepared_author
     if continue_dispatch is not None:

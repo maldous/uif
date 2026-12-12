@@ -19,6 +19,7 @@ from uif.stokowski_foo_writable_policy import (
     bind_foo_writable_policy_reader, bind_foo_writable_admission_leaves,
     bind_retained_foo_writable_policy_reader, bind_retained_foo_writable_admission_reader,
     bind_foo_writable_admission_reader, select_foo_writable_candidates,
+    bind_retained_foo_issue_policy_reader,
     render_foo_control_writable_plan_head, select_foo_writable_policy, WritableIssuePolicyDirectories,
 )
 from uif.stokowski_writable_native_admission import WritableNativeAuthorAdmission
@@ -194,6 +195,46 @@ class FooWritablePolicyTest(unittest.TestCase):
             installation_sha256=self.installation, workspace_root=self.root,
             observe_source=self.source, issue_policies=roots)
         return head, lookup
+
+    def test_dynamic_leaf_retains_the_exact_reviewed_envelope_after_head_moves(self):
+        head, fresh = self.issue_head()
+        roots = WritableIssuePolicyDirectories(Path("/var/lib/ui/heads"), Path("/var/lib/ui/policies"))
+        retained = bind_retained_foo_issue_policy_reader(
+            admission_root=self.leaf_root, issue_policies=roots, installation_sha256=self.installation,
+            workspace_root=self.root, observe_retained_source=self.source)
+        shelf = {}
+        def read(fd, name, uid):
+            if fd == roots.heads:
+                return wire(head)
+            self.assertEqual(fd, self.leaf_root)
+            return shelf.get(name)
+        def publish(fd, name, data, uid):
+            self.assertEqual(fd, self.leaf_root)
+            self.assertNotIn(name, shelf)
+            shelf[name] = data
+        leaf = bind_foo_writable_admission_leaves(
+            root=self.leaf_root, installation_sha256=self.installation, workspace_root=self.root,
+            native_uid=1000, policy=fresh, read_control_original=self.read_control,
+            observe_native_placement=self.observe_placement)
+        recovered = bind_retained_foo_writable_admission_reader(
+            root=self.leaf_root, installation_sha256=self.installation, workspace_root=self.root,
+            native_uid=1000, policy=retained, observe_retained_workspace=lambda _: {})
+        with (patch(_MOD + "._protected_directory", side_effect=lambda path, _: nullcontext(path)),
+              patch(_MOD + "._read_record_at", side_effect=read),
+              patch(_MOD + "._publish_at", side_effect=publish),
+              patch(_MOD + ".protected_record", return_value=self.envelope) as record,
+              patch(_MOD + ".os.getresuid", return_value=(0, 0, 0)),
+              patch(_MOD + "._placement")):
+            self.assertEqual(leaf.publish(self.hint), self.admission)
+            self.assertEqual(leaf.read("UIF", self.hint.issue_id, self.hint.scope_sha256), self.admission)
+            head["policy_sha256"] = "2"*64
+            self.source.return_value = replace(self.source.return_value, current_develop="9"*40)
+            self.assertEqual(recovered("UIF", self.hint.issue_id, self.hint.scope_sha256), self.admission)
+            record.assert_called_with(Path(head["policy_path"]))
+            old = shelf[self.hint.issue_id + ".json"]
+            shelf[self.hint.issue_id + ".json"] = old.replace(
+                digest(self.envelope).encode(), b"3"*64)
+            self.assertIsNone(recovered("UIF", self.hint.issue_id, self.hint.scope_sha256))
 
     def test_issue_head_selects_current_approved_plan_for_each_consumer(self):
         head, lookup = self.issue_head()
