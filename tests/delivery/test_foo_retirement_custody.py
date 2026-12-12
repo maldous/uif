@@ -173,6 +173,24 @@ class RetirementCustody(TestCase):
         with self.assertRaisesRegex(Hold, 'foo_retirement_custody_record'):
             self.verify(pin)
 
+    def test_streamed_bundle_budget_is_aggregate_and_separate(self):
+        for name in ('a', 'b'):
+            bundle = self.native['source_records'] / (name*64 + '.bundle')
+            bundle.write_bytes(b'12345')
+            bundle.chmod(0o444)
+        record = self.native['source_records'] / 'history.json'
+        record.write_bytes(b'{}')
+        record.chmod(0o444)
+        with patch.object(custody, '_MAX_STREAMED_BUNDLE_BYTES', 10), \
+                patch.object(custody, '_MAX_INVENTORY_BYTES', 2):
+            self.assertTrue(self.verify(self.pin()))
+            with patch.object(custody, '_MAX_STREAMED_BUNDLE_BYTES', 9), \
+                    self.assertRaisesRegex(Hold, 'inventory_bound'):
+                self.pin()
+            with patch.object(custody, '_MAX_INVENTORY_BYTES', 1), \
+                    self.assertRaisesRegex(Hold, 'inventory_bound'):
+                self.pin()
+
     def test_confined_empty_bare_git_config_keeps_its_inventory_pin(self):
         repo = self.native['journal_root'] / 'historical.git'
         repo.mkdir(mode=0o700)
