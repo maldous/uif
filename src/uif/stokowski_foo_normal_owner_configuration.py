@@ -21,7 +21,9 @@ from .stokowski_foo_normal_control_admission import mount_foo_normal_control_adm
 from .stokowski_foo_normal_control_completion import mount_foo_normal_control_completion
 from .stokowski_foo_normal_owner_package import bind_foo_normal_control_package
 from .stokowski_foo_writable_owner_site import bind_foo_writable_site_policy
-from .stokowski_foo_writable_policy import WritableIssuePolicyDirectories
+from .stokowski_foo_writable_policy import (
+    WritableIssuePolicyDirectories, bind_foo_control_initial_plan_publisher,
+)
 
 
 @dataclass(frozen=True)
@@ -132,6 +134,15 @@ def build_foo_configured_native_workspace(*, config, assembly, observe_source, j
     return _site(config, observe_source)["native"](native_uid=assembly.uid, control_uid=config.control_endpoint.uid,
         release_sha256=config.release_sha256, journal_root=journal_root, workspace_roots=workspace_roots,
         ordinary_resolve=ordinary_resolve, evidence_ingress=evidence_ingress, root_publisher_read=True)
+
+
+def build_foo_configured_initial_plan_publisher(*, config, observe_source):
+    """Use the same upstream roots as Control; never write Publisher leaves."""
+    require(type(config) is FooNormalOwnerConfiguration, "foo_normal_owner_configuration")
+    return bind_foo_control_initial_plan_publisher(
+        installation_sha256=config.installation_sha256, workspace_root=config.workspace_root,
+        observe_source=observe_source, issue_policies=WritableIssuePolicyDirectories(
+            config.plan_heads, config.plan_records))
 
 
 def build_foo_configured_admission_publisher(*, config, observe_source):

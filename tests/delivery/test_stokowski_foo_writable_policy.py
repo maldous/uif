@@ -331,3 +331,33 @@ class FooWritablePolicyTest(unittest.TestCase):
             with self.assertRaisesRegex(Hold, "policy_source"):
                 render_foo_control_writable_plan_head(**args)
             publish.assert_not_called()
+
+    def test_first_plan_publisher_is_create_only_and_uses_the_verified_head(self):
+        from uif.stokowski_foo_writable_policy import bind_foo_control_initial_plan_publisher
+
+        head, _ = self.issue_head()
+        publisher = bind_foo_control_initial_plan_publisher(
+            installation_sha256=self.installation, workspace_root=self.root, observe_source=self.source,
+            issue_policies=WritableIssuePolicyDirectories(Path('/var/lib/ui/heads'), Path('/var/lib/ui/policies')))
+        with patch(_MOD + ".os.getresuid", return_value=(0, 0, 0)), \
+             patch(_MOD + "._protected_directory", return_value=nullcontext(19)), \
+             patch(_MOD + ".protected_record", return_value=self.envelope), \
+             patch(_MOD + "._publish_at", return_value=True) as publish, \
+             patch(_MOD + "._read_record_at", return_value=wire(head)) as read:
+            pin = head["policy_sha256"]
+            self.assertTrue(publisher(self.hint, pin)["created"])
+            publish.assert_called_once_with(19, self.hint.issue_id + ".json", wire(head), 0)
+            publish.return_value = False
+            self.assertFalse(publisher(self.hint, pin)["created"])
+            read.return_value = b'conflict'
+            with self.assertRaisesRegex(Hold, 'initial_plan_readback'):
+                publisher(self.hint, pin)
+            read.return_value = wire(head)
+            self.source.return_value = replace(self.source.return_value, current_develop="3" * 40)
+            publish.reset_mock()
+            with self.assertRaisesRegex(Hold, "policy_source"):
+                publisher(self.hint, pin)
+            publish.assert_not_called()
+        with patch(_MOD + ".os.getresuid", return_value=(983, 983, 983)):
+            with self.assertRaisesRegex(Hold, "initial_plan_publisher_role"):
+                publisher(self.hint, head["policy_sha256"])

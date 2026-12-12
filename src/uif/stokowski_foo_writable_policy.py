@@ -105,6 +105,36 @@ def render_foo_control_writable_plan_head(*, hint, policy_sha256, installation_s
     })
 
 
+def bind_foo_control_initial_plan_publisher(*, installation_sha256, workspace_root,
+                                            observe_source, issue_policies):
+    """Expose a create-only head writer for the existing protected plan owner.
+
+    The owner supplies the independently retained approval digest; this code
+    cannot choose a policy, approve it, prepare a workspace, or issue a claim.
+    Moving a previously published head remains with the enrolled refresh path.
+    """
+    _control_issue_roots(issue_policies, workspace_root, observe_source)
+    installation = pinned_sha(installation_sha256)
+
+    def publish(hint, approved_policy_sha256):
+        require(os.getresuid() == (0, 0, 0)
+                and type(hint) is OrdinaryAdmissionCandidate and hint.project == "UIF",
+                "foo_control_initial_plan_publisher_role")
+        pin = pinned_sha(approved_policy_sha256)
+        with _protected_directory(issue_policies.heads, 0) as fd:
+            raw = render_foo_control_writable_plan_head(
+                hint=hint, policy_sha256=pin, installation_sha256=installation,
+                workspace_root=workspace_root, observe_source=observe_source,
+                issue_policies=issue_policies)
+            name = hint.issue_id + ".json"
+            created = _publish_at(fd, name, raw, 0)
+            require(_read_record_at(fd, name, 0) == raw, "foo_control_initial_plan_readback")
+        return {"created": created, "issue_id": hint.issue_id,
+                "scope_sha256": hint.scope_sha256, "policy_sha256": pin}
+
+    return publish
+
+
 def _control_issue_roots(issue_policies, workspace_root, observe_source):
     require(type(issue_policies) is WritableIssuePolicyDirectories
             and isinstance(issue_policies.heads, Path)

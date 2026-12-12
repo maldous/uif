@@ -351,6 +351,19 @@ source reader. Missing retained custody does not fall back to a current
 plan head. The enrolled fresh-plan producer still supplies approved
 upstream plan records; the renderer does not substitute for that producer.
 
+### Publish the first reviewed plan head
+
+The enrolled plan custodian can use
+`build_foo_configured_initial_plan_publisher` with the same protected
+configuration and source observer as Control. Supply the issue locator
+and the independently retained digest of an already approved policy
+record. The writer validates that record against the current source,
+creates only the upstream head for that immutable issue, and reads back
+the exact bytes. The same bytes are idempotent; a different existing
+head is not overwritten. A moving head remains the separate enrolled
+refresh operation. This action does not approve or create a policy,
+prepare a checkout, or issue a grant.
+
 ### Coordinated normal cutover on Foo
 
 The existing normal upgrade transaction commits the Native selector and unit
