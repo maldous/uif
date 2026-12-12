@@ -163,8 +163,8 @@ theorem nestedWitness :
 theorem nestedBadValueRejects :
     ¬ qualifies (.list (.list .integer)) nested (.inr [.inr [.inr 11]]) := by
   intro h
-  have h1 := listChild (.list .integer) nested _ h (.inr [.inr 11]) (by simp)
-  have h2 := listChild .integer nested.2 _ h1 (.inr 11) (by simp)
+  have h1 := listChild (.list .integer) nested _ h (.inr [.inr 11]) (List.mem_singleton.mpr rfl)
+  have h2 := listChild .integer nested.2 _ h1 (.inr 11) (List.mem_singleton.mpr rfl)
   have h3 : establishes .integer (bounded 1 0 10) (.inr 11) := ⟨h2,trivial⟩
   have hb := (boundedKnownIff 1 0 10 11).mp h3
   omega
