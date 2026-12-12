@@ -322,18 +322,26 @@ def get_inputs(*, assembly, stop, normal_owner=None):
             build_foo_configured_normal_control, read_foo_normal_owner_configuration,
         )
         # Provided by the pinned site wrapper, never by host JSON or RPC.
-        require(type(normal_owner) is dict and set(normal_owner) - {
-            'observe_issue', 'resolve_delivery_policy_pin', 'observe_candidate', 'read_terminal'} == {
-            'path', 'sha256', 'clock', 'read_retained_plan',
-            'pin_retained_plan', 'observe_retained_source',
-        } and all(callable(normal_owner[key]) for key in normal_owner.keys() - {'path', 'sha256'}),
-            'ordinary_foo_control_normal_owner')
+        optional = {'observe_issue', 'resolve_delivery_policy_pin', 'observe_candidate', 'read_terminal'}
+        retained = {'read_retained_plan', 'pin_retained_plan', 'observe_retained_source'}
+        metadata = {'path', 'sha256', 'clock'}
+        require(type(normal_owner) is dict
+                and set(normal_owner) - optional in (
+                    metadata | retained, metadata | {'retained_source_records'})
+                and all(callable(normal_owner[key]) for key in normal_owner.keys() - {
+                    'path', 'sha256', 'retained_source_records'}),
+                'ordinary_foo_control_normal_owner')
         config = read_foo_normal_owner_configuration(normal_owner['path'], normal_owner['sha256'])
         from ..stokowski_foo_normal_control_readers import (
             bind_fresh_control_issue_reader, bind_foo_stage_policy_head,
+            bind_foo_normal_control_retained_ports,
         )
         from ..stokowski_foo_normal_owner_configuration import _site
-        ports = {key: value for key, value in normal_owner.items() if key not in {'path', 'sha256'}}
+        ports = {key: value for key, value in normal_owner.items()
+                 if key not in {'path', 'sha256', 'retained_source_records'}}
+        if 'retained_source_records' in normal_owner:
+            ports.update(bind_foo_normal_control_retained_ports(
+                material=material, source_records=normal_owner['retained_source_records']))
         if 'observe_issue' not in ports:
             ports['observe_issue'] = bind_fresh_control_issue_reader(material=material,
                 read_writable_plan=_site(config, sources.observe_source)['read_writable_plan'])

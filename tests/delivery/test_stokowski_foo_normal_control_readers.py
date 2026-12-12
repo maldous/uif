@@ -48,3 +48,39 @@ class ControlReaderTest(TestCase):
                 read(self.hint)
             record.return_value = None
             self.assertIsNone(read(self.hint))
+
+    def test_retained_ports_require_original_and_matching_reservation(self):
+        from uif.handoff_store import digest
+        from uif.stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial
+
+        material = object.__new__(FooControlMaterial)
+        for key, value in {
+            'decision_root': Path('/protected/decisions'), 'control_uid': 983,
+            'control_identity': object(), 'installation_sha256': 'a' * 64,
+        }.items():
+            object.__setattr__(material, key, value)
+        plan = Mock()
+        plan.proof.return_value = {'test': 'original'}
+        pin = digest(plan.proof())
+        with (patch.object(readers.os, 'geteuid', return_value=983),
+              patch('uif.stokowski_control_normal_delivery._read_plan_original',
+                    return_value=None) as saved,
+              patch('uif.stokowski_cloudflare.native_composition._handoff_directory',
+                    return_value=nullcontext(71)) as directory,
+              patch('uif.stokowski_cloudflare.native_composition._retained_handoff_bytes',
+                    return_value=wire({'body': {'approval_sha256': pin}})) as record):
+            ports = readers.bind_foo_normal_control_retained_ports(
+                material=material, source_records=Path('/protected/source-originals'))
+            self.assertIsNone(ports['read_retained_plan'](self.hint))
+            directory.assert_not_called()
+            saved.return_value = plan
+            self.assertIs(ports['read_retained_plan'](self.hint), plan)
+            self.assertEqual(ports['pin_retained_plan'](self.hint), pin)
+            self.assertEqual(saved.call_args.args[0], material.decision_root /
+                             ('normal-delivery-' + self.hint.issue_id))
+            record.return_value = wire({'body': {'approval_sha256': 'd' * 64}})
+            with self.assertRaisesRegex(Hold, 'retained_control_reservation'):
+                ports['read_retained_plan'](self.hint)
+            with patch.object(readers.os, 'geteuid', return_value=1000):
+                with self.assertRaisesRegex(Hold, 'retained_control_role'):
+                    ports['pin_retained_plan'](self.hint)

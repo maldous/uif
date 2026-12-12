@@ -336,6 +336,21 @@ Control handoff through the local receiver and SQLite authority. Use the
 production issue and destination receipts separately when qualifying live
 operation.
 
+### Render the enrolled Control site
+
+The detached `render_foo_normal_control_site.render` adapter binds the
+reviewed shared configuration path and digest, plus the enrolled retained
+source-record directory, to the existing Control role's `get_inputs`.
+Pin the rendered bytes in that role's existing site manifest; the adapter
+does not install a unit, create a workspace, or issue a grant.
+
+The Control process reads a retained normal-delivery plan only from its
+same-issue original journal, checks the plan digest against the immutable
+reservation, and observes the original source bundle through its protected
+source reader. Missing retained custody does not fall back to a current
+plan head. The enrolled fresh-plan producer still supplies approved
+upstream plan records; the renderer does not substitute for that producer.
+
 ### Coordinated normal cutover on Foo
 
 The existing normal upgrade transaction commits the Native selector and unit
