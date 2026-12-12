@@ -26,7 +26,8 @@
     "jobId": 150550597702,
     "ciReplay": "success; byte-identical result SHA-256",
     "scope": "Nested lists with 0..2 outer and inner slots. Abstract natural IDs, positional tag correspondence; no map solver coverage or full typed serializer proof.",
-    "rawResultLocation": "Local execution artifact; source and replay digest committed, raw result not copied into repository."
+    "rawResultLocation": "qualification/z3/e67/domain-tags-results.json",
+    "resultsBlob": "13e1aa56b447cef90e79359a83063c2dafbc1892"
   },
   "coverageRegister": {
     "commit": "d5f933fc7b4a7dea8203058ddcd2113c19920aa8",
