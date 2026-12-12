@@ -13,3 +13,6 @@ name = "RequirementWarrants"
 
 [[lean_lib]]
 name = "SemanticCorrespondence"
+
+[[lean_lib]]
+name = "ValueInference"
