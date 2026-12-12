@@ -1,0 +1,48 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "sourceBlob": "e44ee8f2daedae58e486b88e41ba9efefcce3710",
+  "commit": "a63e042191fd581eba01926ed091d4cadd39616d",
+  "runId": 48920379902,
+  "jobId": 150457823269,
+  "checkedTheorems": 8,
+  "conclusion": "success",
+  "axiomAudit": "pass",
+  "freshKernelReplay": "pass",
+  "scope": "For an independently fixed admissible-state population and observation interface of E59, all facts functionally determined by combined public outputs are already determined by independently permitted inputs and explicitly authorized derived releases. Arbitrary public-output-only postprocessing preserves noninterference. Witness that hidden existence cannot be inferred under deny-all fixed slots, and counterexample: state-dependent candidate slot inventory discloses through output count. Actual complete catalogue observation and authorization functions, admissible population, raw-secret policy and operational side channels not qualified.",
+  "priorFailures": [
+    {
+      "run": 48920179437,
+      "job": 150457143327,
+      "conclusion": "failure",
+      "extract": [
+        "2026-12-12T02:36:39.9032871Z \u001b[36;1mexpected={'jointInformationBound','hiddenDistinctionNotDetermined','publicPostprocessingNoninterference','denyAllNoGate','denyAllLow','deniedExistenceNotDetermined','fixedSlotCannotRevealPresence','variableSlotInventoryLeaks'}\u001b[0m",
+        "2026-12-12T02:36:40.7548084Z info: DisclosureInformation.lean:95:0: 'UIF.DisclosureInformation.publicPostprocessingNoninterference' depends on axioms: [propext,",
+        "2026-12-12T02:36:41.0142730Z 'UIF.DisclosureInformation.publicPostprocessingNoninterference' depends on axioms: [propext,",
+        "2026-12-12T02:36:41.2976659Z AssertionError: ({'jointInformationBound', 'hiddenDistinctionNotDetermined', 'denyAllLow', 'deniedExistenceNotDetermined', 'fixedSlotCannotRevealPresence', 'denyAllNoGate', 'variableSlotInventoryLeaks'}, {'jointInformationBound', 'publicPostprocessingNoninterference', 'hiddenDistinctionNotDetermined', 'denyAllLow', 'deniedExistenceNotDetermined', 'fixedSlotCannotRevealPresence', 'denyAllNoGate', 'variableSlotInventoryLeaks'})"
+      ]
+    }
+  ],
+  "logExtract": [
+    "2026-12-12T02:38:31.7719223Z lean.tar.zst: OK",
+    "2026-12-12T02:38:41.3343011Z Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)",
+    "2026-12-12T02:38:42.4218805Z info: DisclosureInformation.lean:93:0: 'UIF.DisclosureInformation.jointInformationBound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "2026-12-12T02:38:42.4220099Z info: DisclosureInformation.lean:94:0: 'UIF.DisclosureInformation.hiddenDistinctionNotDetermined' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "2026-12-12T02:38:42.4221158Z info: DisclosureInformation.lean:95:0: 'UIF.DisclosureInformation.publicPostprocessingNoninterference' depends on axioms: [propext,",
+    "2026-12-12T02:38:42.4222827Z info: DisclosureInformation.lean:96:0: 'UIF.DisclosureInformation.denyAllNoGate' depends on axioms: [propext]",
+    "2026-12-12T02:38:42.4223964Z info: DisclosureInformation.lean:97:0: 'UIF.DisclosureInformation.denyAllLow' depends on axioms: [propext]",
+    "2026-12-12T02:38:42.4225179Z info: DisclosureInformation.lean:98:0: 'UIF.DisclosureInformation.deniedExistenceNotDetermined' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "2026-12-12T02:38:42.4226605Z info: DisclosureInformation.lean:99:0: 'UIF.DisclosureInformation.fixedSlotCannotRevealPresence' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "2026-12-12T02:38:42.4228026Z info: DisclosureInformation.lean:100:0: 'UIF.DisclosureInformation.variableSlotInventoryLeaks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "2026-12-12T02:38:42.4228928Z Build completed successfully (6 jobs).",
+    "2026-12-12T02:38:42.7530235Z 'UIF.DisclosureInformation.jointInformationBound' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "2026-12-12T02:38:42.7532331Z 'UIF.DisclosureInformation.hiddenDistinctionNotDetermined' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "2026-12-12T02:38:42.7533313Z 'UIF.DisclosureInformation.publicPostprocessingNoninterference' depends on axioms: [propext,",
+    "2026-12-12T02:38:42.7534131Z 'UIF.DisclosureInformation.denyAllNoGate' depends on axioms: [propext]",
+    "2026-12-12T02:38:42.7534518Z 'UIF.DisclosureInformation.denyAllLow' depends on axioms: [propext]",
+    "2026-12-12T02:38:42.7535026Z 'UIF.DisclosureInformation.deniedExistenceNotDetermined' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "2026-12-12T02:38:42.7535676Z 'UIF.DisclosureInformation.fixedSlotCannotRevealPresence' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "2026-12-12T02:38:42.7536308Z 'UIF.DisclosureInformation.variableSlotInventoryLeaks' depends on axioms: [propext, Classical.choice, Quot.sound]",
+    "2026-12-12T02:38:42.8028366Z DISCLOSURE_INFORMATION_AXIOM_AUDIT PASS 8",
+    "2026-12-12T02:40:00.2125205Z DISCLOSURE_INFORMATION_FRESH_KERNEL_REPLAY PASS"
+  ]
+}
