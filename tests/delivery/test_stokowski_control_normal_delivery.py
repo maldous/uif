@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -93,6 +94,47 @@ class NormalDeliveryControlTest(TestCase):
         self.assertIs(self.verify(proof), proof)
         self.assertEqual(self.action(self.p.hint), proof)
         self.assertEqual(self.calls.count("/v1/ordinary/delivery/continue"), 1)
+
+    def test_normal_native_restores_without_a_legacy_provisioned_record(self):
+        from uif.stokowski_normal_delivery_native import install
+
+        p = self.p
+        workspace = self.directory / p.admission.issue_identifier
+        workspace.mkdir(mode=0o700)
+        info = workspace.stat()
+        placement = {'path': str(workspace), 'device': info.st_dev, 'inode': info.st_ino,
+                     'git_config_sha256': 'a'*64, 'prepared_tree_sha256': 'b'*64}
+        receipt = {'workspace': placement, 'workspace_receipt_sha256': digest(placement)}
+        admission = replace(p.admission, workspace=workspace,
+                            workspace_directory=(info.st_dev, info.st_ino),
+                            placement_sha256=receipt['workspace_receipt_sha256'])
+        self.plan = replace(self.plan, admission=admission)
+        self.candidate = replace(self.candidate, workspace_directory=admission.workspace_directory)
+        proof = self.action(p.hint)
+        issue = SimpleNamespace(id=p.hint.issue_id, identifier=admission.issue_identifier)
+        owner = SimpleNamespace(project_name='UIF',
+            cfg=SimpleNamespace(workspace=SimpleNamespace(resolved_root=lambda: self.directory)))
+        remote = SimpleNamespace(transport=self.transport, identity=self.native,
+            status=lambda: {**self.request('/v1/status'), 'role': 'native'},
+            read_claim=lambda *_: self.claim, verify_claim=lambda *_: True,
+            clock=lambda: datetime.fromtimestamp(1000, timezone.utc))
+        read_original = Mock(return_value=(admission, receipt))
+        composition = SimpleNamespace(remote=remote, _provisioned_record=Mock(return_value=None),
+            _normal_delivery_retained_workspace=read_original,
+            _normal_deliveries={}, _seen_fences={}, _private_postimages={}, _normal_delivery_lock=Lock())
+        prefix = 'uif.stokowski_cloudflare.native_composition.'
+        with (patch(prefix+'_verify_source_checkout') as checkout,
+              patch(prefix+'_verify_fresh_tree'),
+              patch(prefix+'workspace_recovery_digest', return_value='c'*64)):
+            self.assertEqual(install(composition, owner, issue, None, proof), self.claim)
+            read_original.assert_called_once_with('UIF', issue.id, p.hint.scope_sha256, admission.assignment)
+            self.assertEqual(checkout.call_args.args[:3], (workspace, admission.assignment.source, 'a'*64))
+            self.assertEqual(composition._normal_deliveries[issue.id][2], admission)
+            read_original.return_value = (admission, {**receipt, 'workspace_receipt_sha256': 'x'*64})
+            with self.assertRaisesRegex(Hold, 'writable_author_placement_receipt'):
+                install(composition, owner, issue, None, proof)
+            self.assertEqual(composition._normal_deliveries[issue.id][0], proof)
+        self.assertEqual(self.calls.count('/v1/ordinary/delivery/continue'), 1)
 
     def test_lost_reply_and_changed_candidate_cannot_duplicate_grant(self):
         self.lost_ack = True

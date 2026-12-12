@@ -4,6 +4,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from uif.effect_authority import AuthorityIdentity
+from uif.handoff_store import Hold
 from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 from uif.stokowski_foo_normal_author_startup import bind_foo_normal_author_startup
 from uif.stokowski_foo_normal_owner_configuration import FooNormalOwnerConfiguration
@@ -28,7 +29,7 @@ class NormalAuthorStartup(TestCase):
         publication = NS(scope=Mock())
         manifest, manifest_pin = b"protected", "e"*64
         ports, candidate = object(), object()
-        composition, orchestration = object(), object()
+        composition, orchestration = NS(install_normal_delivery_retained_workspace=Mock()), object()
         prefix = "uif.stokowski_foo_normal_author_startup."
         with (patch(prefix+"bind_foo_author_attempt_readers", return_value=read) as readers,
               patch(prefix+"bind_foo_normal_stock_owner", return_value=stock) as writer,
@@ -57,5 +58,16 @@ class NormalAuthorStartup(TestCase):
         self.assertIs(selected.author_ports, ports)
         self.assertIs(selected.read_author_original, stock.read_author_original)
         self.assertIs(selected.observe_delivery_candidate, candidate)
+        observe_placement = composition.install_normal_delivery_retained_workspace.call_args.args[0]
+        original = NS(assignment=object())
+        retained = read["read_retained_control_decision"]
+        retained.return_value = original
+        self.assertEqual(observe_placement("UIF", "immutable-id", "scope", original.assignment),
+                         (original, read["observe_retained_workspace"].return_value))
+        self.assertEqual(retained.call_count, 2)
+        retained.side_effect = (original, None)
+        with self.assertRaisesRegex(Hold, "retained_assignment_changed"):
+            observe_placement("UIF", "immutable-id", "scope", original.assignment)
+        read["read_control_decision"].assert_not_called()
         source.assert_not_called()
         historical.assert_not_called()

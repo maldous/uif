@@ -224,7 +224,23 @@ def bind_reconciling_admission(*, release_binding_sha256, native_uid, evidence,
 
     def receive(hint):
         if prepare_candidate is not None:
-            prepare_candidate(hint)
+            prepared = prepare_candidate(hint)
+            if prepared is not None:
+                from ..stokowski_writable_native_admission import WritableNativeAuthorAdmission
+                from .launcher import OrdinaryAdmissionCandidate
+                if type(prepared) is WritableNativeAuthorAdmission:
+                    require(type(hint) is OrdinaryAdmissionCandidate
+                            and prepared.project == hint.project
+                            and prepared.assignment.scope.key.issue_id == hint.issue_id
+                            and prepared.assignment.scope_sha256 == hint.scope_sha256
+                            and prepared.workspace.parent == roots.get(hint.project)
+                            and prepared.workspace.name == prepared.issue_identifier,
+                            'ordinary_standing_writable_original_scope')
+                    pinned_sha(prepared.assignment.expected_grant_sha256)
+                    # The enrolled Control owner already observed its exact
+                    # standing grant and Native placement. Do not enter the
+                    # independent legacy provisioning/grant path afterwards.
+                    return prepared
         return reconcile(hint)
 
     def batch_consume(hints):

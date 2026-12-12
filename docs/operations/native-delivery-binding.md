@@ -465,3 +465,15 @@ independently reviews its exact policy digest. Publish through the existing
 approval inbox and leave the live selection and pause checks unchanged:
 ordinary eligibility and the exact workspace-bound grant must still be
 verified by Control at admission.
+
+
+### Restoring an admitted writable workspace
+
+On normal restart, Native can reopen the exact Control admission and its
+existing checkout receipt even when no legacy provisioning record exists.
+The retained decision is checked on both sides of the workspace read. Native
+then verifies the original grant and unexpired fence, the workspace identity,
+and the saved candidate checkout before restoring continuation. This read
+does not acquire a claim, run Author again, or publish a provisioning record.
+A mismatching or missing original remains held. The separate legacy
+provisioning route still applies to work without a verified writable decision.

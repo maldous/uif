@@ -51,6 +51,18 @@ def bind_foo_normal_author_startup(*, config, composition, orchestration, public
         observe_retained_source=observe_retained_source, issue_policies=policies)
     fresh = readers["read_control_decision"]
     retained = readers["read_retained_control_decision"]
+    def observe_retained_placement(project, issue_id, scope, assignment):
+        decision = retained(project, issue_id, scope)
+        require(decision is not None and decision.assignment == assignment,
+                "foo_normal_author_retained_assignment_changed")
+        receipt = readers["observe_retained_workspace"](decision)
+        require(retained(project, issue_id, scope) == decision,
+                "foo_normal_author_retained_assignment_changed")
+        return decision, receipt
+
+    install_workspace = getattr(composition, "install_normal_delivery_retained_workspace", None)
+    require(callable(install_workspace), "foo_normal_author_retained_workspace_unavailable")
+    install_workspace(observe_retained_placement)
     stock = bind_foo_normal_stock_owner(composition=composition, host=host,
         metadata_path=metadata_path, class_policy_path=class_policy_path,
         class_policy_sha256=class_policy_sha256, read_control_decision=fresh,

@@ -557,6 +557,14 @@ class NativeComposition:
         from ..stokowski_normal_delivery_native import install
         return install(self, owner, issue, None, proof)
 
+    def install_normal_delivery_retained_workspace(self, observe):
+        """Attach the selected Native site's read-only same-original placement."""
+        current = getattr(self, '_normal_delivery_retained_workspace', None)
+        require(callable(observe) and not asyncio.iscoroutinefunction(observe)
+                and not asyncio.iscoroutinefunction(getattr(observe, '__call__', None))
+                and current is None, 'normal_delivery_retained_workspace_binding')
+        self._normal_delivery_retained_workspace = observe
+
     def install_normal_release_events(self, events):
         """Attach the selected Native delivery site's release event journal."""
         from ..stokowski_foo_release_events import FooNativeReleaseEvents
