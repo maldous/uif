@@ -175,8 +175,9 @@ theorem checkedRequiresClosure (env : Env) (v : View) (expected rows out : List 
     (h : checkedAcceptedAt env v expected rows = some out) :
     closedPopulation env expected rows := by
   classical
-  by_contra hn
-  simp [checkedAcceptedAt,hn] at h
+  by_cases hc : closedPopulation env expected rows
+  · exact hc
+  · simp [checkedAcceptedAt,hc] at h
 
 theorem omissionOrReorderBlocks (env : Env) (v : View) (expected rows : List Event)
     (h : expected ≠ rows) : checkedAcceptedAt env v expected rows = none := by
