@@ -30,9 +30,41 @@ def _reference(profile, key):
     return _path(row["path"]), pinned_sha(row["sha256"])
 
 
+def _recovery(profile, config):
+    """Keep the incumbent profile unchanged until the paired owners are selected."""
+    if "publish_recovery" not in profile:
+        return None, {}
+    from .stokowski_foo_plan_ready_outbox import ProtectedOutbox
+    from .stokowski_foo_publish_fence import PublishFence
+    from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+
+    row = profile["publish_recovery"]
+    require(type(row) is dict and set(row) == {
+        "native_unit", "installer_unit", "seal_root", "seal_device", "seal_inode",
+        "plan_outbox", "plan_ack_root"}, "foo_configured_recovery")
+    publisher_path, pin = _reference(profile, "publisher")
+    publisher = protected_record(publisher_path)
+    units = row["native_unit"], row["installer_unit"]
+    require(digest(publisher) == pin and publisher["native_unit"] == units[0]
+            and units[1] not in (units[0], config.control_unit, profile["deployment_unit"],
+                                 profile["custody_unit"]), "foo_configured_recovery_roles")
+    for unit in units:
+        bind_control_systemd_identity(unit)
+    seal, outbox, ack = (_path(row[k]) for k in ("seal_root", "plan_outbox", "plan_ack_root"))
+    protected = (config.workspace_root, config.plan_heads, config.plan_records, config.stage_policies,
+                 config.admission_leaves, config.publisher_journal, _path(profile["journal_root"]),
+                 _path(profile["event_root"]), _path(profile["evidence_root"]))
+    roots = (seal, outbox, ack)
+    require(all(not a.is_relative_to(b) and not b.is_relative_to(a)
+                for i, a in enumerate(roots) for b in roots[i+1:] + protected),
+            "foo_configured_recovery_roots")
+    fence = PublishFence(seal, config.installation_sha256, row["seal_device"], row["seal_inode"])
+    return fence, dict(restart_units=units, plan_ready_outbox=ProtectedOutbox(outbox), plan_ready_ack_root=ack)
+
+
 def bind_configured_normal_launcher(*, profile_path, profile_sha256):
     profile = protected_record(profile_path)
-    require(type(profile) is dict and set(profile) == {"schema","owner","publisher","source","review",
+    require(type(profile) is dict and set(profile) - {"publish_recovery"} == {"schema","owner","publisher","source","review",
             "author_manifest","author_manifest_sha256","stock","stock_metadata","stock_class",
             "control_material","deployment_socket","deployment_unit","custody_unit",
             "journal_root","event_root","evidence_root"}
@@ -40,6 +72,7 @@ def bind_configured_normal_launcher(*, profile_path, profile_sha256):
             and digest(profile) == pinned_sha(profile_sha256),"foo_configured_launcher_profile")
     reference = _reference(profile,"owner")
     config = read_foo_normal_owner_configuration(*reference)
+    fence, recovery = _recovery(profile, config)
     publisher_path,publisher_pin = _reference(profile,"publisher")
     source_path,source_pin = _reference(profile,"source")
     review_path,review_pin = _reference(profile,"review")
@@ -61,7 +94,8 @@ def bind_configured_normal_launcher(*, profile_path, profile_sha256):
 
     def build_author(*, composition, orchestration, publication):
         port, custody_ready = bind_foo_enrolled_publisher_profile(config=config,composition=composition,
-            profile_path=publisher_path,profile_sha256=publisher_pin,observe_current_source=source)
+            profile_path=publisher_path,profile_sha256=publisher_pin,observe_current_source=source,
+            publish_fence=fence)
         refill = bind_foo_native_source_refill(config=config,composition=composition,
             profile_path=source_path,profile_sha256=source_pin,observe_source=source)
         def review_ready(_):
@@ -92,5 +126,6 @@ def bind_configured_normal_launcher(*, profile_path, profile_sha256):
             evidence_root=_path(profile["evidence_root"]),observe_refresh=refill.observe_refresh,
             refresh_source=refill.refresh_source,select_standing_source=refill.select_standing_source,
             can_refill=refill.can_refill,request_refill=refill.request_refill,
-            normal_workspace_reference=reference,source_owner_unit=refill.source_owner_unit)
+            normal_workspace_reference=reference,source_owner_unit=refill.source_owner_unit,
+            **recovery)
     return FooNormalLauncherHooks(config=config,build_author=build_author,build_delivery=build_delivery)

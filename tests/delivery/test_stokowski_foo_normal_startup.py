@@ -136,3 +136,29 @@ class Startup(unittest.TestCase):
                                                 profile_sha256='1'*64)
             record.assert_called_once()
             read.assert_not_called()
+
+    def test_configured_recovery_uses_publisher_native_and_separate_protected_roots(self):
+        from uif.handoff_store import digest
+        from uif.stokowski_foo_configured_normal_launcher import _recovery
+        config = FooNormalOwnerConfiguration('1'*64,'2'*64,
+            *(Path('/example')/x for x in ('work','heads','records','stages','leaves','publisher')),
+            OwnerEndpoint(Path('/run/p.sock'),0),OwnerEndpoint(Path('/run/c.sock'),983),
+            OwnerEndpoint(Path('/run/n.sock'),1000),'control.service')
+        self.assertEqual(_recovery({}, config), (None, {}))
+        publisher = dict(native_unit="native.service")
+        recovery = dict(native_unit="native.service", installer_unit="installer.service",
+                        seal_root="/seal", seal_device=1, seal_inode=2,
+                        plan_outbox="/outbox", plan_ack_root="/ack")
+        profile = dict(publish_recovery=recovery, deployment_unit="verify.service",
+                       custody_unit="custody.service", journal_root="/journal", event_root="/events",
+                       evidence_root="/evidence", publisher=dict(path="/publisher.json", sha256=digest(publisher)))
+        with patch("uif.stokowski_foo_configured_normal_launcher.protected_record",return_value=publisher):
+            fence, options = _recovery(profile, config)
+            self.assertEqual(fence.installation_sha256, config.installation_sha256)
+            self.assertEqual(options["restart_units"], ("native.service","installer.service"))
+            self.assertEqual(options["plan_ready_outbox"].root, Path("/outbox"))
+            self.assertEqual(options["plan_ready_ack_root"], Path("/ack"))
+            for change in (dict(native_unit="other.service"), dict(installer_unit="verify.service"),
+                           dict(plan_outbox="/seal"),dict(seal_root="/example/work")):
+                with self.assertRaises(Hold):
+                    _recovery(dict(profile,publish_recovery=recovery | change), config)
