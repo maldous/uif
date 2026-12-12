@@ -87,6 +87,33 @@ class DynamicReleaseTests(unittest.TestCase):
                        stock_scope={'workspace_id':'workspace','project_id':'project','repository':'maldous/uif'})
         return first,old_module
 
+    def test_normal_release_selects_exact_distinct_author_artifact(self):
+        first, _ = self.optional_inputs()
+        assess = first['forward/assess/ordinary_assessment_site.optional-v9.py']
+        before = b"def build_author_ports():\n    return 'original'\n"
+        after = b"def build_author_ports():\n    return 'normal'\n"
+        previous = 'ordinary_author_runtime_site.original.py'
+        following = 'ordinary_author_runtime_site.normal.py'
+        launcher = first['forward/launch.py'] + (
+            f"def author():\n    _author_site_pin = {M.digest(before)!r}\n"
+            f"    _author_site = _module_bytes({previous!r}, _author_site_pin)\n").encode()
+        selected = json.loads(first['forward/selection.json'])
+        selected['launcher_sha256'] = M.digest(launcher)
+        artifacts = dict(predecessor=previous, predecessor_bytes=before,
+                         successor=following, successor_bytes=after)
+        args = dict(site_name='ordinary_assessment_site.normal-v10.py', preconfigured=True,
+                    normal_with_assess=True, author_site=artifacts)
+        result = M.render(launcher, json.dumps(selected).encode(), assess, assess, **args)
+        self.assertIn(f"_author_site_pin = {M.digest(after)!r}".encode(), result['forward/launch.py'])
+        self.assertNotIn(previous.encode(), result['forward/launch.py'])
+        self.assertEqual(result['forward/author/'+following], after)
+        self.assertEqual(result['rollback/selected-author-predecessor.py'], before)
+        self.assertEqual(result['rollback/launch.py'], launcher)
+        self.assertFalse(json.loads(result['manifest.json'])['full_delivery_ready'])
+        artifacts['predecessor_bytes'] = b'# changed original'
+        with self.assertRaisesRegex(ValueError, 'recorded predecessor'):
+            M.render(launcher, json.dumps(selected).encode(), assess, assess, **args)
+
     def test_optional_selected_preimage_to_normal_preserves_pairing_and_exact_rollback(self):
         installed,old_module=self.optional_inputs()
         prior_site=installed['forward/assess/ordinary_assessment_site.optional-v9.py']
